@@ -21,7 +21,7 @@ The prototype carries two overlapping product identities:
 | **HearNumberPro** / **Heron Equities** | `Home-dev` landing copy, production domains (`*.hearnumberpro.com`) | Customer-facing marketing + app portal |
 | **HeronEQ** / **Equilibrium** | `EQApp-dev`, `EQAlpine-dev`, `EQService-dev`, Auth0 tenant `heroneq.us.auth0.com` | The product itself — a hearing-care analytics + scheduling + acquisitions suite |
 
-The codename the new architecture document uses is **Audtastic**. The branding in the prototype (`HearNumberPro / HeronEQ / Equilibrium`) is recorded here only because it appears throughout the code.
+The codename the new architecture document uses is **Quiver**. The branding in the prototype (`HearNumberPro / HeronEQ / Equilibrium`) is recorded here only because it appears throughout the code.
 
 ---
 

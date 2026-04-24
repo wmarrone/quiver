@@ -51,7 +51,7 @@ isProject: false
 
 ## Scope
 
-This plan covers the foundational "who and how" of Audtastic: the core identity entities, their relationships, how users authenticate via external SSO (brokered by Cognito), and the admin tooling to manage it all. It does **not** cover patient data, clinical workflows, or detailed RBAC policies beyond the initial fixed role set.
+This plan covers the foundational "who and how" of Quiver: the core identity entities, their relationships, how users authenticate via external SSO (brokered by Cognito), and the admin tooling to manage it all. It does **not** cover patient data, clinical workflows, or detailed RBAC policies beyond the initial fixed role set.
 
 ---
 
@@ -89,7 +89,7 @@ The foundational entity. Everything is scoped to an org.
 
 | Code | Key | Name |
 |---|---|---|
-| 0 | `platform` | Platform (the Audtastic operator org) |
+| 0 | `platform` | Platform (the Quiver operator org) |
 | 1 | `network` | Network (a network of orgs operating under shared governance or branding) |
 | 2 | `aud_practice` | Audiology Practice |
 | 3 | `ent_practice` | ENT Practice |
@@ -231,7 +231,7 @@ Append-only log for security-sensitive admin actions. Required for HIPAA complia
 
 ### 2.1 Cognito Topology
 
-- **Single User Pool** for all of Audtastic
+- **Single User Pool** for all of Quiver
 - **Multiple Identity Providers** configured in the pool (one per AuthDomain record)
 - **App Clients**: one per application surface (web app, Chrome extension, future surfaces); not per-organization
 - **Cognito Hosted UI** as the default; fall back to custom login UI only if email-first routing cannot be achieved cleanly with Hosted UI (see ADR queue)
@@ -532,7 +532,7 @@ Accessible to any admin (`is_admin`), scoped to the admin's own org (or any org 
 HIPAA status is tracked in two places:
 
 - **`org.is_hipaa_ce`** -- `true` if the org is a HIPAA covered entity. Full HIPAA controls apply: all data access by/for this org is audited, PHI-related features are enabled.
-- **`org_relationship.is_hipaa_ba`** -- `true` if the source org is acting as a HIPAA business associate to the target org in this specific relationship. A BAA must exist between Audtastic and the BA org (tracked externally or via relationship metadata for now). Same technical controls as covered entity apply to BA data access.
+- **`org_relationship.is_hipaa_ba`** -- `true` if the source org is acting as a HIPAA business associate to the target org in this specific relationship. A BAA must exist between Quiver and the BA org (tracked externally or via relationship metadata for now). Same technical controls as covered entity apply to BA data access.
 
 Orgs with `is_hipaa_ce = false` and no BA relationships have standard security controls. PHI features are disabled or inaccessible for these orgs.
 

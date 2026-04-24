@@ -1,6 +1,6 @@
-# Audtastic — System Architecture
+# Quiver — System Architecture
 
-This document is the **default technical contract** for the product codenamed **Audtastic**. Feature specs and implementation plans should **defer here** unless they explicitly record an exception or ADR (Architecture Decision Record).
+This document is the **default technical contract** for the product codenamed **Quiver**. Feature specs and implementation plans should **defer here** unless they explicitly record an exception or ADR (Architecture Decision Record).
 
 **Audience:** engineers, planners, and AI agents building feature documentation and code.
 
@@ -29,7 +29,7 @@ This document is the **default technical contract** for the product codenamed **
 
 ### UX and UI quality
 
-Audtastic assumes **high craft**: clear information hierarchy, accessible interactions, cohesive visual language, and polished **loading, empty, and error** states. Feature plans should call out **UX-critical flows** and **review expectations** (e.g. stakeholder-facing vs internal admin), not only happy paths.
+Quiver assumes **high craft**: clear information hierarchy, accessible interactions, cohesive visual language, and polished **loading, empty, and error** states. Feature plans should call out **UX-critical flows** and **review expectations** (e.g. stakeholder-facing vs internal admin), not only happy paths.
 
 ---
 
@@ -94,7 +94,7 @@ Practices and **affiliated organizations** use different authentication mechanis
 
 ### Minimum IdP coverage
 
-At minimum, Audtastic must support SSO for:
+At minimum, Quiver must support SSO for:
 
 - **Google Workspace** domains  
 - **Microsoft 365** domains (identity typically **Entra ID / Microsoft Entra ID**, formerly Azure AD)
@@ -115,7 +115,7 @@ Treat these as **first-class** paths through Cognito. Onboarding, admin tooling,
 Do **not** conflate these:
 
 1. **Cognito (AWS)** — Federation **configuration**: identity providers, app clients, **Hosted UI** vs custom login (see **Sign-in experience** above), attribute mapping, etc., per product strategy.  
-2. **Audtastic application data (Aurora)** — **Domain and organization mapping** and product semantics: which **email domains** (or other stable identifiers) map to which **organizations** (`org_id`, **type**, display metadata), **many-to-many links** between orgs where the product needs them, and onboarding lifecycle. Required to **route users to the correct organization(s)** and for UX/business rules Cognito alone does not store.
+2. **Quiver application data (Aurora)** — **Domain and organization mapping** and product semantics: which **email domains** (or other stable identifiers) map to which **organizations** (`org_id`, **type**, display metadata), **many-to-many links** between orgs where the product needs them, and onboarding lifecycle. Required to **route users to the correct organization(s)** and for UX/business rules Cognito alone does not store.
 
 ### Provisioning and sync
 
@@ -147,7 +147,7 @@ flowchart TD
   otherIdP[OtherFederatedIdPs]
   cognitoNative[CognitoNativeEmailPassword]
   cognito[AmazonCognitoBroker]
-  app[AudtasticWebOrClients]
+  app[QuiverWebOrClients]
   api[ExpressAPI]
 
   userEmail --> domainRoute

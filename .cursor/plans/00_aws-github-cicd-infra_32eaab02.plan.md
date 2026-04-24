@@ -192,7 +192,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project     = "audtastic"
+      project     = "quiver"
       environment = "nonprod"
       managed_by  = "terraform"
     }
@@ -204,7 +204,7 @@ provider "aws" {
 ```hcl
 module "network" {
   source               = "../../modules/network"
-  name_prefix          = "audtastic-nonprod"
+  name_prefix          = "quiver-nonprod"
   vpc_cidr             = var.vpc_cidr
   availability_zones   = var.availability_zones
   private_subnet_cidrs = var.private_subnet_cidrs
@@ -213,7 +213,7 @@ module "network" {
 
 module "aurora" {
   source              = "../../modules/aurora"
-  name_prefix         = "audtastic-nonprod"
+  name_prefix         = "quiver-nonprod"
   vpc_id              = module.network.vpc_id
   private_subnet_ids  = module.network.private_subnet_ids
   db_name             = var.db_name
@@ -223,7 +223,7 @@ module "aurora" {
 
 module "ecs_service" {
   source                = "../../modules/ecs_service"
-  name_prefix           = "audtastic-nonprod"
+  name_prefix           = "quiver-nonprod"
   vpc_id                = module.network.vpc_id
   private_subnet_ids    = module.network.private_subnet_ids
   public_subnet_ids     = module.network.public_subnet_ids
@@ -236,7 +236,7 @@ module "ecs_service" {
 
 module "cloudfront_web" {
   source              = "../../modules/cloudfront_web"
-  name_prefix         = "audtastic-nonprod"
+  name_prefix         = "quiver-nonprod"
   web_bucket_name     = var.web_bucket_name
   acm_certificate_arn = var.acm_certificate_arn
 }
@@ -370,7 +370,7 @@ jobs:
 ### Sample Terraform sketch: ECS service rolling/no-downtime
 ```hcl
 resource "aws_ecs_service" "api" {
-  name            = "audtastic-api"
+  name            = "quiver-api"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.api.arn
   desired_count   = 2
