@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "@quiver/tsconfig/react-library.json",
+  "compilerOptions": {
+    "paths": {
+      "@quiver/core-ui": ["./src/index.ts"],
+      "@quiver/core-ui/components/*": ["./src/components/*"],
+      "@quiver/core-ui/lib/*": ["./src/lib/*"],
+      "@quiver/core-ui/hooks/*": ["./src/hooks/*"]
+    },
+    "noEmit": true
+  },
+  "include": ["src"],
+  "exclude": ["node_modules"]
+}

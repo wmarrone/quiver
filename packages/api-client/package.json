@@ -1,0 +1,21 @@
+{
+  "name": "@quiver/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@quiver/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@quiver/eslint-config": "workspace:*",
+    "@quiver/tsconfig": "workspace:*",
+    "typescript": "~6.0.2"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "quiver",
+  "private": true,
+  "engines": {
+    "node": ">=24.0.0 <25.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "@quiver/eslint-config": "workspace:*",
+    "eslint": "^10.2.1",
+    "turbo": "latest",
+    "typescript": "~6.0.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"],
+    "peerDependencyRules": {
+      "ignoreMissing": [],
+      "allowedVersions": {
+        "eslint-plugin-react-hooks>eslint": "10"
+      }
+    }
+  }
+}
