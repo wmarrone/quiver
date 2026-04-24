@@ -1,0 +1,114 @@
+import * as React from "react";
+import { Avatar, AvatarFallback, AvatarImage } from "../../../components/ui/avatar";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
+import { Badge } from "../../../components/ui/badge";
+import { Progress } from "../../../components/ui/progress";
+import { Separator } from "../../../components/ui/separator";
+import { ScrollArea } from "../../../components/ui/scroll-area";
+import { Kbd } from "../../../components/ui/kbd";
+import { DemoGrid, DemoRow } from "./ButtonsSection";
+
+const users = [
+  { name: "Alice Johnson", email: "alice@example.com", role: "Admin", status: "Active" },
+  { name: "Bob Smith", email: "bob@example.com", role: "Editor", status: "Active" },
+  { name: "Carol White", email: "carol@example.com", role: "Viewer", status: "Inactive" },
+  { name: "Dan Brown", email: "dan@example.com", role: "Editor", status: "Pending" },
+];
+
+export function DataDisplaySection() {
+  const [progress] = React.useState(68);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <DemoGrid label="Avatars">
+        <div className="flex flex-wrap items-center gap-3">
+          <Avatar className="size-6"><AvatarFallback>XS</AvatarFallback></Avatar>
+          <Avatar className="size-8"><AvatarFallback>SM</AvatarFallback></Avatar>
+          <Avatar className="size-10"><AvatarImage src="" /><AvatarFallback>MD</AvatarFallback></Avatar>
+          <Avatar className="size-12"><AvatarFallback>LG</AvatarFallback></Avatar>
+          <Avatar className="size-16"><AvatarFallback>XL</AvatarFallback></Avatar>
+        </div>
+        <div className="flex items-center -space-x-2">
+          {["JD", "AB", "MK", "RL"].map((initials) => (
+            <Avatar key={initials} className="size-8 ring-2 ring-background">
+              <AvatarFallback>{initials}</AvatarFallback>
+            </Avatar>
+          ))}
+          <span className="ml-3 text-sm text-muted-foreground">+8 more</span>
+        </div>
+      </DemoGrid>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Table</span>
+        <div className="rounded-lg border overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead className="hidden sm:table-cell">Email</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {users.map((u) => (
+                <TableRow key={u.email}>
+                  <TableCell className="flex items-center gap-2">
+                    <Avatar className="size-7">
+                      <AvatarFallback>{u.name.split(" ").map(n => n[0]).join("")}</AvatarFallback>
+                    </Avatar>
+                    <span className="font-medium">{u.name}</span>
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell text-muted-foreground">{u.email}</TableCell>
+                  <TableCell>{u.role}</TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={u.status === "Active" ? "default" : u.status === "Inactive" ? "secondary" : "outline"}
+                    >
+                      {u.status}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      <DemoGrid label="Progress">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between text-sm">
+            <span>Storage used</span>
+            <span className="font-medium">{progress}%</span>
+          </div>
+          <Progress value={progress} className="h-2" />
+          <Progress value={25} className="h-2" />
+          <Progress value={90} className="h-2" />
+        </div>
+      </DemoGrid>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Scroll Area</span>
+        <ScrollArea className="h-40 w-full rounded-lg border p-4">
+          {Array.from({ length: 20 }).map((_, i) => (
+            <div key={i} className="border-b py-2 text-sm last:border-0">
+              <span className="font-medium">Line {i + 1}</span>{" "}
+              <span className="text-muted-foreground">— Scrollable content row {i + 1}</span>
+            </div>
+          ))}
+        </ScrollArea>
+      </div>
+
+      <DemoRow label="Separator & Kbd">
+        <Separator className="w-24" />
+        <Separator orientation="vertical" className="h-8" />
+        <div className="flex items-center gap-1 text-sm text-muted-foreground">
+          <Kbd>⌘</Kbd><Kbd>K</Kbd> to open command palette
+        </div>
+        <div className="flex items-center gap-1 text-sm text-muted-foreground">
+          <Kbd>Ctrl</Kbd><Kbd>Shift</Kbd><Kbd>P</Kbd>
+        </div>
+      </DemoRow>
+    </div>
+  );
+}

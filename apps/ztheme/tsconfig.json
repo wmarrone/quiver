@@ -1,0 +1,21 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ],
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@quiver/core-ui": ["../../packages/core-ui/src/index.ts"],
+      "@quiver/core-ui/components/*": ["../../packages/core-ui/src/components/*"],
+      "@quiver/core-ui/lib/*": ["../../packages/core-ui/src/lib/*"],
+      "@quiver/core-ui/hooks/*": ["../../packages/core-ui/src/hooks/*"],
+      "@quiver/core-ui/styles/*": ["../../packages/core-ui/src/styles/*"],
+      "@quiver/core-ui/layouts": ["../../packages/core-ui/src/layouts/index.ts"],
+      "@quiver/core-ui/layouts/*": ["../../packages/core-ui/src/layouts/*"],
+      "@quiver/core-ui/showcase": ["../../packages/core-ui/src/showcase/index.ts"],
+      "@quiver/core-ui/showcase/*": ["../../packages/core-ui/src/showcase/*"]
+    }
+  }
+}

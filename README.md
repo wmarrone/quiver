@@ -32,6 +32,7 @@ Or run individual apps:
 ```bash
 pnpm --filter @quiver/api dev      # API on http://localhost:3000
 pnpm --filter @quiver/web dev      # Web app on http://localhost:5173
+pnpm --filter @quiver/ztheme dev   # Style guide on http://localhost:5174
 ```
 
 ### Verify the API
@@ -50,6 +51,7 @@ The server boots without a database connection. Set `DB_*` variables in `apps/ap
 apps/
   api/          Express + TypeORM API  (@quiver/api)
   web/          Vite + React web app   (@quiver/web)
+  ztheme/       Style guide / kitchen sink (@quiver/ztheme)  → http://localhost:5174
 packages/
   core-ui/      shadcn/ui component library  (@quiver/core-ui)
   types/        Shared TypeScript types       (@quiver/types)
@@ -83,6 +85,26 @@ Then re-export from `packages/core-ui/src/index.ts` and import in any app:
 ```ts
 import { Button, Dialog } from "@quiver/core-ui";
 ```
+
+## Style guide (ztheme)
+
+`apps/ztheme` is a live style guide and kitchen sink at **http://localhost:5174**.
+
+```bash
+pnpm --filter @quiver/ztheme dev
+```
+
+It showcases every UI primitive from `@quiver/core-ui` and renders the primary `AppShell` layout (sidebar-07 collapsible sidebar + sidebar-16 sticky header + dashboard-01 content). Routes:
+
+| Route | Description |
+|---|---|
+| `/` | Dashboard (SectionCards + ChartAreaInteractive + DataTable) |
+| `/components` | Kitchen sink — all components with variants |
+| `/colors` | Live token viewer (oklch / hex / hsl, light + dark) |
+| `/charts` | Area chart gallery |
+| `/login` | Login page (login-02 two-column layout) |
+
+**The `AppShell` component** (`@quiver/core-ui/layouts`) is the intended primary app layout for `apps/web` going forward.
 
 ## Database (local development)
 

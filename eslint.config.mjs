@@ -11,6 +11,6 @@ export default [
   ...baseConfig,
   ...reactOnlyEntries.map((c) => ({
     ...c,
-    files: ["apps/web/**/*.{ts,tsx}", "packages/core-ui/**/*.{ts,tsx}"],
+    files: ["apps/web/**/*.{ts,tsx}", "apps/ztheme/**/*.{ts,tsx}", "packages/core-ui/**/*.{ts,tsx}"],
   })),
 ];

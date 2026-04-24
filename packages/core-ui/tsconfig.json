@@ -6,7 +6,11 @@
       "@quiver/core-ui": ["./src/index.ts"],
       "@quiver/core-ui/components/*": ["./src/components/*"],
       "@quiver/core-ui/lib/*": ["./src/lib/*"],
-      "@quiver/core-ui/hooks/*": ["./src/hooks/*"]
+      "@quiver/core-ui/hooks/*": ["./src/hooks/*"],
+      "@quiver/core-ui/layouts": ["./src/layouts/index.ts"],
+      "@quiver/core-ui/layouts/*": ["./src/layouts/*"],
+      "@quiver/core-ui/showcase": ["./src/showcase/index.ts"],
+      "@quiver/core-ui/showcase/*": ["./src/showcase/*"]
     },
     "noEmit": true
   },

@@ -1,0 +1,256 @@
+import * as React from "react";
+import { formatHex, formatHsl, parse, toGamut } from "culori";
+import { Badge } from "../../components/ui/badge";
+import { QUIVER_PALETTE, PALETTE_FAMILIES, PALETTE_SHADES } from "./palette-data";
+
+type TokenOrigin = "shadcn-base" | "quiver-palette" | "override";
+
+interface TokenEntry {
+  name: string;
+  cssVar: string;
+  origin: TokenOrigin;
+}
+
+const SEMANTIC_TOKENS: TokenEntry[] = [
+  { name: "background", cssVar: "--background", origin: "shadcn-base" },
+  { name: "foreground", cssVar: "--foreground", origin: "shadcn-base" },
+  { name: "card", cssVar: "--card", origin: "shadcn-base" },
+  { name: "card-foreground", cssVar: "--card-foreground", origin: "shadcn-base" },
+  { name: "popover", cssVar: "--popover", origin: "shadcn-base" },
+  { name: "popover-foreground", cssVar: "--popover-foreground", origin: "shadcn-base" },
+  { name: "primary", cssVar: "--primary", origin: "shadcn-base" },
+  { name: "primary-foreground", cssVar: "--primary-foreground", origin: "shadcn-base" },
+  { name: "secondary", cssVar: "--secondary", origin: "shadcn-base" },
+  { name: "secondary-foreground", cssVar: "--secondary-foreground", origin: "shadcn-base" },
+  { name: "muted", cssVar: "--muted", origin: "shadcn-base" },
+  { name: "muted-foreground", cssVar: "--muted-foreground", origin: "shadcn-base" },
+  { name: "accent", cssVar: "--accent", origin: "shadcn-base" },
+  { name: "accent-foreground", cssVar: "--accent-foreground", origin: "shadcn-base" },
+  { name: "destructive", cssVar: "--destructive", origin: "shadcn-base" },
+  { name: "border", cssVar: "--border", origin: "shadcn-base" },
+  { name: "input", cssVar: "--input", origin: "shadcn-base" },
+  { name: "ring", cssVar: "--ring", origin: "shadcn-base" },
+  { name: "chart-1", cssVar: "--chart-1", origin: "shadcn-base" },
+  { name: "chart-2", cssVar: "--chart-2", origin: "shadcn-base" },
+  { name: "chart-3", cssVar: "--chart-3", origin: "shadcn-base" },
+  { name: "chart-4", cssVar: "--chart-4", origin: "shadcn-base" },
+  { name: "chart-5", cssVar: "--chart-5", origin: "shadcn-base" },
+  { name: "sidebar", cssVar: "--sidebar", origin: "shadcn-base" },
+  { name: "sidebar-foreground", cssVar: "--sidebar-foreground", origin: "shadcn-base" },
+  { name: "sidebar-primary", cssVar: "--sidebar-primary", origin: "shadcn-base" },
+  { name: "sidebar-primary-foreground", cssVar: "--sidebar-primary-foreground", origin: "shadcn-base" },
+  { name: "sidebar-accent", cssVar: "--sidebar-accent", origin: "shadcn-base" },
+  { name: "sidebar-accent-foreground", cssVar: "--sidebar-accent-foreground", origin: "shadcn-base" },
+  { name: "sidebar-border", cssVar: "--sidebar-border", origin: "shadcn-base" },
+  { name: "sidebar-ring", cssVar: "--sidebar-ring", origin: "shadcn-base" },
+];
+
+function readCssVar(el: Element, name: string): string {
+  return getComputedStyle(el).getPropertyValue(name).trim();
+}
+
+function toHex(raw: string): string {
+  if (!raw) return "";
+  try {
+    const parsed = parse(raw);
+    if (!parsed) return "";
+    const gamutMapped = toGamut("rgb", "oklch")(parsed);
+    return formatHex(gamutMapped) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function toHslStr(raw: string): string {
+  if (!raw) return "";
+  try {
+    const parsed = parse(raw);
+    if (!parsed) return "";
+    const gamutMapped = toGamut("rgb", "oklch")(parsed);
+    const hsl = formatHsl(gamutMapped);
+    if (!hsl) return "";
+    return hsl.replace(/(\.\d{1})\d+/g, "$1");
+  } catch {
+    return "";
+  }
+}
+
+function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = React.useState(false);
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(value);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <button
+      onClick={handleCopy}
+      className="truncate max-w-[120px] rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground text-left"
+      title={`Copy: ${value}`}
+    >
+      {copied ? "✓ copied" : value}
+    </button>
+  );
+}
+
+function ColorSwatch({
+  label,
+  lightValue,
+  darkValue,
+  origin,
+}: {
+  label: string;
+  lightValue: string;
+  darkValue: string;
+  origin: TokenOrigin;
+}) {
+  const lightHex = toHex(lightValue);
+  const lightHsl = toHslStr(lightValue);
+  const darkHex = toHex(darkValue);
+
+  return (
+    <div className="flex items-start gap-3 rounded-lg border bg-card p-3">
+      <div className="flex gap-1.5 shrink-0">
+        <div
+          className="size-10 rounded-md border shadow-inner"
+          style={{ backgroundColor: lightHex || lightValue || undefined }}
+          title="Light"
+        />
+        <div
+          className="size-10 rounded-md border shadow-inner"
+          style={{ backgroundColor: darkHex || darkValue || undefined }}
+          title="Dark"
+        />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="mb-1 flex items-center gap-2">
+          <span className="truncate font-mono text-xs font-medium">{label}</span>
+          <Badge variant="outline" className="shrink-0 px-1 py-0 text-[10px]">
+            {origin === "shadcn-base" ? "base" : "override"}
+          </Badge>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <div className="flex items-center gap-1">
+            <span className="w-8 shrink-0 text-[10px] text-muted-foreground">light</span>
+            {lightValue && <CopyButton value={lightValue} />}
+            {lightHex && <CopyButton value={lightHex} />}
+            {lightHsl && <CopyButton value={lightHsl} />}
+          </div>
+          {darkValue && darkValue !== lightValue && (
+            <div className="flex items-center gap-1">
+              <span className="w-8 shrink-0 text-[10px] text-muted-foreground">dark</span>
+              {darkValue && <CopyButton value={darkValue} />}
+              {darkHex && <CopyButton value={darkHex} />}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PaletteSwatch({ family, shade }: { family: string; shade: number }) {
+  const oklch = QUIVER_PALETTE[family]?.[shade] ?? "";
+  const hex = React.useMemo(() => toHex(oklch), [oklch]);
+  const hsl = React.useMemo(() => toHslStr(oklch), [oklch]);
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div
+        className="size-10 rounded-md border shadow-inner"
+        style={{ backgroundColor: oklch || undefined }}
+        title={`${family}-${shade}: ${hex}`}
+      />
+      <span className="text-[10px] text-muted-foreground">{shade}</span>
+      {hex && <CopyButton value={hex} />}
+      {hsl && <CopyButton value={hsl} />}
+    </div>
+  );
+}
+
+function PaletteRow({ family }: { family: string }) {
+  return (
+    <div>
+      <h4 className="mb-3 text-sm font-medium capitalize">{family}</h4>
+      <div className="flex flex-wrap gap-3">
+        {PALETTE_SHADES.map((shade) => (
+          <PaletteSwatch key={shade} family={family} shade={shade} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ColorsPage() {
+  const [lightValues, setLightValues] = React.useState<Record<string, string>>({});
+  const [darkValues, setDarkValues] = React.useState<Record<string, string>>({});
+
+  React.useEffect(() => {
+    const root = document.documentElement;
+
+    const light: Record<string, string> = {};
+    for (const token of SEMANTIC_TOKENS) {
+      light[token.cssVar] = readCssVar(root, token.cssVar);
+    }
+    setLightValues(light);
+
+    const probeEl = document.createElement("div");
+    probeEl.classList.add("dark");
+    probeEl.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+    document.body.appendChild(probeEl);
+    const dark: Record<string, string> = {};
+    for (const token of SEMANTIC_TOKENS) {
+      dark[token.cssVar] = readCssVar(probeEl, token.cssVar) || light[token.cssVar];
+    }
+    document.body.removeChild(probeEl);
+    setDarkValues(dark);
+  }, []);
+
+  return (
+    <div className="flex flex-col gap-8 p-4 lg:p-6">
+      <div>
+        <h1 className="text-2xl font-bold">Colors</h1>
+        <p className="text-sm text-muted-foreground">
+          All design tokens. Swatches show light (left) and dark (right) values. Click any value to copy.
+        </p>
+      </div>
+
+      <section>
+        <div className="mb-4 flex items-center gap-3">
+          <h2 className="text-lg font-semibold">Semantic Tokens</h2>
+          <Badge variant="outline">shadcn base</Badge>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {SEMANTIC_TOKENS.map((token) => (
+            <ColorSwatch
+              key={token.cssVar}
+              label={token.cssVar}
+              lightValue={lightValues[token.cssVar] ?? ""}
+              darkValue={darkValues[token.cssVar] ?? lightValues[token.cssVar] ?? ""}
+              origin={token.origin}
+            />
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="mb-4 flex items-center gap-3">
+          <h2 className="text-lg font-semibold">Quiver Palette</h2>
+          <Badge variant="outline">quiver extended</Badge>
+        </div>
+        <p className="mb-6 text-sm text-muted-foreground">
+          Custom color ramps defined in{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+            packages/core-ui/src/styles/globals.css
+          </code>
+          .
+        </p>
+        <div className="flex flex-col gap-8">
+          {PALETTE_FAMILIES.map((family) => (
+            <PaletteRow key={family} family={family} />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

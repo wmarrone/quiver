@@ -1,0 +1,78 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../../../components/ui/accordion";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../../../components/ui/breadcrumb";
+import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "../../../components/ui/pagination";
+import { DemoGrid } from "./ButtonsSection";
+
+export function NavigationSection() {
+  return (
+    <div className="flex flex-col gap-6">
+      <DemoGrid label="Tabs">
+        <div className="col-span-full">
+          <Tabs defaultValue="account">
+            <TabsList>
+              <TabsTrigger value="account">Account</TabsTrigger>
+              <TabsTrigger value="password">Password</TabsTrigger>
+              <TabsTrigger value="notifications">Notifications</TabsTrigger>
+            </TabsList>
+            <TabsContent value="account">
+              <p className="mt-2 text-sm text-muted-foreground">Manage your account settings and preferences.</p>
+            </TabsContent>
+            <TabsContent value="password">
+              <p className="mt-2 text-sm text-muted-foreground">Change your password here. After saving, you'll be logged out.</p>
+            </TabsContent>
+            <TabsContent value="notifications">
+              <p className="mt-2 text-sm text-muted-foreground">Configure how you receive notifications.</p>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </DemoGrid>
+
+      <DemoGrid label="Accordion">
+        <div className="col-span-full">
+          <Accordion type="single" collapsible defaultValue="item-1">
+            <AccordionItem value="item-1">
+              <AccordionTrigger>What is Quiver?</AccordionTrigger>
+              <AccordionContent>Quiver is a TypeScript monorepo — Express API, React web app, and shared component library.</AccordionContent>
+            </AccordionItem>
+            <AccordionItem value="item-2">
+              <AccordionTrigger>How do I add a component?</AccordionTrigger>
+              <AccordionContent>Run <code className="rounded bg-muted px-1 py-0.5 text-xs">pnpm dlx shadcn@latest add [component]</code> from <code className="rounded bg-muted px-1 py-0.5 text-xs">packages/core-ui</code>.</AccordionContent>
+            </AccordionItem>
+            <AccordionItem value="item-3">
+              <AccordionTrigger>Is this HIPAA-compliant?</AccordionTrigger>
+              <AccordionContent>All AWS infrastructure is configured per HIPAA guidelines in us-east-2 or us-west-2 with CMK encryption.</AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </div>
+      </DemoGrid>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Breadcrumb</span>
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem><BreadcrumbLink href="#">Home</BreadcrumbLink></BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem><BreadcrumbLink href="#">Components</BreadcrumbLink></BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem><BreadcrumbPage>Navigation</BreadcrumbPage></BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Pagination</span>
+        <Pagination>
+          <PaginationContent>
+            <PaginationItem><PaginationPrevious href="#" /></PaginationItem>
+            <PaginationItem><PaginationLink href="#">1</PaginationLink></PaginationItem>
+            <PaginationItem><PaginationLink href="#" isActive>2</PaginationLink></PaginationItem>
+            <PaginationItem><PaginationLink href="#">3</PaginationLink></PaginationItem>
+            <PaginationItem><PaginationEllipsis /></PaginationItem>
+            <PaginationItem><PaginationNext href="#" /></PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      </div>
+    </div>
+  );
+}
