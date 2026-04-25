@@ -1,13 +1,13 @@
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../../../components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "../../../components/ui/alert-dialog";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "../../../components/ui/sheet";
-import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "../../../components/ui/hover-card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
-import { Button } from "../../../components/ui/button";
-import { Input } from "../../../components/ui/input";
-import { FieldGroup, Field, FieldLabel } from "../../../components/ui/field";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@quiver/core-ui/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@quiver/core-ui/components/ui/alert-dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@quiver/core-ui/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@quiver/core-ui/components/ui/popover";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@quiver/core-ui/components/ui/hover-card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@quiver/core-ui/components/ui/tooltip";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@quiver/core-ui/components/ui/dropdown-menu";
+import { Button } from "@quiver/core-ui/components/ui/button";
+import { Input } from "@quiver/core-ui/components/ui/input";
+import { FieldGroup, Field, FieldLabel } from "@quiver/core-ui/components/ui/field";
 import { ChevronDownIcon, MailIcon, PlusIcon, SettingsIcon, Trash2Icon } from "lucide-react";
 import { DemoRow } from "./ButtonsSection";
 

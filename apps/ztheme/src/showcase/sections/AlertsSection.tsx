@@ -1,4 +1,4 @@
-import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@quiver/core-ui/components/ui/alert";
 import { AlertCircleIcon, CheckCircleIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { DemoGrid } from "./ButtonsSection";
 

@@ -1,9 +1,9 @@
 import * as React from "react";
-import { Input } from "../../../components/ui/input";
-import { Textarea } from "../../../components/ui/textarea";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "../../../components/ui/field";
-import { InputGroup, InputGroupInput, InputGroupAddon } from "../../../components/ui/input-group";
-import { Button } from "../../../components/ui/button";
+import { Input } from "@quiver/core-ui/components/ui/input";
+import { Textarea } from "@quiver/core-ui/components/ui/textarea";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@quiver/core-ui/components/ui/field";
+import { InputGroup, InputGroupInput, InputGroupAddon } from "@quiver/core-ui/components/ui/input-group";
+import { Button } from "@quiver/core-ui/components/ui/button";
 import { SearchIcon, DollarSignIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { DemoGrid } from "./ButtonsSection";
 

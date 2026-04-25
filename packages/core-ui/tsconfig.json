@@ -8,9 +8,7 @@
       "@quiver/core-ui/lib/*": ["./src/lib/*"],
       "@quiver/core-ui/hooks/*": ["./src/hooks/*"],
       "@quiver/core-ui/layouts": ["./src/layouts/index.ts"],
-      "@quiver/core-ui/layouts/*": ["./src/layouts/*"],
-      "@quiver/core-ui/showcase": ["./src/showcase/index.ts"],
-      "@quiver/core-ui/showcase/*": ["./src/showcase/*"]
+      "@quiver/core-ui/layouts/*": ["./src/layouts/*"]
     },
     "noEmit": true
   },

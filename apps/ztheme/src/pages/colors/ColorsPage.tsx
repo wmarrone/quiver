@@ -1,7 +1,32 @@
 import * as React from "react";
 import { formatHex, formatHsl, parse, toGamut } from "culori";
-import { Badge } from "../../components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
+import { Badge } from "@quiver/core-ui/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@quiver/core-ui/components/ui/card";
+
+interface SectionBlockProps {
+  id: string;
+  title: string;
+  badge?: string;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+function SectionBlock({ id, title, badge, description, children }: SectionBlockProps) {
+  return (
+    <Card>
+      <CardHeader className="border-b">
+        <div className="flex items-center gap-3">
+          <h2 id={id} className="scroll-mt-20 text-lg font-semibold">
+            {title}
+          </h2>
+          {badge && <Badge variant="outline">{badge}</Badge>}
+        </div>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </CardHeader>
+      <CardContent className="pt-4">{children}</CardContent>
+    </Card>
+  );
+}
 import { QUIVER_PALETTE, PALETTE_FAMILIES, PALETTE_SHADES } from "./palette-data";
 import { TAILWIND_DEFAULT_SWATCHES } from "./tailwind-default-swatch-classes";
 
@@ -242,7 +267,7 @@ export function ColorsPage() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-8 p-4 lg:p-6">
+    <div className="flex flex-col gap-10 p-4 lg:p-6">
       <div>
         <h1 className="text-2xl font-bold">Colors</h1>
         <p className="text-sm text-muted-foreground">
@@ -250,11 +275,7 @@ export function ColorsPage() {
         </p>
       </div>
 
-      <section id="semantic">
-        <div className="mb-4 flex items-center gap-3">
-          <h2 className="scroll-mt-20 text-lg font-semibold">Semantic Tokens</h2>
-          <Badge variant="outline">shadcn base</Badge>
-        </div>
+      <SectionBlock id="semantic" title="Semantic Tokens" badge="shadcn base">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {SEMANTIC_TOKENS.map((token) => (
             <ColorSwatch
@@ -266,16 +287,24 @@ export function ColorsPage() {
             />
           ))}
         </div>
-      </section>
+      </SectionBlock>
 
-      <section id="chart">
-        <div className="mb-4 flex items-center gap-3">
-          <h2 className="scroll-mt-20 text-lg font-semibold">Chart Colors</h2>
-          <Badge variant="outline">quiver extended</Badge>
-        </div>
-        <p className="mb-4 text-sm text-muted-foreground">
-          Ten chart tokens mapped via <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--chart-1</code>–<code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--chart-10</code>. Used by Recharts via <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--color-chart-*</code> utilities.
-        </p>
+      <SectionBlock
+        id="chart"
+        title="Chart Colors"
+        badge="quiver extended"
+        description={
+          <>
+            Ten chart tokens mapped via{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--chart-1</code>
+            –
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--chart-10</code>
+            . Used by Recharts via{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--color-chart-*</code>{" "}
+            utilities.
+          </>
+        }
+      >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {CHART_TOKENS.map((token) => (
             <ColorSwatch
@@ -287,41 +316,46 @@ export function ColorsPage() {
             />
           ))}
         </div>
-      </section>
+      </SectionBlock>
 
-      <section id="palette">
-        <div className="mb-4 flex items-center gap-3">
-          <h2 className="scroll-mt-20 text-lg font-semibold">Quiver Palette</h2>
-          <Badge variant="outline">quiver extended</Badge>
-        </div>
-        <p className="mb-6 text-sm text-muted-foreground">
-          Custom color ramps defined in{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
-            packages/core-ui/src/styles/globals.css
-          </code>
-          . These override Tailwind's defaults for these family names.
-        </p>
+      <SectionBlock
+        id="palette"
+        title="Quiver Palette"
+        badge="quiver extended"
+        description={
+          <>
+            Custom color ramps defined in{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+              packages/core-ui/src/styles/globals.css
+            </code>
+            . These override Tailwind's defaults for these family names.
+          </>
+        }
+      >
         <div className="flex flex-col gap-4">
           {PALETTE_FAMILIES.map((family) => (
             <PaletteCard key={family} family={family} />
           ))}
         </div>
-      </section>
+      </SectionBlock>
 
-      <section id="tailwind">
-        <div className="mb-4 flex items-center gap-3">
-          <h2 className="scroll-mt-20 text-lg font-semibold">Tailwind Default Colors</h2>
-          <Badge variant="outline">tailwind base</Badge>
-        </div>
-        <p className="mb-6 text-sm text-muted-foreground">
-          Stock Tailwind v4 hues — unmodified by this project's <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">@theme</code> block.
-        </p>
+      <SectionBlock
+        id="tailwind"
+        title="Tailwind Default Colors"
+        badge="tailwind base"
+        description={
+          <>
+            Stock Tailwind v4 hues — unmodified by this project's{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">@theme</code> block.
+          </>
+        }
+      >
         <div className="flex flex-col gap-4">
           {Object.keys(TAILWIND_DEFAULT_SWATCHES).map((family) => (
             <TailwindFamilyCard key={family} family={family} />
           ))}
         </div>
-      </section>
+      </SectionBlock>
     </div>
   );
 }

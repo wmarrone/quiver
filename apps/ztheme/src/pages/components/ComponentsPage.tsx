@@ -1,16 +1,16 @@
 import * as React from "react";
-import { Card, CardContent, CardHeader } from "../../components/ui/card";
-import { SectionTitle } from "./sections/ButtonsSection";
-import { ButtonsSection, ButtonGroupsSection } from "./sections/ButtonsSection";
-import { BadgesSection } from "./sections/BadgesSection";
-import { CardsSection } from "./sections/CardsSection";
-import { AlertsSection } from "./sections/AlertsSection";
-import { InputsSection } from "./sections/InputsSection";
-import { SelectionSection } from "./sections/SelectionSection";
-import { OverlaysSection } from "./sections/OverlaysSection";
-import { NavigationSection } from "./sections/NavigationSection";
-import { DataDisplaySection } from "./sections/DataDisplaySection";
-import { FeedbackSection } from "./sections/FeedbackSection";
+import { Card, CardContent, CardHeader } from "@quiver/core-ui/components/ui/card";
+import { SectionTitle } from "../../showcase/sections/ButtonsSection";
+import { ButtonsSection, ButtonGroupsSection } from "../../showcase/sections/ButtonsSection";
+import { BadgesSection } from "../../showcase/sections/BadgesSection";
+import { CardsSection } from "../../showcase/sections/CardsSection";
+import { AlertsSection } from "../../showcase/sections/AlertsSection";
+import { InputsSection } from "../../showcase/sections/InputsSection";
+import { SelectionSection } from "../../showcase/sections/SelectionSection";
+import { OverlaysSection } from "../../showcase/sections/OverlaysSection";
+import { NavigationSection } from "../../showcase/sections/NavigationSection";
+import { DataDisplaySection } from "../../showcase/sections/DataDisplaySection";
+import { FeedbackSection } from "../../showcase/sections/FeedbackSection";
 
 interface SectionBlockProps {
   id: string;

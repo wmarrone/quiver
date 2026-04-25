@@ -11,8 +11,6 @@
     "./styles/globals.css": "./src/styles/globals.css",
     "./layouts": "./src/layouts/index.ts",
     "./layouts/*": "./src/layouts/*.tsx",
-    "./showcase": "./src/showcase/index.ts",
-    "./showcase/*": "./src/showcase/*.tsx",
     "./assets/*": "./src/assets/*"
   },
   "scripts": {
@@ -21,17 +19,10 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
-    "@dnd-kit/core": "^6.3.1",
-    "@dnd-kit/modifiers": "^9.0.0",
-    "@dnd-kit/sortable": "^10.0.0",
-    "@dnd-kit/utilities": "^3.2.2",
     "@fontsource-variable/geist": "^5.2.8",
-    "@hookform/resolvers": "^5.2.2",
-    "@tanstack/react-table": "^8.21.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "culori": "^4.0.2",
     "date-fns": "^4.1.0",
     "input-otp": "^1.4.2",
     "lucide-react": "^1.11.0",
@@ -45,8 +36,7 @@
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "tw-animate-css": "^1.4.0",
-    "vaul": "^1.1.2",
-    "zod": "^4.3.6"
+    "vaul": "^1.1.2"
   },
   "peerDependencies": {
     "react": "^19.0.0",
@@ -56,7 +46,6 @@
   "devDependencies": {
     "@quiver/eslint-config": "workspace:*",
     "@quiver/tsconfig": "workspace:*",
-    "@types/culori": "^4.0.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "eslint": "^10.2.1",

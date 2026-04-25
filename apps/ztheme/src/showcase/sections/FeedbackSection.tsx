@@ -1,14 +1,14 @@
-import { Skeleton } from "../../../components/ui/skeleton";
-import { Spinner } from "../../../components/ui/spinner";
+import { Skeleton } from "@quiver/core-ui/components/ui/skeleton";
+import { Spinner } from "@quiver/core-ui/components/ui/spinner";
 import {
   Empty,
   EmptyDescription,
   EmptyMedia,
   EmptyTitle,
-} from "../../../components/ui/empty";
-import { Button } from "../../../components/ui/button";
+} from "@quiver/core-ui/components/ui/empty";
+import { Button } from "@quiver/core-ui/components/ui/button";
 import { toast } from "sonner";
-import { Toaster } from "../../../components/ui/sonner";
+import { Toaster } from "@quiver/core-ui/components/ui/sonner";
 import { InboxIcon, PlusIcon } from "lucide-react";
 import { DemoGrid, DemoRow } from "./ButtonsSection";
 

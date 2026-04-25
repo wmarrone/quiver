@@ -1,13 +1,11 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AppShell } from "@quiver/core-ui/layouts";
 import type { AppShellConfig } from "@quiver/core-ui/layouts";
-import {
-  DashboardPage,
-  LoginPage,
-  ChartsPage,
-  ColorsPage,
-  ComponentsPage,
-} from "@quiver/core-ui/showcase";
+import { DashboardPage } from "./pages/dashboard/DashboardPage";
+import { LoginPage } from "./pages/login/LoginPage";
+import { ChartsPage } from "./pages/charts/ChartsPage";
+import { ColorsPage } from "./pages/colors/ColorsPage";
+import { ComponentsPage } from "./pages/components/ComponentsPage";
 import { useTheme } from "./hooks/use-theme";
 import aaLogoWide from "@quiver/core-ui/assets/brand/aa-logo-wide.svg?url";
 import {
@@ -70,6 +68,7 @@ const navConfig: AppShellConfig = {
       icon: <PaletteIcon />,
       items: [
         { title: "Semantic Tokens", url: "/colors#semantic" },
+        { title: "Chart Colors", url: "/colors#chart" },
         { title: "Quiver Palette", url: "/colors#palette" },
         { title: "Tailwind Default Colors", url: "/colors#tailwind" },
       ],
@@ -85,6 +84,7 @@ const navConfig: AppShellConfig = {
         { title: "Pie Charts", url: "/charts#pie" },
         { title: "Radar Charts", url: "/charts#radar" },
         { title: "Radial Charts", url: "/charts#radial" },
+        { title: "Color Families", url: "/charts#families" },
       ],
     },
     {

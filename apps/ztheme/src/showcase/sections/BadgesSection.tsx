@@ -1,4 +1,4 @@
-import { Badge } from "../../../components/ui/badge";
+import { Badge } from "@quiver/core-ui/components/ui/badge";
 import { DemoRow, SubTitle } from "./ButtonsSection";
 
 export function BadgesSection() {

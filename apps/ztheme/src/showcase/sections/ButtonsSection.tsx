@@ -1,6 +1,6 @@
 import * as React from "react";
-import { Button } from "../../../components/ui/button";
-import { ButtonGroup } from "../../../components/ui/button-group";
+import { Button } from "@quiver/core-ui/components/ui/button";
+import { ButtonGroup } from "@quiver/core-ui/components/ui/button-group";
 import {
   BoldIcon,
   ChevronDownIcon,
@@ -16,8 +16,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "../../../components/ui/dropdown-menu";
-import { Separator } from "../../../components/ui/separator";
+} from "@quiver/core-ui/components/ui/dropdown-menu";
+import { Separator } from "@quiver/core-ui/components/ui/separator";
 
 function SectionTitle({ id, children }: { id: string; children: React.ReactNode }) {
   return (

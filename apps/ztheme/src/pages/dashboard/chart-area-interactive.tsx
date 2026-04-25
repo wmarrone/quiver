@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Area, AreaChart, CartesianGrid, XAxis } from "recharts"
 
-import { useIsMobile } from "../../hooks/use-mobile"
+import { useIsMobile } from "@quiver/core-ui/hooks/use-mobile"
 import {
   Card,
   CardAction,
@@ -11,24 +11,24 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "../../components/ui/card"
+} from "@quiver/core-ui/components/ui/card"
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-} from "../../components/ui/chart"
+} from "@quiver/core-ui/components/ui/chart"
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "../../components/ui/select"
+} from "@quiver/core-ui/components/ui/select"
 import {
   ToggleGroup,
   ToggleGroupItem,
-} from "../../components/ui/toggle-group"
+} from "@quiver/core-ui/components/ui/toggle-group"
 
 export const description = "An interactive area chart"
 

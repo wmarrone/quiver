@@ -6,11 +6,11 @@ import {
   CardHeader,
   CardTitle,
   CardAction,
-} from "../../../components/ui/card";
-import { Badge } from "../../../components/ui/badge";
-import { Button } from "../../../components/ui/button";
-import { Separator } from "../../../components/ui/separator";
-import { Avatar, AvatarFallback, AvatarImage } from "../../../components/ui/avatar";
+} from "@quiver/core-ui/components/ui/card";
+import { Badge } from "@quiver/core-ui/components/ui/badge";
+import { Button } from "@quiver/core-ui/components/ui/button";
+import { Separator } from "@quiver/core-ui/components/ui/separator";
+import { Avatar, AvatarFallback, AvatarImage } from "@quiver/core-ui/components/ui/avatar";
 import { TrendingUpIcon, StarIcon, ArrowRightIcon } from "lucide-react";
 import { DemoGrid } from "./ButtonsSection";
 

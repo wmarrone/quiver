@@ -1,11 +1,11 @@
 import * as React from "react";
-import { Checkbox } from "../../../components/ui/checkbox";
-import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
-import { Switch } from "../../../components/ui/switch";
-import { Slider } from "../../../components/ui/slider";
-import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-group";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "../../../components/ui/select";
-import { Field, FieldGroup, FieldLabel, FieldDescription } from "../../../components/ui/field";
+import { Checkbox } from "@quiver/core-ui/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@quiver/core-ui/components/ui/radio-group";
+import { Switch } from "@quiver/core-ui/components/ui/switch";
+import { Slider } from "@quiver/core-ui/components/ui/slider";
+import { ToggleGroup, ToggleGroupItem } from "@quiver/core-ui/components/ui/toggle-group";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@quiver/core-ui/components/ui/select";
+import { Field, FieldGroup, FieldLabel, FieldDescription } from "@quiver/core-ui/components/ui/field";
 import { AlignCenterIcon, AlignJustifyIcon, AlignLeftIcon, AlignRightIcon } from "lucide-react";
 import { DemoGrid, DemoRow } from "./ButtonsSection";
 

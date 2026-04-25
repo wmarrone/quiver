@@ -1,13 +1,13 @@
-import { cn } from "../../lib/utils"
-import { Button } from "../../components/ui/button"
+import { cn } from "@quiver/core-ui/lib/utils"
+import { Button } from "@quiver/core-ui/components/ui/button"
 import {
   Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldSeparator,
-} from "../../components/ui/field"
-import { Input } from "../../components/ui/input"
+} from "@quiver/core-ui/components/ui/field"
+import { Input } from "@quiver/core-ui/components/ui/input"
 
 export function LoginForm({
   className,
