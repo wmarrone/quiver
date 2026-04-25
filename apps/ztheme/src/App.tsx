@@ -78,6 +78,11 @@ const navConfig: AppShellConfig = {
       icon: <BarChart2Icon />,
       items: [
         { title: "Area Charts", url: "/charts#area" },
+        { title: "Bar Charts", url: "/charts#bar" },
+        { title: "Line Charts", url: "/charts#line" },
+        { title: "Pie Charts", url: "/charts#pie" },
+        { title: "Radar Charts", url: "/charts#radar" },
+        { title: "Radial Charts", url: "/charts#radial" },
       ],
     },
     {

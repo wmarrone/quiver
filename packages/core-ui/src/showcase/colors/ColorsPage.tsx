@@ -215,9 +215,9 @@ export function ColorsPage() {
         </p>
       </div>
 
-      <section>
+      <section id="semantic">
         <div className="mb-4 flex items-center gap-3">
-          <h2 className="text-lg font-semibold">Semantic Tokens</h2>
+          <h2 className="scroll-mt-20 text-lg font-semibold">Semantic Tokens</h2>
           <Badge variant="outline">shadcn base</Badge>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -233,9 +233,9 @@ export function ColorsPage() {
         </div>
       </section>
 
-      <section>
+      <section id="palette">
         <div className="mb-4 flex items-center gap-3">
-          <h2 className="text-lg font-semibold">Quiver Palette</h2>
+          <h2 className="scroll-mt-20 text-lg font-semibold">Quiver Palette</h2>
           <Badge variant="outline">quiver extended</Badge>
         </div>
         <p className="mb-6 text-sm text-muted-foreground">
