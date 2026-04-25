@@ -2,7 +2,7 @@ import { Button } from "@quiver/core-ui";
 
 export default function App() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background p-8">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
       <div className="flex flex-col items-center gap-2">
         <h1 className="text-3xl font-bold tracking-tight text-foreground">
           Quiver

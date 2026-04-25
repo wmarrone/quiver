@@ -24,7 +24,7 @@ export function SiteHeader({
   const { toggleSidebar } = useSidebar();
 
   return (
-    <header className="sticky top-0 z-50 flex w-full items-center border-b bg-background">
+    <header className="sticky top-0 z-50 flex w-full items-center border-b border-border/50 bg-background/70 backdrop-blur-md supports-[backdrop-filter]:bg-background/60">
       <div className="flex h-(--header-height) w-full items-center gap-2 px-4">
         <Button
           className="size-8"

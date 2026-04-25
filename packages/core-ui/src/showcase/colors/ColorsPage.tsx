@@ -1,7 +1,9 @@
 import * as React from "react";
 import { formatHex, formatHsl, parse, toGamut } from "culori";
 import { Badge } from "../../components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { QUIVER_PALETTE, PALETTE_FAMILIES, PALETTE_SHADES } from "./palette-data";
+import { TAILWIND_DEFAULT_SWATCHES } from "./tailwind-default-swatch-classes";
 
 type TokenOrigin = "shadcn-base" | "quiver-palette" | "override";
 
@@ -30,11 +32,6 @@ const SEMANTIC_TOKENS: TokenEntry[] = [
   { name: "border", cssVar: "--border", origin: "shadcn-base" },
   { name: "input", cssVar: "--input", origin: "shadcn-base" },
   { name: "ring", cssVar: "--ring", origin: "shadcn-base" },
-  { name: "chart-1", cssVar: "--chart-1", origin: "shadcn-base" },
-  { name: "chart-2", cssVar: "--chart-2", origin: "shadcn-base" },
-  { name: "chart-3", cssVar: "--chart-3", origin: "shadcn-base" },
-  { name: "chart-4", cssVar: "--chart-4", origin: "shadcn-base" },
-  { name: "chart-5", cssVar: "--chart-5", origin: "shadcn-base" },
   { name: "sidebar", cssVar: "--sidebar", origin: "shadcn-base" },
   { name: "sidebar-foreground", cssVar: "--sidebar-foreground", origin: "shadcn-base" },
   { name: "sidebar-primary", cssVar: "--sidebar-primary", origin: "shadcn-base" },
@@ -44,6 +41,12 @@ const SEMANTIC_TOKENS: TokenEntry[] = [
   { name: "sidebar-border", cssVar: "--sidebar-border", origin: "shadcn-base" },
   { name: "sidebar-ring", cssVar: "--sidebar-ring", origin: "shadcn-base" },
 ];
+
+const CHART_TOKENS: TokenEntry[] = Array.from({ length: 10 }, (_, i) => ({
+  name: `chart-${i + 1}`,
+  cssVar: `--chart-${i + 1}`,
+  origin: "shadcn-base" as const,
+}));
 
 function readCssVar(el: Element, name: string): string {
   return getComputedStyle(el).getPropertyValue(name).trim();
@@ -168,16 +171,47 @@ function PaletteSwatch({ family, shade }: { family: string; shade: number }) {
   );
 }
 
-function PaletteRow({ family }: { family: string }) {
+function PaletteCard({ family }: { family: string }) {
   return (
-    <div>
-      <h4 className="mb-3 text-sm font-medium capitalize">{family}</h4>
-      <div className="flex flex-wrap gap-3">
-        {PALETTE_SHADES.map((shade) => (
-          <PaletteSwatch key={shade} family={family} shade={shade} />
-        ))}
-      </div>
+    <Card>
+      <CardHeader>
+        <CardTitle className="capitalize">{family}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-3">
+          {PALETTE_SHADES.map((shade) => (
+            <PaletteSwatch key={shade} family={family} shade={shade} />
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TailwindDefaultSwatch({ cls, shade }: { cls: string; shade: number }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className={`size-10 rounded-md border shadow-inner ${cls}`} title={cls} />
+      <span className="text-[10px] text-muted-foreground">{shade}</span>
     </div>
+  );
+}
+
+function TailwindFamilyCard({ family }: { family: string }) {
+  const rows = TAILWIND_DEFAULT_SWATCHES[family] ?? [];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="capitalize">{family}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-3">
+          {rows.map(({ shade, cls }) => (
+            <TailwindDefaultSwatch key={shade} cls={cls} shade={shade} />
+          ))}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -187,9 +221,10 @@ export function ColorsPage() {
 
   React.useEffect(() => {
     const root = document.documentElement;
+    const allTokens = [...SEMANTIC_TOKENS, ...CHART_TOKENS];
 
     const light: Record<string, string> = {};
-    for (const token of SEMANTIC_TOKENS) {
+    for (const token of allTokens) {
       light[token.cssVar] = readCssVar(root, token.cssVar);
     }
     setLightValues(light);
@@ -199,7 +234,7 @@ export function ColorsPage() {
     probeEl.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
     document.body.appendChild(probeEl);
     const dark: Record<string, string> = {};
-    for (const token of SEMANTIC_TOKENS) {
+    for (const token of allTokens) {
       dark[token.cssVar] = readCssVar(probeEl, token.cssVar) || light[token.cssVar];
     }
     document.body.removeChild(probeEl);
@@ -211,7 +246,7 @@ export function ColorsPage() {
       <div>
         <h1 className="text-2xl font-bold">Colors</h1>
         <p className="text-sm text-muted-foreground">
-          All design tokens. Swatches show light (left) and dark (right) values. Click any value to copy.
+          All design tokens and palettes. Semantic and chart swatches show light (left) and dark (right) values. Click any value to copy.
         </p>
       </div>
 
@@ -233,6 +268,27 @@ export function ColorsPage() {
         </div>
       </section>
 
+      <section id="chart">
+        <div className="mb-4 flex items-center gap-3">
+          <h2 className="scroll-mt-20 text-lg font-semibold">Chart Colors</h2>
+          <Badge variant="outline">quiver extended</Badge>
+        </div>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Ten chart tokens mapped via <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--chart-1</code>–<code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--chart-10</code>. Used by Recharts via <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">--color-chart-*</code> utilities.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          {CHART_TOKENS.map((token) => (
+            <ColorSwatch
+              key={token.cssVar}
+              label={token.cssVar}
+              lightValue={lightValues[token.cssVar] ?? ""}
+              darkValue={darkValues[token.cssVar] ?? lightValues[token.cssVar] ?? ""}
+              origin={token.origin}
+            />
+          ))}
+        </div>
+      </section>
+
       <section id="palette">
         <div className="mb-4 flex items-center gap-3">
           <h2 className="scroll-mt-20 text-lg font-semibold">Quiver Palette</h2>
@@ -243,11 +299,26 @@ export function ColorsPage() {
           <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
             packages/core-ui/src/styles/globals.css
           </code>
-          .
+          . These override Tailwind's defaults for these family names.
         </p>
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-4">
           {PALETTE_FAMILIES.map((family) => (
-            <PaletteRow key={family} family={family} />
+            <PaletteCard key={family} family={family} />
+          ))}
+        </div>
+      </section>
+
+      <section id="tailwind">
+        <div className="mb-4 flex items-center gap-3">
+          <h2 className="scroll-mt-20 text-lg font-semibold">Tailwind Default Colors</h2>
+          <Badge variant="outline">tailwind base</Badge>
+        </div>
+        <p className="mb-6 text-sm text-muted-foreground">
+          Stock Tailwind v4 hues — unmodified by this project's <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">@theme</code> block.
+        </p>
+        <div className="flex flex-col gap-4">
+          {Object.keys(TAILWIND_DEFAULT_SWATCHES).map((family) => (
+            <TailwindFamilyCard key={family} family={family} />
           ))}
         </div>
       </section>
