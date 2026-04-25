@@ -28,7 +28,7 @@ export function TeamSwitcher({ teams }: { teams: TeamItem[] }) {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu>
+        <DropdownMenu tone="sidebar">
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"

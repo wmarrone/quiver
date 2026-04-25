@@ -1,3 +1,4 @@
+import { type ReactNode } from "react";
 import { Outlet } from "react-router-dom";
 import { SidebarInset, SidebarProvider } from "../../components/ui/sidebar";
 import { TooltipProvider } from "../../components/ui/tooltip";
@@ -7,7 +8,7 @@ import type { AppShellConfig } from "./types";
 
 export interface AppShellProps {
   config: AppShellConfig;
-  title?: string;
+  title?: ReactNode;
   theme?: "light" | "dark";
   onThemeToggle?: () => void;
 }
@@ -15,7 +16,7 @@ export interface AppShellProps {
 export function AppShell({ config, title, theme, onThemeToggle }: AppShellProps) {
   return (
     <TooltipProvider>
-      <div className="[--header-height:calc(--spacing(14))]">
+      <div className="[--header-height:--spacing(14)]">
         <SidebarProvider className="flex flex-col">
           <SiteHeader title={title} theme={theme} onThemeToggle={onThemeToggle} />
           <div className="flex flex-1">

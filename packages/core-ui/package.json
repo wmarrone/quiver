@@ -12,7 +12,8 @@
     "./layouts": "./src/layouts/index.ts",
     "./layouts/*": "./src/layouts/*.tsx",
     "./showcase": "./src/showcase/index.ts",
-    "./showcase/*": "./src/showcase/*.tsx"
+    "./showcase/*": "./src/showcase/*.tsx",
+    "./assets/*": "./src/assets/*"
   },
   "scripts": {
     "lint": "eslint .",

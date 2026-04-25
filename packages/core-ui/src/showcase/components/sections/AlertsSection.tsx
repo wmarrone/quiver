@@ -19,10 +19,10 @@ export function AlertsSection() {
         </Alert>
 
         {/* Success using quiver palette */}
-        <Alert className="border-green-600/20 bg-green-500/10 text-green-800 dark:text-green-300 [&>svg]:text-green-600">
+        <Alert className="border-green-400 bg-stone-50 text-green-800 dark:border-green-50/20 dark:bg-green-50/8 dark:text-green-300 [&>svg]:text-green-600">
           <CheckCircleIcon />
           <AlertTitle>Success</AlertTitle>
-          <AlertDescription className="text-green-700 dark:text-green-400">Your changes have been saved successfully.</AlertDescription>
+          <AlertDescription className="text-green-800 dark:text-green-400">Your changes have been saved successfully.</AlertDescription>
         </Alert>
 
         {/* Warning using quiver palette */}

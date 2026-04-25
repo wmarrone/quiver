@@ -583,7 +583,9 @@ export function ChartsPage() {
                   nameKey="browser"
                   innerRadius={45}
                   outerRadius={75}
-                  label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
+                  label={({ percent }) =>
+                    `${((percent ?? 0) * 100).toFixed(0)}%`
+                  }
                   labelLine={false}
                 >
                   {browserData.map((_, i) => (

@@ -63,9 +63,10 @@
 :root {
     --background: oklch(0.985 0.001 106.423);
     --foreground: oklch(0.224 0.042 87.16);
-    --card: oklch(0.985 0.001 106.423 / 75%);
+    /* Translucent shells — opacity high enough to read; pattern still peeks. */
+    --card: oklch(0.993 0.002 106.423 / 74%);
     --card-foreground: oklch(0.224 0.042 87.16);
-    --popover: oklch(0.985 0.001 106.423 / 88%);
+    --popover: oklch(0.985 0.001 106.423 / 84%);
     --popover-foreground: oklch(0.224 0.042 87.16);
     --primary: oklch(0.824 0.158 86.51);
     --primary-foreground: oklch(0.224 0.042 87.16);
@@ -90,7 +91,7 @@
     --chart-9: oklch(0.802 0.133 213.53);
     --chart-10: oklch(0.583 0.225 288.71);
     --radius: 0.875rem;
-    --sidebar: oklch(0.974 0.02 74.66 / 85%);
+    --sidebar: oklch(0.978 0.018 74.66 / 91%);
     --sidebar-foreground: oklch(0.224 0.042 87.16);
     --sidebar-primary: oklch(0.824 0.158 86.51);
     --sidebar-primary-foreground: oklch(0.224 0.042 87.16);
@@ -106,6 +107,7 @@
         var(--color-amber-400) 0%,
         var(--color-amber-200) 64%,
         var(--color-amber-500) 100%);
+    --pattern-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgba(120,85,10,0.28)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='9' y1='23' x2='23' y2='9'/%3E%3Cpolyline points='9,9 23,9 23,23'/%3E%3C/svg%3E");
     --gradient-brand-subtle: linear-gradient(135deg,
         var(--color-yellow-100) 0%,
         var(--color-amber-100) 50%,
@@ -115,9 +117,10 @@
 .dark {
     --background: oklch(0.147 0.004 49.25);
     --foreground: oklch(0.982 0.013 71.33);
-    --card: oklch(0.216 0.006 56.043 / 72%);
+    /* Opaque enough to quiet the body gradient+pattern; still slightly translucent vs solid */
+    --card: oklch(0.24 0.008 56.043 / 90%);
     --card-foreground: oklch(0.982 0.013 71.33);
-    --popover: oklch(0.216 0.006 56.043 / 82%);
+    --popover: oklch(0.216 0.006 56.043 / 91%);
     --popover-foreground: oklch(0.982 0.013 71.33);
     --primary: oklch(0.856 0.157 85.97);
     --primary-foreground: oklch(0.224 0.042 87.16);
@@ -141,7 +144,7 @@
     --chart-8: oklch(0.777 0.227 147.71);
     --chart-9: oklch(0.87 0.098 215.41);
     --chart-10: oklch(0.719 0.147 290.69);
-    --sidebar: oklch(0.224 0.042 87.16 / 82%);
+    --sidebar: oklch(0.26 0.038 87.16 / 93%);
     --sidebar-foreground: oklch(0.982 0.013 71.33);
     --sidebar-primary: oklch(0.856 0.157 85.97);
     --sidebar-primary-foreground: oklch(0.224 0.042 87.16);
@@ -158,6 +161,7 @@
         var(--color-amber-950) 46%,
         oklch(0.145 0 0) 64%,
         var(--color-amber-900) 100%);
+    --pattern-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgba(230,180,40,0.22)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='9' y1='23' x2='23' y2='9'/%3E%3Cpolyline points='9,9 23,9 23,23'/%3E%3C/svg%3E");
     --gradient-brand-subtle: linear-gradient(135deg,
         oklch(0.311 0.06 86.22) 0%,
         oklch(0.269 0.042 87.16) 50%,
@@ -170,60 +174,58 @@
   }
   body {
     @apply text-foreground;
-    background: var(--gradient-background);
+    background-image:
+      var(--pattern-image),
+      var(--gradient-background);
     background-attachment: fixed;
+    background-size: 24px 36px, 100% 100%;
   }
   html {
     @apply font-sans;
   }
-
-  /* Glass blur on all major token-driven surfaces */
-  [data-slot="card"],
-  [data-slot="table-container"],
-  [data-slot="sidebar-inner"],
-  [data-slot="popover-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="select-content"],
-  [data-slot="command"],
-  [data-slot="dialog-content"],
-  [data-slot="sheet-content"],
-  [data-slot="tooltip-content"] {
-    backdrop-filter: blur(14px) saturate(1.6);
-    -webkit-backdrop-filter: blur(14px) saturate(1.6);
-  }
 }
 
 @layer utilities {
-  /* Neutral glass panel */
-  .glass {
-    background: oklch(1 0 0 / 65%);
-    backdrop-filter: blur(14px) saturate(1.6);
-    -webkit-backdrop-filter: blur(14px) saturate(1.6);
-    border: 1px solid oklch(1 0 0 / 30%);
-  }
-  .dark .glass {
-    background: oklch(0.205 0 0 / 55%);
-    border: 1px solid oklch(1 0 0 / 12%);
-  }
-
-  /* Amber-tinted glass for primary surfaces */
-  .glass-amber {
-    background: oklch(0.824 0.158 86.51 / 15%);
-    backdrop-filter: blur(14px) saturate(1.8);
-    -webkit-backdrop-filter: blur(14px) saturate(1.8);
-    border: 1px solid oklch(0.824 0.158 86.51 / 30%);
-  }
-  .dark .glass-amber {
-    background: oklch(0.856 0.157 85.97 / 12%);
-    border: 1px solid oklch(0.856 0.157 85.97 / 25%);
-  }
-
   /* Brand gradient backgrounds */
   .bg-gradient-brand {
     background: var(--gradient-brand);
   }
   .bg-gradient-brand-subtle {
     background: var(--gradient-brand-subtle);
+  }
+
+  /**
+   * Glassy edge: keep the rim/lift on the host and paint specular highlights on a
+   * pseudo-element so inset layer ordering is consistent across browsers.
+   */
+  .surface-glass-shelf {
+    position: relative;
+    box-sizing: border-box;
+    isolation: isolate;
+    border: 1px solid oklch(0.56 0.09 80 / 0.62);
+    box-shadow: 0 6px 24px -10px oklch(0.72 0.1 80 / 0.3);
+  }
+
+  .surface-glass-shelf::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
+      inset 0 0 0 1px oklch(0.42 0.06 80 / 0.08);
+  }
+
+  .dark .surface-glass-shelf {
+    border-color: oklch(0.68 0.08 86 / 0.58);
+    box-shadow: 0 10px 28px -12px oklch(0.24 0.05 86 / 0.62);
+  }
+
+  .dark .surface-glass-shelf::before {
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+      inset 0 0 0 1px oklch(0.18 0.02 86 / 0.32);
   }
 }
 
@@ -343,4 +345,19 @@
   --color-sky-800: oklch(0.467 0.078 213.18);
   --color-sky-900: oklch(0.307 0.051 213.54);
   --color-sky-950: oklch(0.221 0.036 213.75);
+}
+
+/*
+  Backdrop blur only on floating overlays. Cards, tables, and the sidebar use
+  translucent `bg-*` tokens alone — `backdrop-filter` on those shells darkens
+  and kills show-through when composited with semi-transparent fills.
+*/
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="select-content"],
+[data-slot="command"],
+[data-slot="dialog-content"],
+[data-slot="sheet-content"],
+[data-slot="tooltip-content"] {
+  backdrop-filter: blur(20px) saturate(1.6);
 }

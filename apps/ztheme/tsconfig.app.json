@@ -26,7 +26,8 @@
       "@quiver/core-ui/layouts": ["../../packages/core-ui/src/layouts/index.ts"],
       "@quiver/core-ui/layouts/*": ["../../packages/core-ui/src/layouts/*"],
       "@quiver/core-ui/showcase": ["../../packages/core-ui/src/showcase/index.ts"],
-      "@quiver/core-ui/showcase/*": ["../../packages/core-ui/src/showcase/*"]
+      "@quiver/core-ui/showcase/*": ["../../packages/core-ui/src/showcase/*"],
+      "@quiver/core-ui/assets/*": ["../../packages/core-ui/src/assets/*"]
     },
 
     /* Linting */

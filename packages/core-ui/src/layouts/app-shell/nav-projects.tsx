@@ -32,7 +32,7 @@ export function NavProjects({ projects }: { projects: NavProjectItem[] }) {
                 <span>{item.name}</span>
               </a>
             </SidebarMenuButton>
-            <DropdownMenu>
+            <DropdownMenu tone="sidebar">
               <DropdownMenuTrigger asChild>
                 <SidebarMenuAction showOnHover className="aria-expanded:bg-muted">
                   <MoreHorizontalIcon />

@@ -9,6 +9,7 @@ import {
   ComponentsPage,
 } from "@quiver/core-ui/showcase";
 import { useTheme } from "./hooks/use-theme";
+import aaLogoWide from "@quiver/core-ui/assets/brand/aa-logo-wide.svg?url";
 import {
   BarChart2Icon,
   LayoutDashboardIcon,
@@ -70,6 +71,7 @@ const navConfig: AppShellConfig = {
       items: [
         { title: "Semantic Tokens", url: "/colors#semantic" },
         { title: "Quiver Palette", url: "/colors#palette" },
+        { title: "Tailwind Default Colors", url: "/colors#tailwind" },
       ],
     },
     {
@@ -122,7 +124,13 @@ export default function App() {
           element={
             <AppShell
               config={navConfig}
-              title="Quiver ztheme"
+              title={
+                <img
+                  src={aaLogoWide}
+                  alt="Arrow Audiology"
+                  className="h-9 w-auto object-contain object-left sm:h-11"
+                />
+              }
               theme={theme}
               onThemeToggle={toggleTheme}
             />

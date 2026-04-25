@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Separator } from "../../components/ui/separator";
+import { Card, CardContent, CardHeader } from "../../components/ui/card";
 import { SectionTitle } from "./sections/ButtonsSection";
 import { ButtonsSection, ButtonGroupsSection } from "./sections/ButtonsSection";
 import { BadgesSection } from "./sections/BadgesSection";
@@ -20,11 +20,12 @@ interface SectionBlockProps {
 
 function SectionBlock({ id, title, children }: SectionBlockProps) {
   return (
-    <section className="flex flex-col gap-4">
-      <SectionTitle id={id}>{title}</SectionTitle>
-      <Separator />
-      {children}
-    </section>
+    <Card>
+      <CardHeader className="border-b">
+        <SectionTitle id={id}>{title}</SectionTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 pt-0">{children}</CardContent>
+    </Card>
   );
 }
 
