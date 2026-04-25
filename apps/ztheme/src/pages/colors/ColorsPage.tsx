@@ -104,7 +104,7 @@ function toHslStr(raw: string): string {
   }
 }
 
-function CopyButton({ value }: { value: string }) {
+function CopyButton({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = React.useState(false);
   const handleCopy = async () => {
     await navigator.clipboard.writeText(value);
@@ -117,7 +117,7 @@ function CopyButton({ value }: { value: string }) {
       className="truncate max-w-[120px] rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground text-left"
       title={`Copy: ${value}`}
     >
-      {copied ? "✓ copied" : value}
+      {copied ? "✓ copied" : (label ?? value)}
     </button>
   );
 }
@@ -192,7 +192,7 @@ function PaletteSwatch({ family, shade }: { family: string; shade: number }) {
       />
       <span className="text-[10px] text-muted-foreground">{shade}</span>
       {hex && <CopyButton value={hex} />}
-      {hsl && <CopyButton value={hsl} />}
+      {hsl && <CopyButton value={hsl} label="hsl" />}
     </div>
   );
 }
