@@ -18,7 +18,7 @@ export function AppShell({ config, title, theme, onThemeToggle }: AppShellProps)
     <TooltipProvider>
       <div className="[--header-height:--spacing(14)]">
         <SidebarProvider className="flex flex-col">
-          <SiteHeader title={title} theme={theme} onThemeToggle={onThemeToggle} />
+          <SiteHeader title={title} theme={theme} onThemeToggle={onThemeToggle} user={config.user} />
           <div className="flex flex-1">
             <AppSidebar config={config} />
             <SidebarInset>

@@ -36,6 +36,7 @@ import {
   type ChartConfig,
 } from "@quiver/core-ui/components/ui/chart";
 import { QUIVER_PALETTE } from "../colors/palette-data";
+import { PageHeader } from "../../components/PageHeader";
 
 // ── Shared data ───────────────────────────────────────────────────────────────
 
@@ -250,10 +251,10 @@ function ChartSection({ id, title, children }: { id?: string; title: string; chi
 export function ChartsPage() {
   return (
     <div className="flex flex-col gap-10 p-4 lg:p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Charts</h1>
-        <p className="text-sm text-muted-foreground">Chart variants using Recharts + shadcn chart tokens.</p>
-      </div>
+      <PageHeader
+        title="Charts"
+        description="Chart variants using Recharts + shadcn chart tokens."
+      />
 
       {/* ── AREA CHARTS ──────────────────────────────────────────────────── */}
       <ChartSection id="area" title="Area Charts — Single Series">

@@ -1,13 +1,11 @@
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarHeader,
   SidebarRail,
 } from "../../components/ui/sidebar";
 import { NavMain } from "./nav-main";
 import { NavProjects } from "./nav-projects";
-import { NavUser } from "./nav-user";
 import { TeamSwitcher } from "./team-switcher";
 import type { AppShellConfig } from "./types";
 
@@ -25,9 +23,6 @@ export function AppSidebar({ config, ...props }: AppSidebarProps) {
         <NavMain items={config.navMain} />
         <NavProjects projects={config.navProjects} />
       </SidebarContent>
-      <SidebarFooter>
-        <NavUser user={config.user} />
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );

@@ -2,6 +2,7 @@ import * as React from "react";
 import { formatHex, formatHsl, parse, toGamut } from "culori";
 import { Badge } from "@quiver/core-ui/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@quiver/core-ui/components/ui/card";
+import { PageHeader } from "../../components/PageHeader";
 
 interface SectionBlockProps {
   id: string;
@@ -268,12 +269,10 @@ export function ColorsPage() {
 
   return (
     <div className="flex flex-col gap-10 p-4 lg:p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Colors</h1>
-        <p className="text-sm text-muted-foreground">
-          All design tokens and palettes. Semantic and chart swatches show light (left) and dark (right) values. Click any value to copy.
-        </p>
-      </div>
+      <PageHeader
+        title="Colors"
+        description="All design tokens and palettes. Semantic and chart swatches show light (left) and dark (right) values. Click any value to copy."
+      />
 
       <SectionBlock id="semantic" title="Semantic Tokens" badge="shadcn base">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

@@ -13,12 +13,15 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from "../../components/ui/sidebar";
 import { ChevronRightIcon } from "lucide-react";
 import type { NavMainItem } from "./types";
 
 export function NavMain({ items }: { items: NavMainItem[] }) {
   const location = useLocation();
+  const { state, isMobile } = useSidebar();
+  const isIconCollapsed = state === "collapsed" && !isMobile;
 
   return (
     <SidebarGroup>
@@ -32,6 +35,26 @@ export function NavMain({ items }: { items: NavMainItem[] }) {
               : location.pathname.startsWith(item.url);
 
           if (!hasChildren) {
+            return (
+              <SidebarMenuItem key={item.title}>
+                <SidebarMenuButton
+                  asChild
+                  tooltip={item.title}
+                  isActive={isActive}
+                >
+                  <Link to={item.url}>
+                    {item.icon}
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          }
+
+          // When collapsed to icon-only, the submenu is hidden by CSS, so
+          // toggling the collapsible has no visible effect. Make the icon
+          // navigate to the group's default page instead.
+          if (isIconCollapsed) {
             return (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton

@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Card, CardContent, CardHeader } from "@quiver/core-ui/components/ui/card";
+import { PageHeader } from "../../components/PageHeader";
 import { SectionTitle } from "../../showcase/sections/ButtonsSection";
 import { ButtonsSection, ButtonGroupsSection } from "../../showcase/sections/ButtonsSection";
 import { BadgesSection } from "../../showcase/sections/BadgesSection";
@@ -32,12 +33,10 @@ function SectionBlock({ id, title, children }: SectionBlockProps) {
 export function ComponentsPage() {
   return (
     <div className="flex flex-col gap-10 p-4 lg:p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Components</h1>
-        <p className="text-sm text-muted-foreground">
-          Kitchen-sink reference showing all available UI primitives with their variants.
-        </p>
-      </div>
+      <PageHeader
+        title="Components"
+        description="Kitchen-sink reference showing all available UI primitives with their variants."
+      />
 
       <SectionBlock id="buttons" title="Buttons">
         <ButtonsSection />

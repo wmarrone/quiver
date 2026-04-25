@@ -9,19 +9,23 @@ import { Button } from "../../components/ui/button";
 import { Separator } from "../../components/ui/separator";
 import { useSidebar } from "../../components/ui/sidebar";
 import { ThemeToggle } from "./theme-toggle";
+import { HeaderUser } from "./nav-user";
 import { PanelLeftIcon } from "lucide-react";
 import { cn } from "@quiver/core-ui/lib/utils";
+import type { UserItem } from "./types";
 
 interface SiteHeaderProps {
   title?: ReactNode;
   theme?: "light" | "dark";
   onThemeToggle?: () => void;
+  user?: UserItem;
 }
 
 export function SiteHeader({
   title,
   theme = "light",
   onThemeToggle,
+  user,
 }: SiteHeaderProps) {
   const { toggleSidebar } = useSidebar();
   const pageLabel = title ?? "Dashboard";
@@ -59,6 +63,7 @@ export function SiteHeader({
           {onThemeToggle && (
             <ThemeToggle theme={theme} onToggle={onThemeToggle} />
           )}
+          {user && <HeaderUser user={user} />}
         </div>
       </div>
     </header>
