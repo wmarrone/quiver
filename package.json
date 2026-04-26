@@ -12,16 +12,32 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "clean": "turbo run clean && rm -rf node_modules"
+    "clean": "turbo run clean && rm -rf node_modules",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "simple-git-hooks"
   },
   "devDependencies": {
     "@quiver/eslint-config": "workspace:*",
     "eslint": "^10.2.1",
+    "lint-staged": "^15.4.3",
+    "prettier": "^3.4.0",
+    "prettier-plugin-tailwindcss": "^0.6.10",
+    "simple-git-hooks": "^2.11.1",
     "turbo": "latest",
     "typescript": "~6.0.2"
   },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm lint-staged"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs,json,md,css}": "prettier --write",
+    "*.{ts,tsx,js,mjs,cjs}": "eslint --fix"
+  },
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild"],
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ],
     "peerDependencyRules": {
       "ignoreMissing": [],
       "allowedVersions": {
