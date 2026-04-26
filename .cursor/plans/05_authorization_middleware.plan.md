@@ -4,22 +4,22 @@ overview: Build the per-request principal extractor, within-org permission check
 todos:
   - id: principal-middleware
     content: req.principal middleware that hydrates user, org, role, and effective context from the session
-    status: pending
+    status: completed
   - id: within-org-checks
     content: Helpers for is_admin and org.type checks usable as route guards
-    status: pending
+    status: completed
   - id: cross-org-resolver
     content: CrossOrgAccessResolver service that walks org_relationship and applies the policy table from Plan 01 §3
-    status: pending
+    status: completed
   - id: org-context-switching
     content: X-Org-Context header parsing with allowlist validation against the resolver
-    status: pending
+    status: completed
   - id: audit-log-writer
     content: AuditLogWriter service used by all resource controllers - structured, append-only, request-bound
-    status: pending
+    status: completed
   - id: authz-tests
     content: Unit tests for each relationship context (parent/child, partner, vendor, ba, custodian) and audit hook coverage
-    status: pending
+    status: completed
 isProject: false
 ---
 

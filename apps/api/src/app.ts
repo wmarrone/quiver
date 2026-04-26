@@ -23,6 +23,9 @@ import { SecretsLoader } from './services/secrets/SecretsLoader'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
 import { AppDataSource } from './db/data-source'
+import { createAuditContextMiddleware } from './middleware/auditContext'
+import { createOrgContextMiddleware } from './middleware/orgContext'
+import { createPrincipalMiddleware } from './middleware/principal'
 
 const devLike = (process.env.NODE_ENV ?? 'development') !== 'production'
 
@@ -107,6 +110,12 @@ export async function createApp(
   app.use(passport.initialize() as RequestHandler)
   app.use(passport.session() as RequestHandler)
   app.use(express.json())
+  app.use(createAuditContextMiddleware(dataSource))
+  const apiPrincipalStack = [
+    createPrincipalMiddleware(dataSource),
+    createOrgContextMiddleware(dataSource),
+  ]
+  app.use('/api', ...apiPrincipalStack)
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

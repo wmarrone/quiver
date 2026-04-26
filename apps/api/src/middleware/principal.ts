@@ -1,0 +1,65 @@
+import type { RequestHandler } from 'express'
+import type { DataSource } from 'typeorm'
+import { User } from '../entities/User'
+import type { Principal } from '../types/principal'
+import { PROBLEM_TYPES, sendProblem } from './problemJson'
+
+/**
+ * After Passport session: reload `User` + `Org` from the DB; attach `req.principal` (Plan 05).
+ * Responds 401 for missing session, deactivated user, or deactivated org.
+ */
+export function createPrincipalMiddleware(dataSource: DataSource): RequestHandler {
+  return async (req, res, next) => {
+    if (typeof req.isAuthenticated !== 'function' || !req.isAuthenticated() || !req.user) {
+      sendProblem(
+        res,
+        401,
+        PROBLEM_TYPES.authRequired,
+        'Authentication required',
+        'A valid session is required to access this resource.',
+      )
+      return
+    }
+    const sessionUser = req.user
+    const userRepo = dataSource.getRepository(User)
+    const u = await userRepo.findOne({
+      where: { id: sessionUser.id },
+      relations: ['org'],
+    })
+    if (u == null || u.deactivatedAt != null) {
+      sendProblem(
+        res,
+        401,
+        PROBLEM_TYPES.authRequired,
+        'Session no longer valid',
+        'The signed-in user is missing or has been deactivated.',
+      )
+      return
+    }
+    const org = u.org
+    if (org == null || org.deactivatedAt != null) {
+      sendProblem(
+        res,
+        401,
+        PROBLEM_TYPES.authRequired,
+        'Session no longer valid',
+        'The organization for this user is missing or has been deactivated.',
+      )
+      return
+    }
+    const orgType = org.type
+    const p: Principal = {
+      userId: u.id,
+      orgId: u.orgId,
+      orgSlug: org.slug,
+      isAdmin: u.isAdmin,
+      orgType,
+      effectiveOrgId: u.orgId,
+      effectiveOrgSlug: org.slug,
+      effectiveOrgType: orgType,
+      isCrossOrg: false,
+    }
+    ;(req as Express.Request & { principal: Principal }).principal = p
+    next()
+  }
+}

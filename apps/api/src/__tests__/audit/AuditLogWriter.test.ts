@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+import { AuditLog } from '../../entities/AuditLog'
+import {
+  AuditLogWriter,
+  redactDetails,
+  appendAuditEvent,
+} from '../../services/audit/AuditLogWriter'
+import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
+import type { DataSource } from 'typeorm'
+import type { Principal } from '../../types/principal'
+
+describe('redactDetails', () => {
+  it('strips known sensitive field names (password, token, secret, *_secret)', () => {
+    const r = redactDetails({
+      email: 'a@b.c',
+      password: 'p',
+      token: 't',
+      my_secret: 'c',
+    })
+    expect(r.email).toBe('a@b.c')
+    expect(r.password).toBe('[REDACTED]')
+    expect(r.token).toBe('[REDACTED]')
+    expect((r as { my_secret: string }).my_secret).toBe('[REDACTED]')
+  })
+})
+
+describe('appendOnlyAuditLogGuards', () => {
+  it('rejects update/delete', () => {
+    expect(() => appendOnlyAuditLogGuards.update()).toThrow(/append-only/)
+    expect(() => appendOnlyAuditLogGuards.remove()).toThrow(/append-only/)
+  })
+})
+
+/**
+ * Matches `getAppendOnlyAuditLogRepository` → `getRepository(AuditLog).extend(...)`.
+ */
+function mockDataSource(capture: { rows: object[] }): DataSource {
+  return {
+    getRepository: (e: object) => {
+      if (e === AuditLog) {
+        return {
+          extend: () => ({
+            insert: async (row: object) => {
+              capture.rows.push(row)
+            },
+            ...appendOnlyAuditLogGuards,
+          }),
+        }
+      }
+      return {
+        extend: () => ({}),
+      }
+    },
+  } as unknown as DataSource
+}
+
+describe('AuditLogWriter.log', () => {
+  it('merges request metadata and required audit fields', async () => {
+    const cap = { rows: [] as object[] }
+    const w = new AuditLogWriter(mockDataSource(cap), () => {
+      return {
+        headers: { 'user-agent': 'vitest', 'x-request-id': 'req-1' },
+        ip: '10.0.0.1',
+      } as any
+    })
+    const p: Principal = {
+      userId: 1,
+      orgId: 2,
+      orgSlug: 'a',
+      isAdmin: false,
+      orgType: 2,
+      effectiveOrgId: 2,
+      effectiveOrgSlug: 'a',
+      effectiveOrgType: 2,
+      isCrossOrg: false,
+    }
+    await w.log({ action: 'test.action', resourceType: 'res', resourceId: 3, details: { x: 1 } }, p)
+    expect(cap.rows).toHaveLength(1)
+    const row = cap.rows[0] as {
+      action: string
+      details: { requestId: string; effectiveOrgId: number; userAgent: string }
+    }
+    expect(row.action).toBe('test.action')
+    expect(row.details.requestId).toBe('req-1')
+    expect(row.details.effectiveOrgId).toBe(2)
+  })
+})
+
+function mockDataSourceForAppend(capture: { rows: object[] }): DataSource {
+  return {
+    getRepository: (e: object) => {
+      if (e === AuditLog) {
+        return {
+          insert: async (row: object) => {
+            capture.rows.push(row)
+          },
+        }
+      }
+      return {}
+    },
+  } as unknown as DataSource
+}
+
+describe('appendAuditEvent', () => {
+  it('redacts and inserts (no request)', async () => {
+    const cap = { rows: [] as object[] }
+    await appendAuditEvent(mockDataSourceForAppend(cap), {
+      action: 'LOGIN',
+      actorUserId: 1,
+      actorOrgId: 2,
+      resourceType: 'user',
+      resourceId: 1,
+      details: { password: 'nope' },
+      ipAddress: '10.0.0.0',
+    })
+    const details = (cap.rows[0] as { details: { password: string; effectiveOrgId: number } })
+      .details
+    expect((details as { password: string }).password).toBe('[REDACTED]')
+  })
+})

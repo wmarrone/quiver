@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import { createPrincipalMiddleware } from '../../middleware/principal'
+import { User } from '../../entities/User'
+import { Org } from '../../entities/Org'
+import type { DataSource } from 'typeorm'
+import { PROBLEM_TYPES } from '../../middleware/problemJson'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
+
+const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
+
+function mockDataSource(over: { user: User | null }): DataSource {
+  return {
+    getRepository: (e: object) => {
+      if (e === User) {
+        return {
+          findOne: async () => {
+            return over.user
+          },
+        }
+      }
+      return {}
+    },
+  } as unknown as DataSource
+}
+
+describe('createPrincipalMiddleware', () => {
+  it('401 without session (not authenticated)', async () => {
+    const m = createPrincipalMiddleware(mockDataSource({ user: null }))
+    const req = { isAuthenticated: () => false } as Parameters<typeof m>[0]
+    const out: { status?: number; body?: unknown } = {}
+    const r = {
+      status: (n: number) => {
+        out.status = n
+        return r
+      },
+      type: () => r,
+      json: (b: unknown) => {
+        out.body = b
+        return r
+      },
+    } as any
+    await m(req as any, r, () => {})
+    expect(out.status).toBe(401)
+    expect((out.body as { type: string })?.type).toBe(PROBLEM_TYPES.authRequired)
+  })
+
+  it('401 when user is deactivated', async () => {
+    const o = new Org()
+    o.id = 1
+    o.slug = 'o'
+    o.type = platformType
+    o.deactivatedAt = null
+    const u = new User()
+    u.id = 5
+    u.orgId = 1
+    u.slug = 'u'
+    u.isAdmin = false
+    u.deactivatedAt = new Date()
+    u.org = o
+    const m = createPrincipalMiddleware(mockDataSource({ user: u }))
+    const req = { isAuthenticated: () => true, user: { id: 5 } } as any
+    const out: { status?: number; body?: unknown } = {}
+    const r = {
+      status: (n: number) => {
+        out.status = n
+        return r
+      },
+      type: () => r,
+      json: (b: unknown) => {
+        out.body = b
+        return r
+      },
+    } as any
+    await m(req, r, () => {})
+    expect(out.status).toBe(401)
+  })
+
+  it('attaches req.principal when user and org are active', async () => {
+    const o = new Org()
+    o.id = 7
+    o.slug = 'oslug'
+    o.type = 2
+    o.deactivatedAt = null
+    const u = new User()
+    u.id = 3
+    u.orgId = 7
+    u.slug = 'u'
+    u.isAdmin = true
+    u.deactivatedAt = null
+    u.org = o
+    const m = createPrincipalMiddleware(mockDataSource({ user: u }))
+    const req: Record<string, unknown> = { isAuthenticated: () => true, user: { id: 3 } }
+    const r = { status: () => r, type: () => r, json: () => r } as any
+    let nexted = false
+    await m(req as any, r, () => {
+      nexted = true
+    })
+    expect(nexted).toBe(true)
+    expect((req as { principal: unknown }).principal).toEqual({
+      userId: 3,
+      orgId: 7,
+      orgSlug: 'oslug',
+      isAdmin: true,
+      orgType: 2,
+      effectiveOrgId: 7,
+      effectiveOrgSlug: 'oslug',
+      effectiveOrgType: 2,
+      isCrossOrg: false,
+    })
+  })
+})

@@ -1,0 +1,28 @@
+import type { Response } from 'express'
+
+export const PROBLEM_TYPES = {
+  authRequired: '/problems/auth-required',
+  forbidden: '/problems/forbidden',
+  crossOrgDenied: '/problems/cross-org-denied',
+} as const
+
+/**
+ * RFC 7807 Problem Details (JSON). `type` is a stable path-style URI per Plan 05.
+ */
+export function sendProblem(
+  res: Response,
+  status: number,
+  type: string,
+  title: string,
+  detail?: string,
+): void {
+  res
+    .status(status)
+    .type('application/problem+json')
+    .json({
+      type,
+      title,
+      status,
+      ...(detail != null ? { detail } : {}),
+    })
+}

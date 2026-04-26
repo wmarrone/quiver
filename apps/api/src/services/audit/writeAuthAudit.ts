@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { AuditLog } from '../../entities/AuditLog'
+import { appendAuditEvent } from './AuditLogWriter'
 
 export type AuthAuditEvent = {
   action: string
@@ -12,18 +12,16 @@ export type AuthAuditEvent = {
 }
 
 /**
- * Appends an audit row. Plan 05 will centralize; Plan 04 calls it directly.
+ * @deprecated Prefer `appendAuditEvent` (AuditLogWriter) — kept for a thin compatibility alias.
  */
 export async function writeAuthAudit(dataSource: DataSource, event: AuthAuditEvent): Promise<void> {
-  await dataSource.getRepository(AuditLog).insert({
+  await appendAuditEvent(dataSource, {
+    action: event.action,
     actorUserId: event.actorUserId,
     actorOrgId: event.actorOrgId,
-    action: event.action,
     resourceType: event.resourceType,
     resourceId: event.resourceId,
     details: event.details,
     ipAddress: event.ipAddress,
-    // TypeORM 0.3 insert typing is overly strict for `json` columns
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any)
+  })
 }
