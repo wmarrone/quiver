@@ -1,0 +1,23 @@
+import { useSessionQuery } from '@/hooks/useSession'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { Navigate, Outlet, useLocation } from 'react-router-dom'
+
+export function ProtectedRoute() {
+  const { data, isLoading, isError } = useSessionQuery()
+  const location = useLocation()
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen flex-col gap-4 p-8">
+        <Skeleton className="h-10 w-48" />
+        <Skeleton className="h-64 w-full max-w-xl" />
+      </div>
+    )
+  }
+
+  if (isError || data == null) {
+    return <Navigate to="/auth/initiate" replace state={{ from: location }} />
+  }
+
+  return <Outlet />
+}

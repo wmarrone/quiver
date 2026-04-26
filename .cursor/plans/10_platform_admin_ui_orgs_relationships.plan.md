@@ -4,16 +4,16 @@ overview: Build the Platform Admin SPA screens for managing orgs and org_relatio
 todos:
   - id: org-list-view
     content: Org list page - filterable by type, status; columns include name, slug, type, BA badge, deactivated state
-    status: pending
+    status: completed
   - id: org-detail-view
     content: Org detail page with tabs (Overview, Relationships, Auth Domains placeholder, Users placeholder)
-    status: pending
+    status: completed
   - id: org-create-edit-form
     content: Create and edit dialogs/forms with validation tied to the same Zod schemas as the API
-    status: pending
+    status: completed
   - id: relationships-subtab
     content: Relationships subtab grouping inbound/outbound by hierarchical vs partnership, with add/remove dialogs
-    status: pending
+    status: completed
 isProject: false
 ---
 

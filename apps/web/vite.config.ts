@@ -9,6 +9,21 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@quiver/api-client': path.resolve(__dirname, '../../packages/api-client/src/index.ts'),
+      '@quiver/types': path.resolve(__dirname, '../../packages/types/src/index.ts'),
+      '@quiver/core-ui/components': path.resolve(
+        __dirname,
+        '../../packages/core-ui/src/components',
+      ),
+      '@quiver/core-ui/lib': path.resolve(__dirname, '../../packages/core-ui/src/lib'),
+      '@quiver/core-ui/hooks': path.resolve(__dirname, '../../packages/core-ui/src/hooks'),
+      '@quiver/core-ui/styles': path.resolve(__dirname, '../../packages/core-ui/src/styles'),
+    },
+  },
+  server: {
+    proxy: {
+      '/api': { target: 'http://127.0.0.1:3000', changeOrigin: true },
+      '/auth': { target: 'http://127.0.0.1:3000', changeOrigin: true },
     },
   },
 })

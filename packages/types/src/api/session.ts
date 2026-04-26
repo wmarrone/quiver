@@ -6,6 +6,8 @@ export type SessionPrincipal = {
   firstName: string
   lastName: string
   orgId: number
+  /** Organization type code (see `ORG_TYPES` in `@quiver/types`). */
+  orgType: number
   isAdmin: boolean
   cognitoSub: string | null
 }

@@ -1,0 +1,289 @@
+import { suggestClientSlug } from '@/lib/clientSlug'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
+import { ORG_TYPES, createOrgRequestSchema, orgEditFormSchema } from '@quiver/types'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import { Controller, useForm } from 'react-hook-form'
+import { useEffect } from 'react'
+import { toast } from 'sonner'
+
+type OrgFormProps = {
+  mode: 'create' | 'edit'
+  org?: OrgResponse
+  onSuccess: () => void
+  onCancel?: () => void
+}
+
+export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+
+  const createForm = useForm({
+    resolver: zodResolver(createOrgRequestSchema),
+    defaultValues: {
+      name: '',
+      type: ORG_TYPES.find((t) => t.key === 'aud_practice')?.code ?? 2,
+      slug: '',
+      isHipaaCe: false,
+    },
+  })
+
+  const editForm = useForm({
+    resolver: zodResolver(orgEditFormSchema),
+    defaultValues:
+      org != null
+        ? {
+            name: org.name,
+            type: org.type,
+            slug: org.slug,
+            isHipaaCe: org.isHipaaCe,
+          }
+        : {
+            name: '',
+            type: 0,
+            slug: '',
+            isHipaaCe: false,
+          },
+  })
+
+  useEffect(() => {
+    if (mode === 'edit' && org != null) {
+      editForm.reset({
+        name: org.name,
+        type: org.type,
+        slug: org.slug,
+        isHipaaCe: org.isHipaaCe,
+      })
+    }
+  }, [mode, org, editForm])
+
+  const createMut = useMutation({
+    mutationFn: (body: CreateOrgRequest) => client.orgs.create(body),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['orgs'] })
+      await qc.invalidateQueries({ queryKey: ['org-relationships'] })
+      toast.success('Organization created.')
+      onSuccess()
+    },
+    onError: () => {
+      toast.error('Could not create organization.')
+    },
+  })
+
+  const editMut = useMutation({
+    mutationFn: ({ slug, body }: { slug: string; body: PatchOrgRequest }) =>
+      client.orgs.update(slug, body),
+    onSuccess: async (_, v) => {
+      await qc.invalidateQueries({ queryKey: ['orgs'] })
+      await qc.invalidateQueries({ queryKey: ['org', v.slug] })
+      toast.success('Organization updated.')
+      onSuccess()
+    },
+    onError: () => {
+      toast.error('Could not update organization.')
+    },
+  })
+
+  if (mode === 'create') {
+    return (
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={createForm.handleSubmit((values) => {
+          const body: CreateOrgRequest = {
+            name: values.name,
+            type: values.type,
+            ...(values.slug != null && values.slug.length > 0 ? { slug: values.slug } : {}),
+            ...(values.isHipaaCe != null ? { isHipaaCe: values.isHipaaCe } : {}),
+          }
+          createMut.mutate(body)
+        })}
+      >
+        <FieldGroup>
+          <Field data-invalid={createForm.formState.errors.name != null}>
+            <FieldLabel htmlFor="org-name">Name</FieldLabel>
+            <Input id="org-name" {...createForm.register('name')} />
+            <FieldError
+              errors={createForm.formState.errors.name ? [createForm.formState.errors.name] : []}
+            />
+          </Field>
+          <Field data-invalid={createForm.formState.errors.type != null}>
+            <FieldLabel>Type</FieldLabel>
+            <Controller
+              control={createForm.control}
+              name="type"
+              render={({ field }) => (
+                <Select
+                  value={String(field.value)}
+                  onValueChange={(v) => field.onChange(Number(v))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ORG_TYPES.map((t) => (
+                      <SelectItem key={t.code} value={String(t.code)}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+            <FieldError
+              errors={createForm.formState.errors.type ? [createForm.formState.errors.type] : []}
+            />
+          </Field>
+          <Field data-invalid={createForm.formState.errors.slug != null}>
+            <FieldLabel htmlFor="org-slug">Slug</FieldLabel>
+            <div className="flex gap-2">
+              <Input
+                id="org-slug"
+                {...createForm.register('slug')}
+                placeholder="Optional — generated if empty"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => createForm.setValue('slug', suggestClientSlug(12))}
+              >
+                Generate
+              </Button>
+            </div>
+            <FieldDescription>
+              1–24 letters or numbers. Leave blank to let the server assign one.
+            </FieldDescription>
+            <FieldError
+              errors={createForm.formState.errors.slug ? [createForm.formState.errors.slug] : []}
+            />
+          </Field>
+          <Field orientation="horizontal">
+            <Controller
+              control={createForm.control}
+              name="isHipaaCe"
+              render={({ field }) => (
+                <Checkbox
+                  id="org-ce"
+                  checked={field.value === true}
+                  onCheckedChange={(c) => field.onChange(c === true)}
+                />
+              )}
+            />
+            <FieldLabel htmlFor="org-ce">HIPAA covered entity</FieldLabel>
+          </Field>
+        </FieldGroup>
+        <div className="flex justify-end gap-2">
+          {onCancel != null ? (
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+          ) : null}
+          <Button type="submit" disabled={createMut.isPending}>
+            {createMut.isPending ? 'Saving…' : 'Create'}
+          </Button>
+        </div>
+      </form>
+    )
+  }
+
+  if (org == null) {
+    return null
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={editForm.handleSubmit((values) => {
+        const body: PatchOrgRequest = {
+          name: values.name,
+          type: values.type,
+          slug: values.slug,
+          isHipaaCe: values.isHipaaCe,
+        }
+        editMut.mutate({ slug: org.slug, body })
+      })}
+    >
+      <FieldGroup>
+        <Field data-invalid={editForm.formState.errors.name != null}>
+          <FieldLabel htmlFor="edit-org-name">Name</FieldLabel>
+          <Input id="edit-org-name" {...editForm.register('name')} />
+          <FieldError
+            errors={editForm.formState.errors.name ? [editForm.formState.errors.name] : []}
+          />
+        </Field>
+        <Field data-invalid={editForm.formState.errors.type != null}>
+          <FieldLabel>Type</FieldLabel>
+          <Controller
+            control={editForm.control}
+            name="type"
+            render={({ field }) => (
+              <Select value={String(field.value)} onValueChange={(v) => field.onChange(Number(v))}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ORG_TYPES.map((t) => (
+                    <SelectItem key={t.code} value={String(t.code)}>
+                      {t.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+          <FieldError
+            errors={editForm.formState.errors.type ? [editForm.formState.errors.type] : []}
+          />
+        </Field>
+        <Field data-invalid={editForm.formState.errors.slug != null}>
+          <FieldLabel htmlFor="edit-org-slug">Slug</FieldLabel>
+          <Input id="edit-org-slug" {...editForm.register('slug')} />
+          <FieldError
+            errors={editForm.formState.errors.slug ? [editForm.formState.errors.slug] : []}
+          />
+        </Field>
+        <Field orientation="horizontal">
+          <Controller
+            control={editForm.control}
+            name="isHipaaCe"
+            render={({ field }) => (
+              <Checkbox
+                id="edit-org-ce"
+                checked={field.value === true}
+                onCheckedChange={(c) => field.onChange(c === true)}
+              />
+            )}
+          />
+          <FieldLabel htmlFor="edit-org-ce">HIPAA covered entity</FieldLabel>
+        </Field>
+      </FieldGroup>
+      <div className="flex justify-end gap-2">
+        {onCancel != null ? (
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+        <Button type="submit" disabled={editMut.isPending}>
+          {editMut.isPending ? 'Saving…' : 'Save changes'}
+        </Button>
+      </div>
+    </form>
+  )
+}

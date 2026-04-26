@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource, EntityTarget } from 'typeorm'
 import { createAuthRouter } from '../../routes/auth'
 import { createSignedOAuthState } from '../../services/auth/oauthState'
+import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuditLog } from '../../entities/AuditLog'
@@ -72,6 +73,16 @@ function makeDataSource(u: User, audit: unknown[]): DataSource {
           insert: async (r: any) => {
             audit.push(r)
             return {} as never
+          },
+        }
+      }
+      if (e === Org) {
+        return {
+          findOne: async (opts: { where: { id?: number } }) => {
+            if (opts?.where?.id === u.orgId) {
+              return { type: 0 } as Org
+            }
+            return null
           },
         }
       }
@@ -226,6 +237,7 @@ describe('auth flow (Plan 04): callback, session, logout, Set-Cookie', () => {
     expectSetCookieSessionAttributes(res1.headers['set-cookie'])
     const res2 = await agent.get('/auth/session').expect(200)
     expect(res2.body?.principal?.email).toBe('u@acme.com')
+    expect(res2.body?.principal?.orgType).toBe(0)
     expect(auditLog.some((a) => (a as { action: string }).action === 'COGNITO_SUB_LINKED')).toBe(
       true,
     )

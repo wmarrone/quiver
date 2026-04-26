@@ -1,0 +1,208 @@
+import { EmptyState } from '@/components/common/EmptyState'
+import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
+import { useOrgIdsWithHipaaBa } from '@/hooks/useOrgRelationships'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type { OrgResponse } from '@quiver/types'
+import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import { useQuery } from '@tanstack/react-query'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { Building2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+type OrgListProps = {
+  onCreateClick: () => void
+}
+
+export function OrgList({ onCreateClick }: OrgListProps) {
+  const client = useApiClient()
+  const navigate = useNavigate()
+  const [typeFilter, setTypeFilter] = useState<string>('all')
+  const [includeDeactivated, setIncludeDeactivated] = useState(false)
+  const [search, setSearch] = useState('')
+
+  const listQuery = useQuery({
+    queryKey: ['orgs', { includeDeactivated, typeFilter }],
+    queryFn: () =>
+      client.orgs.list({
+        includeDeactivated,
+        ...(typeFilter !== 'all' ? { type: Number(typeFilter) } : {}),
+      }),
+  })
+
+  const baIdsQuery = useOrgIdsWithHipaaBa()
+
+  const rows = useMemo(() => {
+    const raw = listQuery.data ?? []
+    const q = search.trim().toLowerCase()
+    if (q.length === 0) {
+      return raw
+    }
+    return raw.filter((o) => o.name.toLowerCase().includes(q) || o.slug.toLowerCase().includes(q))
+  }, [listQuery.data, search])
+
+  if (listQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
+
+  if (listQuery.isError) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Failed to load organizations.
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="space-y-2">
+            <Label htmlFor="org-search">Search</Label>
+            <Input
+              id="org-search"
+              placeholder="Name or slug"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full sm:w-56"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Type</Label>
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="w-full sm:w-48">
+                <SelectValue placeholder="Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {Array.from(ORG_TYPE_BY_CODE.values()).map((t) => (
+                  <SelectItem key={t.code} value={String(t.code)}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2 pb-0.5">
+            <Switch
+              id="include-deactivated"
+              checked={includeDeactivated}
+              onCheckedChange={(c) => setIncludeDeactivated(c === true)}
+            />
+            <Label htmlFor="include-deactivated" className="text-sm font-normal">
+              Include deactivated
+            </Label>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" variant="secondary" onClick={() => void listQuery.refetch()}>
+            Refresh
+          </Button>
+          <Button type="button" onClick={onCreateClick}>
+            New organization
+          </Button>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <EmptyState
+          title="No organizations"
+          description="Try changing filters or create a new organization."
+          icon={Building2}
+        />
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Slug</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-24">BA</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((org) => (
+                <OrgRow
+                  key={org.id}
+                  org={org}
+                  showBa={baIdsQuery.data?.has(org.id) === true}
+                  onNavigate={() => navigate(`/admin/orgs/${encodeURIComponent(org.slug)}`)}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function OrgRow({
+  org,
+  showBa,
+  onNavigate,
+}: {
+  org: OrgResponse
+  showBa: boolean
+  onNavigate: () => void
+}) {
+  const typeName = ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)
+  const deactivated = org.deactivatedAt != null
+
+  return (
+    <TableRow
+      className="hover:bg-muted/50 cursor-pointer"
+      onClick={onNavigate}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onNavigate()
+        }
+      }}
+      tabIndex={0}
+      role="link"
+      aria-label={`Open organization ${org.name}`}
+    >
+      <TableCell className="font-medium">{org.name}</TableCell>
+      <TableCell className="text-muted-foreground font-mono text-sm">{org.slug}</TableCell>
+      <TableCell>{typeName}</TableCell>
+      <TableCell>
+        {deactivated ? (
+          <Badge variant="outline">Deactivated</Badge>
+        ) : (
+          <Badge variant="secondary">Active</Badge>
+        )}
+      </TableCell>
+      <TableCell>
+        {showBa ? <HipaaBaBadge /> : <span className="text-muted-foreground">—</span>}
+      </TableCell>
+    </TableRow>
+  )
+}

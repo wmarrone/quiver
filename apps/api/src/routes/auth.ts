@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Router } from 'express'
 import { Router as createRouter } from 'express'
 import type { DataSource } from 'typeorm'
+import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import {
   authInitiateRateLimitByEmail,
@@ -287,17 +288,20 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
     )
   }) as RequestHandler)
 
-  r.get('/session', (req, res) => {
+  r.get('/session', (async (req, res) => {
     if (
       typeof (req as Request & { isAuthenticated?: () => boolean }).isAuthenticated !== 'function'
     ) {
-      return res.status(401).json({ error: 'unauthenticated' })
+      res.status(401).json({ error: 'unauthenticated' })
+      return
     }
     if (!req.isAuthenticated() || !req.user) {
-      return res.status(401).json({ error: 'unauthenticated' })
+      res.status(401).json({ error: 'unauthenticated' })
+      return
     }
     const u = req.user
-    return res.status(200).json({
+    const org = await deps.dataSource.getRepository(Org).findOne({ where: { id: u.orgId } })
+    res.status(200).json({
       principal: {
         id: u.id,
         slug: u.slug,
@@ -305,11 +309,12 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         firstName: u.firstName,
         lastName: u.lastName,
         orgId: u.orgId,
+        orgType: org?.type ?? 0,
         isAdmin: u.isAdmin,
         cognitoSub: u.cognitoSub,
       },
     })
-  })
+  }) as RequestHandler)
 
   return r
 }
