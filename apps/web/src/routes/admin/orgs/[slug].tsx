@@ -73,6 +73,7 @@ export default function AdminOrgDetailRoute() {
           <TabsTrigger value="relationships">Relationships</TabsTrigger>
           <TabsTrigger value="auth-domains">Auth domains</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
+          <TabsTrigger value="locations">Locations</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="mt-4">
           <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} />
@@ -109,14 +110,32 @@ export default function AdminOrgDetailRoute() {
             <CardHeader>
               <CardTitle>Users</CardTitle>
               <CardDescription>
-                Org-scoped user administration (Plan 12) runs with{' '}
-                <code className="text-xs">X-Org-Context</code> set to this organization.
+                Manage users with <code className="text-xs">X-Org-Context</code> set to this
+                organization.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Button type="button" variant="outline" asChild>
-                <Link to={`/admin/users?org=${encodeURIComponent(org.slug)}`}>
+                <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}>
                   Open users for this org
+                  <ExternalLink className="ml-2 size-4" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="locations" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Locations</CardTitle>
+              <CardDescription>
+                Physical and virtual locations for assignments and access control.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button type="button" variant="outline" asChild>
+                <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/locations`}>
+                  Open locations for this org
                   <ExternalLink className="ml-2 size-4" />
                 </Link>
               </Button>

@@ -1,5 +1,5 @@
 import { cn } from '@quiver/core-ui/lib/utils'
-import { Building2, Fingerprint, Users } from 'lucide-react'
+import { Building2, Fingerprint } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 
 const linkClass =
@@ -23,13 +23,6 @@ export function AdminNav() {
       >
         <Fingerprint className="size-4" />
         Auth Domains
-      </NavLink>
-      <NavLink
-        to="/admin/users"
-        className={({ isActive }) => cn(linkClass, isActive && activeClass)}
-      >
-        <Users className="size-4" />
-        Users
       </NavLink>
     </nav>
   )

@@ -1,0 +1,99 @@
+import { EditUserDialog } from '@/components/users/EditUserDialog'
+import { testApiBase } from '@/__tests__/test-utils'
+import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import type { LocationResponse, UserResponse } from '@quiver/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+const loc: LocationResponse = {
+  id: 10,
+  slug: 'hq',
+  orgId: 1,
+  name: 'HQ',
+  type: 'physical',
+  addressLine1: null,
+  addressLine2: null,
+  city: null,
+  state: null,
+  postalCode: null,
+  country: 'US',
+  phone: null,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+}
+
+const userRow: UserResponse = {
+  id: 5,
+  slug: 'u5',
+  email: 'pat@clinic.example',
+  firstName: 'Pat',
+  lastName: 'User',
+  orgId: 1,
+  isAdmin: false,
+  cognitoSub: 'sub-1',
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+  locationIds: [],
+}
+
+let patchBody: unknown
+
+const server = setupServer(
+  http.patch(`${testApiBase}/api/users/5`, async ({ request }) => {
+    patchBody = await request.json()
+    return HttpResponse.json({ ...userRow, isAdmin: true, locationIds: [10] })
+  }),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  patchBody = undefined
+})
+afterAll(() => server.close())
+
+describe('EditUserDialog', () => {
+  it('disables email and updates is_admin and locations', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/users']}>
+            <Routes>
+              <Route
+                path="/users"
+                element={
+                  <EditUserDialog
+                    user={userRow}
+                    open
+                    onOpenChange={onOpenChange}
+                    locationOptions={[loc]}
+                  />
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+    const emailInput = screen.getByLabelText(/email/i)
+    expect(emailInput).toBeDisabled()
+    expect(emailInput).toHaveValue('pat@clinic.example')
+    await user.click(screen.getByRole('checkbox', { name: /organization admin/i }))
+    await user.click(screen.getByRole('checkbox', { name: /hq/i }))
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(patchBody).toEqual({ isAdmin: true, locationIds: [10] })
+  })
+})

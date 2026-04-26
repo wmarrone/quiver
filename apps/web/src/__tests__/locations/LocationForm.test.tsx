@@ -1,0 +1,128 @@
+import { LocationForm } from '@/components/locations/LocationForm'
+import { testApiBase } from '@/__tests__/test-utils'
+import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import type { LocationResponse } from '@quiver/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+let postBody: unknown
+let patchBody: unknown
+
+const existing: LocationResponse = {
+  id: 4,
+  slug: 'branch',
+  orgId: 1,
+  name: 'Branch',
+  type: 'physical',
+  addressLine1: '1 Main',
+  addressLine2: null,
+  city: 'Austin',
+  state: 'TX',
+  postalCode: '78701',
+  country: 'US',
+  phone: null,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+}
+
+const server = setupServer(
+  http.post(`${testApiBase}/api/locations`, async ({ request }) => {
+    postBody = await request.json()
+    return HttpResponse.json(
+      {
+        id: 9,
+        slug: 'new-loc',
+        orgId: 1,
+        name: (postBody as { name: string }).name,
+        type: (postBody as { type: string }).type,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        postalCode: null,
+        country: 'US',
+        phone: null,
+        deactivatedAt: null,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-01-01T00:00:00.000Z',
+      },
+      { status: 201 },
+    )
+  }),
+  http.patch(`${testApiBase}/api/locations/4`, async ({ request }) => {
+    patchBody = await request.json()
+    return HttpResponse.json({ ...existing, name: (patchBody as { name: string }).name })
+  }),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  postBody = undefined
+  patchBody = undefined
+})
+afterAll(() => server.close())
+
+describe('LocationForm', () => {
+  it('creates a physical location', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/locations']}>
+            <Routes>
+              <Route
+                path="/locations"
+                element={<LocationForm open onOpenChange={onOpenChange} location={null} />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+    await user.type(screen.getByLabelText(/name/i), 'North clinic')
+    await user.click(screen.getByRole('radio', { name: /^physical$/i }))
+    await user.click(screen.getByRole('button', { name: /create location/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(postBody).toMatchObject({ name: 'North clinic', type: 'physical' })
+  })
+
+  it('edits name on existing location', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/locations']}>
+            <Routes>
+              <Route
+                path="/locations"
+                element={<LocationForm open onOpenChange={onOpenChange} location={existing} />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+    const name = screen.getByLabelText(/name/i)
+    await user.clear(name)
+    await user.type(name, 'Branch updated')
+    await user.click(screen.getByRole('radio', { name: /^virtual$/i }))
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(patchBody).toMatchObject({ name: 'Branch updated', type: 'virtual' })
+  })
+})

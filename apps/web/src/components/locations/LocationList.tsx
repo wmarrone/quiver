@@ -1,0 +1,232 @@
+import { EmptyState } from '@/components/common/EmptyState'
+import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
+import { LocationForm } from '@/components/locations/LocationForm'
+import { useLocationsList } from '@/hooks/useLocations'
+import type { LocationResponse } from '@quiver/types'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { MapPin } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+const ALL = 'all'
+
+type LocationListProps = {
+  contextLabel?: string
+}
+
+function typeLabel(t: string): string {
+  return t === 'physical' ? 'Physical' : 'Virtual'
+}
+
+export function LocationList({ contextLabel }: LocationListProps) {
+  const [showDeactivated, setShowDeactivated] = useState(false)
+  const [typeFilter, setTypeFilter] = useState<string>(ALL)
+  const [statusFilter, setStatusFilter] = useState<string>(ALL)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
+  const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
+
+  const listQuery = useLocationsList({
+    includeDeactivated: showDeactivated,
+    ...(typeFilter !== ALL ? { type: typeFilter as 'physical' | 'virtual' } : {}),
+  })
+
+  const rows = useMemo(() => {
+    const raw = listQuery.data ?? []
+    if (statusFilter === 'active') {
+      return raw.filter((l) => l.deactivatedAt == null)
+    }
+    if (statusFilter === 'deactivated') {
+      return raw.filter((l) => l.deactivatedAt != null)
+    }
+    return raw
+  }, [listQuery.data, statusFilter])
+
+  if (listQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
+
+  if (listQuery.isError) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Failed to load locations.
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Locations</h1>
+        {contextLabel != null && contextLabel.length > 0 ? (
+          <p className="text-muted-foreground font-mono text-sm">{contextLabel}</p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="space-y-2">
+            <Label>Type</Label>
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="w-full sm:w-40">
+                <SelectValue placeholder="Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All types</SelectItem>
+                <SelectItem value="physical">Physical</SelectItem>
+                <SelectItem value="virtual">Virtual</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Status</Label>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-full sm:w-44">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="deactivated">Deactivated</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2 pb-2">
+            <Switch
+              id="show-deactivated-locations"
+              checked={showDeactivated}
+              onCheckedChange={setShowDeactivated}
+            />
+            <Label
+              htmlFor="show-deactivated-locations"
+              className="cursor-pointer text-sm font-normal"
+            >
+              Load deactivated
+            </Label>
+          </div>
+        </div>
+        <Button
+          type="button"
+          onClick={() => {
+            setEditLocation(null)
+            setFormOpen(true)
+          }}
+        >
+          Add location
+        </Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <EmptyState
+          title="No locations match"
+          description="Try changing filters or add a location."
+          icon={MapPin}
+        />
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Created</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((loc) => (
+                <TableRow key={loc.id}>
+                  <TableCell className="font-medium">{loc.name}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary">{typeLabel(loc.type)}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    {loc.deactivatedAt != null ? (
+                      <Badge variant="outline">Deactivated</Badge>
+                    ) : (
+                      <Badge variant="default">Active</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {new Date(loc.createdAt).toLocaleDateString()}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loc.deactivatedAt != null}
+                        onClick={() => {
+                          setEditLocation(loc)
+                          setFormOpen(true)
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loc.deactivatedAt != null}
+                        onClick={() => setDeactivateLoc(loc)}
+                      >
+                        Deactivate
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      <LocationForm
+        open={formOpen}
+        onOpenChange={(o) => {
+          setFormOpen(o)
+          if (!o) {
+            setEditLocation(null)
+          }
+        }}
+        location={editLocation}
+      />
+      {deactivateLoc != null ? (
+        <DeactivateLocationDialog
+          location={deactivateLoc}
+          open
+          onOpenChange={(o) => {
+            if (!o) {
+              setDeactivateLoc(null)
+            }
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

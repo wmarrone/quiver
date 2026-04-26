@@ -11,6 +11,7 @@ export function renderWithProviders(
   opts?: { initialEntries?: string[]; path?: string },
 ) {
   const initialEntries = opts?.initialEntries ?? ['/admin/orgs']
+  /** Route pattern for the single `Route` wrapping `ui` (e.g. `/users`, `/admin/orgs/:slug/users`). */
   const path = opts?.path ?? '/admin/orgs'
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

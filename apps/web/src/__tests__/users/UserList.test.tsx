@@ -1,0 +1,143 @@
+import { UserList } from '@/components/users/UserList'
+import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
+import type { LocationResponse, UserResponse } from '@quiver/types'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+
+const loc: LocationResponse = {
+  id: 10,
+  slug: 'hq',
+  orgId: 1,
+  name: 'HQ',
+  type: 'physical',
+  addressLine1: null,
+  addressLine2: null,
+  city: null,
+  state: null,
+  postalCode: null,
+  country: 'US',
+  phone: null,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+}
+
+const activeUser: UserResponse = {
+  id: 1,
+  slug: 'u1',
+  email: 'alice@clinic.example',
+  firstName: 'Alice',
+  lastName: 'Admin',
+  orgId: 1,
+  isAdmin: true,
+  cognitoSub: null,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+  locationIds: [10],
+}
+
+const memberUser: UserResponse = {
+  ...activeUser,
+  id: 2,
+  slug: 'u2',
+  email: 'bob@clinic.example',
+  firstName: 'Bob',
+  lastName: 'Member',
+  isAdmin: false,
+  deactivatedAt: null,
+}
+
+const deactivatedUser: UserResponse = {
+  ...memberUser,
+  id: 3,
+  slug: 'u3',
+  email: 'carl@clinic.example',
+  firstName: 'Carl',
+  lastName: 'Former',
+  deactivatedAt: '2025-02-01T00:00:00.000Z',
+}
+
+const userRequests: string[] = []
+
+const server = setupServer(
+  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([loc])),
+  http.get(`${testApiBase}/api/users`, ({ request }) => {
+    userRequests.push(request.url)
+    const url = new URL(request.url)
+    const includeDeactivated = url.searchParams.get('includeDeactivated') === 'true'
+    const isAdmin = url.searchParams.get('isAdmin')
+    const locationId = url.searchParams.get('locationId')
+    let rows: UserResponse[] = [activeUser, memberUser, deactivatedUser]
+    if (!includeDeactivated) {
+      rows = rows.filter((u) => u.deactivatedAt == null)
+    }
+    if (isAdmin === 'true') {
+      rows = rows.filter((u) => u.isAdmin)
+    }
+    if (isAdmin === 'false') {
+      rows = rows.filter((u) => !u.isAdmin)
+    }
+    if (locationId != null) {
+      const id = Number(locationId)
+      rows = rows.filter((u) => u.locationIds.includes(id))
+    }
+    return HttpResponse.json(rows)
+  }),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  userRequests.length = 0
+})
+afterAll(() => server.close())
+
+describe('UserList', () => {
+  it('lists active users and hides deactivated by default', async () => {
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.getByText('bob@clinic.example')).toBeInTheDocument()
+    expect(screen.queryByText('carl@clinic.example')).not.toBeInTheDocument()
+    expect(userRequests.some((u) => u.includes('includeDeactivated=false'))).toBe(true)
+  })
+
+  it('shows deactivated users when toggle is on', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.queryByText('carl@clinic.example')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: /show deactivated/i }))
+    await waitFor(() => expect(screen.getByText('carl@clinic.example')).toBeInTheDocument())
+    expect(userRequests.some((u) => u.includes('includeDeactivated=true'))).toBe(true)
+  })
+
+  it('filters by email search', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    await user.type(screen.getByPlaceholderText(/filter by email/i), 'bob')
+    expect(screen.queryByText('alice@clinic.example')).not.toBeInTheDocument()
+    expect(screen.getByText('bob@clinic.example')).toBeInTheDocument()
+  })
+
+  it('applies admins-only filter via API', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    await user.click(screen.getByRole('switch', { name: /show deactivated/i }))
+    await waitFor(() => expect(screen.getByText('carl@clinic.example')).toBeInTheDocument())
+    const [roleSelect] = screen.getAllByRole('combobox')
+    await user.click(roleSelect)
+    await user.click(await screen.findByRole('option', { name: /admins only/i }))
+    await waitFor(() => {
+      expect(userRequests.some((u) => u.includes('isAdmin=true'))).toBe(true)
+    })
+    expect(screen.getByText('alice@clinic.example')).toBeInTheDocument()
+    expect(screen.queryByText('bob@clinic.example')).not.toBeInTheDocument()
+    expect(screen.queryByText('carl@clinic.example')).not.toBeInTheDocument()
+  })
+})

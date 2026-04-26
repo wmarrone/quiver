@@ -4,19 +4,19 @@ overview: Org-admin SPA screens for managing users and locations. Org admins see
 todos:
   - id: user-list-view
     content: User list with filters, deactivated toggle, role badges, and admin actions
-    status: pending
+    status: completed
   - id: user-invite-form
     content: Add User form with email + role + locations and inline domain-match errors
-    status: pending
+    status: completed
   - id: user-edit-deactivate
     content: Edit dialog and deactivate flow with warning copy and audit feedback
-    status: pending
+    status: completed
   - id: location-list-view
     content: Location list with type filter (physical/virtual) and activate/deactivate toggle
-    status: pending
+    status: completed
   - id: location-create-edit
     content: Create and edit dialogs for locations with metadata fields
-    status: pending
+    status: completed
 isProject: false
 ---
 
