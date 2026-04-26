@@ -6,7 +6,7 @@ This document is the **default technical contract** for the product codenamed **
 
 **Domain language** (practices, locations, roles, clinical/business substrates) lives elsewhere—use it for terminology alignment, not for stack decisions:
 
-- [operational-substrates.md](./operational-substrates.md) — human and technical substrates, clinical vs business systems  
+- [substrates.md](./substrates.md) — human and technical substrates, clinical vs business systems  
 
 **Non-goals:** Content under `Software/` is **not** a source of truth for code, architecture, or UX; it is a prototype area for requirements exploration only.
 
@@ -80,7 +80,7 @@ Intended shape (exact package names may evolve):
 
 ## External integrations
 
-Expect **substantial** push/pull integration with **external systems**: EHR/OMS, partner portals, manufacturer systems, payers, IdPs, and others—see [operational-substrates.md](./operational-substrates.md).
+Expect **substantial** push/pull integration with **external systems**: EHR/OMS, partner portals, manufacturer systems, payers, IdPs, and others—see [substrates.md](./substrates.md).
 
 **For agents:** Integration features must specify **direction** (inbound vs outbound), **trigger** (scheduled, event-driven, manual), **idempotency**, **conflict handling**, **PII/PHI classification**, **audit trail**, and **failure modes** (partial sync, retries, dead-letter). Larger features should include a dedicated integration subsection or linked doc.
 

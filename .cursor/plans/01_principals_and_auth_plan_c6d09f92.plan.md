@@ -1,49 +1,7 @@
 ---
 name: Principals and Auth Plan
-overview: Define the core data models (Organization, User, Location, AuthDomain, OrgRelationship), their interconnections, SSO authentication flows via Cognito, authorization policies including cross-org access, admin screens for platform and org-level management, and required AWS integrations.
-todos:
-  - id: shared-types
-    content: Define shared TypeScript types and constants (ORG_TYPES lookup, RelationshipContext, HIERARCHICAL_CONTEXTS, LocationType) in packages/types
-    status: pending
-  - id: typeorm-entities
-    content: Create TypeORM entities and migrations for Org, OrgRelationship, AuthDomain, User, Location, AuditLog
-    status: pending
-  - id: cognito-service
-    content: Build CognitoProvisioningService wrapping AWS SDK for IdP CRUD operations
-    status: pending
-  - id: auth-flow
-    content: Implement /auth/* endpoints, Passport.js strategies, email-first domain routing, session management
-    status: pending
-  - id: authz-middleware
-    content: "Build authorization middleware: is_admin + org type checking, org scoping, cross-org access resolution from relationship graph"
-    status: pending
-  - id: org-api
-    content: Organization CRUD API endpoints with audit logging
-    status: pending
-  - id: auth-domain-api
-    content: Auth Domain API endpoints with Cognito sync protocol (create IdP, rollback on failure)
-    status: pending
-  - id: org-relationship-api
-    content: Organization Relationship CRUD API endpoints with audit logging
-    status: pending
-  - id: user-api
-    content: User management API endpoints (pre-provisioning, is_admin assignment) with audit logging
-    status: pending
-  - id: location-api
-    content: Location CRUD API endpoints with audit logging
-    status: pending
-  - id: platform-admin-ui
-    content: "Platform admin UI screens: org management, relationships, auth domain config with Cognito sync status"
-    status: pending
-  - id: org-admin-ui
-    content: "Org admin UI screens: user management (invite/edit/deactivate), location management"
-    status: pending
-  - id: api-client-pkg
-    content: Typed API client package in packages/api-client for use by React app and extension
-    status: pending
-  - id: integration-tests
-    content: "E2E and integration tests: auth flow, Cognito sync, cross-org access, admin CRUD operations"
-    status: pending
+overview: Architectural source of truth for the core data models (Organization, User, Location, AuthDomain, OrgRelationship), SSO authentication flows via Cognito, authorization policies including cross-org access, admin screens for platform and org-level management, and required AWS integrations. Implementation is split across plans 02-13 - see "Implementation index" at the bottom of this document.
+todos: []
 isProject: false
 ---
 
@@ -229,12 +187,31 @@ Append-only log for security-sensitive admin actions. Required for HIPAA complia
 
 ## 2. Authentication Architecture
 
+### 2.0 Account, Region, and Service Placement
+
+All identity and auth workloads are PHI-adjacent and run in the **`AA-HIPAA-Production`** account (`3680...`) under the `HIPAARegionRestriction` SCP.
+
+| Service | Placement |
+|---|---|
+| Cognito User Pool | `us-east-2`, HIPAA-Prod |
+| Aurora MySQL | `us-east-2`, HIPAA-Prod, Multi-AZ |
+| ECS Fargate (API) | `us-east-2`, HIPAA-Prod, private subnets |
+| Secrets Manager | `us-east-2`, HIPAA-Prod |
+| ACM cert for Cognito auth domain | `us-east-1` (CloudFront metadata only — no PHI flows through us-east-1; see 2.1) |
+
+**CloudTrail coverage:** All Cognito/IAM/KMS API calls are automatically captured by the org-wide `AA-Org-Trail` and stored in `aa-central-audit-logs-2026` (Security-Audit account, CMK-encrypted). This is separate from the application `audit_log` table — see Section 7.4.
+
+**DR:** Single-region (`us-east-2`) multi-AZ for v1. Cross-region warm standby (`us-west-2`) is ADR-deferred — see Section 10.
+
+---
+
 ### 2.1 Cognito Topology
 
-- **Single User Pool** for all of Quiver
+- **Single User Pool** for all of Quiver, provisioned in `us-east-2` (HIPAA-Prod account)
 - **Multiple Identity Providers** configured in the pool (one per AuthDomain record)
 - **App Clients**: one per application surface (web app, Chrome extension, future surfaces); not per-organization
-- **Cognito Hosted UI** as the default; fall back to custom login UI only if email-first routing cannot be achieved cleanly with Hosted UI (see ADR queue)
+- **AWS Managed Login** on a custom auth domain (e.g., `auth.<brand>.com`). AWS Managed Login is the customizable, branded successor to Cognito Hosted UI and supports the email-first domain-routing UX required. A custom auth domain requires an ACM certificate provisioned in `us-east-1` (a Cognito requirement because the login pages are fronted by CloudFront); this is acceptable in the HIPAA-Prod account because **no PHI or PII traffic flows through `us-east-1`** — the cert is CloudFront configuration metadata only, while the user pool, tokens, IdP assertions, and all admin API calls remain in `us-east-2`.
+- **VPC connectivity:** Fargate tasks reach the Cognito control-plane (`cognito-idp`) via a **VPC interface endpoint** in the API private subnets. No NAT gateway egress is needed for Cognito API calls. See Section 9.4 for the full endpoint list.
 
 ### 2.2 Sign-in Flow
 
@@ -282,7 +259,9 @@ sequenceDiagram
 ### 2.3 Express Integration
 
 - **Passport.js** with `passport-openidconnect` strategy for federated flows and `passport-custom` for Cognito-native token validation
-- **Session store**: Express sessions backed by Aurora (or Redis if latency requires it -- ADR candidate). Session contains `userId`, `orgId`, `orgType`, `isAdmin`, `cognitoSub`.
+- **AWS SDK authentication:** All AWS SDK calls (Cognito, Secrets Manager) authenticate via the **ECS task role** attached to the Fargate task definition. No IAM users, no static access keys, and no credentials baked into the container image (IAM Identity Center governs AWS console/CLI access separately — see Section 7.5).
+- **Secrets at runtime:** Session secret, Cognito app client secret, DB credentials, and per-IdP client secrets are read at task startup from **AWS Secrets Manager** (CMK-encrypted). They are injected into the Express process via the ECS secrets injection mechanism, never stored in environment variables baked into the image or passed through GitHub Actions.
+- **Session store**: Express sessions backed by Aurora (or Redis if latency requires it — ADR candidate). Session contains `userId`, `orgId`, `orgType`, `isAdmin`, `cognitoSub`.
 - **Auth middleware**: Validates session on every API request. Extracts `orgId`, `orgType`, and `isAdmin` into `req.principal` for downstream use.
 - **Token refresh**: Cognito refresh tokens stored server-side (never sent to client). Middleware transparently refreshes expired access tokens.
 
@@ -291,6 +270,12 @@ sequenceDiagram
 - Clear Express session
 - Revoke Cognito refresh token via `RevokeToken` API
 - Redirect to Cognito logout endpoint (which handles IdP logout if supported)
+
+### 2.5 Auth Surface Hardening
+
+- **Rate limiting:** `/auth/initiate` must be rate-limited per source IP and per email domain (e.g., 10 requests/minute per IP). Apply at the ALB WAF layer and/or Express middleware.
+- **Timing uniformity:** Responses for "domain not found", "no user record", and other pre-auth failure cases must use uniform response timing to prevent enumeration of configured domains and provisioned users.
+- **User existence opacity:** `/auth/initiate` MUST NOT reveal whether a User row exists in Aurora. Return the same generic response for both "domain configured but user not provisioned" and "domain not configured".
 
 ---
 
@@ -406,9 +391,22 @@ These endpoints coordinate Aurora writes with Cognito IdP configuration. See sec
 
 ## 5. AWS Cognito Integration
 
+> AWS substrate reference: [AWS_ARCHITECTURE.md](AWS_ARCHITECTURE.md). All Cognito resources live in `us-east-2`, `AA-HIPAA-Production` account.
+
+### 5.0 Service Placement
+
+| Resource | Account | Region | Notes |
+|---|---|---|---|
+| Cognito User Pool | HIPAA-Prod | `us-east-2` | Single pool for all of Quiver |
+| Cognito App Clients | HIPAA-Prod | `us-east-2` | One per app surface |
+| Cognito IdPs | HIPAA-Prod | `us-east-2` | One per active AuthDomain |
+| ACM cert (auth domain) | HIPAA-Prod | `us-east-1` | CloudFront metadata only; no PHI flows through us-east-1 |
+
+The API Fargate task role is granted permissions scoped to the specific User Pool ARN only. No `Resource: "*"` on any Cognito statement.
+
 ### 5.1 Service Layer: `CognitoProvisioningService`
 
-A dedicated service in the API that wraps AWS SDK v3 calls (`@aws-sdk/client-cognito-identity-provider`). All Cognito mutations go through this service.
+A dedicated service in the API that wraps AWS SDK v3 calls (`@aws-sdk/client-cognito-identity-provider`). All Cognito mutations go through this service. SDK calls authenticate automatically via the **ECS task role** (no static credentials).
 
 **Key operations:**
 
@@ -416,6 +414,45 @@ A dedicated service in the API that wraps AWS SDK v3 calls (`@aws-sdk/client-cog
 - `updateIdentityProvider(cognitoIdpName, providerConfig)` -- updates IdP config (metadata URL, attribute mapping)
 - `deleteIdentityProvider(cognitoIdpName)` -- removes IdP from User Pool
 - `describeIdentityProvider(cognitoIdpName)` -- reads current config for verification
+
+**ECS task role policy (Cognito statements):**
+
+```json
+[
+  {
+    "Effect": "Allow",
+    "Action": [
+      "cognito-idp:CreateIdentityProvider",
+      "cognito-idp:UpdateIdentityProvider",
+      "cognito-idp:DeleteIdentityProvider",
+      "cognito-idp:DescribeIdentityProvider",
+      "cognito-idp:ListIdentityProviders",
+      "cognito-idp:GetIdentityProviderByIdentifier",
+      "cognito-idp:AdminGetUser",
+      "cognito-idp:AdminUpdateUserAttributes",
+      "cognito-idp:RevokeToken"
+    ],
+    "Resource": "arn:aws:cognito-idp:us-east-2:<hipaa-prod-account-id>:userpool/<pool-id>"
+  },
+  {
+    "Effect": "Allow",
+    "Action": ["secretsmanager:GetSecretValue"],
+    "Resource": [
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/db-credentials-*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/session-secret-*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/cognito-app-client-*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*"
+    ]
+  },
+  {
+    "Effect": "Allow",
+    "Action": ["kms:Decrypt", "kms:GenerateDataKey"],
+    "Resource": "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
+  }
+]
+```
+
+Terraform for this role lives in `infra/modules/ecs_service`. The pool ARN and secret ARNs are passed as module variables — not hardcoded.
 
 ### 5.2 Auth Domain Sync Protocol
 
@@ -426,6 +463,8 @@ flowchart TD
     AdminAction[AdminCreatesAuthDomain]
     ValidateInput[ValidateInput]
     CheckDomain["CheckDomainUniqueness DB"]
+    VerifyOwnership["VerifyDomainOwnership DNS TXT challenge"]
+    OwnershipOk{OwnershipVerified?}
     CreateCognitoIdP["CreateIdPInCognito AWS SDK"]
     CognitoSuccess{CognitoSuccess?}
     SaveAuthDomain["SaveAuthDomainRecord Aurora"]
@@ -437,7 +476,10 @@ flowchart TD
 
     AdminAction --> ValidateInput
     ValidateInput --> CheckDomain
-    CheckDomain --> CreateCognitoIdP
+    CheckDomain --> VerifyOwnership
+    VerifyOwnership --> OwnershipOk
+    OwnershipOk -- No --> ReturnError
+    OwnershipOk -- Yes --> CreateCognitoIdP
     CreateCognitoIdP --> CognitoSuccess
     CognitoSuccess -- Yes --> SaveAuthDomain
     CognitoSuccess -- No --> ReturnError
@@ -454,17 +496,25 @@ flowchart TD
 
 ### 5.3 Provider Configuration
 
+**Secret storage:** Per-IdP client secrets are stored in **AWS Secrets Manager**, encrypted with the central CMK (`arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b`). The naming convention is:
+
+```
+quiver/<env>/auth-domain/<auth-domain-slug>/client_secret
+```
+
+Secrets are read by the Fargate task at startup and never stored in container images, source code, or GitHub secrets.
+
 **Google Workspace (OIDC):**
 - Provider type: OIDC
 - Issuer: `https://accounts.google.com`
-- Client ID/Secret: Obtained from Google Cloud Console (stored encrypted, never in code)
+- Client ID/Secret: Obtained from Google Cloud Console, stored in Secrets Manager
 - Scopes: `openid email profile`
 - Attribute mapping: `email` -> `email`, `sub` -> `username` (or custom)
 
 **Microsoft Entra (OIDC or SAML):**
 - Preferred: OIDC (simpler token flow)
 - Issuer: `https://login.microsoftonline.com/{tenantId}/v2.0`
-- Client ID/Secret: From Entra app registration
+- Client ID/Secret: From Entra app registration, stored in Secrets Manager
 - Scopes: `openid email profile`
 - Attribute mapping: similar to Google
 
@@ -479,7 +529,29 @@ flowchart TD
 - **MFA**: Optional TOTP (can be made mandatory per-org via app-level enforcement, not Cognito-level, to keep the pool simple)
 - **Token expiration**: Access token 1 hour, ID token 1 hour, Refresh token 30 days
 - **Custom attributes**: None needed initially; all application data lives in Aurora
-- **Lambda triggers**: Consider a Pre-Authentication trigger to check the user's `deactivated_at` status in Aurora before allowing token issuance (prevents race condition between deactivation and token use)
+- **Lambda triggers**: Consider a Pre-Authentication trigger to check the user's `deactivated_at` status in Aurora before allowing token issuance (prevents race condition between deactivation and token use). If adopted, the Lambda runs in `us-east-2`, HIPAA-Prod, with VPC config to reach Aurora, under a separate execution role with least-privilege Aurora read access.
+
+### 5.5 Domain Ownership Verification
+
+Before an `auth_domain` record can be activated and before Cognito IdP creation is attempted, the platform admin must prove DNS control of the email domain.
+
+**Protocol:**
+
+1. Admin submits domain to the create-auth-domain API.
+2. API generates a CSPRNG verification token and stores it on the (pending, unverified) auth domain record.
+3. API returns the token and the required DNS TXT record: `_quiver-verify.<domain> TXT "<token>"`.
+4. Admin adds the TXT record to their DNS zone.
+5. Admin calls `POST /api/auth-domains/:slug/verify`. API performs a DNS TXT lookup; if the token is found, the domain transitions to `verified` state.
+6. Only verified domains may proceed to Cognito IdP provisioning (step 5.2 flow).
+
+**Rationale:** Prevents a platform admin from claiming `gmail.com` or another domain they do not control, which would route all users with that email domain through a rogue IdP.
+
+**ADR:** Verification flow may be synchronous (block the verify endpoint until DNS resolves, with timeout) or async (poll/webhook). See Section 10.
+
+### 5.6 Disaster Recovery Posture
+
+- **v1:** Single-region (`us-east-2`) multi-AZ. Cognito has no native cross-region replication.
+- **DR path (deferred):** A warm-standby pool in `us-west-2` (also allowed by the HIPAA SCP) would require dual-write IdP provisioning from the `CognitoProvisioningService` and a failover cut-over procedure. Tracked as an ADR — see Section 10.
 
 ---
 
@@ -549,9 +621,31 @@ Audit log is **append-only**. No API endpoint for deletion. A `GET /api/audit-lo
 
 ### 7.3 Data in Transit and at Rest
 
-- All API traffic over TLS (enforced at load balancer / CloudFront)
-- Aurora encryption at rest (AWS-managed KMS key, or CMK if required by policy)
-- Cognito tokens never stored in localStorage; session cookie is `HttpOnly`, `Secure`, `SameSite=Strict`
+- All API traffic over TLS (enforced at ALB; CloudFront for the web app)
+- **Aurora encryption at rest:** CMK `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b` via cross-account key policy grant from Security-Audit account to HIPAA-Prod. **No AWS-managed key (SSE-KMS with `aws/rds`)** — per HIPAA workspace rule, CMK is required for sensitive data.
+- **Secrets Manager:** All application secrets (DB creds, IdP client secrets, session secret) encrypted with the same central CMK. **No SSE-S3 / default encryption** for any S3 buckets created by this plan — same CMK required.
+- **Cognito tokens** never stored in `localStorage`; session cookie attributes: `HttpOnly`, `Secure`, **`SameSite=Lax`**. (`SameSite=Strict` would drop the session on the cross-site redirect-back from the external IdP during OIDC/SAML flows.)
+
+### 7.4 Application Audit Log vs CloudTrail
+
+These two audit mechanisms are **complementary, not interchangeable**. Both are required for HIPAA.
+
+| Layer | What it captures | Primary consumer |
+|---|---|---|
+| `audit_log` table (this plan) | Application-level admin actions: org/user/auth_domain/relationship/location CRUD, actor, org context, before/after state | Compliance review, Quiver platform admins |
+| `AA-Org-Trail` (org-wide CloudTrail) | AWS control-plane calls: Cognito IdP create/delete, KMS key use, IAM role assumptions, Secrets Manager access, ECS API calls | Security team, AWS Security Hub, GuardDuty |
+
+The `AA-Org-Trail` trail ships to `aa-central-audit-logs-2026` (S3, Security-Audit account), encrypted with the central CMK and with auto-rotation enabled. Application code does not need to write to CloudTrail — all AWS SDK calls from the ECS task role are automatically captured.
+
+### 7.5 Identity Center Boundary
+
+**App `is_admin`** (including platform admin) governs access to the Quiver UI and REST API. This is an application-layer principal system backed by the `User.is_admin` column and `Org.type`.
+
+**AWS console/CLI access** is governed by **IAM Identity Center** (`aa-mark-admin` and future named principals). These are intentionally separate systems:
+
+- A Quiver platform admin cannot use their app credentials to access the AWS console.
+- An IAM Identity Center user (`aa-mark-admin`) has no automatic access to Quiver application data.
+- The two systems MUST NOT be federated or bridged without an explicit ADR.
 
 ---
 
@@ -568,18 +662,60 @@ Following the Turborepo monorepo layout in [system-architecture.md](planning/con
 
 ## 9. Infrastructure and CI/CD Alignment
 
-This plan should be implemented in lock-step with the AWS/GitHub infrastructure plan in [aws-github-cicd-infra_32eaab02.plan.md](.cursor/plans/aws-github-cicd-infra_32eaab02.plan.md).
+This plan should be implemented in lock-step with the AWS/GitHub infrastructure plan in [aws-github-cicd-infra_32eaab02.plan.md](.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md).
 
-### 9.1 Release model dependency
+### 9.1 Release model and account/region dependency
+
 - Use trunk-based development on `master` with production promotion from release tags (`v*`).
 - Non-production deploys auto-run from `master`; production deploys are gated and tag-driven.
+- **Production account:** `AA-HIPAA-Production`, region `us-east-2`. All auth/identity infra is pinned here.
+- **Non-production account/region:** TBD by infra plan; must be within the `RegionDenyPolicy` allowed set (`us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`). Recommend `AA-Standard-Workloads` (`us-east-2`) for non-prod to keep Aurora/Cognito config parity.
 
 ### 9.2 Migration safety contract for auth schema
+
 - All migrations in this plan (`org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log`) must follow **N-1 compatibility**.
 - Use `expand -> migrate/backfill -> contract` sequencing for any schema change that can affect active runtime behavior during rolling deploys.
 - Do not pair destructive contract changes with code that may still be hit by previous app tasks.
 
-### 9.3 Pipeline gates required for this plan
+### 9.3 Fargate task role requirements
+
+The ECS task role for the API service must include the three policy statements defined in Section 5.1:
+
+1. Cognito IdP management — scoped to the single User Pool ARN
+2. Secrets Manager `GetSecretValue` — scoped to the specific secret ARN prefixes for this environment
+3. KMS `Decrypt` + `GenerateDataKey` — scoped to the central CMK ARN
+
+No `Resource: "*"` on any of these statements. Terraform for the role lives in `infra/modules/ecs_service`; pool ARN and secret ARN prefixes are module input variables.
+
+### 9.4 Required VPC interface endpoints
+
+The API Fargate service runs in private subnets with no public IPs. To reach AWS services without NAT gateway, the API VPC requires the following endpoints:
+
+| Endpoint | Type | Purpose |
+|---|---|---|
+| `com.amazonaws.us-east-2.cognito-idp` | Interface | CognitoProvisioningService SDK calls |
+| `com.amazonaws.us-east-2.secretsmanager` | Interface | Secret loading at task startup |
+| `com.amazonaws.us-east-2.kms` | Interface | CMK decryption for Secrets Manager |
+| `com.amazonaws.us-east-2.logs` | Interface | CloudWatch Logs (container stdout) |
+| `com.amazonaws.us-east-2.monitoring` | Interface | CloudWatch Metrics |
+| `com.amazonaws.us-east-2.ecr.api` | Interface | ECR image pull (API layer) |
+| `com.amazonaws.us-east-2.ecr.dkr` | Interface | ECR image pull (Docker layer) |
+| `com.amazonaws.us-east-2.s3` | Gateway | ECR layer storage, S3 integration data |
+
+All interface endpoints are provisioned in the private subnets with security group rules permitting HTTPS (443) ingress from the ECS task security group only. Terraform for these lives in `infra/modules/network`. Detailed Terraform is owned by the infra plan.
+
+### 9.5 Migration runner placement
+
+Database migrations (TypeORM) **must not** run from a developer laptop or GitHub Actions runner against the production Aurora cluster. Migrations targeting HIPAA-Prod Aurora must run from inside the HIPAA-Prod VPC using one of:
+
+- An ECS one-shot task (same VPC, dedicated migration task definition, separate IAM role with RDS access only)
+- A CodeBuild project running inside the VPC
+- A Lambda function with VPC config (only suitable for short-duration migration workloads)
+
+The migration runner role has least-privilege Aurora access (`rds-data:ExecuteStatement` or direct MySQL access via DB credentials from Secrets Manager). It does not carry Cognito or application-user permissions.
+
+### 9.6 Pipeline gates required for this plan
+
 - PR CI must run lint, typecheck, tests, and migration compatibility checks.
 - Release pipeline must block production if auth migrations violate N-1 safety rules.
 - Post-deploy smoke tests must verify:
@@ -593,32 +729,89 @@ This plan should be implemented in lock-step with the AWS/GitHub infrastructure 
 
 These items need explicit decisions before or during implementation:
 
-1. **Cognito Hosted UI vs Custom Login**: Can the Hosted UI support the email-first, domain-routing UX? If not, build a custom login page. Recommend prototyping with Hosted UI first.
+1. **AWS Managed Login vs fully custom login UI**: AWS Managed Login is the chosen path (supports email-first domain routing, is customizable, and avoids maintaining a bespoke auth UI). A fully custom login UI remains an option if Managed Login cannot support required UX; document as an ADR if this path is taken.
 2. **OIDC vs SAML for Microsoft Entra**: OIDC is simpler; SAML may be required by some Entra tenants. Recommend OIDC as default, SAML as fallback.
 3. **Session store**: Express sessions in Aurora (simpler) vs Redis (faster). Start with Aurora; move to Redis if session latency becomes an issue.
-4. **Pre-Authentication Lambda**: Whether to use a Cognito Lambda trigger to check `deactivated_at` in Aurora before token issuance. Adds latency but closes a deactivation race condition.
+4. **Pre-Authentication Lambda vs Pre-Token-Generation Lambda**: Pre-Authentication checks `deactivated_at` before token issuance (closes a deactivation race condition, adds VPC latency). Pre-Token-Generation Lambda can inject `org_id`/`is_admin` as custom Cognito claims, reducing Aurora lookups per session. These are complementary; decide which to implement in v1.
 5. **Org context switching UX**: Dropdown/switcher in the app header vs explicit navigation. Depends on how frequently users switch.
-6. **Audit log retention and export**: Retention period, whether to archive to S3, and how to make logs available for compliance review.
+6. **Audit log retention and export**: Retention period, whether to archive to S3 (same CMK), and how to make logs available for compliance review.
 7. **JIT user provisioning**: Whether to auto-create User records on first SSO login for configured orgs, or always require pre-provisioning.
+8. **Cross-region DR for Cognito user pool**: Accept single-region (`us-east-2`) outage exposure in v1, or maintain a warm-standby pool in `us-west-2` (allowed by HIPAA SCP). Warm standby requires dual-write IdP provisioning and a failover cut-over procedure. Deferred for v1.
+9. **AuthDomain DNS-TXT verification flow**: Synchronous (block the verify endpoint until DNS resolves, with a timeout + retry) vs asynchronous (issue challenge, poll via a background job or webhook). Synchronous is simpler; async is better UX for slow DNS propagation.
+10. **SES for invitation emails**: When platform/org admins invite users (pre-provisioning), email delivery requires Amazon SES in `us-east-2`, HIPAA-eligible config, template management, and the central CMK for any stored content. Out of scope for v1 if invites are surfaced in-app only (show credentials on-screen).
+11. **Per-account vs central CMK for Aurora encryption**: Default is the central CMK in Security-Audit (`828078129782`), accessed via a cross-account key policy grant. Revisit if cross-account grant management becomes operationally complex; alternative is a per-account CMK in HIPAA-Prod with its own rotation policy.
 
 ---
 
-## 11. Implementation Sequence
+## 11. Implementation Index
 
-Ordered by dependency (each step builds on the previous):
+This plan is the architectural source of truth. Implementation is split across 12 sequentially-numbered sub-plans, each scoped to fit a single LLM context window. Each sub-plan opens with a "Source of truth" block citing the sections of this document it implements, and contains its own todo list. Begin with the AWS substrate readiness checklist (immediately below) before starting Plan 02.
 
-1. **Infrastructure dependency check** -- Confirm CI/CD + Terraform scaffolding from infra plan is in place before backend rollout.
-2. **Shared types** -- Constants and interfaces in `packages/types` (`ORG_TYPES`, `RelationshipContext`, `HIERARCHICAL_CONTEXTS`)
-3. **TypeORM entities and migrations** -- All 7 tables in Aurora (`org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log`)
-4. **Cognito provisioning service** -- AWS SDK wrapper for IdP CRUD
-5. **Auth flow** -- `/auth/*` endpoints, Passport.js strategies, session management
-6. **Authorization middleware** -- `is_admin` + org type checking, org scoping, cross-org access resolution
-7. **Org CRUD API** -- Endpoints + audit logging
-8. **Auth Domain API** -- Endpoints with Cognito sync protocol
-9. **Org Relationship API** -- Endpoints + audit logging
-10. **User API** -- Endpoints + audit logging
-11. **Location API** -- Endpoints + audit logging
-12. **Platform admin UI** -- Org management, relationships, auth domains
-13. **Org admin UI** -- User management, locations
-14. **API client package** -- Typed client for all endpoints
-15. **Integration testing** -- Auth flow E2E, Cognito sync, cross-org access
+### 11.0 AWS substrate readiness checklist
+
+Before any sub-plan code lands, confirm the following are in place in HIPAA-Prod (`us-east-2`) per Sections 2.0, 5.1, and 9.4:
+
+- VPC with private subnets across ≥2 AZs
+- VPC interface endpoints: `cognito-idp`, `secretsmanager`, `kms`, `logs`, `monitoring`, `ecr.api`, `ecr.dkr`, and the `s3` gateway endpoint
+- Cognito User Pool shell (pool ID known for task role policy)
+- Secrets Manager secret paths created (empty/placeholder), names matching `quiver/<env>/...` convention
+- ECS cluster + API task role with the policy from Section 5.1 (Cognito + Secrets Manager + KMS statements, all resource-scoped)
+- Central CMK cross-account grant enabling HIPAA-Prod to use `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-...`
+- Aurora cluster endpoint accessible from private subnets (used by both the API task and the migration runner)
+- Migration runner (ECS one-shot task or CodeBuild project) with separate IAM role scoped to Aurora only
+
+This work is owned by the infra plan, [00_aws-github-cicd-infra_32eaab02.plan.md](.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md), not by the sub-plans below.
+
+### 11.1 Sub-plan index
+
+| # | Plan | Scope | Implements sections |
+|---|---|---|---|
+| 02 | [02_foundations_types_entities.plan.md](.cursor/plans/02_foundations_types_entities.plan.md) | Shared types in `packages/types`, TypeORM entities, initial expand-only migrations | 1, 8, 9.2 |
+| 03 | [03_cognito_service_layer.plan.md](.cursor/plans/03_cognito_service_layer.plan.md) | `CognitoProvisioningService`, JWT/JWKS verifier, Secrets Manager loader, IAM policy doc | 5.0, 5.1, 5.3, 5.4, 5.6 |
+| 04 | [04_auth_flow_session.plan.md](.cursor/plans/04_auth_flow_session.plan.md) | `/auth/*` endpoints, Passport strategies, Aurora session store, hardening | 2.1–2.5, 4.1, 7.3 |
+| 05 | [05_authorization_middleware.plan.md](.cursor/plans/05_authorization_middleware.plan.md) | `req.principal`, within-org guards, cross-org resolver, `X-Org-Context`, audit writer | 3, 7.2, 7.4 |
+| 06 | [06_org_and_relationship_apis.plan.md](.cursor/plans/06_org_and_relationship_apis.plan.md) | Platform-admin org and relationship CRUD with audit | 4.2, 4.3, 7.2 |
+| 07 | [07_auth_domain_api.plan.md](.cursor/plans/07_auth_domain_api.plan.md) | Auth domain CRUD, Cognito sync orchestration, DNS TXT verification | 4.4, 5.2, 5.5 |
+| 08 | [08_user_and_location_apis.plan.md](.cursor/plans/08_user_and_location_apis.plan.md) | Org-admin user and location CRUD with domain-match validation | 4.5, 4.6, 7.2 |
+| 09 | [09_api_client_package.plan.md](.cursor/plans/09_api_client_package.plan.md) | Typed `packages/api-client` covering plans 04, 06, 07, 08 | 8, 4.x |
+| 10 | [10_platform_admin_ui_orgs_relationships.plan.md](.cursor/plans/10_platform_admin_ui_orgs_relationships.plan.md) | Platform admin SPA: orgs and relationships | 6.1 (orgs, relationships) |
+| 11 | [11_platform_admin_ui_auth_domains.plan.md](.cursor/plans/11_platform_admin_ui_auth_domains.plan.md) | Platform admin SPA: auth domain management with DNS verification flow | 6.1 (auth domains) |
+| 12 | [12_org_admin_ui_users_locations.plan.md](.cursor/plans/12_org_admin_ui_users_locations.plan.md) | Org admin SPA: users and locations | 6.2 |
+| 13 | [13_integration_and_smoke_tests.plan.md](.cursor/plans/13_integration_and_smoke_tests.plan.md) | E2E suites and the post-deploy smoke runner | 9.6, 2, 3 |
+
+### 11.2 Dependency graph
+
+```mermaid
+flowchart TD
+    P02[02 Foundations]
+    P03[03 Cognito Service]
+    P04[04 Auth Flow]
+    P05[05 Authz Middleware]
+    P06[06 Org and Relationship APIs]
+    P07[07 Auth Domain API]
+    P08[08 User and Location APIs]
+    P09[09 API Client Package]
+    P10[10 Platform Admin UI Orgs and Relationships]
+    P11[11 Platform Admin UI Auth Domains]
+    P12[12 Org Admin UI]
+    P13[13 Integration and Smoke Tests]
+
+    P02 --> P03
+    P02 --> P04
+    P02 --> P05
+    P03 --> P04
+    P03 --> P07
+    P04 --> P05
+    P05 --> P06
+    P05 --> P07
+    P05 --> P08
+    P06 --> P09
+    P07 --> P09
+    P08 --> P09
+    P09 --> P10
+    P09 --> P11
+    P09 --> P12
+    P10 --> P13
+    P11 --> P13
+    P12 --> P13
+```

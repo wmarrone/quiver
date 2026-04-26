@@ -23,9 +23,9 @@ isProject: false
 # AWS/GitHub Infrastructure + CI/CD Plan (HIPAA, Trunk-Based)
 
 ## Source Context and Constraints
-- Baseline architecture and stack come from [system-architecture.md](/Users/mark/Desktop/HeronEQ/planning/context/system-architecture.md) (TypeScript monorepo, Express API, Aurora MySQL, Cognito, AWS Bedrock, Fargate-leaning).
-- Business/system substrate context comes from [substrates.md](/Users/mark/Desktop/HeronEQ/planning/context/substrates.md), especially external integrations and PHI-heavy workflows.
-- Existing auth/domain direction is in [01_principals_and_auth_plan_c6d09f92.plan.md](/Users/mark/Desktop/HeronEQ/.cursor/plans/01_principals_and_auth_plan_c6d09f92.plan.md).
+- Baseline architecture and stack come from [system-architecture.md](/Users/mark/code/quiver/planning/context/system-architecture.md) (TypeScript monorepo, Express API, Aurora MySQL, Cognito, AWS Bedrock, Fargate-leaning).
+- Business/system substrate context comes from [substrates.md](/Users/mark/code/quiver/planning/context/substrates.md), especially external integrations and PHI-heavy workflows.
+- Existing auth/domain direction is in [01_principals_and_auth_plan_c6d09f92.plan.md](.cursor/plans/01_principals_and_auth_plan_c6d09f92.plan.md).
 - Prototype content under `Software/` remains out of scope.
 
 ## Deployment Strategy Decision (Locked)
@@ -447,7 +447,7 @@ jobs:
   - day-1 rolling strategy and day-2 blue/green migration path,
   - N-1 database compatibility policy and migration release contract,
   - Fargate-as-default and Beanstalk-exception criteria for dedicated data transfer workloads.
-- Update [system-architecture.md](/Users/mark/Desktop/HeronEQ/planning/context/system-architecture.md) with deployment/cicd policy references so future feature plans inherit these defaults.
+- Update [system-architecture.md](/Users/mark/code/quiver/planning/context/system-architecture.md) with deployment/cicd policy references so future feature plans inherit these defaults.
 
 ## Implementation Sequence (when coding starts)
 1. Create `infra/` Terraform skeleton and remote state strategy (S3 + DynamoDB lock table).
