@@ -1,0 +1,94 @@
+import { IsNull, type DataSource } from "typeorm";
+import { AuthDomain } from "../../entities/AuthDomain";
+import { getApiPublicBaseUrl, getCognitoAppClientId, getCognitoOAuthBaseUrl } from "../../config/env";
+
+export type AuthDomainRouteResult = {
+  authDomain: AuthDomain;
+  /** Full Cognito managed login authorize URL. */
+  redirectUrl: string;
+};
+
+function extractEmailDomain(email: string): string | null {
+  const t = email.trim().toLowerCase();
+  const at = t.indexOf("@");
+  if (at < 1 || at === t.length - 1) {
+    return null;
+  }
+  return t.slice(at + 1);
+}
+
+/**
+ * Email-first domain routing: find active `auth_domain` row and build Cognito authorize URL.
+ */
+export class AuthDomainResolver {
+  constructor(private readonly dataSource: DataSource) {}
+
+  /**
+   * Returns a managed-login redirect URL, or `null` if the domain is unknown.
+   */
+  async resolveByEmail(
+    email: string,
+    options: { state: string },
+  ): Promise<AuthDomainRouteResult | null> {
+    const domain = extractEmailDomain(email);
+    if (domain == null) {
+      return null;
+    }
+    const repo = this.dataSource.getRepository(AuthDomain);
+    const ad = await repo.findOne({
+      where: { domain, deactivatedAt: IsNull() },
+    });
+    if (ad == null) {
+      return null;
+    }
+    const base = getCognitoOAuthBaseUrl();
+    const clientId = getCognitoAppClientId();
+    const redirectUri = `${getApiPublicBaseUrl()}/auth/callback`;
+    const redirectUrl = buildCognitoManagedLoginUrl({
+      base,
+      clientId,
+      redirectUri,
+      state: options.state,
+      authDomain: ad,
+    });
+    return { authDomain: ad, redirectUrl };
+  }
+}
+
+function buildCognitoManagedLoginUrl(p: {
+  base: string;
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  authDomain: AuthDomain;
+}): string {
+  const u = new URL(`${p.base}/oauth2/authorize`);
+  u.searchParams.set("client_id", p.clientId);
+  u.searchParams.set("response_type", "code");
+  u.searchParams.set("scope", "openid email profile");
+  u.searchParams.set("redirect_uri", p.redirectUri);
+  u.searchParams.set("state", p.state);
+  if (p.authDomain.providerType !== "cognito_native" && p.authDomain.cognitoIdpName) {
+    u.searchParams.set("identity_provider", p.authDomain.cognitoIdpName);
+  }
+  return u.toString();
+}
+
+/**
+ * @internal test helper — domain matching without building URL
+ */
+export async function findActiveAuthDomainByEmailDomain(
+  dataSource: DataSource,
+  email: string,
+): Promise<AuthDomain | null> {
+  const d = ((): string | null => {
+    const t = email.trim().toLowerCase();
+    const at = t.indexOf("@");
+    if (at < 1 || at === t.length - 1) return null;
+    return t.slice(at + 1);
+  })();
+  if (d == null) return null;
+  return dataSource.getRepository(AuthDomain).findOne({
+    where: { domain: d, deactivatedAt: IsNull() },
+  });
+}

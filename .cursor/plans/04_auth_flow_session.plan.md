@@ -4,22 +4,22 @@ overview: Implement the /auth/* Express endpoints, Passport.js strategies, Auror
 todos:
   - id: auth-routes
     content: Implement /auth/initiate, /auth/callback, /auth/token, /auth/logout, /auth/session Express routes
-    status: pending
+    status: completed
   - id: passport-strategies
     content: Wire passport-openidconnect for OIDC/SAML IdPs and passport-custom for Cognito-native flows
-    status: pending
+    status: completed
   - id: session-store
     content: Aurora-backed session store with HttpOnly Secure SameSite=Lax cookies and refresh-token rotation
-    status: pending
+    status: completed
   - id: auth-initiate-hardening
     content: Rate limiting and constant-time response envelope on /auth/initiate so user existence is not observable
-    status: pending
+    status: completed
   - id: cognito-sub-linking
     content: Link cognito_sub on first successful federated login and reject deactivated users
-    status: pending
+    status: completed
   - id: auth-flow-tests
     content: Integration tests covering each auth endpoint, both happy path and timing/rate-limit assertions
-    status: pending
+    status: completed
 isProject: false
 ---
 
