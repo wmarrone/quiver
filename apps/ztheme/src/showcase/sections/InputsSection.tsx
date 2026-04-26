@@ -1,15 +1,24 @@
-import * as React from "react";
-import { Input } from "@quiver/core-ui/components/ui/input";
-import { Textarea } from "@quiver/core-ui/components/ui/textarea";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@quiver/core-ui/components/ui/field";
-import { InputGroup, InputGroupInput, InputGroupAddon } from "@quiver/core-ui/components/ui/input-group";
-import { Button } from "@quiver/core-ui/components/ui/button";
-import { SearchIcon, DollarSignIcon, EyeIcon, EyeOffIcon } from "lucide-react";
-import { DemoGrid } from "./ButtonsSection";
+import * as React from 'react'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Textarea } from '@quiver/core-ui/components/ui/textarea'
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
+import {
+  InputGroup,
+  InputGroupInput,
+  InputGroupAddon,
+} from '@quiver/core-ui/components/ui/input-group'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { SearchIcon, DollarSignIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
+import { DemoGrid } from './ButtonsSection'
 
 export function InputsSection() {
-  const [showPwd, setShowPwd] = React.useState(false);
-  const [search, setSearch] = React.useState("");
+  const [showPwd, setShowPwd] = React.useState(false)
+  const [search, setSearch] = React.useState('')
 
   return (
     <div className="flex flex-col gap-6">
@@ -36,13 +45,13 @@ export function InputsSection() {
             <div className="relative">
               <Input
                 id="inp-pwd"
-                type={showPwd ? "text" : "password"}
+                type={showPwd ? 'text' : 'password'}
                 placeholder="••••••••"
                 className="pr-9"
               />
               <button
                 type="button"
-                className="absolute inset-y-0 right-2 flex items-center text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-2 flex items-center"
                 onClick={() => setShowPwd(!showPwd)}
                 tabIndex={-1}
               >
@@ -54,7 +63,7 @@ export function InputsSection() {
             <FieldLabel htmlFor="inp-search">Search</FieldLabel>
             <InputGroup>
               <InputGroupAddon>
-                <SearchIcon className="size-4 text-muted-foreground" />
+                <SearchIcon className="text-muted-foreground size-4" />
               </InputGroupAddon>
               <InputGroupInput
                 id="inp-search"
@@ -68,7 +77,7 @@ export function InputsSection() {
             <FieldLabel htmlFor="inp-price">Price</FieldLabel>
             <InputGroup>
               <InputGroupAddon>
-                <DollarSignIcon className="size-4 text-muted-foreground" />
+                <DollarSignIcon className="text-muted-foreground size-4" />
               </InputGroupAddon>
               <InputGroupInput id="inp-price" placeholder="0.00" type="number" />
               <InputGroupAddon>USD</InputGroupAddon>
@@ -92,5 +101,5 @@ export function InputsSection() {
         </div>
       </DemoGrid>
     </div>
-  );
+  )
 }

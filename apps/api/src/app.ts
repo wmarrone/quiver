@@ -1,10 +1,10 @@
-import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import cookieParser from "cookie-parser";
-import type { RequestHandler } from "express";
-import express from "express";
-import session from "express-session";
-import type { DataSource } from "typeorm";
-import passport from "passport";
+import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import cookieParser from 'cookie-parser'
+import type { RequestHandler } from 'express'
+import express from 'express'
+import session from 'express-session'
+import type { DataSource } from 'typeorm'
+import passport from 'passport'
 import {
   getApiPublicBaseUrl,
   getCognitoUserPoolId,
@@ -13,31 +13,31 @@ import {
   getSpaBaseUrl,
   getSessionCookieDomain,
   getSessionCookieName,
-} from "./config/env";
-import { createAuthRouter, type AuthRoutesDeps } from "./routes/auth";
-import healthRouter from "./routes/health";
-import { createTypeOrmSessionStore } from "./session/typeOrmSessionStore";
-import { CognitoIdTokenVerifier } from "./services/cognito/tokenVerifier";
-import { createCognitoProvisioningService } from "./services/cognito/CognitoProvisioningService";
-import { SecretsLoader } from "./services/secrets/SecretsLoader";
-import { loadCognitoAppClientCredentials } from "./services/auth/loadCognitoAppClient";
-import { registerPassportStrategies } from "./services/auth/registerPassportStrategies";
-import { AppDataSource } from "./db/data-source";
+} from './config/env'
+import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
+import healthRouter from './routes/health'
+import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
+import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
+import { createCognitoProvisioningService } from './services/cognito/CognitoProvisioningService'
+import { SecretsLoader } from './services/secrets/SecretsLoader'
+import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
+import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
+import { AppDataSource } from './db/data-source'
 
-const devLike = (process.env.NODE_ENV ?? "development") !== "production";
+const devLike = (process.env.NODE_ENV ?? 'development') !== 'production'
 
 /** Plan 04 §7.3 (also asserted in `__tests__/auth`). */
 export const sessionCookieConfig = {
   httpOnly: true,
   secure: !devLike,
-  sameSite: "lax" as const,
-  path: "/",
-};
+  sameSite: 'lax' as const,
+  path: '/',
+}
 
 export type CreateAppOptions = {
-  dataSource: DataSource;
-  secrets: SecretsLoader;
-};
+  dataSource: DataSource
+  secrets: SecretsLoader
+}
 
 /**
  * `SESSION_SECRET` (≥32 chars) or Secrets Manager value for `quiver/{env}/session-secret`.
@@ -47,45 +47,50 @@ export async function resolveSessionMaterial(
   envName: string,
 ): Promise<{ sessionSecret: string; stateSigningSecret: string }> {
   if (process.env.SESSION_SECRET != null && process.env.SESSION_SECRET.length >= 32) {
-    return { sessionSecret: process.env.SESSION_SECRET, stateSigningSecret: process.env.SESSION_SECRET };
+    return {
+      sessionSecret: process.env.SESSION_SECRET,
+      stateSigningSecret: process.env.SESSION_SECRET,
+    }
   }
-  const s = await secrets.getSecretString(SecretsLoader.secretNameSessionSecret(envName));
-  return { sessionSecret: s, stateSigningSecret: s };
+  const s = await secrets.getSecretString(SecretsLoader.secretNameSessionSecret(envName))
+  return { sessionSecret: s, stateSigningSecret: s }
 }
 
-export async function createApp(opts: CreateAppOptions): Promise<{ app: ReturnType<typeof express> }> {
-  const { dataSource, secrets } = opts;
-  const envName = getEnvName();
-  const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName);
-  const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName);
+export async function createApp(
+  opts: CreateAppOptions,
+): Promise<{ app: ReturnType<typeof express> }> {
+  const { dataSource, secrets } = opts
+  const envName = getEnvName()
+  const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
+  const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
   const idTokenVerifier = CognitoIdTokenVerifier.forUserPool({
     region: getAwsRegion(),
     userPoolId: getCognitoUserPoolId(),
     appClientId: cognitoAppClient.clientId,
-  });
+  })
   const prov = createCognitoProvisioningService(
     getAwsRegion(),
     getCognitoUserPoolId(),
     secrets,
     envName,
-  );
+  )
   await registerPassportStrategies({
     passport,
     dataSource,
     cognitoAppClient,
     idTokenVerifier,
     cognitoProv: prov,
-  });
+  })
 
-  const app = express();
-  const trustProxy = process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true";
+  const app = express()
+  const trustProxy = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true'
   if (trustProxy) {
-    app.set("trust proxy", 1);
+    app.set('trust proxy', 1)
   }
-  app.use(cookieParser());
-  const store = createTypeOrmSessionStore(dataSource);
-  const sessionName = getSessionCookieName();
-  const cookieDomain = getSessionCookieDomain();
+  app.use(cookieParser())
+  const store = createTypeOrmSessionStore(dataSource)
+  const sessionName = getSessionCookieName()
+  const cookieDomain = getSessionCookieDomain()
   const sessionMw = session({
     name: sessionName,
     store,
@@ -97,11 +102,11 @@ export async function createApp(opts: CreateAppOptions): Promise<{ app: ReturnTy
       maxAge: 24 * 60 * 60 * 1000,
       ...(cookieDomain != null ? { domain: cookieDomain } : {}),
     },
-  }) as RequestHandler;
-  app.use(sessionMw);
-  app.use(passport.initialize() as RequestHandler);
-  app.use(passport.session() as RequestHandler);
-  app.use(express.json());
+  }) as RequestHandler
+  app.use(sessionMw)
+  app.use(passport.initialize() as RequestHandler)
+  app.use(passport.session() as RequestHandler)
+  app.use(express.json())
 
   const authDeps: AuthRoutesDeps = {
     dataSource,
@@ -110,17 +115,19 @@ export async function createApp(opts: CreateAppOptions): Promise<{ app: ReturnTy
     cognitoAppClient,
     callbackRedirectUri: `${getApiPublicBaseUrl()}/auth/callback`,
     spaBaseUrl: getSpaBaseUrl(),
-  };
-  app.use(healthRouter);
-  app.use("/auth", createAuthRouter(authDeps));
+  }
+  app.use(healthRouter)
+  app.use('/auth', createAuthRouter(authDeps))
 
-  return { app };
+  return { app }
 }
 
-export async function bootstrapWithDefaultDataSource(): Promise<{ app: ReturnType<typeof express> }> {
-  const secrets = new SecretsLoader(new SecretsManagerClient({ region: getAwsRegion() }));
+export async function bootstrapWithDefaultDataSource(): Promise<{
+  app: ReturnType<typeof express>
+}> {
+  const secrets = new SecretsLoader(new SecretsManagerClient({ region: getAwsRegion() }))
   if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
+    await AppDataSource.initialize()
   }
-  return createApp({ dataSource: AppDataSource, secrets });
+  return createApp({ dataSource: AppDataSource, secrets })
 }

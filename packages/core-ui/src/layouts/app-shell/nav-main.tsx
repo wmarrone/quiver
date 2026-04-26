@@ -1,9 +1,9 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from 'react-router-dom'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "../../components/ui/collapsible";
+} from '../../components/ui/collapsible'
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -14,41 +14,35 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
   useSidebar,
-} from "../../components/ui/sidebar";
-import { ChevronRightIcon } from "lucide-react";
-import type { NavMainItem } from "./types";
+} from '../../components/ui/sidebar'
+import { ChevronRightIcon } from 'lucide-react'
+import type { NavMainItem } from './types'
 
 export function NavMain({ items }: { items: NavMainItem[] }) {
-  const location = useLocation();
-  const { state, isMobile } = useSidebar();
-  const isIconCollapsed = state === "collapsed" && !isMobile;
+  const location = useLocation()
+  const { state, isMobile } = useSidebar()
+  const isIconCollapsed = state === 'collapsed' && !isMobile
 
   return (
     <SidebarGroup>
       <SidebarGroupLabel>Platform</SidebarGroupLabel>
       <SidebarMenu>
         {items.map((item) => {
-          const hasChildren = (item.items?.length ?? 0) > 0;
+          const hasChildren = (item.items?.length ?? 0) > 0
           const isActive =
-            item.url === "/"
-              ? location.pathname === "/"
-              : location.pathname.startsWith(item.url);
+            item.url === '/' ? location.pathname === '/' : location.pathname.startsWith(item.url)
 
           if (!hasChildren) {
             return (
               <SidebarMenuItem key={item.title}>
-                <SidebarMenuButton
-                  asChild
-                  tooltip={item.title}
-                  isActive={isActive}
-                >
+                <SidebarMenuButton asChild tooltip={item.title} isActive={isActive}>
                   <Link to={item.url}>
                     {item.icon}
                     <span>{item.title}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-            );
+            )
           }
 
           // When collapsed to icon-only, the submenu is hidden by CSS, so
@@ -57,18 +51,14 @@ export function NavMain({ items }: { items: NavMainItem[] }) {
           if (isIconCollapsed) {
             return (
               <SidebarMenuItem key={item.title}>
-                <SidebarMenuButton
-                  asChild
-                  tooltip={item.title}
-                  isActive={isActive}
-                >
+                <SidebarMenuButton asChild tooltip={item.title} isActive={isActive}>
                   <Link to={item.url}>
                     {item.icon}
                     <span>{item.title}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-            );
+            )
           }
 
           return (
@@ -91,7 +81,7 @@ export function NavMain({ items }: { items: NavMainItem[] }) {
                     {item.items?.map((subItem) => (
                       <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton asChild>
-                          {subItem.url.includes("#") ? (
+                          {subItem.url.includes('#') ? (
                             <a href={subItem.url}>
                               <span>{subItem.title}</span>
                             </a>
@@ -107,9 +97,9 @@ export function NavMain({ items }: { items: NavMainItem[] }) {
                 </CollapsibleContent>
               </SidebarMenuItem>
             </Collapsible>
-          );
+          )
         })}
       </SidebarMenu>
     </SidebarGroup>
-  );
+  )
 }

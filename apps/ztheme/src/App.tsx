@@ -1,13 +1,13 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { AppShell } from "@quiver/core-ui/layouts";
-import type { AppShellConfig } from "@quiver/core-ui/layouts";
-import { DashboardPage } from "./pages/dashboard/DashboardPage";
-import { LoginPage } from "./pages/login/LoginPage";
-import { ChartsPage } from "./pages/charts/ChartsPage";
-import { ColorsPage } from "./pages/colors/ColorsPage";
-import { ComponentsPage } from "./pages/components/ComponentsPage";
-import { useTheme } from "./hooks/use-theme";
-import aaLogoWide from "@quiver/core-ui/assets/brand/aa-logo-wide.svg?url";
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AppShell } from '@quiver/core-ui/layouts'
+import type { AppShellConfig } from '@quiver/core-ui/layouts'
+import { DashboardPage } from './pages/dashboard/DashboardPage'
+import { LoginPage } from './pages/login/LoginPage'
+import { ChartsPage } from './pages/charts/ChartsPage'
+import { ColorsPage } from './pages/colors/ColorsPage'
+import { ComponentsPage } from './pages/components/ComponentsPage'
+import { useTheme } from './hooks/use-theme'
+import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide.svg?url'
 import {
   BarChart2Icon,
   LayoutDashboardIcon,
@@ -18,103 +18,103 @@ import {
   AudioWaveformIcon,
   CommandIcon,
   LogInIcon,
-} from "lucide-react";
+} from 'lucide-react'
 
 const navConfig: AppShellConfig = {
   teams: [
     {
-      name: "Quiver",
+      name: 'Quiver',
       logo: <GalleryVerticalEndIcon />,
-      plan: "ztheme",
+      plan: 'ztheme',
     },
     {
-      name: "Arrow Audiology",
+      name: 'Arrow Audiology',
       logo: <AudioWaveformIcon />,
-      plan: "Production",
+      plan: 'Production',
     },
     {
-      name: "Dev",
+      name: 'Dev',
       logo: <CommandIcon />,
-      plan: "Development",
+      plan: 'Development',
     },
   ],
   navMain: [
     {
-      title: "Dashboard",
-      url: "/",
+      title: 'Dashboard',
+      url: '/',
       icon: <LayoutDashboardIcon />,
       items: [],
     },
     {
-      title: "Components",
-      url: "/components",
+      title: 'Components',
+      url: '/components',
       icon: <ComponentIcon />,
       items: [
-        { title: "Buttons & Groups", url: "/components#buttons" },
-        { title: "Badges", url: "/components#badges" },
-        { title: "Cards", url: "/components#cards" },
-        { title: "Alerts", url: "/components#alerts" },
-        { title: "Inputs", url: "/components#inputs" },
-        { title: "Selection", url: "/components#selection" },
-        { title: "Overlays", url: "/components#overlays" },
-        { title: "Navigation", url: "/components#navigation" },
-        { title: "Data Display", url: "/components#data-display" },
-        { title: "Feedback", url: "/components#feedback" },
+        { title: 'Buttons & Groups', url: '/components#buttons' },
+        { title: 'Badges', url: '/components#badges' },
+        { title: 'Cards', url: '/components#cards' },
+        { title: 'Alerts', url: '/components#alerts' },
+        { title: 'Inputs', url: '/components#inputs' },
+        { title: 'Selection', url: '/components#selection' },
+        { title: 'Overlays', url: '/components#overlays' },
+        { title: 'Navigation', url: '/components#navigation' },
+        { title: 'Data Display', url: '/components#data-display' },
+        { title: 'Feedback', url: '/components#feedback' },
       ],
     },
     {
-      title: "Colors",
-      url: "/colors",
+      title: 'Colors',
+      url: '/colors',
       icon: <PaletteIcon />,
       items: [
-        { title: "Semantic Tokens", url: "/colors#semantic" },
-        { title: "Chart Colors", url: "/colors#chart" },
-        { title: "Quiver Palette", url: "/colors#palette" },
-        { title: "Tailwind Default Colors", url: "/colors#tailwind" },
+        { title: 'Semantic Tokens', url: '/colors#semantic' },
+        { title: 'Chart Colors', url: '/colors#chart' },
+        { title: 'Quiver Palette', url: '/colors#palette' },
+        { title: 'Tailwind Default Colors', url: '/colors#tailwind' },
       ],
     },
     {
-      title: "Charts",
-      url: "/charts",
+      title: 'Charts',
+      url: '/charts',
       icon: <BarChart2Icon />,
       items: [
-        { title: "Area Charts", url: "/charts#area" },
-        { title: "Bar Charts", url: "/charts#bar" },
-        { title: "Line Charts", url: "/charts#line" },
-        { title: "Pie Charts", url: "/charts#pie" },
-        { title: "Radar Charts", url: "/charts#radar" },
-        { title: "Radial Charts", url: "/charts#radial" },
-        { title: "Color Families", url: "/charts#families" },
+        { title: 'Area Charts', url: '/charts#area' },
+        { title: 'Bar Charts', url: '/charts#bar' },
+        { title: 'Line Charts', url: '/charts#line' },
+        { title: 'Pie Charts', url: '/charts#pie' },
+        { title: 'Radar Charts', url: '/charts#radar' },
+        { title: 'Radial Charts', url: '/charts#radial' },
+        { title: 'Color Families', url: '/charts#families' },
       ],
     },
     {
-      title: "Login Page",
-      url: "/login",
+      title: 'Login Page',
+      url: '/login',
       icon: <LogInIcon />,
       items: [],
     },
   ],
   navProjects: [
     {
-      name: "API",
-      url: "#",
+      name: 'API',
+      url: '#',
       icon: <FolderIcon />,
     },
     {
-      name: "Web App",
-      url: "#",
+      name: 'Web App',
+      url: '#',
       icon: <FolderIcon />,
     },
   ],
   user: {
-    name: "Dev User",
-    email: "dev@example.com",
-    avatar: "",
+    name: 'Dev User',
+    email: 'dev@example.com',
+    avatar: '',
   },
-};
+}
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme } = useTheme()
 
   return (
     <BrowserRouter>
@@ -143,5 +143,5 @@ export default function App() {
         </Route>
       </Routes>
     </BrowserRouter>
-  );
+  )
 }

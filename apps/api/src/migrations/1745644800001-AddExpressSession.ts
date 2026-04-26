@@ -1,11 +1,11 @@
-import type { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
  * Add server-side `express_session` for Passport + session cookies.
  * Expand-only (Plan 01 §9.2).
  */
 export class AddExpressSession1745644800001 implements MigrationInterface {
-  name = "AddExpressSession1745644800001";
+  name = 'AddExpressSession1745644800001'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
@@ -16,10 +16,10 @@ export class AddExpressSession1745644800001 implements MigrationInterface {
         PRIMARY KEY (\`sid\`),
         KEY \`IX_express_session_expires\` (\`expires_at\`)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP TABLE IF EXISTS \`express_session\``);
+    await queryRunner.query(`DROP TABLE IF EXISTS \`express_session\``)
   }
 }

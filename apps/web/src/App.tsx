@@ -1,15 +1,11 @@
-import { Button } from "@quiver/core-ui";
+import { Button } from '@quiver/core-ui'
 
 export default function App() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
       <div className="flex flex-col items-center gap-2">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">
-          Quiver
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Monorepo scaffold ready.
-        </p>
+        <h1 className="text-foreground text-3xl font-bold tracking-tight">Quiver</h1>
+        <p className="text-muted-foreground text-sm">Monorepo scaffold ready.</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Button>Default</Button>
@@ -26,5 +22,5 @@ export default function App() {
         <Button size="lg">lg</Button>
       </div>
     </div>
-  );
+  )
 }

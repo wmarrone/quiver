@@ -1,11 +1,11 @@
-import type { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
  * Initial identity schema: org, org_relationship, auth_domain, user, location, audit_log.
  * Expand-only: additive DDL only (N-1 contract per Plan 01 §9.2).
  */
 export class InitialSchema1745644800000 implements MigrationInterface {
-  name = "InitialSchema1745644800000";
+  name = 'InitialSchema1745644800000'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
@@ -23,7 +23,7 @@ export class InitialSchema1745644800000 implements MigrationInterface {
         KEY \`IX_org_type\` (\`type\`),
         KEY \`IX_org_deactivated_at\` (\`deactivated_at\`)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
 
     await queryRunner.query(`
       CREATE TABLE \`org_relationship\` (
@@ -46,7 +46,7 @@ export class InitialSchema1745644800000 implements MigrationInterface {
         CONSTRAINT \`FK_org_rel_source\` FOREIGN KEY (\`source_org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`FK_org_rel_target\` FOREIGN KEY (\`target_org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
 
     await queryRunner.query(`
       CREATE TABLE \`auth_domain\` (
@@ -66,7 +66,7 @@ export class InitialSchema1745644800000 implements MigrationInterface {
         KEY \`IX_auth_domain_org_deactivated\` (\`org_id\`, \`deactivated_at\`),
         CONSTRAINT \`FK_auth_domain_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
 
     await queryRunner.query(`
       CREATE TABLE \`user\` (
@@ -89,7 +89,7 @@ export class InitialSchema1745644800000 implements MigrationInterface {
         KEY \`IX_user_org_deactivated\` (\`org_id\`, \`deactivated_at\`),
         CONSTRAINT \`FK_user_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
 
     await queryRunner.query(`
       CREATE TABLE \`location\` (
@@ -113,7 +113,7 @@ export class InitialSchema1745644800000 implements MigrationInterface {
         KEY \`IX_location_org_deactivated\` (\`org_id\`, \`deactivated_at\`),
         CONSTRAINT \`FK_location_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
 
     await queryRunner.query(`
       CREATE TABLE \`audit_log\` (
@@ -133,15 +133,15 @@ export class InitialSchema1745644800000 implements MigrationInterface {
         CONSTRAINT \`FK_audit_actor_user\` FOREIGN KEY (\`actor_user_id\`) REFERENCES \`user\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE,
         CONSTRAINT \`FK_audit_actor_org\` FOREIGN KEY (\`actor_org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    `)
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP TABLE IF EXISTS \`audit_log\``);
-    await queryRunner.query(`DROP TABLE IF EXISTS \`location\``);
-    await queryRunner.query(`DROP TABLE IF EXISTS \`user\``);
-    await queryRunner.query(`DROP TABLE IF EXISTS \`auth_domain\``);
-    await queryRunner.query(`DROP TABLE IF EXISTS \`org_relationship\``);
-    await queryRunner.query(`DROP TABLE IF EXISTS \`org\``);
+    await queryRunner.query(`DROP TABLE IF EXISTS \`audit_log\``)
+    await queryRunner.query(`DROP TABLE IF EXISTS \`location\``)
+    await queryRunner.query(`DROP TABLE IF EXISTS \`user\``)
+    await queryRunner.query(`DROP TABLE IF EXISTS \`auth_domain\``)
+    await queryRunner.query(`DROP TABLE IF EXISTS \`org_relationship\``)
+    await queryRunner.query(`DROP TABLE IF EXISTS \`org\``)
   }
 }

@@ -1,4 +1,4 @@
-import type { User as QuiverUser } from "../entities/User";
+import type { User as QuiverUser } from '../entities/User'
 
 /** Passport `deserializeUser` loads our ORM user onto `req.user`. */
 declare global {
@@ -8,4 +8,4 @@ declare global {
     interface User extends QuiverUser {}
   }
 }
-export {};
+export {}

@@ -21,13 +21,13 @@ The backend only supplies the **parameter catalog**. All calculation happens cli
 
 `Acquisitions.sln`:
 
-| Project | Role |
-|---|---|
+| Project                          | Role                                                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Acquisitions.Webapi` (`net8.0`) | Host: API + static file serving + SPA fallback. Depends on `Acquisitions.Services` + `.Models`. Packages: `JwtBearer`, `SpaProxy`, `Swashbuckle`. |
-| `Acquisitions.Services` | `ParameterService` — pure pass-through to the repository |
-| `Acquisitions.DataRepository` | `ParameterRepository` using Dapper + Npgsql. Also references EF Core and `Microsoft.Extensions.Configuration` (EF Core unused). |
-| `Acquisitions.Models` | DTOs: `ParameterModel`, `ParameterSchemaModel`, `ParameterWithSchemaModel`, `ActionContextModel` |
-| `Acquisitions.App` (`.esproj`) | Vite + React SPA |
+| `Acquisitions.Services`          | `ParameterService` — pure pass-through to the repository                                                                                          |
+| `Acquisitions.DataRepository`    | `ParameterRepository` using Dapper + Npgsql. Also references EF Core and `Microsoft.Extensions.Configuration` (EF Core unused).                   |
+| `Acquisitions.Models`            | DTOs: `ParameterModel`, `ParameterSchemaModel`, `ParameterWithSchemaModel`, `ActionContextModel`                                                  |
+| `Acquisitions.App` (`.esproj`)   | Vite + React SPA                                                                                                                                  |
 
 SPA proxy: `Acquisitions.Webapi.csproj` sets `SpaProxyLaunchCommand` / `SpaProxyServerUrl = https://localhost:52910`.
 
@@ -54,11 +54,11 @@ Connection: `ConnectionStrings:DefaultConnection`. Errors are **swallowed and re
 
 ### REST
 
-| Verb | Path | Auth | Behavior |
-|---|---|---|---|
-| GET | `/Health` | none | `{ Status, Timestamp, Service, Version }` |
-| GET | `/Health/protected` | `[Authorize]` | Same + `Message: "You are authenticated!"` |
-| GET | `/Parameter/GetParametersWithSchema` | **none** | `List<ParameterWithSchemaModel>` |
+| Verb | Path                                 | Auth          | Behavior                                   |
+| ---- | ------------------------------------ | ------------- | ------------------------------------------ |
+| GET  | `/Health`                            | none          | `{ Status, Timestamp, Service, Version }`  |
+| GET  | `/Health/protected`                  | `[Authorize]` | Same + `Message: "You are authenticated!"` |
+| GET  | `/Parameter/GetParametersWithSchema` | **none**      | `List<ParameterWithSchemaModel>`           |
 
 `parameterSlice.ts` dispatches a `PUT /Parameter/SaveCompanyParameter` for saves — **but that controller action does not exist** in this repo.
 
@@ -80,10 +80,10 @@ React 19 + TypeScript + Vite 7 + Redux Toolkit + react-router-dom v6 + MUI v6 + 
 
 ### Routes
 
-| Path | Component |
-|---|---|
-| `/` | `AcquisitionSummary` |
-| `/pnlsummary` | `PNLSummary` |
+| Path          | Component                           |
+| ------------- | ----------------------------------- |
+| `/`           | `AcquisitionSummary`                |
+| `/pnlsummary` | `PNLSummary`                        |
 | `/parameters` | `Parameters` (from `pnlDetail.tsx`) |
 
 ### Pages

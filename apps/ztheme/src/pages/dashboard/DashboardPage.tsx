@@ -1,8 +1,8 @@
-import { ChartAreaInteractive } from "./chart-area-interactive";
-import { DataTable } from "./data-table";
-import { SectionCards } from "./section-cards";
-import data from "./data.json";
-import { Toaster } from "@quiver/core-ui/components/ui/sonner";
+import { ChartAreaInteractive } from './chart-area-interactive'
+import { DataTable } from './data-table'
+import { SectionCards } from './section-cards'
+import data from './data.json'
+import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 
 export function DashboardPage() {
   return (
@@ -16,5 +16,5 @@ export function DashboardPage() {
       </div>
       <Toaster />
     </div>
-  );
+  )
 }

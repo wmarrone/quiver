@@ -1,22 +1,22 @@
-import * as React from "react";
-import { Card, CardContent, CardHeader } from "@quiver/core-ui/components/ui/card";
-import { PageHeader } from "../../components/PageHeader";
-import { SectionTitle } from "../../showcase/sections/ButtonsSection";
-import { ButtonsSection, ButtonGroupsSection } from "../../showcase/sections/ButtonsSection";
-import { BadgesSection } from "../../showcase/sections/BadgesSection";
-import { CardsSection } from "../../showcase/sections/CardsSection";
-import { AlertsSection } from "../../showcase/sections/AlertsSection";
-import { InputsSection } from "../../showcase/sections/InputsSection";
-import { SelectionSection } from "../../showcase/sections/SelectionSection";
-import { OverlaysSection } from "../../showcase/sections/OverlaysSection";
-import { NavigationSection } from "../../showcase/sections/NavigationSection";
-import { DataDisplaySection } from "../../showcase/sections/DataDisplaySection";
-import { FeedbackSection } from "../../showcase/sections/FeedbackSection";
+import * as React from 'react'
+import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
+import { PageHeader } from '../../components/PageHeader'
+import { SectionTitle } from '../../showcase/sections/ButtonsSection'
+import { ButtonsSection, ButtonGroupsSection } from '../../showcase/sections/ButtonsSection'
+import { BadgesSection } from '../../showcase/sections/BadgesSection'
+import { CardsSection } from '../../showcase/sections/CardsSection'
+import { AlertsSection } from '../../showcase/sections/AlertsSection'
+import { InputsSection } from '../../showcase/sections/InputsSection'
+import { SelectionSection } from '../../showcase/sections/SelectionSection'
+import { OverlaysSection } from '../../showcase/sections/OverlaysSection'
+import { NavigationSection } from '../../showcase/sections/NavigationSection'
+import { DataDisplaySection } from '../../showcase/sections/DataDisplaySection'
+import { FeedbackSection } from '../../showcase/sections/FeedbackSection'
 
 interface SectionBlockProps {
-  id: string;
-  title: string;
-  children: React.ReactNode;
+  id: string
+  title: string
+  children: React.ReactNode
 }
 
 function SectionBlock({ id, title, children }: SectionBlockProps) {
@@ -27,7 +27,7 @@ function SectionBlock({ id, title, children }: SectionBlockProps) {
       </CardHeader>
       <CardContent className="flex flex-col gap-4 pt-0">{children}</CardContent>
     </Card>
-  );
+  )
 }
 
 export function ComponentsPage() {
@@ -82,5 +82,5 @@ export function ComponentsPage() {
         <FeedbackSection />
       </SectionBlock>
     </div>
-  );
+  )
 }

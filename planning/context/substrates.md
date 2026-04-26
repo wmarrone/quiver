@@ -2,10 +2,10 @@
 
 ## Understanding Substrates
 
-Substrates are the context in which things happen. There are both human and technical substrates. 
+Substrates are the context in which things happen. There are both human and technical substrates.
 
 **Human Substrates**
-In our context, human substrates are people, the jobs they have, the companies they work for and the other companies/people that are connected. You can think of the human substrate as the org carts of all the companies in question. 
+In our context, human substrates are people, the jobs they have, the companies they work for and the other companies/people that are connected. You can think of the human substrate as the org carts of all the companies in question.
 
 **Technology Substrates**
 Technology substrates are the software infrastructure and data that support informed collaboration within the human substrate. At its base level, this includes the primary infrastructure hosting platform (e.g. AWS, Google, Microsoft, etc), general business systems like MS365/GoogleWorkspace, and in our case, clinical systems like EHR/OMS systems and clinical partner portals. Past that it includes custom systems we have built or bought and contracted services that support specific workflows.
@@ -16,25 +16,28 @@ Since our primary business activity is delivering hearing healthcare services an
 
 ### Clinical Roles
 
-**Clinical roles** within a practice fall into 2 primary categories, providers and care coordinators. 
+**Clinical roles** within a practice fall into 2 primary categories, providers and care coordinators.
 
-- **Providers** are licensed professionals who interact with patients to perform clinical diagnostic and treatment services. 
-- **Patient Care Coordinators** are clinical support staff who assist providers with patient interaction, treatment scheduling and operational services related to clinical care. 
+- **Providers** are licensed professionals who interact with patients to perform clinical diagnostic and treatment services.
+- **Patient Care Coordinators** are clinical support staff who assist providers with patient interaction, treatment scheduling and operational services related to clinical care.
 
 ### Business Roles
 
 **Business roles** within a practice fall into various categories related to financial management, clinical oversight and operational support.
 
 Examples of **Financial Management** roles might include:
+
 - Billing Analyst
 - Controller
 - Regional Vice President
 
 Examples of **Clinical Oversight** roles might include:
+
 - Clinical Trainer
 - Audiology Director
 
 Examples of **Operational Support** roles might include:
+
 - Human Resources Specialist
 - Marketing Lead
 - IT Support Analyst

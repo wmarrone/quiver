@@ -1,4 +1,4 @@
-import * as React from "react";
+import * as React from 'react'
 import {
   Area,
   AreaChart,
@@ -19,14 +19,14 @@ import {
   ReferenceLine,
   XAxis,
   YAxis,
-} from "recharts";
+} from 'recharts'
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@quiver/core-ui/components/ui/card";
+} from '@quiver/core-ui/components/ui/card'
 import {
   ChartContainer,
   ChartLegend,
@@ -34,202 +34,212 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-} from "@quiver/core-ui/components/ui/chart";
-import { QUIVER_PALETTE } from "../colors/palette-data";
-import { PageHeader } from "../../components/PageHeader";
+} from '@quiver/core-ui/components/ui/chart'
+import { QUIVER_PALETTE } from '../colors/palette-data'
+import { PageHeader } from '../../components/PageHeader'
 
 // ── Shared data ───────────────────────────────────────────────────────────────
 
 const monthlyData = [
-  { month: "Jan", desktop: 186, mobile: 80,  tablet: 120, tv: 95,  watch: 45 },
-  { month: "Feb", desktop: 305, mobile: 200, tablet: 150, tv: 130, watch: 60 },
-  { month: "Mar", desktop: 237, mobile: 120, tablet: 180, tv: 110, watch: 55 },
-  { month: "Apr", desktop: 273, mobile: 190, tablet: 210, tv: 160, watch: 70 },
-  { month: "May", desktop: 209, mobile: 130, tablet: 160, tv: 140, watch: 65 },
-  { month: "Jun", desktop: 314, mobile: 240, tablet: 200, tv: 180, watch: 85 },
-  { month: "Jul", desktop: 267, mobile: 180, tablet: 140, tv: 155, watch: 75 },
-  { month: "Aug", desktop: 390, mobile: 290, tablet: 230, tv: 210, watch: 95 },
-  { month: "Sep", desktop: 180, mobile: 110, tablet: 95,  tv: 85,  watch: 40 },
-  { month: "Oct", desktop: 420, mobile: 310, tablet: 250, tv: 220, watch: 100 },
-  { month: "Nov", desktop: 350, mobile: 260, tablet: 200, tv: 185, watch: 88 },
-  { month: "Dec", desktop: 480, mobile: 370, tablet: 290, tv: 260, watch: 115 },
-];
+  { month: 'Jan', desktop: 186, mobile: 80, tablet: 120, tv: 95, watch: 45 },
+  { month: 'Feb', desktop: 305, mobile: 200, tablet: 150, tv: 130, watch: 60 },
+  { month: 'Mar', desktop: 237, mobile: 120, tablet: 180, tv: 110, watch: 55 },
+  { month: 'Apr', desktop: 273, mobile: 190, tablet: 210, tv: 160, watch: 70 },
+  { month: 'May', desktop: 209, mobile: 130, tablet: 160, tv: 140, watch: 65 },
+  { month: 'Jun', desktop: 314, mobile: 240, tablet: 200, tv: 180, watch: 85 },
+  { month: 'Jul', desktop: 267, mobile: 180, tablet: 140, tv: 155, watch: 75 },
+  { month: 'Aug', desktop: 390, mobile: 290, tablet: 230, tv: 210, watch: 95 },
+  { month: 'Sep', desktop: 180, mobile: 110, tablet: 95, tv: 85, watch: 40 },
+  { month: 'Oct', desktop: 420, mobile: 310, tablet: 250, tv: 220, watch: 100 },
+  { month: 'Nov', desktop: 350, mobile: 260, tablet: 200, tv: 185, watch: 88 },
+  { month: 'Dec', desktop: 480, mobile: 370, tablet: 290, tv: 260, watch: 115 },
+]
 
 const singleConfig = {
-  desktop: { label: "Desktop", color: "var(--primary)" },
-} satisfies ChartConfig;
+  desktop: { label: 'Desktop', color: 'var(--primary)' },
+} satisfies ChartConfig
 
 const dualConfig = {
-  desktop: { label: "Desktop", color: "var(--chart-1)" },
-  mobile: { label: "Mobile", color: "var(--chart-2)" },
-} satisfies ChartConfig;
+  desktop: { label: 'Desktop', color: 'var(--chart-1)' },
+  mobile: { label: 'Mobile', color: 'var(--chart-2)' },
+} satisfies ChartConfig
 
 const tripleConfig = {
-  desktop: { label: "Desktop", color: "var(--chart-1)" },
-  mobile: { label: "Mobile", color: "var(--chart-2)" },
-  tablet: { label: "Tablet", color: "var(--chart-3)" },
-} satisfies ChartConfig;
+  desktop: { label: 'Desktop', color: 'var(--chart-1)' },
+  mobile: { label: 'Mobile', color: 'var(--chart-2)' },
+  tablet: { label: 'Tablet', color: 'var(--chart-3)' },
+} satisfies ChartConfig
 
 // chart-1..5 (warm: amber → orange → yellow → gold → dark-amber)
 const fiveWarmConfig = {
-  desktop: { label: "Desktop", color: "var(--chart-1)" },
-  mobile:  { label: "Mobile",  color: "var(--chart-2)" },
-  tablet:  { label: "Tablet",  color: "var(--chart-3)" },
-  tv:      { label: "TV",      color: "var(--chart-4)" },
-  watch:   { label: "Watch",   color: "var(--chart-5)" },
-} satisfies ChartConfig;
+  desktop: { label: 'Desktop', color: 'var(--chart-1)' },
+  mobile: { label: 'Mobile', color: 'var(--chart-2)' },
+  tablet: { label: 'Tablet', color: 'var(--chart-3)' },
+  tv: { label: 'TV', color: 'var(--chart-4)' },
+  watch: { label: 'Watch', color: 'var(--chart-5)' },
+} satisfies ChartConfig
 
 // chart-6..10 (cool: teal, fuchsia, green, sky, purple)
 const fiveCoolConfig = {
-  desktop: { label: "Desktop", color: "var(--chart-6)" },
-  mobile:  { label: "Mobile",  color: "var(--chart-7)" },
-  tablet:  { label: "Tablet",  color: "var(--chart-8)" },
-  tv:      { label: "TV",      color: "var(--chart-9)" },
-  watch:   { label: "Watch",   color: "var(--chart-10)" },
-} satisfies ChartConfig;
+  desktop: { label: 'Desktop', color: 'var(--chart-6)' },
+  mobile: { label: 'Mobile', color: 'var(--chart-7)' },
+  tablet: { label: 'Tablet', color: 'var(--chart-8)' },
+  tv: { label: 'TV', color: 'var(--chart-9)' },
+  watch: { label: 'Watch', color: 'var(--chart-10)' },
+} satisfies ChartConfig
 
-const ALL_CHART_COLORS = Array.from({ length: 10 }, (_, i) => `var(--chart-${i + 1})`);
+const ALL_CHART_COLORS = Array.from({ length: 10 }, (_, i) => `var(--chart-${i + 1})`)
 
 // ── Palette-family monochromatic configs ──────────────────────────────────────
 // Each uses 5 shades of a single palette family (light → dark).
 // Keys reuse desktop/mobile/tablet/tv/watch so they share monthlyData.
 // Raw oklch values are used directly to avoid CSS-variable resolution issues.
 
-const FAMILY_SHADES = [300, 400, 500, 700, 900] as const;
+const FAMILY_SHADES = [300, 400, 500, 700, 900] as const
 
 function familyConfig(family: string): ChartConfig {
-  const p = QUIVER_PALETTE[family];
+  const p = QUIVER_PALETTE[family]
   return {
     desktop: { label: `${family} ${FAMILY_SHADES[0]}`, color: p[FAMILY_SHADES[0]] },
-    mobile:  { label: `${family} ${FAMILY_SHADES[1]}`, color: p[FAMILY_SHADES[1]] },
-    tablet:  { label: `${family} ${FAMILY_SHADES[2]}`, color: p[FAMILY_SHADES[2]] },
-    tv:      { label: `${family} ${FAMILY_SHADES[3]}`, color: p[FAMILY_SHADES[3]] },
-    watch:   { label: `${family} ${FAMILY_SHADES[4]}`, color: p[FAMILY_SHADES[4]] },
-  };
+    mobile: { label: `${family} ${FAMILY_SHADES[1]}`, color: p[FAMILY_SHADES[1]] },
+    tablet: { label: `${family} ${FAMILY_SHADES[2]}`, color: p[FAMILY_SHADES[2]] },
+    tv: { label: `${family} ${FAMILY_SHADES[3]}`, color: p[FAMILY_SHADES[3]] },
+    watch: { label: `${family} ${FAMILY_SHADES[4]}`, color: p[FAMILY_SHADES[4]] },
+  }
 }
 
-const tealConfig     = familyConfig("teal");
-const greenConfig    = familyConfig("green");
-const skyConfig      = familyConfig("sky");
-const purpleConfig   = familyConfig("purple");
-const fuchsiaConfig  = familyConfig("fuchsia");
-const redConfig      = familyConfig("red");
-const orangeConfig   = familyConfig("orange");
-const blueConfig     = familyConfig("blue");
+const tealConfig = familyConfig('teal')
+const greenConfig = familyConfig('green')
+const skyConfig = familyConfig('sky')
+const purpleConfig = familyConfig('purple')
+const fuchsiaConfig = familyConfig('fuchsia')
+const redConfig = familyConfig('red')
+const orangeConfig = familyConfig('orange')
+const blueConfig = familyConfig('blue')
 
 // ── Bar chart data ────────────────────────────────────────────────────────────
 
 const barNegativeData = [
-  { month: "Jan", value: 186 },
-  { month: "Feb", value: -120 },
-  { month: "Mar", value: 237 },
-  { month: "Apr", value: -80 },
-  { month: "May", value: 209 },
-  { month: "Jun", value: -60 },
-  { month: "Jul", value: 267 },
-  { month: "Aug", value: -150 },
-  { month: "Sep", value: 180 },
-  { month: "Oct", value: -90 },
-  { month: "Nov", value: 350 },
-  { month: "Dec", value: 480 },
-];
+  { month: 'Jan', value: 186 },
+  { month: 'Feb', value: -120 },
+  { month: 'Mar', value: 237 },
+  { month: 'Apr', value: -80 },
+  { month: 'May', value: 209 },
+  { month: 'Jun', value: -60 },
+  { month: 'Jul', value: 267 },
+  { month: 'Aug', value: -150 },
+  { month: 'Sep', value: 180 },
+  { month: 'Oct', value: -90 },
+  { month: 'Nov', value: 350 },
+  { month: 'Dec', value: 480 },
+]
 
 const negativeConfig = {
-  value: { label: "Value", color: "var(--chart-1)" },
-} satisfies ChartConfig;
+  value: { label: 'Value', color: 'var(--chart-1)' },
+} satisfies ChartConfig
 
 // ── Pie chart data ────────────────────────────────────────────────────────────
 
 const browserData = [
-  { browser: "Chrome",  visitors: 275 },
-  { browser: "Safari",  visitors: 200 },
-  { browser: "Firefox", visitors: 187 },
-  { browser: "Edge",    visitors: 173 },
-  { browser: "Other",   visitors: 90  },
-];
+  { browser: 'Chrome', visitors: 275 },
+  { browser: 'Safari', visitors: 200 },
+  { browser: 'Firefox', visitors: 187 },
+  { browser: 'Edge', visitors: 173 },
+  { browser: 'Other', visitors: 90 },
+]
 
 const browserConfig = {
-  Chrome:  { label: "Chrome",  color: "var(--chart-1)" },
-  Safari:  { label: "Safari",  color: "var(--chart-2)" },
-  Firefox: { label: "Firefox", color: "var(--chart-3)" },
-  Edge:    { label: "Edge",    color: "var(--chart-4)" },
-  Other:   { label: "Other",   color: "var(--chart-5)" },
-} satisfies ChartConfig;
+  Chrome: { label: 'Chrome', color: 'var(--chart-1)' },
+  Safari: { label: 'Safari', color: 'var(--chart-2)' },
+  Firefox: { label: 'Firefox', color: 'var(--chart-3)' },
+  Edge: { label: 'Edge', color: 'var(--chart-4)' },
+  Other: { label: 'Other', color: 'var(--chart-5)' },
+} satisfies ChartConfig
 
 // Same 5 browsers re-coloured with cool palette (chart-6..10)
 const coolBrowserConfig = {
-  Chrome:  { label: "Chrome",  color: "var(--chart-6)" },
-  Safari:  { label: "Safari",  color: "var(--chart-7)" },
-  Firefox: { label: "Firefox", color: "var(--chart-8)" },
-  Edge:    { label: "Edge",    color: "var(--chart-9)" },
-  Other:   { label: "Other",   color: "var(--chart-10)" },
-} satisfies ChartConfig;
+  Chrome: { label: 'Chrome', color: 'var(--chart-6)' },
+  Safari: { label: 'Safari', color: 'var(--chart-7)' },
+  Firefox: { label: 'Firefox', color: 'var(--chart-8)' },
+  Edge: { label: 'Edge', color: 'var(--chart-9)' },
+  Other: { label: 'Other', color: 'var(--chart-10)' },
+} satisfies ChartConfig
 
-const PIE_COLORS      = Array.from({ length: 5  }, (_, i) => `var(--chart-${i + 1})`);
-const PIE_COOL_COLORS = Array.from({ length: 5  }, (_, i) => `var(--chart-${i + 6})`);
-const PIE_ALL_COLORS  = Array.from({ length: 10 }, (_, i) => `var(--chart-${i + 1})`);
+const PIE_COLORS = Array.from({ length: 5 }, (_, i) => `var(--chart-${i + 1})`)
+const PIE_COOL_COLORS = Array.from({ length: 5 }, (_, i) => `var(--chart-${i + 6})`)
+const PIE_ALL_COLORS = Array.from({ length: 10 }, (_, i) => `var(--chart-${i + 1})`)
 
 const tenSegmentData = [
-  { browser: "Chrome",   visitors: 275 },
-  { browser: "Safari",   visitors: 200 },
-  { browser: "Firefox",  visitors: 187 },
-  { browser: "Edge",     visitors: 173 },
-  { browser: "Opera",    visitors: 120 },
-  { browser: "Brave",    visitors: 105 },
-  { browser: "Samsung",  visitors: 90  },
-  { browser: "UC",       visitors: 60  },
-  { browser: "Vivaldi",  visitors: 45  },
-  { browser: "Other",    visitors: 30  },
-];
+  { browser: 'Chrome', visitors: 275 },
+  { browser: 'Safari', visitors: 200 },
+  { browser: 'Firefox', visitors: 187 },
+  { browser: 'Edge', visitors: 173 },
+  { browser: 'Opera', visitors: 120 },
+  { browser: 'Brave', visitors: 105 },
+  { browser: 'Samsung', visitors: 90 },
+  { browser: 'UC', visitors: 60 },
+  { browser: 'Vivaldi', visitors: 45 },
+  { browser: 'Other', visitors: 30 },
+]
 
 const tenSegmentConfig = Object.fromEntries(
-  tenSegmentData.map((d, i) => [d.browser, { label: d.browser, color: `var(--chart-${i + 1})` }])
-) as ChartConfig;
+  tenSegmentData.map((d, i) => [d.browser, { label: d.browser, color: `var(--chart-${i + 1})` }]),
+) as ChartConfig
 
 // ── Radar chart data ──────────────────────────────────────────────────────────
 
 const radarData = [
-  { skill: "Speed",      desktop: 80, mobile: 65 },
-  { skill: "Power",      desktop: 98, mobile: 72 },
-  { skill: "Range",      desktop: 86, mobile: 90 },
-  { skill: "Precision",  desktop: 99, mobile: 55 },
-  { skill: "Weight",     desktop: 40, mobile: 85 },
-  { skill: "Efficiency", desktop: 74, mobile: 88 },
-];
+  { skill: 'Speed', desktop: 80, mobile: 65 },
+  { skill: 'Power', desktop: 98, mobile: 72 },
+  { skill: 'Range', desktop: 86, mobile: 90 },
+  { skill: 'Precision', desktop: 99, mobile: 55 },
+  { skill: 'Weight', desktop: 40, mobile: 85 },
+  { skill: 'Efficiency', desktop: 74, mobile: 88 },
+]
 
 // ── Radial chart data ─────────────────────────────────────────────────────────
 
 const radialData = [
-  { name: "Chrome",  visitors: 275, fill: "var(--chart-1)" },
-  { name: "Safari",  visitors: 200, fill: "var(--chart-2)" },
-  { name: "Firefox", visitors: 187, fill: "var(--chart-3)" },
-  { name: "Edge",    visitors: 173, fill: "var(--chart-4)" },
-  { name: "Other",   visitors: 90,  fill: "var(--chart-5)" },
-];
+  { name: 'Chrome', visitors: 275, fill: 'var(--chart-1)' },
+  { name: 'Safari', visitors: 200, fill: 'var(--chart-2)' },
+  { name: 'Firefox', visitors: 187, fill: 'var(--chart-3)' },
+  { name: 'Edge', visitors: 173, fill: 'var(--chart-4)' },
+  { name: 'Other', visitors: 90, fill: 'var(--chart-5)' },
+]
 
 const radialConfig = {
-  visitors: { label: "Visitors" },
-  Chrome:  { label: "Chrome",  color: "var(--chart-1)" },
-  Safari:  { label: "Safari",  color: "var(--chart-2)" },
-  Firefox: { label: "Firefox", color: "var(--chart-3)" },
-  Edge:    { label: "Edge",    color: "var(--chart-4)" },
-  Other:   { label: "Other",   color: "var(--chart-5)" },
-} satisfies ChartConfig;
+  visitors: { label: 'Visitors' },
+  Chrome: { label: 'Chrome', color: 'var(--chart-1)' },
+  Safari: { label: 'Safari', color: 'var(--chart-2)' },
+  Firefox: { label: 'Firefox', color: 'var(--chart-3)' },
+  Edge: { label: 'Edge', color: 'var(--chart-4)' },
+  Other: { label: 'Other', color: 'var(--chart-5)' },
+} satisfies ChartConfig
 
 const tenRadialData = tenSegmentData.map((d, i) => ({
-  name: d.browser, visitors: d.visitors, fill: `var(--chart-${i + 1})`,
-}));
+  name: d.browser,
+  visitors: d.visitors,
+  fill: `var(--chart-${i + 1})`,
+}))
 
 const tenRadialConfig = {
-  visitors: { label: "Visitors" },
+  visitors: { label: 'Visitors' },
   ...Object.fromEntries(
-    tenSegmentData.map((d, i) => [d.browser, { label: d.browser, color: `var(--chart-${i + 1})` }])
+    tenSegmentData.map((d, i) => [d.browser, { label: d.browser, color: `var(--chart-${i + 1})` }]),
   ),
-} as ChartConfig;
+} as ChartConfig
 
 // ── Layout helpers ────────────────────────────────────────────────────────────
 
-function ChartSection({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
+function ChartSection({
+  id,
+  title,
+  children,
+}: {
+  id?: string
+  title: string
+  children: React.ReactNode
+}) {
   return (
     <Card>
       <CardHeader className="border-b">
@@ -238,12 +248,10 @@ function ChartSection({ id, title, children }: { id?: string; title: string; chi
         </h2>
       </CardHeader>
       <CardContent className="pt-4">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {children}
-        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
       </CardContent>
     </Card>
-  );
+  )
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -276,7 +284,12 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Area dataKey="desktop" type="natural" fill="url(#g1)" stroke="var(--color-desktop)" />
+                <Area
+                  dataKey="desktop"
+                  type="natural"
+                  fill="url(#g1)"
+                  stroke="var(--color-desktop)"
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -300,7 +313,12 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Area dataKey="desktop" type="linear" fill="url(#g2)" stroke="var(--color-desktop)" />
+                <Area
+                  dataKey="desktop"
+                  type="linear"
+                  fill="url(#g2)"
+                  stroke="var(--color-desktop)"
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -354,8 +372,20 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Area dataKey="mobile" type="natural" fill="url(#gs2)" stroke="var(--color-mobile)" stackId="a" />
-                <Area dataKey="desktop" type="natural" fill="url(#gs1)" stroke="var(--color-desktop)" stackId="a" />
+                <Area
+                  dataKey="mobile"
+                  type="natural"
+                  fill="url(#gs2)"
+                  stroke="var(--color-mobile)"
+                  stackId="a"
+                />
+                <Area
+                  dataKey="desktop"
+                  type="natural"
+                  fill="url(#gs1)"
+                  stroke="var(--color-desktop)"
+                  stackId="a"
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -372,10 +402,29 @@ export function ChartsPage() {
               <AreaChart data={monthlyData} stackOffset="expand">
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis tickFormatter={(v) => `${(v * 100).toFixed(0)}%`} tickLine={false} axisLine={false} width={40} />
+                <YAxis
+                  tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
+                  tickLine={false}
+                  axisLine={false}
+                  width={40}
+                />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Area dataKey="mobile" type="natural" fill="var(--color-mobile)" stroke="var(--color-mobile)" fillOpacity={0.6} stackId="a" />
-                <Area dataKey="desktop" type="natural" fill="var(--color-desktop)" stroke="var(--color-desktop)" fillOpacity={0.6} stackId="a" />
+                <Area
+                  dataKey="mobile"
+                  type="natural"
+                  fill="var(--color-mobile)"
+                  stroke="var(--color-mobile)"
+                  fillOpacity={0.6}
+                  stackId="a"
+                />
+                <Area
+                  dataKey="desktop"
+                  type="natural"
+                  fill="var(--color-desktop)"
+                  stroke="var(--color-desktop)"
+                  fillOpacity={0.6}
+                  stackId="a"
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -407,9 +456,24 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Area dataKey="tablet" type="natural" fill="url(#gt3)" stroke="var(--color-tablet)" />
-                <Area dataKey="mobile" type="natural" fill="url(#gt2)" stroke="var(--color-mobile)" />
-                <Area dataKey="desktop" type="natural" fill="url(#gt1)" stroke="var(--color-desktop)" />
+                <Area
+                  dataKey="tablet"
+                  type="natural"
+                  fill="url(#gt3)"
+                  stroke="var(--color-tablet)"
+                />
+                <Area
+                  dataKey="mobile"
+                  type="natural"
+                  fill="url(#gt2)"
+                  stroke="var(--color-mobile)"
+                />
+                <Area
+                  dataKey="desktop"
+                  type="natural"
+                  fill="url(#gt1)"
+                  stroke="var(--color-desktop)"
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -428,11 +492,46 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Area dataKey="watch"   type="natural" fill="var(--color-watch)"   stroke="var(--color-watch)"   fillOpacity={0.5} stackId="a" />
-                <Area dataKey="tv"      type="natural" fill="var(--color-tv)"      stroke="var(--color-tv)"      fillOpacity={0.5} stackId="a" />
-                <Area dataKey="tablet"  type="natural" fill="var(--color-tablet)"  stroke="var(--color-tablet)"  fillOpacity={0.5} stackId="a" />
-                <Area dataKey="mobile"  type="natural" fill="var(--color-mobile)"  stroke="var(--color-mobile)"  fillOpacity={0.5} stackId="a" />
-                <Area dataKey="desktop" type="natural" fill="var(--color-desktop)" stroke="var(--color-desktop)" fillOpacity={0.5} stackId="a" />
+                <Area
+                  dataKey="watch"
+                  type="natural"
+                  fill="var(--color-watch)"
+                  stroke="var(--color-watch)"
+                  fillOpacity={0.5}
+                  stackId="a"
+                />
+                <Area
+                  dataKey="tv"
+                  type="natural"
+                  fill="var(--color-tv)"
+                  stroke="var(--color-tv)"
+                  fillOpacity={0.5}
+                  stackId="a"
+                />
+                <Area
+                  dataKey="tablet"
+                  type="natural"
+                  fill="var(--color-tablet)"
+                  stroke="var(--color-tablet)"
+                  fillOpacity={0.5}
+                  stackId="a"
+                />
+                <Area
+                  dataKey="mobile"
+                  type="natural"
+                  fill="var(--color-mobile)"
+                  stroke="var(--color-mobile)"
+                  fillOpacity={0.5}
+                  stackId="a"
+                />
+                <Area
+                  dataKey="desktop"
+                  type="natural"
+                  fill="var(--color-desktop)"
+                  stroke="var(--color-desktop)"
+                  fillOpacity={0.5}
+                  stackId="a"
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -451,11 +550,41 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Area dataKey="watch"   type="natural" fill="var(--color-watch)"   stroke="var(--color-watch)"   fillOpacity={0.25} />
-                <Area dataKey="tv"      type="natural" fill="var(--color-tv)"      stroke="var(--color-tv)"      fillOpacity={0.25} />
-                <Area dataKey="tablet"  type="natural" fill="var(--color-tablet)"  stroke="var(--color-tablet)"  fillOpacity={0.25} />
-                <Area dataKey="mobile"  type="natural" fill="var(--color-mobile)"  stroke="var(--color-mobile)"  fillOpacity={0.25} />
-                <Area dataKey="desktop" type="natural" fill="var(--color-desktop)" stroke="var(--color-desktop)" fillOpacity={0.25} />
+                <Area
+                  dataKey="watch"
+                  type="natural"
+                  fill="var(--color-watch)"
+                  stroke="var(--color-watch)"
+                  fillOpacity={0.25}
+                />
+                <Area
+                  dataKey="tv"
+                  type="natural"
+                  fill="var(--color-tv)"
+                  stroke="var(--color-tv)"
+                  fillOpacity={0.25}
+                />
+                <Area
+                  dataKey="tablet"
+                  type="natural"
+                  fill="var(--color-tablet)"
+                  stroke="var(--color-tablet)"
+                  fillOpacity={0.25}
+                />
+                <Area
+                  dataKey="mobile"
+                  type="natural"
+                  fill="var(--color-mobile)"
+                  stroke="var(--color-mobile)"
+                  fillOpacity={0.25}
+                />
+                <Area
+                  dataKey="desktop"
+                  type="natural"
+                  fill="var(--color-desktop)"
+                  stroke="var(--color-desktop)"
+                  fillOpacity={0.25}
+                />
               </AreaChart>
             </ChartContainer>
           </CardContent>
@@ -493,7 +622,13 @@ export function ChartsPage() {
               <BarChart data={monthlyData.slice(0, 6)} layout="vertical">
                 <CartesianGrid horizontal={false} />
                 <XAxis type="number" tickLine={false} axisLine={false} />
-                <YAxis dataKey="month" type="category" tickLine={false} axisLine={false} width={30} />
+                <YAxis
+                  dataKey="month"
+                  type="category"
+                  tickLine={false}
+                  axisLine={false}
+                  width={30}
+                />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Bar dataKey="desktop" fill="var(--color-desktop)" radius={4} />
               </BarChart>
@@ -533,7 +668,12 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Bar dataKey="mobile" fill="var(--color-mobile)" stackId="a" />
-                <Bar dataKey="desktop" fill="var(--color-desktop)" stackId="a" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="desktop"
+                  fill="var(--color-desktop)"
+                  stackId="a"
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ChartContainer>
           </CardContent>
@@ -553,12 +693,7 @@ export function ChartsPage() {
                 <YAxis tickLine={false} axisLine={false} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ReferenceLine y={0} stroke="var(--border)" />
-                <Bar
-                  dataKey="value"
-                  radius={4}
-                  fill="var(--color-value)"
-                  fillOpacity={0.8}
-                />
+                <Bar dataKey="value" radius={4} fill="var(--color-value)" fillOpacity={0.8} />
               </BarChart>
             </ChartContainer>
           </CardContent>
@@ -571,7 +706,7 @@ export function ChartsPage() {
             <CardDescription>Each bar cycles through all 10 chart colors</CardDescription>
           </CardHeader>
           <CardContent>
-            <ChartContainer config={{ desktop: { label: "Desktop" } }} className="h-[200px] w-full">
+            <ChartContainer config={{ desktop: { label: 'Desktop' } }} className="h-[200px] w-full">
               <BarChart data={monthlyData}>
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
@@ -599,10 +734,10 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Bar dataKey="desktop" fill="var(--color-desktop)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="mobile"  fill="var(--color-mobile)"  radius={[4, 4, 0, 0]} />
-                <Bar dataKey="tablet"  fill="var(--color-tablet)"  radius={[4, 4, 0, 0]} />
-                <Bar dataKey="tv"      fill="var(--color-tv)"      radius={[4, 4, 0, 0]} />
-                <Bar dataKey="watch"   fill="var(--color-watch)"   radius={[4, 4, 0, 0]} />
+                <Bar dataKey="mobile" fill="var(--color-mobile)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tablet" fill="var(--color-tablet)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tv" fill="var(--color-tv)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="watch" fill="var(--color-watch)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ChartContainer>
           </CardContent>
@@ -621,10 +756,10 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Bar dataKey="desktop" fill="var(--color-desktop)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="mobile"  fill="var(--color-mobile)"  radius={[4, 4, 0, 0]} />
-                <Bar dataKey="tablet"  fill="var(--color-tablet)"  radius={[4, 4, 0, 0]} />
-                <Bar dataKey="tv"      fill="var(--color-tv)"      radius={[4, 4, 0, 0]} />
-                <Bar dataKey="watch"   fill="var(--color-watch)"   radius={[4, 4, 0, 0]} />
+                <Bar dataKey="mobile" fill="var(--color-mobile)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tablet" fill="var(--color-tablet)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tv" fill="var(--color-tv)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="watch" fill="var(--color-watch)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ChartContainer>
           </CardContent>
@@ -645,7 +780,13 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Line dataKey="desktop" type="natural" stroke="var(--color-desktop)" strokeWidth={2} dot={{ r: 3 }} />
+                <Line
+                  dataKey="desktop"
+                  type="natural"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={2}
+                  dot={{ r: 3 }}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -663,7 +804,13 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Line dataKey="desktop" type="linear" stroke="var(--color-desktop)" strokeWidth={2} dot={false} />
+                <Line
+                  dataKey="desktop"
+                  type="linear"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={2}
+                  dot={false}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -681,7 +828,13 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Line dataKey="desktop" type="step" stroke="var(--color-desktop)" strokeWidth={2} dot={false} />
+                <Line
+                  dataKey="desktop"
+                  type="step"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={2}
+                  dot={false}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -699,8 +852,20 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Line dataKey="desktop" type="natural" stroke="var(--color-desktop)" strokeWidth={2} dot={false} />
-                <Line dataKey="mobile" type="natural" stroke="var(--color-mobile)" strokeWidth={2} dot={false} />
+                <Line
+                  dataKey="desktop"
+                  type="natural"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="mobile"
+                  type="natural"
+                  stroke="var(--color-mobile)"
+                  strokeWidth={2}
+                  dot={false}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -718,8 +883,22 @@ export function ChartsPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Line dataKey="desktop" type="natural" stroke="var(--color-desktop)" strokeWidth={0} dot={{ r: 4, fill: "var(--color-desktop)" }} activeDot={{ r: 6 }} />
-                <Line dataKey="mobile" type="natural" stroke="var(--color-mobile)" strokeWidth={0} dot={{ r: 4, fill: "var(--color-mobile)" }} activeDot={{ r: 6 }} />
+                <Line
+                  dataKey="desktop"
+                  type="natural"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={0}
+                  dot={{ r: 4, fill: 'var(--color-desktop)' }}
+                  activeDot={{ r: 6 }}
+                />
+                <Line
+                  dataKey="mobile"
+                  type="natural"
+                  stroke="var(--color-mobile)"
+                  strokeWidth={0}
+                  dot={{ r: 4, fill: 'var(--color-mobile)' }}
+                  activeDot={{ r: 6 }}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -738,11 +917,41 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Line dataKey="desktop" type="natural" stroke="var(--color-desktop)" strokeWidth={2} dot={false} />
-                <Line dataKey="mobile"  type="natural" stroke="var(--color-mobile)"  strokeWidth={2} dot={false} />
-                <Line dataKey="tablet"  type="natural" stroke="var(--color-tablet)"  strokeWidth={2} dot={false} />
-                <Line dataKey="tv"      type="natural" stroke="var(--color-tv)"      strokeWidth={2} dot={false} />
-                <Line dataKey="watch"   type="natural" stroke="var(--color-watch)"   strokeWidth={2} dot={false} />
+                <Line
+                  dataKey="desktop"
+                  type="natural"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="mobile"
+                  type="natural"
+                  stroke="var(--color-mobile)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="tablet"
+                  type="natural"
+                  stroke="var(--color-tablet)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="tv"
+                  type="natural"
+                  stroke="var(--color-tv)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="watch"
+                  type="natural"
+                  stroke="var(--color-watch)"
+                  strokeWidth={2}
+                  dot={false}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -761,11 +970,41 @@ export function ChartsPage() {
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Line dataKey="desktop" type="natural" stroke="var(--color-desktop)" strokeWidth={2} dot={false} />
-                <Line dataKey="mobile"  type="natural" stroke="var(--color-mobile)"  strokeWidth={2} dot={false} />
-                <Line dataKey="tablet"  type="natural" stroke="var(--color-tablet)"  strokeWidth={2} dot={false} />
-                <Line dataKey="tv"      type="natural" stroke="var(--color-tv)"      strokeWidth={2} dot={false} />
-                <Line dataKey="watch"   type="natural" stroke="var(--color-watch)"   strokeWidth={2} dot={false} />
+                <Line
+                  dataKey="desktop"
+                  type="natural"
+                  stroke="var(--color-desktop)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="mobile"
+                  type="natural"
+                  stroke="var(--color-mobile)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="tablet"
+                  type="natural"
+                  stroke="var(--color-tablet)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="tv"
+                  type="natural"
+                  stroke="var(--color-tv)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  dataKey="watch"
+                  type="natural"
+                  stroke="var(--color-watch)"
+                  strokeWidth={2}
+                  dot={false}
+                />
               </LineChart>
             </ChartContainer>
           </CardContent>
@@ -784,7 +1023,13 @@ export function ChartsPage() {
             <ChartContainer config={browserConfig} className="h-[200px] w-full">
               <PieChart>
                 <ChartTooltip content={<ChartTooltipContent nameKey="browser" />} />
-                <Pie data={browserData} dataKey="visitors" nameKey="browser" innerRadius={50} outerRadius={80}>
+                <Pie
+                  data={browserData}
+                  dataKey="visitors"
+                  nameKey="browser"
+                  innerRadius={50}
+                  outerRadius={80}
+                >
                   {browserData.map((_, i) => (
                     <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                   ))}
@@ -830,9 +1075,7 @@ export function ChartsPage() {
                   nameKey="browser"
                   innerRadius={45}
                   outerRadius={75}
-                  label={({ percent }) =>
-                    `${((percent ?? 0) * 100).toFixed(0)}%`
-                  }
+                  label={({ percent }) => `${((percent ?? 0) * 100).toFixed(0)}%`}
                   labelLine={false}
                 >
                   {browserData.map((_, i) => (
@@ -854,7 +1097,13 @@ export function ChartsPage() {
             <ChartContainer config={browserConfig} className="h-[220px] w-full">
               <PieChart>
                 <ChartTooltip content={<ChartTooltipContent nameKey="browser" />} />
-                <Pie data={browserData} dataKey="visitors" nameKey="browser" innerRadius={45} outerRadius={70}>
+                <Pie
+                  data={browserData}
+                  dataKey="visitors"
+                  nameKey="browser"
+                  innerRadius={45}
+                  outerRadius={70}
+                >
                   {browserData.map((_, i) => (
                     <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                   ))}
@@ -875,7 +1124,13 @@ export function ChartsPage() {
             <ChartContainer config={coolBrowserConfig} className="h-[220px] w-full">
               <PieChart>
                 <ChartTooltip content={<ChartTooltipContent nameKey="browser" />} />
-                <Pie data={browserData} dataKey="visitors" nameKey="browser" innerRadius={45} outerRadius={70}>
+                <Pie
+                  data={browserData}
+                  dataKey="visitors"
+                  nameKey="browser"
+                  innerRadius={45}
+                  outerRadius={70}
+                >
                   {browserData.map((_, i) => (
                     <Cell key={i} fill={PIE_COOL_COLORS[i % PIE_COOL_COLORS.length]} />
                   ))}
@@ -896,7 +1151,13 @@ export function ChartsPage() {
             <ChartContainer config={tenSegmentConfig} className="h-[220px] w-full">
               <PieChart>
                 <ChartTooltip content={<ChartTooltipContent nameKey="browser" />} />
-                <Pie data={tenSegmentData} dataKey="visitors" nameKey="browser" innerRadius={45} outerRadius={70}>
+                <Pie
+                  data={tenSegmentData}
+                  dataKey="visitors"
+                  nameKey="browser"
+                  innerRadius={45}
+                  outerRadius={70}
+                >
                   {tenSegmentData.map((_, i) => (
                     <Cell key={i} fill={PIE_ALL_COLORS[i % PIE_ALL_COLORS.length]} />
                   ))}
@@ -922,7 +1183,12 @@ export function ChartsPage() {
                 <PolarGrid />
                 <PolarAngleAxis dataKey="skill" />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Radar dataKey="desktop" stroke="var(--color-desktop)" fill="var(--color-desktop)" fillOpacity={0.3} />
+                <Radar
+                  dataKey="desktop"
+                  stroke="var(--color-desktop)"
+                  fill="var(--color-desktop)"
+                  fillOpacity={0.3}
+                />
               </RadarChart>
             </ChartContainer>
           </CardContent>
@@ -940,8 +1206,18 @@ export function ChartsPage() {
                 <PolarGrid />
                 <PolarAngleAxis dataKey="skill" />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Radar dataKey="desktop" stroke="var(--color-desktop)" fill="var(--color-desktop)" fillOpacity={0.3} />
-                <Radar dataKey="mobile" stroke="var(--color-mobile)" fill="var(--color-mobile)" fillOpacity={0.3} />
+                <Radar
+                  dataKey="desktop"
+                  stroke="var(--color-desktop)"
+                  fill="var(--color-desktop)"
+                  fillOpacity={0.3}
+                />
+                <Radar
+                  dataKey="mobile"
+                  stroke="var(--color-mobile)"
+                  fill="var(--color-mobile)"
+                  fillOpacity={0.3}
+                />
               </RadarChart>
             </ChartContainer>
           </CardContent>
@@ -959,8 +1235,18 @@ export function ChartsPage() {
                 <PolarGrid />
                 <PolarAngleAxis dataKey="skill" />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Radar dataKey="desktop" stroke="var(--color-desktop)" fill="var(--color-desktop)" fillOpacity={0.3} />
-                <Radar dataKey="mobile"  stroke="var(--color-mobile)"  fill="var(--color-mobile)"  fillOpacity={0.3} />
+                <Radar
+                  dataKey="desktop"
+                  stroke="var(--color-desktop)"
+                  fill="var(--color-desktop)"
+                  fillOpacity={0.3}
+                />
+                <Radar
+                  dataKey="mobile"
+                  stroke="var(--color-mobile)"
+                  fill="var(--color-mobile)"
+                  fillOpacity={0.3}
+                />
               </RadarChart>
             </ChartContainer>
           </CardContent>
@@ -978,11 +1264,36 @@ export function ChartsPage() {
                 <PolarGrid />
                 <PolarAngleAxis dataKey="skill" />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Radar dataKey="desktop" stroke="var(--color-desktop)" fill="var(--color-desktop)" fillOpacity={0.2} />
-                <Radar dataKey="mobile"  stroke="var(--color-mobile)"  fill="var(--color-mobile)"  fillOpacity={0.2} />
-                <Radar dataKey="tablet"  stroke="var(--color-tablet)"  fill="var(--color-tablet)"  fillOpacity={0.2} />
-                <Radar dataKey="tv"      stroke="var(--color-tv)"      fill="var(--color-tv)"      fillOpacity={0.2} />
-                <Radar dataKey="watch"   stroke="var(--color-watch)"   fill="var(--color-watch)"   fillOpacity={0.2} />
+                <Radar
+                  dataKey="desktop"
+                  stroke="var(--color-desktop)"
+                  fill="var(--color-desktop)"
+                  fillOpacity={0.2}
+                />
+                <Radar
+                  dataKey="mobile"
+                  stroke="var(--color-mobile)"
+                  fill="var(--color-mobile)"
+                  fillOpacity={0.2}
+                />
+                <Radar
+                  dataKey="tablet"
+                  stroke="var(--color-tablet)"
+                  fill="var(--color-tablet)"
+                  fillOpacity={0.2}
+                />
+                <Radar
+                  dataKey="tv"
+                  stroke="var(--color-tv)"
+                  fill="var(--color-tv)"
+                  fillOpacity={0.2}
+                />
+                <Radar
+                  dataKey="watch"
+                  stroke="var(--color-watch)"
+                  fill="var(--color-watch)"
+                  fillOpacity={0.2}
+                />
               </RadarChart>
             </ChartContainer>
           </CardContent>
@@ -999,7 +1310,13 @@ export function ChartsPage() {
           </CardHeader>
           <CardContent className="flex items-center justify-center">
             <ChartContainer config={radialConfig} className="h-[250px] w-full">
-              <RadialBarChart data={radialData} innerRadius={30} outerRadius={110} startAngle={-90} endAngle={270}>
+              <RadialBarChart
+                data={radialData}
+                innerRadius={30}
+                outerRadius={110}
+                startAngle={-90}
+                endAngle={270}
+              >
                 <ChartTooltip content={<ChartTooltipContent nameKey="name" />} />
                 <RadialBar dataKey="visitors" background />
               </RadialBarChart>
@@ -1046,14 +1363,14 @@ export function ChartsPage() {
       <ChartSection id="families" title="Color Families">
         {(
           [
-            { label: "Teal",    config: tealConfig    },
-            { label: "Green",   config: greenConfig   },
-            { label: "Sky",     config: skyConfig     },
-            { label: "Blue",    config: blueConfig    },
-            { label: "Purple",  config: purpleConfig  },
-            { label: "Fuchsia", config: fuchsiaConfig },
-            { label: "Red",     config: redConfig     },
-            { label: "Orange",  config: orangeConfig  },
+            { label: 'Teal', config: tealConfig },
+            { label: 'Green', config: greenConfig },
+            { label: 'Sky', config: skyConfig },
+            { label: 'Blue', config: blueConfig },
+            { label: 'Purple', config: purpleConfig },
+            { label: 'Fuchsia', config: fuchsiaConfig },
+            { label: 'Red', config: redConfig },
+            { label: 'Orange', config: orangeConfig },
           ] as const
         ).map(({ label, config }) => (
           <Card key={label}>
@@ -1068,11 +1385,41 @@ export function ChartsPage() {
                   <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                   <ChartTooltip content={<ChartTooltipContent />} />
                   <ChartLegend content={<ChartLegendContent />} />
-                  <Line dataKey="desktop" type="natural" stroke="var(--color-desktop)" strokeWidth={2} dot={false} />
-                  <Line dataKey="mobile"  type="natural" stroke="var(--color-mobile)"  strokeWidth={2} dot={false} />
-                  <Line dataKey="tablet"  type="natural" stroke="var(--color-tablet)"  strokeWidth={2} dot={false} />
-                  <Line dataKey="tv"      type="natural" stroke="var(--color-tv)"      strokeWidth={2} dot={false} />
-                  <Line dataKey="watch"   type="natural" stroke="var(--color-watch)"   strokeWidth={2} dot={false} />
+                  <Line
+                    dataKey="desktop"
+                    type="natural"
+                    stroke="var(--color-desktop)"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                  <Line
+                    dataKey="mobile"
+                    type="natural"
+                    stroke="var(--color-mobile)"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                  <Line
+                    dataKey="tablet"
+                    type="natural"
+                    stroke="var(--color-tablet)"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                  <Line
+                    dataKey="tv"
+                    type="natural"
+                    stroke="var(--color-tv)"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                  <Line
+                    dataKey="watch"
+                    type="natural"
+                    stroke="var(--color-watch)"
+                    strokeWidth={2}
+                    dot={false}
+                  />
                 </LineChart>
               </ChartContainer>
             </CardContent>
@@ -1080,5 +1427,5 @@ export function ChartsPage() {
         ))}
       </ChartSection>
     </div>
-  );
+  )
 }

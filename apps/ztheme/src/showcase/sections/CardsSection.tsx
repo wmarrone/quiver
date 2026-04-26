@@ -6,13 +6,13 @@ import {
   CardHeader,
   CardTitle,
   CardAction,
-} from "@quiver/core-ui/components/ui/card";
-import { Badge } from "@quiver/core-ui/components/ui/badge";
-import { Button } from "@quiver/core-ui/components/ui/button";
-import { Separator } from "@quiver/core-ui/components/ui/separator";
-import { Avatar, AvatarFallback, AvatarImage } from "@quiver/core-ui/components/ui/avatar";
-import { TrendingUpIcon, StarIcon, ArrowRightIcon } from "lucide-react";
-import { DemoGrid } from "./ButtonsSection";
+} from '@quiver/core-ui/components/ui/card'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Separator } from '@quiver/core-ui/components/ui/separator'
+import { Avatar, AvatarFallback, AvatarImage } from '@quiver/core-ui/components/ui/avatar'
+import { TrendingUpIcon, StarIcon, ArrowRightIcon } from 'lucide-react'
+import { DemoGrid } from './ButtonsSection'
 
 export function CardsSection() {
   return (
@@ -25,7 +25,9 @@ export function CardsSection() {
             <CardDescription>A minimal card with header and content.</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">Content goes here. Can be any React node.</p>
+            <p className="text-muted-foreground text-sm">
+              Content goes here. Can be any React node.
+            </p>
           </CardContent>
         </Card>
 
@@ -36,11 +38,13 @@ export function CardsSection() {
             <CardDescription>Card with actions in the footer.</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">Ready to take the next step?</p>
+            <p className="text-muted-foreground text-sm">Ready to take the next step?</p>
           </CardContent>
           <CardFooter className="gap-2">
             <Button size="sm">Continue</Button>
-            <Button size="sm" variant="outline">Cancel</Button>
+            <Button size="sm" variant="outline">
+              Cancel
+            </Button>
           </CardFooter>
         </Card>
 
@@ -57,7 +61,9 @@ export function CardsSection() {
             </CardAction>
           </CardHeader>
           <CardFooter className="flex-col items-start gap-1 text-sm">
-            <div className="flex gap-2 font-medium">Trending up this month <TrendingUpIcon className="size-4" /></div>
+            <div className="flex gap-2 font-medium">
+              Trending up this month <TrendingUpIcon className="size-4" />
+            </div>
             <div className="text-muted-foreground">Compared to last month</div>
           </CardFooter>
         </Card>
@@ -77,10 +83,14 @@ export function CardsSection() {
             </div>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">Leading platform architecture and developer experience initiatives.</p>
+            <p className="text-muted-foreground text-sm">
+              Leading platform architecture and developer experience initiatives.
+            </p>
           </CardContent>
           <CardFooter>
-            <Button variant="outline" size="sm">View Profile</Button>
+            <Button variant="outline" size="sm">
+              View Profile
+            </Button>
           </CardFooter>
         </Card>
 
@@ -91,7 +101,7 @@ export function CardsSection() {
             <CardDescription>Hover to see the shadow effect.</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">Click to navigate or perform an action.</p>
+            <p className="text-muted-foreground text-sm">Click to navigate or perform an action.</p>
           </CardContent>
           <CardFooter>
             <Button variant="ghost" size="sm" className="ml-auto">
@@ -115,18 +125,21 @@ export function CardsSection() {
           <CardContent className="pt-4">
             <ul className="flex flex-col gap-1.5 text-sm">
               <li className="flex items-center justify-between">
-                <span className="text-muted-foreground">Design</span><span>5.0</span>
+                <span className="text-muted-foreground">Design</span>
+                <span>5.0</span>
               </li>
               <li className="flex items-center justify-between">
-                <span className="text-muted-foreground">Performance</span><span>4.7</span>
+                <span className="text-muted-foreground">Performance</span>
+                <span>4.7</span>
               </li>
               <li className="flex items-center justify-between">
-                <span className="text-muted-foreground">Support</span><span>4.6</span>
+                <span className="text-muted-foreground">Support</span>
+                <span>4.6</span>
               </li>
             </ul>
           </CardContent>
         </Card>
       </DemoGrid>
     </div>
-  );
+  )
 }

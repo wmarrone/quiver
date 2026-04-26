@@ -1,16 +1,16 @@
-import { Skeleton } from "@quiver/core-ui/components/ui/skeleton";
-import { Spinner } from "@quiver/core-ui/components/ui/spinner";
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
   Empty,
   EmptyDescription,
   EmptyMedia,
   EmptyTitle,
-} from "@quiver/core-ui/components/ui/empty";
-import { Button } from "@quiver/core-ui/components/ui/button";
-import { toast } from "sonner";
-import { Toaster } from "@quiver/core-ui/components/ui/sonner";
-import { InboxIcon, PlusIcon } from "lucide-react";
-import { DemoGrid, DemoRow } from "./ButtonsSection";
+} from '@quiver/core-ui/components/ui/empty'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { toast } from 'sonner'
+import { Toaster } from '@quiver/core-ui/components/ui/sonner'
+import { InboxIcon, PlusIcon } from 'lucide-react'
+import { DemoGrid, DemoRow } from './ButtonsSection'
 
 export function FeedbackSection() {
   return (
@@ -19,7 +19,7 @@ export function FeedbackSection() {
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-3">
             <Skeleton className="size-10 rounded-full" />
-            <div className="flex flex-col gap-2 flex-1">
+            <div className="flex flex-1 flex-col gap-2">
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-3 w-1/2" />
             </div>
@@ -45,7 +45,7 @@ export function FeedbackSection() {
       <DemoGrid label="Empty States">
         <Empty>
           <EmptyMedia>
-            <InboxIcon className="size-8 text-muted-foreground" />
+            <InboxIcon className="text-muted-foreground size-8" />
           </EmptyMedia>
           <EmptyTitle>No messages</EmptyTitle>
           <EmptyDescription>When you receive messages, they'll appear here.</EmptyDescription>
@@ -53,7 +53,7 @@ export function FeedbackSection() {
 
         <Empty>
           <EmptyMedia>
-            <InboxIcon className="size-8 text-muted-foreground" />
+            <InboxIcon className="text-muted-foreground size-8" />
           </EmptyMedia>
           <EmptyTitle>No projects yet</EmptyTitle>
           <EmptyDescription>Create your first project to get started.</EmptyDescription>
@@ -65,20 +65,34 @@ export function FeedbackSection() {
       </DemoGrid>
 
       <DemoRow label="Toast (Sonner)">
-        <Button variant="outline" onClick={() => toast("Event created", { description: "Your event has been created for Mon, Jan 6." })}>
+        <Button
+          variant="outline"
+          onClick={() =>
+            toast('Event created', { description: 'Your event has been created for Mon, Jan 6.' })
+          }
+        >
           Default Toast
         </Button>
-        <Button variant="outline" onClick={() => toast.success("Saved successfully!")}>
+        <Button variant="outline" onClick={() => toast.success('Saved successfully!')}>
           Success Toast
         </Button>
-        <Button variant="outline" onClick={() => toast.error("Something went wrong.")}>
+        <Button variant="outline" onClick={() => toast.error('Something went wrong.')}>
           Error Toast
         </Button>
-        <Button variant="outline" onClick={() => toast.promise(new Promise(r => setTimeout(r, 1500)), { loading: "Saving…", success: "Saved!", error: "Failed." })}>
+        <Button
+          variant="outline"
+          onClick={() =>
+            toast.promise(new Promise((r) => setTimeout(r, 1500)), {
+              loading: 'Saving…',
+              success: 'Saved!',
+              error: 'Failed.',
+            })
+          }
+        >
           Promise Toast
         </Button>
         <Toaster />
       </DemoRow>
     </div>
-  );
+  )
 }

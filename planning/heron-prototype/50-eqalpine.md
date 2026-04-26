@@ -59,14 +59,14 @@ There is no build step, no bundler, no TypeScript. All styling is in `assets/sty
 
 Base URL hard-coded in `services/axiosActions.js`: `https://eqservice.onrender.com`.
 
-| Verb | Path | Caller |
-|---|---|---|
-| GET | `/locations/getlocations` | `getLocations()` |
-| GET | `/locations/getlocations?company_id={id}` | `getLocations(companyId)` |
-| POST | `/locations/CreateLocation` | `insertLocation(data)` |
-| PUT | `/locations/UpdateLocation/{locationId}` | `updateLocation(data)` |
-| DELETE | `/locations/DeleteLocation/{locationId}` | `deleteLocation(id)` |
-| GET | `/MasterData/GetCompanies` | `getCompanies()` |
+| Verb   | Path                                      | Caller                    |
+| ------ | ----------------------------------------- | ------------------------- |
+| GET    | `/locations/getlocations`                 | `getLocations()`          |
+| GET    | `/locations/getlocations?company_id={id}` | `getLocations(companyId)` |
+| POST   | `/locations/CreateLocation`               | `insertLocation(data)`    |
+| PUT    | `/locations/UpdateLocation/{locationId}`  | `updateLocation(data)`    |
+| DELETE | `/locations/DeleteLocation/{locationId}`  | `deleteLocation(id)`      |
+| GET    | `/MasterData/GetCompanies`                | `getCompanies()`          |
 
 Note: **EQService-dev as inspected does not expose `/locations/*`.** The flagship app uses `/clinics/*` instead. Either these `/locations/*` routes existed in an older branch of the service or the EQAlpine code predates the `clinic` rename.
 
@@ -93,12 +93,12 @@ If Auth0 were re-enabled, `createAuth0()` calls `createAuth0Client` synchronousl
 
 ## 6. Pages
 
-| Page | What it is |
-|---|---|
-| `dashboard.html` | Two Bootstrap-like cards ("Quick Stats", "Recent Activity") with placeholder copy — no data, no actions |
-| `equilibrium.html` | Static form: Core KPI, Database, Capacity sections with numeric inputs; Calculate button has no handler; Summary / Results empty |
-| `locations.html` | `x-data` grid of `locations`; loading / error / retry states; Add, Edit, Delete flows with modal dialogs; uses `status === 1` = Active |
-| `settings.html` | Nested `x-data="{ tab: 'profile' }"` tabs: Profile (readonly bindings to `user.*`), System (Theme / Language selects, non-persistent Apply) |
+| Page               | What it is                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dashboard.html`   | Two Bootstrap-like cards ("Quick Stats", "Recent Activity") with placeholder copy — no data, no actions                                     |
+| `equilibrium.html` | Static form: Core KPI, Database, Capacity sections with numeric inputs; Calculate button has no handler; Summary / Results empty            |
+| `locations.html`   | `x-data` grid of `locations`; loading / error / retry states; Add, Edit, Delete flows with modal dialogs; uses `status === 1` = Active      |
+| `settings.html`    | Nested `x-data="{ tab: 'profile' }"` tabs: Profile (readonly bindings to `user.*`), System (Theme / Language selects, non-persistent Apply) |
 
 ## 7. Deployment
 

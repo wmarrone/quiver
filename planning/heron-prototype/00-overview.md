@@ -16,10 +16,10 @@ The prototype is **not** a source of truth for code, architecture, or UX. It **i
 
 The prototype carries two overlapping product identities:
 
-| Brand / codename | Where it appears | What it refers to |
-|---|---|---|
-| **HearNumberPro** / **Heron Equities** | `Home-dev` landing copy, production domains (`*.hearnumberpro.com`) | Customer-facing marketing + app portal |
-| **HeronEQ** / **Equilibrium** | `EQApp-dev`, `EQAlpine-dev`, `EQService-dev`, Auth0 tenant `heroneq.us.auth0.com` | The product itself — a hearing-care analytics + scheduling + acquisitions suite |
+| Brand / codename                       | Where it appears                                                                  | What it refers to                                                               |
+| -------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **HearNumberPro** / **Heron Equities** | `Home-dev` landing copy, production domains (`*.hearnumberpro.com`)               | Customer-facing marketing + app portal                                          |
+| **HeronEQ** / **Equilibrium**          | `EQApp-dev`, `EQAlpine-dev`, `EQService-dev`, Auth0 tenant `heroneq.us.auth0.com` | The product itself — a hearing-care analytics + scheduling + acquisitions suite |
 
 The codename the new architecture document uses is **Quiver**. The branding in the prototype (`HearNumberPro / HeronEQ / Equilibrium`) is recorded here only because it appears throughout the code.
 
@@ -66,15 +66,15 @@ flowchart LR
 
 ### Per-project purpose at a glance
 
-| Project | Type | Role | Status |
-|---|---|---|---|
-| `Home-dev` | ASP.NET Core 8 MVC + Razor | Marketing landing + Auth0 login + **dashboard of deep-links** to other apps, gated by email domain | Small and shippable; login redirects work, no data persistence |
-| `AppCenter-dev` | ASP.NET Core 8 Web API | **User / role / UI-section admin** service; bridges to Auth0 **Management API**; writes to two PostgreSQL databases | Works; security posture weak (see notes) |
-| `EQService-dev` | ASP.NET Core 8 Web API + SignalR | **Primary Equilibrium backend**: clinics, patients, staff, EQ data & parameters, daily data + generator, simulation, audiogram, hear-score, connection audit | Most complete backend; several SQL bugs |
-| `EQApp-dev` | React 18 + Vite + TypeScript + MUI | **Flagship SPA**: Dashboard, Smart Scheduler, Hear Number, Equilibrium, Clinics, Admin. Redux Toolkit + axios + SignalR client + Plotly | Largest surface; several WIP areas |
-| `EQAlpine-dev` | Alpine.js + CDN libs + tiny Node static server | **Earlier lightweight sibling** of EQApp; Dashboard/Equilibrium/Locations/Settings; Auth0 currently disabled → mock user; talks to the same `eqservice.onrender.com` backend | Demo / prototype; inconsistent render deploy |
-| `Acquisitions-dev` | React + Vite SPA + ASP.NET Core 8 Web API | Standalone **acquisitions P&L + valuation calculator**: parameter editor, pre-acq vs pro-forma P&L, EBITDA multiples, purchase price table | Self-contained; mostly client-side calc, read-only parameters API |
-| `Specs-main` | Markdown only | Product feature specs for Clinic Dashboard, Managerial Dashboard, Database (patient book), Mapping, Smart Scheduler, Smart Scheduler Model View, users/roles | Sparse but names many of the product surfaces above |
+| Project            | Type                                           | Role                                                                                                                                                                         | Status                                                            |
+| ------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `Home-dev`         | ASP.NET Core 8 MVC + Razor                     | Marketing landing + Auth0 login + **dashboard of deep-links** to other apps, gated by email domain                                                                           | Small and shippable; login redirects work, no data persistence    |
+| `AppCenter-dev`    | ASP.NET Core 8 Web API                         | **User / role / UI-section admin** service; bridges to Auth0 **Management API**; writes to two PostgreSQL databases                                                          | Works; security posture weak (see notes)                          |
+| `EQService-dev`    | ASP.NET Core 8 Web API + SignalR               | **Primary Equilibrium backend**: clinics, patients, staff, EQ data & parameters, daily data + generator, simulation, audiogram, hear-score, connection audit                 | Most complete backend; several SQL bugs                           |
+| `EQApp-dev`        | React 18 + Vite + TypeScript + MUI             | **Flagship SPA**: Dashboard, Smart Scheduler, Hear Number, Equilibrium, Clinics, Admin. Redux Toolkit + axios + SignalR client + Plotly                                      | Largest surface; several WIP areas                                |
+| `EQAlpine-dev`     | Alpine.js + CDN libs + tiny Node static server | **Earlier lightweight sibling** of EQApp; Dashboard/Equilibrium/Locations/Settings; Auth0 currently disabled → mock user; talks to the same `eqservice.onrender.com` backend | Demo / prototype; inconsistent render deploy                      |
+| `Acquisitions-dev` | React + Vite SPA + ASP.NET Core 8 Web API      | Standalone **acquisitions P&L + valuation calculator**: parameter editor, pre-acq vs pro-forma P&L, EBITDA multiples, purchase price table                                   | Self-contained; mostly client-side calc, read-only parameters API |
+| `Specs-main`       | Markdown only                                  | Product feature specs for Clinic Dashboard, Managerial Dashboard, Database (patient book), Mapping, Smart Scheduler, Smart Scheduler Model View, users/roles                 | Sparse but names many of the product surfaces above               |
 
 ---
 
@@ -95,14 +95,14 @@ Every backend service and every SPA assumes:
 
 From `Specs-main/users.md` plus the AppCenter / EQService `role`, `role_permission`, `ui_section`, `company_user_role` tables:
 
-| Role (spec) | Apparent mapping in code |
-|---|---|
-| **Admin** | `company_user_role.role_id` row; distinct `access_level` (1–3) |
-| **Config** | Ditto |
-| **Provider** | Ditto; also represented as a `staff` row of `type=Provider` attached to a `clinic` via `staff_clinic` |
-| **In Clinic** (PCC) | Ditto; staff of `type=PCC` |
-| **Manager** | Role rows; no hard cap on multi-clinic assignment |
-| **Power User** | Used in copy and the **Smart Scheduler Model View** spec; in code, effectively “user with access to beta/admin surfaces” |
+| Role (spec)         | Apparent mapping in code                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Admin**           | `company_user_role.role_id` row; distinct `access_level` (1–3)                                                           |
+| **Config**          | Ditto                                                                                                                    |
+| **Provider**        | Ditto; also represented as a `staff` row of `type=Provider` attached to a `clinic` via `staff_clinic`                    |
+| **In Clinic** (PCC) | Ditto; staff of `type=PCC`                                                                                               |
+| **Manager**         | Role rows; no hard cap on multi-clinic assignment                                                                        |
+| **Power User**      | Used in copy and the **Smart Scheduler Model View** spec; in code, effectively “user with access to beta/admin surfaces” |
 
 The **UI-section gating model** is how the prototype authorizes UI: `ui_section` rows describe nav/UI units (with `path`, `parent_id`, `sequence`, `access_level`); `role_permission` joins `role_id` ↔ `ui_section_id`; SPAs call `GET /RolePermission/GetUISectionData` and gate routes accordingly.
 
@@ -112,14 +112,14 @@ The **UI-section gating model** is how the prototype authorizes UI: `ui_section`
 
 The flagship `EQApp-dev` sidebar is the canonical list; other surfaces (Acquisitions, AppCenter) are reached outside the SPA:
 
-| Route | Feature | Notes |
-|---|---|---|
-| `/` | **Dashboard** | Clinic-level metrics (dotplot, trajectory, price histogram, target-vs-size scatter). `Specs-main/dashboard-clinic/*` and `dashboard-managerial/*` describe the intent. |
-| `/scheduler` | **Smart Scheduler** | UI exists but is a placeholder; `calendarData.json` is the only data source. Spec intent is **revenue-aware scheduling** protecting new-patient capacity. |
-| `/hearnumber` | **Hear Number** | Patient audiogram / score / bullseye / Care Report / PDF preview. Heavy WIP. |
-| `/equilibrium` | **Equilibrium** | Parameter entry + 12-period simulation (via `EQEngine.Lib` on the server) + stacked and difference charts + scatter + PDF preview. |
-| `/clinics` | **Clinics** | Clinic + address + staff + staff-clinic management (tabbed). Includes the `eqData2` tab and `Competitors` map. |
-| `/admin` | **Admin** | Company edit + user list + role assignment + daily-data generator. |
+| Route          | Feature             | Notes                                                                                                                                                                  |
+| -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`            | **Dashboard**       | Clinic-level metrics (dotplot, trajectory, price histogram, target-vs-size scatter). `Specs-main/dashboard-clinic/*` and `dashboard-managerial/*` describe the intent. |
+| `/scheduler`   | **Smart Scheduler** | UI exists but is a placeholder; `calendarData.json` is the only data source. Spec intent is **revenue-aware scheduling** protecting new-patient capacity.              |
+| `/hearnumber`  | **Hear Number**     | Patient audiogram / score / bullseye / Care Report / PDF preview. Heavy WIP.                                                                                           |
+| `/equilibrium` | **Equilibrium**     | Parameter entry + 12-period simulation (via `EQEngine.Lib` on the server) + stacked and difference charts + scatter + PDF preview.                                     |
+| `/clinics`     | **Clinics**         | Clinic + address + staff + staff-clinic management (tabbed). Includes the `eqData2` tab and `Competitors` map.                                                         |
+| `/admin`       | **Admin**           | Company edit + user list + role assignment + daily-data generator.                                                                                                     |
 
 Additional surfaces outside EQApp:
 
@@ -131,18 +131,18 @@ Additional surfaces outside EQApp:
 
 ## 6. Document map
 
-| File | Purpose |
-|---|---|
-| [`00-overview.md`](./00-overview.md) | This document — ecosystem map, branding, shared infra |
-| [`10-home-portal.md`](./10-home-portal.md) | Home-dev (landing + launcher) |
-| [`20-appcenter.md`](./20-appcenter.md) | AppCenter-dev (users, roles, Auth0 bridge) |
-| [`30-equilibrium-service.md`](./30-equilibrium-service.md) | EQService-dev (primary backend) |
-| [`40-eqapp.md`](./40-eqapp.md) | EQApp-dev (flagship SPA) |
-| [`50-eqalpine.md`](./50-eqalpine.md) | EQAlpine-dev (earlier Alpine.js SPA) |
-| [`60-acquisitions.md`](./60-acquisitions.md) | Acquisitions-dev (P&L + valuation tool) |
-| [`70-specs-summary.md`](./70-specs-summary.md) | Specs-main — feature specs consolidated |
-| [`80-cross-cutting-auth.md`](./80-cross-cutting-auth.md) | Auth flows, Auth0 tenant, claim mapping, UI-section gating |
-| [`81-cross-cutting-data-model.md`](./81-cross-cutting-data-model.md) | Consolidated schema (AppCenter DB + Equilibrium DB) |
-| [`82-cross-cutting-api-surface.md`](./82-cross-cutting-api-surface.md) | Every REST endpoint and SignalR method in one place |
-| [`83-cross-cutting-algorithms.md`](./83-cross-cutting-algorithms.md) | Equilibrium simulation, Hear Score, Audiogram, Acquisitions P&L, ClinicDataGenerator |
-| [`90-migration-notes.md`](./90-migration-notes.md) | Consolidated findings: security issues, bugs, cross-project inconsistencies, incomplete functionality, and open questions |
+| File                                                                   | Purpose                                                                                                                   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [`00-overview.md`](./00-overview.md)                                   | This document — ecosystem map, branding, shared infra                                                                     |
+| [`10-home-portal.md`](./10-home-portal.md)                             | Home-dev (landing + launcher)                                                                                             |
+| [`20-appcenter.md`](./20-appcenter.md)                                 | AppCenter-dev (users, roles, Auth0 bridge)                                                                                |
+| [`30-equilibrium-service.md`](./30-equilibrium-service.md)             | EQService-dev (primary backend)                                                                                           |
+| [`40-eqapp.md`](./40-eqapp.md)                                         | EQApp-dev (flagship SPA)                                                                                                  |
+| [`50-eqalpine.md`](./50-eqalpine.md)                                   | EQAlpine-dev (earlier Alpine.js SPA)                                                                                      |
+| [`60-acquisitions.md`](./60-acquisitions.md)                           | Acquisitions-dev (P&L + valuation tool)                                                                                   |
+| [`70-specs-summary.md`](./70-specs-summary.md)                         | Specs-main — feature specs consolidated                                                                                   |
+| [`80-cross-cutting-auth.md`](./80-cross-cutting-auth.md)               | Auth flows, Auth0 tenant, claim mapping, UI-section gating                                                                |
+| [`81-cross-cutting-data-model.md`](./81-cross-cutting-data-model.md)   | Consolidated schema (AppCenter DB + Equilibrium DB)                                                                       |
+| [`82-cross-cutting-api-surface.md`](./82-cross-cutting-api-surface.md) | Every REST endpoint and SignalR method in one place                                                                       |
+| [`83-cross-cutting-algorithms.md`](./83-cross-cutting-algorithms.md)   | Equilibrium simulation, Hear Score, Audiogram, Acquisitions P&L, ClinicDataGenerator                                      |
+| [`90-migration-notes.md`](./90-migration-notes.md)                     | Consolidated findings: security issues, bugs, cross-project inconsistencies, incomplete functionality, and open questions |

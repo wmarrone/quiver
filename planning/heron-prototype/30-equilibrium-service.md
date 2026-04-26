@@ -20,12 +20,12 @@ The **primary backend** for `EQApp-dev` and `EQAlpine-dev`. It owns:
 
 ## 2. Projects
 
-| Project | Role | Key dependencies |
-|---|---|---|
-| `Equilibrium.WebApi` | Host, controllers, auth, Swagger, middleware, SignalR hubs, Serilog | `JwtBearer`, `SignalR` 1.2, `Swashbuckle` 6.4, Serilog (+ PostgreSQL sink), Npgsql 9, `Insight.Common.Utilities.dll` |
-| `Equilibrium.Services` | Business services | `EQEngine.Lib` 0.0.5 |
-| `Equilibrium.DataRepository` | Dapper repositories | `Dapper`, `Npgsql`, Newtonsoft.Json |
-| `Equilibrium.Models` | Entities + DTOs | — |
+| Project                      | Role                                                                | Key dependencies                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Equilibrium.WebApi`         | Host, controllers, auth, Swagger, middleware, SignalR hubs, Serilog | `JwtBearer`, `SignalR` 1.2, `Swashbuckle` 6.4, Serilog (+ PostgreSQL sink), Npgsql 9, `Insight.Common.Utilities.dll` |
+| `Equilibrium.Services`       | Business services                                                   | `EQEngine.Lib` 0.0.5                                                                                                 |
+| `Equilibrium.DataRepository` | Dapper repositories                                                 | `Dapper`, `Npgsql`, Newtonsoft.Json                                                                                  |
+| `Equilibrium.Models`         | Entities + DTOs                                                     | —                                                                                                                    |
 
 The math/simulation core (`EQEngine.Lib`) is **closed-source, vendored as a NuGet package**. See `83-cross-cutting-algorithms.md` for the behaviors observable from how the service calls it.
 
@@ -59,17 +59,17 @@ Cross-DB joins happen in application code (C#) via two `Query<>` calls and an in
 
 See files under `Equilibrium.Services/`.
 
-| Service | Responsibility |
-|---|---|
-| `Addresses` | CRUD + search (min length 2) + `IsAddressInUse` |
-| `Clinics` | CRUD clinics (transactional with address); CRUD staff; `CreateStaffClinic`, `UpdateStaffClinic` |
-| `Patients` | CRUD patients (transactional with address); `GetPatients` bundles patient + grouped appointments; `PatientExists` |
-| `UserClinics` | CRUD `user_clinic`; `UpdateUserClinicAssociations` = delete-all-then-reinsert |
-| `MasterData` | `GetCompanies`, `GetEqParameters`, `GetMasterData` (bundle), `GetUsers` (cross-DB join), `UpdateUserRole`, `UpdateCompany`, `GetCompanyById` |
-| `EqData` | `GetEqData`, `GetEqData2`, CRUD for both; `GetEqData2ByType(type)` returns collapsed `EqDataModel` for `TPA` / `PP` / `Both`; `GetEqParameters(type, ctx)` → `List<EqLocationInputModel>` with derived rates (see algorithms doc) |
-| `EqAnalysis` | `GetEquilibriumData`, `SaveCompanyEquilibriumData`, `GetSimulatedData`, `GetSimulatedData2`, `GetChartData`, `EquilibriumDataClinicWise` / `…Wise2`, `GetAudiogram`, `AverageEqParams`, `GetInputData` |
-| `Hearscore` | `HearScoreConfig` + `GetHearScore` — weighted-PTA style ear and overall score; **not wired to any controller** in this repo |
-| `ClinicDataGenerator` | `CreateClinicData(year, clinicId, ctx)` and `CreateClinicDataByDateRange(req, ctx)` — synthetic day-by-day insertion with random ranges |
+| Service               | Responsibility                                                                                                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Addresses`           | CRUD + search (min length 2) + `IsAddressInUse`                                                                                                                                                                                   |
+| `Clinics`             | CRUD clinics (transactional with address); CRUD staff; `CreateStaffClinic`, `UpdateStaffClinic`                                                                                                                                   |
+| `Patients`            | CRUD patients (transactional with address); `GetPatients` bundles patient + grouped appointments; `PatientExists`                                                                                                                 |
+| `UserClinics`         | CRUD `user_clinic`; `UpdateUserClinicAssociations` = delete-all-then-reinsert                                                                                                                                                     |
+| `MasterData`          | `GetCompanies`, `GetEqParameters`, `GetMasterData` (bundle), `GetUsers` (cross-DB join), `UpdateUserRole`, `UpdateCompany`, `GetCompanyById`                                                                                      |
+| `EqData`              | `GetEqData`, `GetEqData2`, CRUD for both; `GetEqData2ByType(type)` returns collapsed `EqDataModel` for `TPA` / `PP` / `Both`; `GetEqParameters(type, ctx)` → `List<EqLocationInputModel>` with derived rates (see algorithms doc) |
+| `EqAnalysis`          | `GetEquilibriumData`, `SaveCompanyEquilibriumData`, `GetSimulatedData`, `GetSimulatedData2`, `GetChartData`, `EquilibriumDataClinicWise` / `…Wise2`, `GetAudiogram`, `AverageEqParams`, `GetInputData`                            |
+| `Hearscore`           | `HearScoreConfig` + `GetHearScore` — weighted-PTA style ear and overall score; **not wired to any controller** in this repo                                                                                                       |
+| `ClinicDataGenerator` | `CreateClinicData(year, clinicId, ctx)` and `CreateClinicDataByDateRange(req, ctx)` — synthetic day-by-day insertion with random ranges                                                                                           |
 
 ## 5. REST API
 
@@ -77,90 +77,90 @@ Conventionally `[Route("[controller]")]`. `ConnectionLogController` uses `[Route
 
 ### `/Clinics`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| GET | `/Clinics/GetClinics` | — | `List<ClinicModel>` (company-scoped via `ActionContext`) |
-| GET | `/Clinics/GetClinic/{id}` | — | `ClinicModel` or 404 |
-| POST | `/Clinics/CreateClinic` | `ClinicModel` | 201 / 400 |
-| PUT | `/Clinics/UpdateClinic/{id}` | `ClinicModel` | Ok / 400 |
-| DELETE | `/Clinics/DeleteClinic/{id}` | — | Ok / 404 |
-| POST | `/Clinics/CreateStaff` | `StaffModel` | Ok / 400 |
-| PUT | `/Clinics/UpdateStaff/{id}` | `StaffModel` | Ok / 404 |
-| DELETE | `/Clinics/DeleteStaff/{id}` | — | Ok / 404 |
-| POST | `/Clinics/AddStaffClinic` | `StaffClinicModel` | Ok / 400 |
-| PUT | `/Clinics/UpdateStaffClinic/{id}` | `StaffClinicModel` | Ok / 400 |
+| Verb   | Path                              | Input              | Output                                                   |
+| ------ | --------------------------------- | ------------------ | -------------------------------------------------------- |
+| GET    | `/Clinics/GetClinics`             | —                  | `List<ClinicModel>` (company-scoped via `ActionContext`) |
+| GET    | `/Clinics/GetClinic/{id}`         | —                  | `ClinicModel` or 404                                     |
+| POST   | `/Clinics/CreateClinic`           | `ClinicModel`      | 201 / 400                                                |
+| PUT    | `/Clinics/UpdateClinic/{id}`      | `ClinicModel`      | Ok / 400                                                 |
+| DELETE | `/Clinics/DeleteClinic/{id}`      | —                  | Ok / 404                                                 |
+| POST   | `/Clinics/CreateStaff`            | `StaffModel`       | Ok / 400                                                 |
+| PUT    | `/Clinics/UpdateStaff/{id}`       | `StaffModel`       | Ok / 404                                                 |
+| DELETE | `/Clinics/DeleteStaff/{id}`       | —                  | Ok / 404                                                 |
+| POST   | `/Clinics/AddStaffClinic`         | `StaffClinicModel` | Ok / 400                                                 |
+| PUT    | `/Clinics/UpdateStaffClinic/{id}` | `StaffClinicModel` | Ok / 400                                                 |
 
 ### `/Patients`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| GET | `/Patients/GetPatients` | — | Patients + grouped appointments |
-| GET | `/Patients/GetPatient/{id}` | — | PatientModel or 404 |
-| POST | `/Patients/CreatePatient` | `PatientModel` | 201 |
-| PUT | `/Patients/UpdatePatient/{id}` | `PatientModel` | Ok / 404 |
-| DELETE | `/Patients/DeletePatient/{id}` | — | Ok / 404 |
-| GET | `/Patients/PatientExists/{id}` | — | `bool` |
+| Verb   | Path                           | Input          | Output                          |
+| ------ | ------------------------------ | -------------- | ------------------------------- |
+| GET    | `/Patients/GetPatients`        | —              | Patients + grouped appointments |
+| GET    | `/Patients/GetPatient/{id}`    | —              | PatientModel or 404             |
+| POST   | `/Patients/CreatePatient`      | `PatientModel` | 201                             |
+| PUT    | `/Patients/UpdatePatient/{id}` | `PatientModel` | Ok / 404                        |
+| DELETE | `/Patients/DeletePatient/{id}` | —              | Ok / 404                        |
+| GET    | `/Patients/PatientExists/{id}` | —              | `bool`                          |
 
 ### `/Users`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
+| Verb | Path                                           | Input                  | Output   |
+| ---- | ---------------------------------------------- | ---------------------- | -------- |
 | POST | `/Users/UpdateUserClinicAssociations/{userId}` | `List<int>` clinic ids | Ok / 400 |
 
 ### `/MasterData`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| GET | `/MasterData/GetCompanies` | — | Companies visible to the caller |
-| GET | `/MasterData/GetEqParameters` | — | `List<EqParameterModel>` |
-| GET | `/MasterData/GetUsers` | — | Cross-DB aggregated users with roles + preview access |
-| GET | `/MasterData/GetMasterData` | — | Bundle: eq_parameters, roles, staff, staff_clinic, user_clinics |
-| POST | `/MasterData/UpdateUserRole/{userId}` | `UpdateUserRoleRequest` | Ok / 400 |
-| PUT | `/MasterData/UpdateCompany/{id}` | `CompanyModel` | Ok / 404 |
+| Verb | Path                                  | Input                   | Output                                                          |
+| ---- | ------------------------------------- | ----------------------- | --------------------------------------------------------------- |
+| GET  | `/MasterData/GetCompanies`            | —                       | Companies visible to the caller                                 |
+| GET  | `/MasterData/GetEqParameters`         | —                       | `List<EqParameterModel>`                                        |
+| GET  | `/MasterData/GetUsers`                | —                       | Cross-DB aggregated users with roles + preview access           |
+| GET  | `/MasterData/GetMasterData`           | —                       | Bundle: eq_parameters, roles, staff, staff_clinic, user_clinics |
+| POST | `/MasterData/UpdateUserRole/{userId}` | `UpdateUserRoleRequest` | Ok / 400                                                        |
+| PUT  | `/MasterData/UpdateCompany/{id}`      | `CompanyModel`          | Ok / 404                                                        |
 
 ### `/EqData`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| GET | `/EqData/GetEqData` | — | `List<EqDataModel>` |
-| GET | `/EqData/GetEqData2` | — | `List<EqData2Model>` |
-| POST | `/EqData/CreateEqData` | `EqDataModel` | 201 |
-| PUT | `/EqData/UpdateEqData/{id}` | `EqDataModel` | Ok / 404 |
-| POST | `/EqData/CreateEqData2` | `EqData2Model` | 201 (action name is `GetEqData` — quirky) |
-| PUT | `/EqData/UpdateEqData2/{id}` | `EqData2Model` | Ok / 400 |
-| GET | `/EqData/GetEqParameters?type=` | `type` (`PP`, `TPA`, `Both`) | `List<EqLocationInputModel>` |
-| GET | `/EqData/EquilibriumDataClinicWise?type=` | `type` | `Dictionary<clinicId, SimResponse>` |
+| Verb | Path                                      | Input                        | Output                                    |
+| ---- | ----------------------------------------- | ---------------------------- | ----------------------------------------- |
+| GET  | `/EqData/GetEqData`                       | —                            | `List<EqDataModel>`                       |
+| GET  | `/EqData/GetEqData2`                      | —                            | `List<EqData2Model>`                      |
+| POST | `/EqData/CreateEqData`                    | `EqDataModel`                | 201                                       |
+| PUT  | `/EqData/UpdateEqData/{id}`               | `EqDataModel`                | Ok / 404                                  |
+| POST | `/EqData/CreateEqData2`                   | `EqData2Model`               | 201 (action name is `GetEqData` — quirky) |
+| PUT  | `/EqData/UpdateEqData2/{id}`              | `EqData2Model`               | Ok / 400                                  |
+| GET  | `/EqData/GetEqParameters?type=`           | `type` (`PP`, `TPA`, `Both`) | `List<EqLocationInputModel>`              |
+| GET  | `/EqData/EquilibriumDataClinicWise?type=` | `type`                       | `Dictionary<clinicId, SimResponse>`       |
 
 ### `/Equilibrium`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| GET | `/Equilibrium/GetEquilibriumData` | — | Company-scoped join of `eq_parameter` + `eq_current_data` |
-| POST | `/Equilibrium/SaveCompanyEquilibriumData` | `List<EqCurrentDataModel>` | Ok / 400 |
-| POST | `/Equilibrium/GetSimulatedData` | `EqInputModel` | `List<metricsArray>` (always 200) |
-| POST | `/Equilibrium/GetSimulatedData2` | `SimInputModel` | Simulation from DB |
-| GET | `/Equilibrium/GetAudiogram/{age}` | — | `{ audiogram, sii, target }` |
-| POST | `/Equilibrium/GetChartData` | `EqInputModel` | Plot JSON (Plotly scatter) |
+| Verb | Path                                      | Input                      | Output                                                    |
+| ---- | ----------------------------------------- | -------------------------- | --------------------------------------------------------- |
+| GET  | `/Equilibrium/GetEquilibriumData`         | —                          | Company-scoped join of `eq_parameter` + `eq_current_data` |
+| POST | `/Equilibrium/SaveCompanyEquilibriumData` | `List<EqCurrentDataModel>` | Ok / 400                                                  |
+| POST | `/Equilibrium/GetSimulatedData`           | `EqInputModel`             | `List<metricsArray>` (always 200)                         |
+| POST | `/Equilibrium/GetSimulatedData2`          | `SimInputModel`            | Simulation from DB                                        |
+| GET  | `/Equilibrium/GetAudiogram/{age}`         | —                          | `{ audiogram, sii, target }`                              |
+| POST | `/Equilibrium/GetChartData`               | `EqInputModel`             | Plot JSON (Plotly scatter)                                |
 
 ### `/ClinicData`
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| POST | `/ClinicData/BulkUploadDailyData` | `List<ClinicDailyDataModel>` | Success/message |
-| GET | `/ClinicData/GetDailyData?startDate=&endDate=` | optional dates | Company-scoped list (**the date-range SQL is broken**) |
-| POST | `/ClinicData/GenerateClinicData` | `ClinicDataGeneratorModel` | Metadata only |
+| Verb | Path                                           | Input                        | Output                                                 |
+| ---- | ---------------------------------------------- | ---------------------------- | ------------------------------------------------------ |
+| POST | `/ClinicData/BulkUploadDailyData`              | `List<ClinicDailyDataModel>` | Success/message                                        |
+| GET  | `/ClinicData/GetDailyData?startDate=&endDate=` | optional dates               | Company-scoped list (**the date-range SQL is broken**) |
+| POST | `/ClinicData/GenerateClinicData`               | `ClinicDataGeneratorModel`   | Metadata only                                          |
 
 ### `/api/ConnectionLog` (SignalR companion)
 
-| Verb | Path | Input | Output |
-|---|---|---|---|
-| GET | `/api/ConnectionLog` | `fromDate`, `toDate`, `userId`, `limit` | Logs |
-| GET | `/api/ConnectionLog/active-count` | — | Count |
-| GET | `/api/ConnectionLog/statistics?fromDate=&toDate=` | default 7 days | Aggregates |
-| POST | `/api/ConnectionLog/cleanup?daysToKeep=` | — | Deletes old rows |
-| GET | `/api/ConnectionLog/connection/{connectionId}` | — | Exists + recent scan |
-| POST | `/api/ConnectionLog/browser-close` | `BrowserCloseData` | Updates latest active connection for user, `is_timeout=true` |
-| POST | `/api/ConnectionLog/timeout` | `SessionTimeoutData` | `[AllowAnonymous]` — updates by `connectionId` |
+| Verb | Path                                              | Input                                   | Output                                                       |
+| ---- | ------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------ |
+| GET  | `/api/ConnectionLog`                              | `fromDate`, `toDate`, `userId`, `limit` | Logs                                                         |
+| GET  | `/api/ConnectionLog/active-count`                 | —                                       | Count                                                        |
+| GET  | `/api/ConnectionLog/statistics?fromDate=&toDate=` | default 7 days                          | Aggregates                                                   |
+| POST | `/api/ConnectionLog/cleanup?daysToKeep=`          | —                                       | Deletes old rows                                             |
+| GET  | `/api/ConnectionLog/connection/{connectionId}`    | —                                       | Exists + recent scan                                         |
+| POST | `/api/ConnectionLog/browser-close`                | `BrowserCloseData`                      | Updates latest active connection for user, `is_timeout=true` |
+| POST | `/api/ConnectionLog/timeout`                      | `SessionTimeoutData`                    | `[AllowAnonymous]` — updates by `connectionId`               |
 
 Full endpoint table is in `82-cross-cutting-api-surface.md`.
 
@@ -170,12 +170,12 @@ Full endpoint table is in `82-cross-cutting-api-surface.md`.
 
 ### Client → server
 
-| Method | Purpose |
-|---|---|
-| `SendMessage(message)` | Broadcast `ReceiveMessage` to all clients |
-| `JoinGroup(groupName)` | Add to SignalR group, notify `UserJoinedGroup` |
-| `LeaveGroup(groupName)` | Remove, notify `UserLeftGroup` |
-| `NotifyLogout()` | Mark `Context.Items["IsLogout"] = true` for the disconnect handler |
+| Method                  | Purpose                                                            |
+| ----------------------- | ------------------------------------------------------------------ |
+| `SendMessage(message)`  | Broadcast `ReceiveMessage` to all clients                          |
+| `JoinGroup(groupName)`  | Add to SignalR group, notify `UserJoinedGroup`                     |
+| `LeaveGroup(groupName)` | Remove, notify `UserLeftGroup`                                     |
+| `NotifyLogout()`        | Mark `Context.Items["IsLogout"] = true` for the disconnect handler |
 
 ### Server → client events
 

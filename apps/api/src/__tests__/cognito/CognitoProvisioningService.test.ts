@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   CognitoIdentityProviderClient,
   CreateIdentityProviderCommand,
@@ -6,137 +6,139 @@ import {
   DescribeIdentityProviderCommand,
   ListIdentityProvidersCommand,
   UpdateIdentityProviderCommand,
-} from "@aws-sdk/client-cognito-identity-provider";
-import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import { mockClient } from "aws-sdk-client-mock";
-import { CognitoProvisioningService } from "../../services/cognito/CognitoProvisioningService";
-import { CognitoSyncError } from "../../services/cognito/types";
-import { SecretsLoader } from "../../services/secrets/SecretsLoader";
+} from '@aws-sdk/client-cognito-identity-provider'
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { mockClient } from 'aws-sdk-client-mock'
+import { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
+import { CognitoSyncError } from '../../services/cognito/types'
+import { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
-const cognitoMock = mockClient(CognitoIdentityProviderClient);
-const secretsAwsMock = mockClient(SecretsManagerClient);
+const cognitoMock = mockClient(CognitoIdentityProviderClient)
+const secretsAwsMock = mockClient(SecretsManagerClient)
 
-let secrets: SecretsLoader;
-let service: CognitoProvisioningService;
-const userPool = "us-east-2_pool123";
+let secrets: SecretsLoader
+let service: CognitoProvisioningService
+const userPool = 'us-east-2_pool123'
 
 beforeEach(() => {
-  cognitoMock.reset();
-  secretsAwsMock.reset();
-  secretsAwsMock.on(GetSecretValueCommand).resolves({ SecretString: "oidc-client-secret-xyz" });
-  secrets = new SecretsLoader(new SecretsManagerClient({ region: "us-east-2" }));
+  cognitoMock.reset()
+  secretsAwsMock.reset()
+  secretsAwsMock.on(GetSecretValueCommand).resolves({ SecretString: 'oidc-client-secret-xyz' })
+  secrets = new SecretsLoader(new SecretsManagerClient({ region: 'us-east-2' }))
   service = new CognitoProvisioningService(
-    new CognitoIdentityProviderClient({ region: "us-east-2" }),
+    new CognitoIdentityProviderClient({ region: 'us-east-2' }),
     userPool,
     secrets,
-    "dev",
-  );
-});
+    'dev',
+  )
+})
 
 afterEach(() => {
-  secrets.clearCache();
-});
+  secrets.clearCache()
+})
 
-describe("CognitoProvisioningService", () => {
-  it("skips create for cognito_native", async () => {
+describe('CognitoProvisioningService', () => {
+  it('skips create for cognito_native', async () => {
     const r = await service.createIdentityProvider({
-      slug: "a1",
-      domain: "x.com",
-      providerType: "cognito_native",
+      slug: 'a1',
+      domain: 'x.com',
+      providerType: 'cognito_native',
       cognitoIdpName: null,
       providerConfig: {},
-    });
-    expect(r).toEqual({ skipped: true, reason: "cognito_native" });
-  });
+    })
+    expect(r).toEqual({ skipped: true, reason: 'cognito_native' })
+  })
 
-  it("createIdentityProvider (OIDC) sends expected command shape", async () => {
-    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: { ProviderName: "idp-a1" } } as never);
+  it('createIdentityProvider (OIDC) sends expected command shape', async () => {
+    cognitoMock
+      .on(CreateIdentityProviderCommand)
+      .resolves({ IdentityProvider: { ProviderName: 'idp-a1' } } as never)
     await service.createIdentityProvider({
-      slug: "a1",
-      domain: "x.com",
-      providerType: "oidc_generic",
+      slug: 'a1',
+      domain: 'x.com',
+      providerType: 'oidc_generic',
       cognitoIdpName: null,
       providerConfig: {
-        client_id: "cid",
-        oidc_issuer: "https://idp.example",
-        authorize_scopes: "openid",
+        client_id: 'cid',
+        oidc_issuer: 'https://idp.example',
+        authorize_scopes: 'openid',
       },
-    });
-    const calls = cognitoMock.commandCalls(CreateIdentityProviderCommand);
-    expect(calls).toHaveLength(1);
-    const input = (calls[0]!.args[0] as CreateIdentityProviderCommand).input;
-    expect(input?.ProviderType).toBe("OIDC");
-    expect(input?.UserPoolId).toBe(userPool);
-    expect(input?.ProviderDetails?.client_id).toBe("cid");
-    expect(input?.ProviderDetails?.oidc_issuer).toBe("https://idp.example");
-    expect(input?.ProviderDetails?.client_secret).toBe("oidc-client-secret-xyz");
-  });
+    })
+    const calls = cognitoMock.commandCalls(CreateIdentityProviderCommand)
+    expect(calls).toHaveLength(1)
+    const input = (calls[0]!.args[0] as CreateIdentityProviderCommand).input
+    expect(input?.ProviderType).toBe('OIDC')
+    expect(input?.UserPoolId).toBe(userPool)
+    expect(input?.ProviderDetails?.client_id).toBe('cid')
+    expect(input?.ProviderDetails?.oidc_issuer).toBe('https://idp.example')
+    expect(input?.ProviderDetails?.client_secret).toBe('oidc-client-secret-xyz')
+  })
 
-  it("createIdentityProvider (SAML) includes MetadataURL", async () => {
-    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: {} } as never);
+  it('createIdentityProvider (SAML) includes MetadataURL', async () => {
+    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: {} } as never)
     await service.createIdentityProvider({
-      slug: "s1",
-      domain: "s.com",
-      providerType: "saml_generic",
+      slug: 's1',
+      domain: 's.com',
+      providerType: 'saml_generic',
       cognitoIdpName: null,
-      providerConfig: { metadata_url: "https://idp/m.xml" },
-    });
-    const calls = cognitoMock.commandCalls(CreateIdentityProviderCommand);
-    const input = (calls[0]!.args[0] as CreateIdentityProviderCommand).input;
-    expect(input?.ProviderType).toBe("SAML");
-    expect(input?.ProviderDetails?.MetadataURL).toBe("https://idp/m.xml");
-  });
+      providerConfig: { metadata_url: 'https://idp/m.xml' },
+    })
+    const calls = cognitoMock.commandCalls(CreateIdentityProviderCommand)
+    const input = (calls[0]!.args[0] as CreateIdentityProviderCommand).input
+    expect(input?.ProviderType).toBe('SAML')
+    expect(input?.ProviderDetails?.MetadataURL).toBe('https://idp/m.xml')
+  })
 
-  it("update is idempotent (second call same shape)", async () => {
-    cognitoMock.on(UpdateIdentityProviderCommand).resolves({} as never);
+  it('update is idempotent (second call same shape)', async () => {
+    cognitoMock.on(UpdateIdentityProviderCommand).resolves({} as never)
     const auth = {
-      slug: "a1",
-      domain: "x.com",
-      providerType: "oidc_generic" as const,
-      cognitoIdpName: "idp1",
-      providerConfig: { client_id: "c", oidc_issuer: "https://i" },
-    } as const;
-    await service.updateIdentityProvider({ ...auth, providerType: "oidc_generic" });
-    await service.updateIdentityProvider({ ...auth, providerType: "oidc_generic" });
-    const calls = cognitoMock.commandCalls(UpdateIdentityProviderCommand);
-    expect(calls).toHaveLength(2);
-    const i0 = (calls[0]!.args[0] as UpdateIdentityProviderCommand).input;
-    const i1 = (calls[1]!.args[0] as UpdateIdentityProviderCommand).input;
-    expect(i0?.ProviderName).toBe("idp1");
-    expect(i1?.ProviderName).toBe("idp1");
-  });
+      slug: 'a1',
+      domain: 'x.com',
+      providerType: 'oidc_generic' as const,
+      cognitoIdpName: 'idp1',
+      providerConfig: { client_id: 'c', oidc_issuer: 'https://i' },
+    } as const
+    await service.updateIdentityProvider({ ...auth, providerType: 'oidc_generic' })
+    await service.updateIdentityProvider({ ...auth, providerType: 'oidc_generic' })
+    const calls = cognitoMock.commandCalls(UpdateIdentityProviderCommand)
+    expect(calls).toHaveLength(2)
+    const i0 = (calls[0]!.args[0] as UpdateIdentityProviderCommand).input
+    const i1 = (calls[1]!.args[0] as UpdateIdentityProviderCommand).input
+    expect(i0?.ProviderName).toBe('idp1')
+    expect(i1?.ProviderName).toBe('idp1')
+  })
 
-  it("deleteIdentityProvider, describe, list", async () => {
-    cognitoMock.on(DeleteIdentityProviderCommand).resolves({} as never);
+  it('deleteIdentityProvider, describe, list', async () => {
+    cognitoMock.on(DeleteIdentityProviderCommand).resolves({} as never)
     cognitoMock
       .on(DescribeIdentityProviderCommand)
-      .resolves({ IdentityProvider: { ProviderName: "p" } } as never);
-    cognitoMock.on(ListIdentityProvidersCommand).resolves({ IdentityProviders: [] } as never);
-    await service.deleteIdentityProvider("foo");
-    const d = await service.describeIdentityProvider("foo");
-    const l = await service.listIdentityProviders();
-    const dels = cognitoMock.commandCalls(DeleteIdentityProviderCommand);
-    expect((dels[0]!.args[0] as DeleteIdentityProviderCommand).input?.ProviderName).toBe("foo");
-    expect(d.IdentityProvider?.ProviderName).toBe("p");
-    expect(
-      (l as { IdentityProviders?: unknown[] }).IdentityProviders ?? [],
-    ).toEqual([]);
-  });
+      .resolves({ IdentityProvider: { ProviderName: 'p' } } as never)
+    cognitoMock.on(ListIdentityProvidersCommand).resolves({ IdentityProviders: [] } as never)
+    await service.deleteIdentityProvider('foo')
+    const d = await service.describeIdentityProvider('foo')
+    const l = await service.listIdentityProviders()
+    const dels = cognitoMock.commandCalls(DeleteIdentityProviderCommand)
+    expect((dels[0]!.args[0] as DeleteIdentityProviderCommand).input?.ProviderName).toBe('foo')
+    expect(d.IdentityProvider?.ProviderName).toBe('p')
+    expect((l as { IdentityProviders?: unknown[] }).IdentityProviders ?? []).toEqual([])
+  })
 
-  it("propagates SDK errors as CognitoSyncError", async () => {
-    cognitoMock.on(DeleteIdentityProviderCommand).rejects(new Error("simulated"));
-    await expect(service.deleteIdentityProvider("x")).rejects.toMatchObject({ name: "CognitoSyncError" });
-  });
+  it('propagates SDK errors as CognitoSyncError', async () => {
+    cognitoMock.on(DeleteIdentityProviderCommand).rejects(new Error('simulated'))
+    await expect(service.deleteIdentityProvider('x')).rejects.toMatchObject({
+      name: 'CognitoSyncError',
+    })
+  })
 
-  it("throws INVALID_PROVIDER for unknown type", async () => {
+  it('throws INVALID_PROVIDER for unknown type', async () => {
     await expect(
       service.createIdentityProvider({
-        slug: "q",
-        domain: "d.com",
-        providerType: "weird",
+        slug: 'q',
+        domain: 'd.com',
+        providerType: 'weird',
         cognitoIdpName: null,
         providerConfig: {},
       }),
-    ).rejects.toBeInstanceOf(CognitoSyncError);
-  });
-});
+    ).rejects.toBeInstanceOf(CognitoSyncError)
+  })
+})

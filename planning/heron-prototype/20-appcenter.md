@@ -21,12 +21,12 @@ Responsibilities:
 
 ## 2. Projects
 
-| Project | Role | References |
-|---|---|---|
-| `AppCenter` (web) | Host, controllers, Swagger, JWT, `Startup`, `AppStart`, `SwaggerAuthMiddleware` | `AppCenter.Business`, `AppCenter.Models` + `Insight.Common.Utilities.dll` |
-| `AppCenter.Business` | Auth0 REST calls (`Auth0` static class), orchestration (`User`, `RolePermission`) | `AppCenter.DataRepository`, `AppCenter.Models`, `RestSharp` |
-| `AppCenter.DataRepository` | Dapper + Npgsql repositories | `AppCenter.Models` |
-| `AppCenter.Models` | DTOs | (leaf) |
+| Project                    | Role                                                                              | References                                                                |
+| -------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `AppCenter` (web)          | Host, controllers, Swagger, JWT, `Startup`, `AppStart`, `SwaggerAuthMiddleware`   | `AppCenter.Business`, `AppCenter.Models` + `Insight.Common.Utilities.dll` |
+| `AppCenter.Business`       | Auth0 REST calls (`Auth0` static class), orchestration (`User`, `RolePermission`) | `AppCenter.DataRepository`, `AppCenter.Models`, `RestSharp`               |
+| `AppCenter.DataRepository` | Dapper + Npgsql repositories                                                      | `AppCenter.Models`                                                        |
+| `AppCenter.Models`         | DTOs                                                                              | (leaf)                                                                    |
 
 `Insight.Common.Utilities` is referenced as a **binary DLL** (config helper + logging). Its public surface includes `ConfigHelper.Get`, `GetConnectionString`, `LogHelper`, and related members.
 
@@ -46,12 +46,12 @@ Auth0 {
 
 ### Management API calls used
 
-| Op | Verb | Path |
-|---|---|---|
-| List users (paged) | GET | `api/v2/users?per_page=100&include_totals=true&page={n}` |
-| Create user | POST | `api/v2/users` (body: `name`, `email`, `app_metadata` (roles array), `connection: "email"`, `email_verified: true`) |
-| Patch user | PATCH | `api/v2/users/{auth0_user_id}` (body `{ blocked }` or metadata) |
-| Users by email | GET | `api/v2/users-by-email?email=...` (defined, not wired into a controller) |
+| Op                 | Verb  | Path                                                                                                                |
+| ------------------ | ----- | ------------------------------------------------------------------------------------------------------------------- |
+| List users (paged) | GET   | `api/v2/users?per_page=100&include_totals=true&page={n}`                                                            |
+| Create user        | POST  | `api/v2/users` (body: `name`, `email`, `app_metadata` (roles array), `connection: "email"`, `email_verified: true`) |
+| Patch user         | PATCH | `api/v2/users/{auth0_user_id}` (body `{ blocked }` or metadata)                                                     |
+| Users by email     | GET   | `api/v2/users-by-email?email=...` (defined, not wired into a controller)                                            |
 
 Roles are stored in `app_metadata.roles` as a **string array** like `[ "userid:42" ]`. It embeds the local numeric user id in a free-text field; it is not Auth0 Roles.
 
@@ -91,25 +91,25 @@ Base route `[Area("Api")]` + `[Route("[controller]")]`. Verify actual URL at dep
 
 ### `UserController`
 
-| Action | Verb | Route | Input | Output |
-|---|---|---|---|---|
-| CreateUser | POST | `CreateUser` | body `UserModel` | `UserModel`; if `user_id == 0` also creates Auth0 user; always ensures `company_user` row for `ActionContext.CompanyId`; if `role_ids` present, calls `UpdateUserRole` with hard-coded `access_level = 3` |
-| BlockUsers | POST | `BlockUsers` | `List<UserEmailModel>` (no `[FromBody]`) | string; PATCH Auth0 `{blocked:true}` + update local `status` |
-| UnblockUsers | POST | `UnblockUsers` | `List<UserEmailModel>` | string; PATCH `{blocked:false}` |
-| CheckExistingUser | GET | `CheckExistingUser?email=` | query email | `UserModel` or 404 |
+| Action            | Verb | Route                      | Input                                    | Output                                                                                                                                                                                                    |
+| ----------------- | ---- | -------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CreateUser        | POST | `CreateUser`               | body `UserModel`                         | `UserModel`; if `user_id == 0` also creates Auth0 user; always ensures `company_user` row for `ActionContext.CompanyId`; if `role_ids` present, calls `UpdateUserRole` with hard-coded `access_level = 3` |
+| BlockUsers        | POST | `BlockUsers`               | `List<UserEmailModel>` (no `[FromBody]`) | string; PATCH Auth0 `{blocked:true}` + update local `status`                                                                                                                                              |
+| UnblockUsers      | POST | `UnblockUsers`             | `List<UserEmailModel>`                   | string; PATCH `{blocked:false}`                                                                                                                                                                           |
+| CheckExistingUser | GET  | `CheckExistingUser?email=` | query email                              | `UserModel` or 404                                                                                                                                                                                        |
 
 ### `RolePermissionController`
 
-| Action | Verb | Route | Input | Output |
-|---|---|---|---|---|
-| UpdateUserRole | POST | `UpdateUserRole/{userId}` | route `userId` + body `UpdateUserRoleRequest` | Ok/BadRequest; transactionally rewrites `company_user_role` rows and upserts `user_preview_access.access_level` |
-| GetUISectionData | GET | `GetUISectionData` | — | anonymous-shaped JSON: UI sections with the role IDs that may see them |
+| Action           | Verb | Route                     | Input                                         | Output                                                                                                          |
+| ---------------- | ---- | ------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| UpdateUserRole   | POST | `UpdateUserRole/{userId}` | route `userId` + body `UpdateUserRoleRequest` | Ok/BadRequest; transactionally rewrites `company_user_role` rows and upserts `user_preview_access.access_level` |
+| GetUISectionData | GET  | `GetUISectionData`        | —                                             | anonymous-shaped JSON: UI sections with the role IDs that may see them                                          |
 
 ### `Auth0Controller`
 
-| Action | Verb | Route | Behavior |
-|---|---|---|---|
-| GetUsers | GET | `GetUsers` | `Auth0.GetAuth0Users()` → paginated list |
+| Action   | Verb | Route      | Behavior                                 |
+| -------- | ---- | ---------- | ---------------------------------------- |
+| GetUsers | GET  | `GetUsers` | `Auth0.GetAuth0Users()` → paginated list |
 
 ### `HomeController`
 
@@ -147,11 +147,11 @@ Structure (keys only, secrets redacted):
 
 ### Docker
 
-| File | Behavior |
-|---|---|
-| `AppCenter/Dockerfile` | Multi-stage; `EXPOSE 5070`; `ASPNETCORE_URLS=http://+:5070`; `dotnet AppCenter.dll` |
-| `docker-compose.yml` | Maps 5070:5070; mounts `appsettings.Development.json` read-only |
-| `docker-compose.override.yml` | Same + optional hot reload (commented) |
+| File                          | Behavior                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `AppCenter/Dockerfile`        | Multi-stage; `EXPOSE 5070`; `ASPNETCORE_URLS=http://+:5070`; `dotnet AppCenter.dll` |
+| `docker-compose.yml`          | Maps 5070:5070; mounts `appsettings.Development.json` read-only                     |
+| `docker-compose.override.yml` | Same + optional hot reload (commented)                                              |
 
 Compose does not start Postgres or Auth0 — both are external.
 

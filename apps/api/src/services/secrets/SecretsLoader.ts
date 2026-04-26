@@ -1,43 +1,40 @@
-import {
-  type SecretsManagerClient,
-  GetSecretValueCommand,
-} from "@aws-sdk/client-secrets-manager";
+import { type SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager'
 
-type CacheEntry = { value: string; deadline: number };
+type CacheEntry = { value: string; deadline: number }
 
 /**
  * In-memory cache with TTL (default 5m). Forced refresh bypasses TTL.
  * @see Plan 03 — rotation-safe: call with `forceRefresh: true` after secret rotation.
  */
 export class SecretsLoader {
-  private readonly cache = new Map<string, CacheEntry>();
-  private readonly defaultTtlMs: number;
-  private readonly maxEntries: number;
-  private accessOrder: string[] = [];
+  private readonly cache = new Map<string, CacheEntry>()
+  private readonly defaultTtlMs: number
+  private readonly maxEntries: number
+  private accessOrder: string[] = []
 
   constructor(
     private readonly client: SecretsManagerClient,
     options?: { defaultTtlMs?: number; maxEntries?: number },
   ) {
-    this.defaultTtlMs = options?.defaultTtlMs ?? 5 * 60 * 1000;
-    this.maxEntries = options?.maxEntries ?? 200;
+    this.defaultTtlMs = options?.defaultTtlMs ?? 5 * 60 * 1000
+    this.maxEntries = options?.maxEntries ?? 200
   }
 
   static secretNameDbCredentials(env: string): string {
-    return `quiver/${env}/db-credentials`;
+    return `quiver/${env}/db-credentials`
   }
 
   static secretNameSessionSecret(env: string): string {
-    return `quiver/${env}/session-secret`;
+    return `quiver/${env}/session-secret`
   }
 
   static secretNameCognitoAppClient(env: string): string {
-    return `quiver/${env}/cognito-app-client`;
+    return `quiver/${env}/cognito-app-client`
   }
 
   /** Plan 01 §5.3 — per IdP client secret. */
   static secretNameAuthDomainClientSecret(env: string, authDomainSlug: string): string {
-    return `quiver/${env}/auth-domain/${authDomainSlug}/client_secret`;
+    return `quiver/${env}/auth-domain/${authDomainSlug}/client_secret`
   }
 
   async getSecretString(
@@ -45,52 +42,50 @@ export class SecretsLoader {
     options?: { forceRefresh?: boolean; ttlMs?: number },
   ): Promise<string> {
     if (options?.forceRefresh) {
-      this.cache.delete(secretId);
+      this.cache.delete(secretId)
     } else {
-      const hit = this.cache.get(secretId);
+      const hit = this.cache.get(secretId)
       if (hit && Date.now() < hit.deadline) {
-        this.touchLru(secretId);
-        return hit.value;
+        this.touchLru(secretId)
+        return hit.value
       }
     }
 
-    const out = await this.client.send(
-      new GetSecretValueCommand({ SecretId: secretId }),
-    );
+    const out = await this.client.send(new GetSecretValueCommand({ SecretId: secretId }))
     if (out.SecretString == null) {
-      throw new Error(`Secret ${secretId} has no SecretString (binary secret not supported here)`);
+      throw new Error(`Secret ${secretId} has no SecretString (binary secret not supported here)`)
     }
-    this.put(secretId, out.SecretString, options?.ttlMs ?? this.defaultTtlMs);
-    return out.SecretString;
+    this.put(secretId, out.SecretString, options?.ttlMs ?? this.defaultTtlMs)
+    return out.SecretString
   }
 
   async getJson<T = Record<string, unknown>>(
     secretId: string,
     options?: { forceRefresh?: boolean; ttlMs?: number },
   ): Promise<T> {
-    const raw = await this.getSecretString(secretId, options);
-    return JSON.parse(raw) as T;
+    const raw = await this.getSecretString(secretId, options)
+    return JSON.parse(raw) as T
   }
 
   /** Test hook / emergency cache bust. */
   clearCache(): void {
-    this.cache.clear();
-    this.accessOrder = [];
+    this.cache.clear()
+    this.accessOrder = []
   }
 
   private put(secretId: string, value: string, ttlMs: number): void {
     if (this.cache.size >= this.maxEntries && !this.cache.has(secretId)) {
-      const evict = this.accessOrder.shift();
+      const evict = this.accessOrder.shift()
       if (evict != null) {
-        this.cache.delete(evict);
+        this.cache.delete(evict)
       }
     }
-    this.cache.set(secretId, { value, deadline: Date.now() + ttlMs });
-    this.touchLru(secretId);
+    this.cache.set(secretId, { value, deadline: Date.now() + ttlMs })
+    this.touchLru(secretId)
   }
 
   private touchLru(secretId: string): void {
-    this.accessOrder = this.accessOrder.filter((k) => k !== secretId);
-    this.accessOrder.push(secretId);
+    this.accessOrder = this.accessOrder.filter((k) => k !== secretId)
+    this.accessOrder.push(secretId)
   }
 }

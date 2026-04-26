@@ -1,16 +1,11 @@
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarHeader,
-  SidebarRail,
-} from "../../components/ui/sidebar";
-import { NavMain } from "./nav-main";
-import { NavProjects } from "./nav-projects";
-import { TeamSwitcher } from "./team-switcher";
-import type { AppShellConfig } from "./types";
+import { Sidebar, SidebarContent, SidebarHeader, SidebarRail } from '../../components/ui/sidebar'
+import { NavMain } from './nav-main'
+import { NavProjects } from './nav-projects'
+import { TeamSwitcher } from './team-switcher'
+import type { AppShellConfig } from './types'
 
 interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
-  config: AppShellConfig;
+  config: AppShellConfig
 }
 
 export function AppSidebar({ config, ...props }: AppSidebarProps) {
@@ -25,5 +20,5 @@ export function AppSidebar({ config, ...props }: AppSidebarProps) {
       </SidebarContent>
       <SidebarRail />
     </Sidebar>
-  );
+  )
 }

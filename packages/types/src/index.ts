@@ -4,7 +4,7 @@ export {
   ORG_TYPE_BY_KEY,
   type OrgTypeDefinition,
   type OrgTypeKey,
-} from "./orgTypes.js";
+} from './orgTypes.js'
 export {
   HIERARCHICAL_CONTEXTS,
   RELATIONSHIP_CONTEXTS,
@@ -12,10 +12,6 @@ export {
   RELATIONSHIP_CONTEXT_BY_KEY,
   type RelationshipContextDefinition,
   type RelationshipContextKey,
-} from "./relationshipContexts.js";
-export {
-  LOCATION_TYPES,
-  isLocationType,
-  type LocationType,
-} from "./locationType.js";
-export { generateSlug } from "./slug.js";
+} from './relationshipContexts.js'
+export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
+export { generateSlug } from './slug.js'

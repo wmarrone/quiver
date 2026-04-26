@@ -1,7 +1,7 @@
-import { getAuthRedirectAllowlistHosts } from "../../config/env";
+import { getAuthRedirectAllowlistHosts } from '../../config/env'
 
 function allowlist(): Set<string> {
-  return getAuthRedirectAllowlistHosts();
+  return getAuthRedirectAllowlistHosts()
 }
 
 /**
@@ -11,38 +11,38 @@ export function getSafeNextUrl(
   next: string | undefined,
   options: { spaBaseUrl: string; defaultPath: string },
 ): string {
-  const allow = allowlist();
-  const fallback = new URL(options.defaultPath, options.spaBaseUrl).toString();
+  const allow = allowlist()
+  const fallback = new URL(options.defaultPath, options.spaBaseUrl).toString()
   if (next == null || next.trim().length === 0) {
-    return fallback;
+    return fallback
   }
-  const t = next.trim();
-  if (t.startsWith("/") && !t.startsWith("//")) {
-    return new URL(t, options.spaBaseUrl).toString();
+  const t = next.trim()
+  if (t.startsWith('/') && !t.startsWith('//')) {
+    return new URL(t, options.spaBaseUrl).toString()
   }
-  let u: URL;
+  let u: URL
   try {
-    u = new URL(t);
+    u = new URL(t)
   } catch {
-    return fallback;
+    return fallback
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") {
-    return fallback;
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+    return fallback
   }
-  const hostKey = u.host.toLowerCase();
+  const hostKey = u.host.toLowerCase()
   if (allow.has(hostKey) || allow.has(u.hostname.toLowerCase())) {
-    return u.toString();
+    return u.toString()
   }
-  return fallback;
+  return fallback
 }
 
 export function isNextUrlAllowed(url: string): boolean {
-  let u: URL;
+  let u: URL
   try {
-    u = new URL(url);
+    u = new URL(url)
   } catch {
-    return false;
+    return false
   }
-  const allow = allowlist();
-  return allow.has(u.host.toLowerCase()) || allow.has(u.hostname.toLowerCase());
+  const allow = allowlist()
+  return allow.has(u.host.toLowerCase()) || allow.has(u.hostname.toLowerCase())
 }

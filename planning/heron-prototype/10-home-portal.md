@@ -17,14 +17,14 @@ It is **not** an identity broker itself — Auth0 is the broker. It is **not** a
 
 ## 2. Deep-link catalog (hard-coded in `Views/Home/Index.cshtml`)
 
-| Tile | Target URL | Gate |
-|---|---|---|
-| Equilibrium (EQApp) | `https://eq.hearnumberpro.com/` | Authenticated |
-| Acquisitions | `https://aq.hearnumberpro.com/` | Authenticated |
-| EQ Service (Swagger) | `https://eqservice.onrender.com/swagger` | Email ends with `@insightresults.com` |
-| App Center (Retool) | `https://heroneq.retool.com/app/heroneq/home?_embed=true` | Email ends with `@insightresults.com` |
-| Dev Equilibrium | `https://eq.hearnumberpro.net/` | `@insightresults.com` **or** allowlisted email |
-| Dev Acquisitions | `https://aq.hearnumberpro.net/` | `@insightresults.com` **or** allowlisted email |
+| Tile                 | Target URL                                                | Gate                                           |
+| -------------------- | --------------------------------------------------------- | ---------------------------------------------- |
+| Equilibrium (EQApp)  | `https://eq.hearnumberpro.com/`                           | Authenticated                                  |
+| Acquisitions         | `https://aq.hearnumberpro.com/`                           | Authenticated                                  |
+| EQ Service (Swagger) | `https://eqservice.onrender.com/swagger`                  | Email ends with `@insightresults.com`          |
+| App Center (Retool)  | `https://heroneq.retool.com/app/heroneq/home?_embed=true` | Email ends with `@insightresults.com`          |
+| Dev Equilibrium      | `https://eq.hearnumberpro.net/`                           | `@insightresults.com` **or** allowlisted email |
+| Dev Acquisitions     | `https://aq.hearnumberpro.net/`                           | `@insightresults.com` **or** allowlisted email |
 
 The allowlist and domain checks are done **client-side in the Razor view**; there is no server-side authorization policy enforcing them. That is acceptable for a link-launcher but must not be relied on for secrets.
 
@@ -32,22 +32,22 @@ The allowlist and domain checks are done **client-side in the Razor view**; ther
 
 ### `HomeController`
 
-| Action | Verb | Route | Behavior |
-|---|---|---|---|
-| `Index` | GET | `/` | Landing / dashboard view; passes `ViewData["sites"]` (placeholder 1–10) + `LastLogin` from claims |
-| `Privacy` | GET | `/Home/Privacy` | Privacy view |
-| `Error` | GET | `/Home/Error` | Default error view + `ErrorViewModel` |
+| Action    | Verb | Route           | Behavior                                                                                          |
+| --------- | ---- | --------------- | ------------------------------------------------------------------------------------------------- |
+| `Index`   | GET  | `/`             | Landing / dashboard view; passes `ViewData["sites"]` (placeholder 1–10) + `LastLogin` from claims |
+| `Privacy` | GET  | `/Home/Privacy` | Privacy view                                                                                      |
+| `Error`   | GET  | `/Home/Error`   | Default error view + `ErrorViewModel`                                                             |
 
 ### `AccountController`
 
-| Action | Verb | Route | Behavior |
-|---|---|---|---|
-| `Login` | GET | `/Account/Login?returnUrl=` | `ChallengeAsync(Auth0Constants.AuthenticationScheme)`, default `returnUrl=/` |
-| `Logout` | POST (form) | `/Account/Logout` | Auth0 `SignOutAsync` → redirect to `/Home/Index`, then cookie `SignOutAsync` |
-| `Profile` | GET | `/Account/Profile` | `[Authorize]` — displays claims |
-| `Settings` | GET | `/Account/Settings` | `[Authorize]` — shows `LastLogin` |
-| `AccessDenied` | GET | `/Account/AccessDenied` | Error page |
-| `Error` | GET | `/Account/Error` | If `?error=login_required` → redirect `/Home/Index?sso_checked=true`; else `AccessDenied` |
+| Action         | Verb        | Route                       | Behavior                                                                                  |
+| -------------- | ----------- | --------------------------- | ----------------------------------------------------------------------------------------- |
+| `Login`        | GET         | `/Account/Login?returnUrl=` | `ChallengeAsync(Auth0Constants.AuthenticationScheme)`, default `returnUrl=/`              |
+| `Logout`       | POST (form) | `/Account/Logout`           | Auth0 `SignOutAsync` → redirect to `/Home/Index`, then cookie `SignOutAsync`              |
+| `Profile`      | GET         | `/Account/Profile`          | `[Authorize]` — displays claims                                                           |
+| `Settings`     | GET         | `/Account/Settings`         | `[Authorize]` — shows `LastLogin`                                                         |
+| `AccessDenied` | GET         | `/Account/AccessDenied`     | Error page                                                                                |
+| `Error`        | GET         | `/Account/Error`            | If `?error=login_required` → redirect `/Home/Index?sso_checked=true`; else `AccessDenied` |
 
 Auth0 OIDC callback is `/callback` (handled by middleware, not a controller).
 

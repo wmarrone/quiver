@@ -1,5 +1,5 @@
-import { Badge } from "@quiver/core-ui/components/ui/badge";
-import { DemoRow, SubTitle } from "./ButtonsSection";
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { DemoRow, SubTitle } from './ButtonsSection'
 
 export function BadgesSection() {
   return (
@@ -42,5 +42,5 @@ export function BadgesSection() {
         </div>
       </div>
     </div>
-  );
+  )
 }

@@ -1,5 +1,5 @@
-import { Avatar, AvatarFallback, AvatarImage } from "../../components/ui/avatar";
-import { Button } from "../../components/ui/button";
+import { Avatar, AvatarFallback, AvatarImage } from '../../components/ui/avatar'
+import { Button } from '../../components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,13 +8,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu";
+} from '../../components/ui/dropdown-menu'
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from "../../components/ui/sidebar";
+} from '../../components/ui/sidebar'
 import {
   BadgeCheckIcon,
   BellIcon,
@@ -22,8 +22,8 @@ import {
   CreditCardIcon,
   LogOutIcon,
   SparklesIcon,
-} from "lucide-react";
-import type { UserItem } from "./types";
+} from 'lucide-react'
+import type { UserItem } from './types'
 
 function UserDropdownContent({ user }: { user: UserItem }) {
   return (
@@ -70,11 +70,11 @@ function UserDropdownContent({ user }: { user: UserItem }) {
         Log out
       </DropdownMenuItem>
     </>
-  );
+  )
 }
 
 export function NavUser({ user }: { user: UserItem }) {
-  const { isMobile } = useSidebar();
+  const { isMobile } = useSidebar()
 
   return (
     <SidebarMenu>
@@ -100,7 +100,7 @@ export function NavUser({ user }: { user: UserItem }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-            side={isMobile ? "bottom" : "right"}
+            side={isMobile ? 'bottom' : 'right'}
             align="end"
             sideOffset={4}
           >
@@ -109,7 +109,7 @@ export function NavUser({ user }: { user: UserItem }) {
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
-  );
+  )
 }
 
 export function HeaderUser({ user }: { user: UserItem }) {
@@ -127,12 +127,12 @@ export function HeaderUser({ user }: { user: UserItem }) {
             <span className="font-medium">{user.name}</span>
             <span className="text-muted-foreground">{user.email}</span>
           </div>
-          <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+          <ChevronsUpDownIcon className="text-muted-foreground size-3.5" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 rounded-lg" side="bottom" align="end" sideOffset={4}>
         <UserDropdownContent user={user} />
       </DropdownMenuContent>
     </DropdownMenu>
-  );
+  )
 }

@@ -10,14 +10,14 @@
 
 The flagship product. Six top-level surfaces (sidebar):
 
-| Route | Feature | Status |
-|---|---|---|
-| `/` | Dashboard | Mostly done, four charts driven by live daily data |
-| `/scheduler` | Smart Scheduler | Placeholder — empty events array |
-| `/hearnumber` | Hear Number | Heavy WIP — client-side PTA calc, Bullseye, Care Report, PDF |
-| `/equilibrium` | Equilibrium | Parameter editor + 12-period simulation (server-driven) + multi-chart layout |
-| `/clinics` | Clinics | Four-tab workspace: Clinics, Equilibrium Data, Staff, Competitors |
-| `/admin` | Admin | Four-tab admin: Company, Users, Roles, Daily Data |
+| Route          | Feature         | Status                                                                       |
+| -------------- | --------------- | ---------------------------------------------------------------------------- |
+| `/`            | Dashboard       | Mostly done, four charts driven by live daily data                           |
+| `/scheduler`   | Smart Scheduler | Placeholder — empty events array                                             |
+| `/hearnumber`  | Hear Number     | Heavy WIP — client-side PTA calc, Bullseye, Care Report, PDF                 |
+| `/equilibrium` | Equilibrium     | Parameter editor + 12-period simulation (server-driven) + multi-chart layout |
+| `/clinics`     | Clinics         | Four-tab workspace: Clinics, Equilibrium Data, Staff, Competitors            |
+| `/admin`       | Admin           | Four-tab admin: Company, Users, Roles, Daily Data                            |
 
 A global **clinic multi-select** lives in the `TopBar` and is only visible on `/` and `/equilibrium`.
 
@@ -45,18 +45,18 @@ There is a **duplicate `ThemeProvider`** in `main.tsx` and `app.tsx`, and the `T
 
 All slices live in `src/store/slices/`.
 
-| Slice | Shape / role |
-|---|---|
-| `apiSlice` | **Not RTK Query.** A thin axios wrapper in a Redux slice — base URL from `appConfig.apiBaseUrl`, `Authorization` + `connectionId` + `userId` injected, per-call loading flags. Name is misleading. |
-| `masterDataSlice` | EQ parameters, roles, staff, staff-clinic, user-clinics, companies (via `GET /masterData/getCompanies`) — populated from `GET /MasterData/GetMasterData` |
-| `patientsSlice` | Patients + grouped appointments from `GET /patients/GetPatients` |
-| `clinicsSlice` | Clinics, staff, staff-clinic from `GET /clinics/getclinics` + `GET /masterData/getUsers` |
-| `staffSlice` | Staff CRUD |
-| `dailyDataSlice` | `GET /ClinicData/GetDailyData` and `/DailyData/...` endpoints; used by dashboard charts |
-| `eqDataSlice` | `/EqData/...` for `EqData2`, eq params, clinic-wise |
-| `equilibriumSlice` | `POST /Equilibrium/GetSimulatedData`, `GetSimulatedData2`, `GetChartData`, `GetHearScore`, `GetAudiogram`; also `saveCompanyEquilibriumData` |
-| `adminSlice` | Admin workspace state |
-| `sidebarSlice` | Collapsed/expanded, selected company |
+| Slice              | Shape / role                                                                                                                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiSlice`         | **Not RTK Query.** A thin axios wrapper in a Redux slice — base URL from `appConfig.apiBaseUrl`, `Authorization` + `connectionId` + `userId` injected, per-call loading flags. Name is misleading. |
+| `masterDataSlice`  | EQ parameters, roles, staff, staff-clinic, user-clinics, companies (via `GET /masterData/getCompanies`) — populated from `GET /MasterData/GetMasterData`                                           |
+| `patientsSlice`    | Patients + grouped appointments from `GET /patients/GetPatients`                                                                                                                                   |
+| `clinicsSlice`     | Clinics, staff, staff-clinic from `GET /clinics/getclinics` + `GET /masterData/getUsers`                                                                                                           |
+| `staffSlice`       | Staff CRUD                                                                                                                                                                                         |
+| `dailyDataSlice`   | `GET /ClinicData/GetDailyData` and `/DailyData/...` endpoints; used by dashboard charts                                                                                                            |
+| `eqDataSlice`      | `/EqData/...` for `EqData2`, eq params, clinic-wise                                                                                                                                                |
+| `equilibriumSlice` | `POST /Equilibrium/GetSimulatedData`, `GetSimulatedData2`, `GetChartData`, `GetHearScore`, `GetAudiogram`; also `saveCompanyEquilibriumData`                                                       |
+| `adminSlice`       | Admin workspace state                                                                                                                                                                              |
+| `sidebarSlice`     | Collapsed/expanded, selected company                                                                                                                                                               |
 
 The **globally selected clinics** live on the sidebar state and are merged with the user's accessible clinics via `useFilteredClinicIds`.
 
@@ -70,13 +70,13 @@ The **globally selected clinics** live on the sidebar state and are merged with 
 
 ## 5. Contexts
 
-| Context | File | Purpose |
-|---|---|---|
-| `UserProvider` | `context/userContext.tsx` | Exposes `hasRole`, `hasAnyRole`, `hasAllRoles` against Auth0-derived `userRoles` |
-| `NotificationProvider` | `context/notificationContext.tsx` | MUI `Snackbar` + `Alert`; subscribes to SignalR connect/disconnect/message events for toasts |
-| `SessionContextProvider` | `context/sessionContext.tsx` | Idle timeout + warning + expiry + server sync |
-| `SignalRProvider` | `context/sgnalRContext.tsx` (**typo in filename**) | Thin wrapper around `useSignalR`; exposes `setGlobalLoggingOut` |
-| `equilibrium.js` + `.d.ts` | `context/equilibrium.*` | **Not a React Context** — a pure TS/JS client-side simulator with `simulateEquilibrium` + `EQ_WEIGHTS`. Currently bypassed; the `/equilibrium` page uses the backend |
+| Context                    | File                                               | Purpose                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UserProvider`             | `context/userContext.tsx`                          | Exposes `hasRole`, `hasAnyRole`, `hasAllRoles` against Auth0-derived `userRoles`                                                                                     |
+| `NotificationProvider`     | `context/notificationContext.tsx`                  | MUI `Snackbar` + `Alert`; subscribes to SignalR connect/disconnect/message events for toasts                                                                         |
+| `SessionContextProvider`   | `context/sessionContext.tsx`                       | Idle timeout + warning + expiry + server sync                                                                                                                        |
+| `SignalRProvider`          | `context/sgnalRContext.tsx` (**typo in filename**) | Thin wrapper around `useSignalR`; exposes `setGlobalLoggingOut`                                                                                                      |
+| `equilibrium.js` + `.d.ts` | `context/equilibrium.*`                            | **Not a React Context** — a pure TS/JS client-side simulator with `simulateEquilibrium` + `EQ_WEIGHTS`. Currently bypassed; the `/equilibrium` page uses the backend |
 
 ## 6. SignalR client
 
@@ -162,31 +162,31 @@ MUI `Tabs`: Company, Users, Roles, Daily Data.
 
 Sidebar nav items (name → path):
 
-| Label | Path |
-|---|---|
-| Dashboard | `/` |
-| Smart Scheduler | `/scheduler` |
-| Hear Number | `/hearnumber` |
-| Equilibrium | `/equilibrium` |
-| Clinics | `/clinics` |
-| Admin | `/admin` |
+| Label           | Path           |
+| --------------- | -------------- |
+| Dashboard       | `/`            |
+| Smart Scheduler | `/scheduler`   |
+| Hear Number     | `/hearnumber`  |
+| Equilibrium     | `/equilibrium` |
+| Clinics         | `/clinics`     |
+| Admin           | `/admin`       |
 
 `mainLayout.tsx` conditionally renders the global `ClinicDropdown` only on `/` and `/equilibrium` (`showClinicDropdown`). `TopBar` uses `usePageTitle` (hash → title) for the header.
 
 ## 8. Hooks
 
-| Hook | Purpose |
-|---|---|
-| `redux` | Typed `useAppDispatch`, `useAppSelector` |
-| `useAuth0Token`, `useAuthToken` | Auth0 access token (duplicate files) |
-| `useUserProfile` | Parse Auth0 profile + `userRoles` claim + `userid:N` |
-| `usePageTitle` | Path → display title |
-| `useFilteredClinics` / `useFilteredClinicIds` | Filter company clinics by `userClinics` and merge with globally selected clinics |
-| `useSignalR` | SignalR connection lifecycle |
-| `useDailyDataMetricsDotplotData` | Monthly metric rows from daily data |
-| `useDailyDataTrajectoriesData` | Daily / monthly trajectory rows |
-| `useTargetSizeScatterplotData` | Static CSV scatter input |
-| `useMetricsDotplotData`, `useMTDTrajectoriesData` | Orphaned CSV readers |
+| Hook                                              | Purpose                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `redux`                                           | Typed `useAppDispatch`, `useAppSelector`                                         |
+| `useAuth0Token`, `useAuthToken`                   | Auth0 access token (duplicate files)                                             |
+| `useUserProfile`                                  | Parse Auth0 profile + `userRoles` claim + `userid:N`                             |
+| `usePageTitle`                                    | Path → display title                                                             |
+| `useFilteredClinics` / `useFilteredClinicIds`     | Filter company clinics by `userClinics` and merge with globally selected clinics |
+| `useSignalR`                                      | SignalR connection lifecycle                                                     |
+| `useDailyDataMetricsDotplotData`                  | Monthly metric rows from daily data                                              |
+| `useDailyDataTrajectoriesData`                    | Daily / monthly trajectory rows                                                  |
+| `useTargetSizeScatterplotData`                    | Static CSV scatter input                                                         |
+| `useMetricsDotplotData`, `useMTDTrajectoriesData` | Orphaned CSV readers                                                             |
 
 ## 9. Theming
 

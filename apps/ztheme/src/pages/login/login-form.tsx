@@ -1,33 +1,28 @@
-import { cn } from "@quiver/core-ui/lib/utils"
-import { Button } from "@quiver/core-ui/components/ui/button"
+import { cn } from '@quiver/core-ui/lib/utils'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@quiver/core-ui/components/ui/card"
+} from '@quiver/core-ui/components/ui/card'
 import {
   Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldSeparator,
-} from "@quiver/core-ui/components/ui/field"
-import { Input } from "@quiver/core-ui/components/ui/input"
+} from '@quiver/core-ui/components/ui/field'
+import { Input } from '@quiver/core-ui/components/ui/input'
 
-export function LoginForm({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
+export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
+    <div className={cn('flex flex-col gap-6', className)} {...props}>
       <Card>
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">Login to your account</CardTitle>
-          <CardDescription>
-            Enter your email below to login to your account
-          </CardDescription>
+          <CardDescription>Enter your email below to login to your account</CardDescription>
         </CardHeader>
         <CardContent>
           <form>
@@ -45,19 +40,11 @@ export function LoginForm({
               <Field>
                 <div className="flex items-center">
                   <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <a
-                    href="#"
-                    className="ml-auto text-sm underline-offset-4 hover:underline"
-                  >
+                  <a href="#" className="ml-auto text-sm underline-offset-4 hover:underline">
                     Forgot your password?
                   </a>
                 </div>
-                <Input
-                  id="password"
-                  type="password"
-                  required
-                  className="bg-background"
-                />
+                <Input id="password" type="password" required className="bg-background" />
               </Field>
               <Field>
                 <Button type="submit">Login</Button>
@@ -74,7 +61,7 @@ export function LoginForm({
                   Login with GitHub
                 </Button>
                 <FieldDescription className="text-center">
-                  Don&apos;t have an account?{" "}
+                  Don&apos;t have an account?{' '}
                   <a href="#" className="underline underline-offset-4">
                     Sign up
                   </a>

@@ -17,14 +17,14 @@ This consolidates how the code drops share (and mishandle) identity, as observed
 
 ## 2. Sign-in surfaces
 
-| App | Auth handler | Default post-login target |
-|---|---|---|
-| `Home-dev` | Auth0 OIDC middleware + application cookie | `returnUrl` query param, default `/` |
-| `EQApp-dev` | `@auth0/auth0-react` (`loginWithRedirect`, `getAccessTokenSilently`) | Whatever route `ProtectedRoute` was guarding |
-| `EQAlpine-dev` | `auth0-spa-js` directly (currently `enabled=false` → mock `Demo User`) | `/#dashboard` |
-| `Acquisitions-dev` SPA | `@auth0/auth0-react` | `/` |
-| `AppCenter-dev` API | JWT Bearer middleware (or `MasterConnectionId` header bypass) | n/a (API) |
-| `EQService-dev` API | JWT Bearer middleware (or `MasterConnectionId` header bypass) | n/a (API) |
+| App                    | Auth handler                                                           | Default post-login target                    |
+| ---------------------- | ---------------------------------------------------------------------- | -------------------------------------------- |
+| `Home-dev`             | Auth0 OIDC middleware + application cookie                             | `returnUrl` query param, default `/`         |
+| `EQApp-dev`            | `@auth0/auth0-react` (`loginWithRedirect`, `getAccessTokenSilently`)   | Whatever route `ProtectedRoute` was guarding |
+| `EQAlpine-dev`         | `auth0-spa-js` directly (currently `enabled=false` → mock `Demo User`) | `/#dashboard`                                |
+| `Acquisitions-dev` SPA | `@auth0/auth0-react`                                                   | `/`                                          |
+| `AppCenter-dev` API    | JWT Bearer middleware (or `MasterConnectionId` header bypass)          | n/a (API)                                    |
+| `EQService-dev` API    | JWT Bearer middleware (or `MasterConnectionId` header bypass)          | n/a (API)                                    |
 
 Both .NET APIs disable issuer + audience validation and redirect to Auth0 logout on failure (inappropriate for a JSON API). Both also short-circuit all checks when `ASPNETCORE_ENVIRONMENT == Development`.
 
@@ -56,13 +56,13 @@ This is the single biggest security issue in the prototype.
 
 AppCenter's `Auth0` static class (in `AppCenter.Business`) is the only Management-API client:
 
-| Operation | Verb | Path |
-|---|---|---|
-| Token | POST | `oauth/token` (`grant_type=client_credentials`, audience `{baseUrl}api/v2/`) |
-| List users | GET | `api/v2/users?per_page=100&include_totals=true&page={n}` (pages) |
-| Create user | POST | `api/v2/users` |
-| Patch user | PATCH | `api/v2/users/{auth0_user_id}` |
-| Users by email | GET | `api/v2/users-by-email?email=` |
+| Operation      | Verb  | Path                                                                         |
+| -------------- | ----- | ---------------------------------------------------------------------------- |
+| Token          | POST  | `oauth/token` (`grant_type=client_credentials`, audience `{baseUrl}api/v2/`) |
+| List users     | GET   | `api/v2/users?per_page=100&include_totals=true&page={n}` (pages)             |
+| Create user    | POST  | `api/v2/users`                                                               |
+| Patch user     | PATCH | `api/v2/users/{auth0_user_id}`                                               |
+| Users by email | GET   | `api/v2/users-by-email?email=`                                               |
 
 Bugs: `UpdateAuth0User` puts `UserRoles` (a `string[]`) where `auth0_user_id` should be; `RestClientCall` ignores its `methodType` argument.
 

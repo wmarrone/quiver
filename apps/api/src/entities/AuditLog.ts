@@ -1,51 +1,52 @@
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
-import { Org } from "./Org";
-import { User } from "./User";
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm'
+import { Org } from './Org'
+import { User } from './User'
 
-@Entity("audit_log")
-@Index("IX_audit_actor_user_created", ["actorUserId", "createdAt"])
-@Index("IX_audit_resource_type_id_created", ["resourceType", "resourceId", "createdAt"])
-@Index("IX_audit_actor_org_created", ["actorOrgId", "createdAt"])
+@Entity('audit_log')
+@Index('IX_audit_actor_user_created', ['actorUserId', 'createdAt'])
+@Index('IX_audit_resource_type_id_created', ['resourceType', 'resourceId', 'createdAt'])
+@Index('IX_audit_actor_org_created', ['actorOrgId', 'createdAt'])
 export class AuditLog {
-  @PrimaryGeneratedColumn({ type: "bigint" })
-  id!: string;
+  @PrimaryGeneratedColumn({ type: 'bigint' })
+  id!: string
 
-  @Column({ type: "int", nullable: true, name: "actor_user_id" })
-  actorUserId!: number | null;
+  @Column({ type: 'int', nullable: true, name: 'actor_user_id' })
+  actorUserId!: number | null
 
-  @Column({ type: "int", name: "actor_org_id" })
-  actorOrgId!: number;
+  @Column({ type: 'int', name: 'actor_org_id' })
+  actorOrgId!: number
 
-  @Column({ type: "varchar", length: 50 })
-  action!: string;
+  @Column({ type: 'varchar', length: 50 })
+  action!: string
 
-  @Column({ type: "varchar", length: 50, name: "resource_type" })
-  resourceType!: string;
+  @Column({ type: 'varchar', length: 50, name: 'resource_type' })
+  resourceType!: string
 
-  @Column({ type: "int", name: "resource_id" })
-  resourceId!: number;
+  @Column({ type: 'int', name: 'resource_id' })
+  resourceId!: number
 
-  @Column({ type: "json" })
-  details!: Record<string, unknown>;
+  @Column({ type: 'json' })
+  details!: Record<string, unknown>
 
-  @Column({ type: "varchar", length: 45, name: "ip_address" })
-  ipAddress!: string;
+  @Column({ type: 'varchar', length: 45, name: 'ip_address' })
+  ipAddress!: string
 
-  @CreateDateColumn({ type: "datetime", precision: 3, name: "created_at" })
-  createdAt!: Date;
+  @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
+  createdAt!: Date
 
-  @ManyToOne(
-    () => User,
-    { onDelete: "SET NULL", nullable: true },
-  )
-  @JoinColumn({ name: "actor_user_id" })
-  actorUser!: User | null;
+  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'actor_user_id' })
+  actorUser!: User | null
 
-  @ManyToOne(
-    () => Org,
-    { onDelete: "RESTRICT" },
-  )
-  @JoinColumn({ name: "actor_org_id" })
-  actorOrg!: Org;
+  @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'actor_org_id' })
+  actorOrg!: Org
 }
-

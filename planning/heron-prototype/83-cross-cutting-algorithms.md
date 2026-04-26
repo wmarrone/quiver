@@ -270,23 +270,23 @@ getOtherExpenses()  = sum(getValue(i) for i in 24..39)
 
 Selected cases (see `useParameterCalculation.ts` for full):
 
-| `parameter_id` | Expression |
-|---|---|
-| 1 | `HASales` |
-| 2–5 | `HASales * getValue(id, true) / 100` |
-| 6 | `serviceCost` |
-| 7 | `HARevnue` |
-| 8–11 | component COGS as fraction of corresponding sales |
-| 12 | `shipping` |
-| 13 | `providerSalary + officeSalary` |
-| 14 | `(providerSalary + officeSalary) * getValue(14) / 100` |
-| 15 | sum of three commissions |
-| 16 | `(providerSalary + officeSalary) * getValue(16) / 100` |
-| 41, 47 | return the percentage value directly (display use) |
-| 44 | `(asp - haCogs) / asp * 100` (margin-like) |
-| 45 | `grossProfit / totalRevenue * 100` |
-| 51–56 | individual salary or commission line |
-| default | `0` |
+| `parameter_id` | Expression                                             |
+| -------------- | ------------------------------------------------------ |
+| 1              | `HASales`                                              |
+| 2–5            | `HASales * getValue(id, true) / 100`                   |
+| 6              | `serviceCost`                                          |
+| 7              | `HARevnue`                                             |
+| 8–11           | component COGS as fraction of corresponding sales      |
+| 12             | `shipping`                                             |
+| 13             | `providerSalary + officeSalary`                        |
+| 14             | `(providerSalary + officeSalary) * getValue(14) / 100` |
+| 15             | sum of three commissions                               |
+| 16             | `(providerSalary + officeSalary) * getValue(16) / 100` |
+| 41, 47         | return the percentage value directly (display use)     |
+| 44             | `(asp - haCogs) / asp * 100` (margin-like)             |
+| 45             | `grossProfit / totalRevenue * 100`                     |
+| 51–56          | individual salary or commission line                   |
+| default        | `0`                                                    |
 
 ### 4.7 Valuation
 
@@ -340,14 +340,14 @@ Multiples list persists to `localStorage` key `epaMultipliers`.
 
 How close each algorithm is to a specified, self-contained implementation in the prototype (description only — independent of whether any of this is carried forward).
 
-| Algorithm | Location | State in the prototype |
-|---|---|---|
-| Equilibrium simulation core | `EQEngine.Lib` 0.0.5 (closed-source NuGet) | **Not self-contained.** The math lives inside a binary dependency; no source in this repo. `EQApp-dev/context/equilibrium.js` is a structurally similar client-side reference. |
-| Derived inputs (`GetEqParameters`, `AverageEqParams`) | `EQService-dev/Services/EqData.cs` | Self-contained aggregation formulas over `eq_data_2`. See §1.5 / §1.6. Affected by the `type == "Both"` overwrite bug in `GetSimulatedData2` (see `90-migration-notes.md` §2). |
-| Hear Score | `EQService-dev/Services/Hearscore.cs` | **Self-contained and specified.** Weighted-PTA algorithm with full configuration (`HearScoreConfig`, per-point formula, per-ear formula, overall formula). Not currently reachable over HTTP in the prototype (see `90-migration-notes.md` §2). A second, different PTA4-based algorithm exists in the SPA (`hearingScoreUtils.ts`). |
-| Audiogram generator | `EQService-dev/Services/EqAnalysis.GetAudiogram` | Wraps `EQEngine.Lib.Audiology`. Demo-only; randomized inputs; not self-contained. |
-| Acquisitions `useParameterCalculation` | `Acquisitions-dev/src/hooks/useParameterCalculation.ts` | **Self-contained.** All revenue, COGS, payroll, marketing, rent, other, and per-parameter formulas are in one hook. Uses `parameter` + `parameter_schema` as the metadata source and `localStorage` for overrides. Known identifier typos (`HARevnue`, `Commision`) and mixed key types for `parameterValues` (see `90-migration-notes.md` §2). |
-| Acquisitions valuation | `Acquisitions-dev/src/pages/acquisitionSummary.tsx` | **Self-contained.** EPA multiple × pre-acquisition EBITDA → purchase price; implied revenue multiples. Multiples persist to `localStorage` under `epaMultipliers`. |
-| Clinic Data Generator | `Equilibrium.Services/ClinicDataGenerator` + `clinic_daily_data` table | Self-contained. Randomized business-day generator with uniform bounds on scheduled / completed / hear-loss / purchased. Non-reproducible (`Random` not seeded). Writes via Postgres bulk function / stored procedure. |
+| Algorithm                                             | Location                                                               | State in the prototype                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Equilibrium simulation core                           | `EQEngine.Lib` 0.0.5 (closed-source NuGet)                             | **Not self-contained.** The math lives inside a binary dependency; no source in this repo. `EQApp-dev/context/equilibrium.js` is a structurally similar client-side reference.                                                                                                                                                                  |
+| Derived inputs (`GetEqParameters`, `AverageEqParams`) | `EQService-dev/Services/EqData.cs`                                     | Self-contained aggregation formulas over `eq_data_2`. See §1.5 / §1.6. Affected by the `type == "Both"` overwrite bug in `GetSimulatedData2` (see `90-migration-notes.md` §2).                                                                                                                                                                  |
+| Hear Score                                            | `EQService-dev/Services/Hearscore.cs`                                  | **Self-contained and specified.** Weighted-PTA algorithm with full configuration (`HearScoreConfig`, per-point formula, per-ear formula, overall formula). Not currently reachable over HTTP in the prototype (see `90-migration-notes.md` §2). A second, different PTA4-based algorithm exists in the SPA (`hearingScoreUtils.ts`).            |
+| Audiogram generator                                   | `EQService-dev/Services/EqAnalysis.GetAudiogram`                       | Wraps `EQEngine.Lib.Audiology`. Demo-only; randomized inputs; not self-contained.                                                                                                                                                                                                                                                               |
+| Acquisitions `useParameterCalculation`                | `Acquisitions-dev/src/hooks/useParameterCalculation.ts`                | **Self-contained.** All revenue, COGS, payroll, marketing, rent, other, and per-parameter formulas are in one hook. Uses `parameter` + `parameter_schema` as the metadata source and `localStorage` for overrides. Known identifier typos (`HARevnue`, `Commision`) and mixed key types for `parameterValues` (see `90-migration-notes.md` §2). |
+| Acquisitions valuation                                | `Acquisitions-dev/src/pages/acquisitionSummary.tsx`                    | **Self-contained.** EPA multiple × pre-acquisition EBITDA → purchase price; implied revenue multiples. Multiples persist to `localStorage` under `epaMultipliers`.                                                                                                                                                                              |
+| Clinic Data Generator                                 | `Equilibrium.Services/ClinicDataGenerator` + `clinic_daily_data` table | Self-contained. Randomized business-day generator with uniform bounds on scheduled / completed / hear-loss / purchased. Non-reproducible (`Random` not seeded). Writes via Postgres bulk function / stored procedure.                                                                                                                           |
 
 Items flagged in the question prompt as "appear complete and functional" from the prototype inspection: `eq_parameter`, `eq_data_2`, `clinic_daily_data` (schemas), Hear Score (`Hearscore.cs`), Acquisitions calculation engine (`useParameterCalculation.ts`), and `parameter` / `parameter_schema` (Acquisitions). The descriptive content above reflects that assessment.

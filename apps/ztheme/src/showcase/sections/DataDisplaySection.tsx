@@ -1,46 +1,66 @@
-import * as React from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@quiver/core-ui/components/ui/avatar";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@quiver/core-ui/components/ui/table";
-import { Badge } from "@quiver/core-ui/components/ui/badge";
-import { Progress } from "@quiver/core-ui/components/ui/progress";
-import { Separator } from "@quiver/core-ui/components/ui/separator";
-import { ScrollArea } from "@quiver/core-ui/components/ui/scroll-area";
-import { Kbd } from "@quiver/core-ui/components/ui/kbd";
-import { DemoGrid, DemoRow } from "./ButtonsSection";
+import * as React from 'react'
+import { Avatar, AvatarFallback, AvatarImage } from '@quiver/core-ui/components/ui/avatar'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Progress } from '@quiver/core-ui/components/ui/progress'
+import { Separator } from '@quiver/core-ui/components/ui/separator'
+import { ScrollArea } from '@quiver/core-ui/components/ui/scroll-area'
+import { Kbd } from '@quiver/core-ui/components/ui/kbd'
+import { DemoGrid, DemoRow } from './ButtonsSection'
 
 const users = [
-  { name: "Alice Johnson", email: "alice@example.com", role: "Admin", status: "Active" },
-  { name: "Bob Smith", email: "bob@example.com", role: "Editor", status: "Active" },
-  { name: "Carol White", email: "carol@example.com", role: "Viewer", status: "Inactive" },
-  { name: "Dan Brown", email: "dan@example.com", role: "Editor", status: "Pending" },
-];
+  { name: 'Alice Johnson', email: 'alice@example.com', role: 'Admin', status: 'Active' },
+  { name: 'Bob Smith', email: 'bob@example.com', role: 'Editor', status: 'Active' },
+  { name: 'Carol White', email: 'carol@example.com', role: 'Viewer', status: 'Inactive' },
+  { name: 'Dan Brown', email: 'dan@example.com', role: 'Editor', status: 'Pending' },
+]
 
 export function DataDisplaySection() {
-  const [progress] = React.useState(68);
+  const [progress] = React.useState(68)
 
   return (
     <div className="flex flex-col gap-6">
       <DemoGrid label="Avatars">
         <div className="flex flex-wrap items-center gap-3">
-          <Avatar className="size-6"><AvatarFallback>XS</AvatarFallback></Avatar>
-          <Avatar className="size-8"><AvatarFallback>SM</AvatarFallback></Avatar>
-          <Avatar className="size-10"><AvatarImage src="" /><AvatarFallback>MD</AvatarFallback></Avatar>
-          <Avatar className="size-12"><AvatarFallback>LG</AvatarFallback></Avatar>
-          <Avatar className="size-16"><AvatarFallback>XL</AvatarFallback></Avatar>
+          <Avatar className="size-6">
+            <AvatarFallback>XS</AvatarFallback>
+          </Avatar>
+          <Avatar className="size-8">
+            <AvatarFallback>SM</AvatarFallback>
+          </Avatar>
+          <Avatar className="size-10">
+            <AvatarImage src="" />
+            <AvatarFallback>MD</AvatarFallback>
+          </Avatar>
+          <Avatar className="size-12">
+            <AvatarFallback>LG</AvatarFallback>
+          </Avatar>
+          <Avatar className="size-16">
+            <AvatarFallback>XL</AvatarFallback>
+          </Avatar>
         </div>
         <div className="flex items-center -space-x-2">
-          {["JD", "AB", "MK", "RL"].map((initials) => (
-            <Avatar key={initials} className="size-8 ring-2 ring-background">
+          {['JD', 'AB', 'MK', 'RL'].map((initials) => (
+            <Avatar key={initials} className="ring-background size-8 ring-2">
               <AvatarFallback>{initials}</AvatarFallback>
             </Avatar>
           ))}
-          <span className="ml-3 text-sm text-muted-foreground">+8 more</span>
+          <span className="text-muted-foreground ml-3 text-sm">+8 more</span>
         </div>
       </DemoGrid>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Table</span>
-        <div className="rounded-lg border overflow-hidden">
+        <span className="text-muted-foreground text-sm font-medium uppercase tracking-wider">
+          Table
+        </span>
+        <div className="overflow-hidden rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -55,15 +75,28 @@ export function DataDisplaySection() {
                 <TableRow key={u.email}>
                   <TableCell className="flex items-center gap-2">
                     <Avatar className="size-7">
-                      <AvatarFallback>{u.name.split(" ").map(n => n[0]).join("")}</AvatarFallback>
+                      <AvatarFallback>
+                        {u.name
+                          .split(' ')
+                          .map((n) => n[0])
+                          .join('')}
+                      </AvatarFallback>
                     </Avatar>
                     <span className="font-medium">{u.name}</span>
                   </TableCell>
-                  <TableCell className="hidden sm:table-cell text-muted-foreground">{u.email}</TableCell>
+                  <TableCell className="text-muted-foreground hidden sm:table-cell">
+                    {u.email}
+                  </TableCell>
                   <TableCell>{u.role}</TableCell>
                   <TableCell>
                     <Badge
-                      variant={u.status === "Active" ? "default" : u.status === "Inactive" ? "secondary" : "outline"}
+                      variant={
+                        u.status === 'Active'
+                          ? 'default'
+                          : u.status === 'Inactive'
+                            ? 'secondary'
+                            : 'outline'
+                      }
                     >
                       {u.status}
                     </Badge>
@@ -88,11 +121,13 @@ export function DataDisplaySection() {
       </DemoGrid>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Scroll Area</span>
+        <span className="text-muted-foreground text-sm font-medium uppercase tracking-wider">
+          Scroll Area
+        </span>
         <ScrollArea className="h-40 w-full rounded-lg border p-4">
           {Array.from({ length: 20 }).map((_, i) => (
             <div key={i} className="border-b py-2 text-sm last:border-0">
-              <span className="font-medium">Line {i + 1}</span>{" "}
+              <span className="font-medium">Line {i + 1}</span>{' '}
               <span className="text-muted-foreground">— Scrollable content row {i + 1}</span>
             </div>
           ))}
@@ -102,13 +137,16 @@ export function DataDisplaySection() {
       <DemoRow label="Separator & Kbd">
         <Separator className="w-24" />
         <Separator orientation="vertical" className="h-8" />
-        <div className="flex items-center gap-1 text-sm text-muted-foreground">
-          <Kbd>⌘</Kbd><Kbd>K</Kbd> to open command palette
+        <div className="text-muted-foreground flex items-center gap-1 text-sm">
+          <Kbd>⌘</Kbd>
+          <Kbd>K</Kbd> to open command palette
         </div>
-        <div className="flex items-center gap-1 text-sm text-muted-foreground">
-          <Kbd>Ctrl</Kbd><Kbd>Shift</Kbd><Kbd>P</Kbd>
+        <div className="text-muted-foreground flex items-center gap-1 text-sm">
+          <Kbd>Ctrl</Kbd>
+          <Kbd>Shift</Kbd>
+          <Kbd>P</Kbd>
         </div>
       </DemoRow>
     </div>
-  );
+  )
 }

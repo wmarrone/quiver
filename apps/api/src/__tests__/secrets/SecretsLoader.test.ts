@@ -1,56 +1,56 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
-import { mockClient } from "aws-sdk-client-mock";
-import { SecretsLoader } from "../../services/secrets/SecretsLoader";
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager'
+import { mockClient } from 'aws-sdk-client-mock'
+import { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
-const sm = mockClient(SecretsManagerClient);
-let loader: SecretsLoader;
-let callCount: number;
+const sm = mockClient(SecretsManagerClient)
+let loader: SecretsLoader
+let callCount: number
 
 beforeEach(() => {
-  sm.reset();
-  callCount = 0;
+  sm.reset()
+  callCount = 0
   sm.on(GetSecretValueCommand).callsFake(() => {
-    callCount += 1;
-    return { SecretString: `{"k":${callCount}}` };
-  });
-  loader = new SecretsLoader(new SecretsManagerClient({ region: "us-east-2" }), {
+    callCount += 1
+    return { SecretString: `{"k":${callCount}}` }
+  })
+  loader = new SecretsLoader(new SecretsManagerClient({ region: 'us-east-2' }), {
     defaultTtlMs: 5 * 60 * 1000,
     maxEntries: 50,
-  });
-});
+  })
+})
 
 afterEach(() => {
-  vi.useRealTimers();
-  loader.clearCache();
-});
+  vi.useRealTimers()
+  loader.clearCache()
+})
 
-describe("SecretsLoader", () => {
-  it("caches by secret id until TTL, then refetches", async () => {
-    vi.useFakeTimers();
-    const a = "quiver/dev/test-secret-a";
-    const j1 = await loader.getJson<Record<string, number>>(a);
-    expect(j1.k).toBe(1);
-    const j2 = await loader.getJson<Record<string, number>>(a);
-    expect(j2.k).toBe(1);
-    expect(callCount).toBe(1);
-    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
-    const j3 = await loader.getJson<Record<string, number>>(a);
-    expect(j3.k).toBe(2);
-    expect(callCount).toBe(2);
-  });
+describe('SecretsLoader', () => {
+  it('caches by secret id until TTL, then refetches', async () => {
+    vi.useFakeTimers()
+    const a = 'quiver/dev/test-secret-a'
+    const j1 = await loader.getJson<Record<string, number>>(a)
+    expect(j1.k).toBe(1)
+    const j2 = await loader.getJson<Record<string, number>>(a)
+    expect(j2.k).toBe(1)
+    expect(callCount).toBe(1)
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1)
+    const j3 = await loader.getJson<Record<string, number>>(a)
+    expect(j3.k).toBe(2)
+    expect(callCount).toBe(2)
+  })
 
-  it("forceRefresh always hits the SDK", async () => {
-    const id = "quiver/dev/x";
-    await loader.getJson(id);
-    await loader.getJson(id, { forceRefresh: true });
-    expect(callCount).toBe(2);
-  });
+  it('forceRefresh always hits the SDK', async () => {
+    const id = 'quiver/dev/x'
+    await loader.getJson(id)
+    await loader.getJson(id, { forceRefresh: true })
+    expect(callCount).toBe(2)
+  })
 
-  it("naming helpers match Plan 01 / Plan 03", () => {
-    expect(SecretsLoader.secretNameDbCredentials("prod")).toBe("quiver/prod/db-credentials");
-    expect(SecretsLoader.secretNameAuthDomainClientSecret("staging", "abc12")).toBe(
-      "quiver/staging/auth-domain/abc12/client_secret",
-    );
-  });
-});
+  it('naming helpers match Plan 01 / Plan 03', () => {
+    expect(SecretsLoader.secretNameDbCredentials('prod')).toBe('quiver/prod/db-credentials')
+    expect(SecretsLoader.secretNameAuthDomainClientSecret('staging', 'abc12')).toBe(
+      'quiver/staging/auth-domain/abc12/client_secret',
+    )
+  })
+})

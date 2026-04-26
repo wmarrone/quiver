@@ -124,15 +124,15 @@ This maps to `EQApp-dev`'s `CompetitorsMap.tsx`, which currently uses `public/co
 
 ### Module → EQApp surface mapping
 
-| Spec module | EQApp route | Match quality |
-|---|---|---|
-| Clinic Dashboard | `/` | Strong (matrixDotPlot, trajectoryPlot, priceHistogram; target-size scatter lives here despite being a managerial concept) |
-| Managerial Dashboard | `/` (same page, aggregated) | Partial — the target-size scatter is present; the managerial revenue time series is not a separate chart |
-| Database | none | **Not implemented** in EQApp |
-| Mapping — Census | none | **Not implemented** |
-| Mapping — Competitors | `/clinics` → Competitors tab | Present; no curated mapping table, no Google Places search, fixture-driven |
-| Smart Scheduler | `/scheduler` | Stub only — empty events array |
-| Smart Scheduler Model View | none | **Not implemented** |
+| Spec module                | EQApp route                  | Match quality                                                                                                             |
+| -------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Clinic Dashboard           | `/`                          | Strong (matrixDotPlot, trajectoryPlot, priceHistogram; target-size scatter lives here despite being a managerial concept) |
+| Managerial Dashboard       | `/` (same page, aggregated)  | Partial — the target-size scatter is present; the managerial revenue time series is not a separate chart                  |
+| Database                   | none                         | **Not implemented** in EQApp                                                                                              |
+| Mapping — Census           | none                         | **Not implemented**                                                                                                       |
+| Mapping — Competitors      | `/clinics` → Competitors tab | Present; no curated mapping table, no Google Places search, fixture-driven                                                |
+| Smart Scheduler            | `/scheduler`                 | Stub only — empty events array                                                                                            |
+| Smart Scheduler Model View | none                         | **Not implemented**                                                                                                       |
 
 ### Product surfaces the specs do **not** cover
 

@@ -1,22 +1,22 @@
-import { Router } from "express";
-import { AppDataSource } from "../db/data-source";
+import { Router } from 'express'
+import { AppDataSource } from '../db/data-source'
 
-const router = Router();
+const router = Router()
 
-router.get("/health", async (_req, res) => {
-  let dbStatus: "up" | "down" = "down";
+router.get('/health', async (_req, res) => {
+  let dbStatus: 'up' | 'down' = 'down'
 
   try {
     if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
+      await AppDataSource.initialize()
     }
-    await AppDataSource.query("SELECT 1");
-    dbStatus = "up";
+    await AppDataSource.query('SELECT 1')
+    dbStatus = 'up'
   } catch {
-    dbStatus = "down";
+    dbStatus = 'down'
   }
 
-  res.json({ status: "ok", db: dbStatus });
-});
+  res.json({ status: 'ok', db: dbStatus })
+})
 
-export default router;
+export default router

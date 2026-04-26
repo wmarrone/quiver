@@ -1,5 +1,5 @@
-import { GalleryVerticalEnd } from "lucide-react";
-import { LoginForm } from "./login-form";
+import { GalleryVerticalEnd } from 'lucide-react'
+import { LoginForm } from './login-form'
 
 export function LoginPage() {
   return (
@@ -7,7 +7,7 @@ export function LoginPage() {
       <div className="flex flex-col gap-4 p-6 md:p-10">
         <div className="flex justify-center gap-2 md:justify-start">
           <a href="/" className="flex items-center gap-2 font-medium">
-            <div className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <div className="bg-primary text-primary-foreground flex size-6 items-center justify-center rounded-md">
               <GalleryVerticalEnd className="size-4" />
             </div>
             Quiver
@@ -19,9 +19,9 @@ export function LoginPage() {
           </div>
         </div>
       </div>
-      <div className="relative hidden bg-muted lg:block">
+      <div className="bg-muted relative hidden lg:block">
         <svg
-          className="absolute inset-0 h-full w-full object-cover text-muted-foreground/10"
+          className="text-muted-foreground/10 absolute inset-0 h-full w-full object-cover"
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 800 600"
           preserveAspectRatio="xMidYMid slice"
@@ -38,5 +38,5 @@ export function LoginPage() {
         </svg>
       </div>
     </div>
-  );
+  )
 }

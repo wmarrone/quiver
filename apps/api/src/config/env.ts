@@ -3,88 +3,90 @@
  * @see Plan 01 §2.3, §5.1
  */
 export function getAwsRegion(): string {
-  return process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? "us-east-2";
+  return process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-2'
 }
 
 export function getCognitoUserPoolId(): string {
-  const id = process.env.COGNITO_USER_POOL_ID;
+  const id = process.env.COGNITO_USER_POOL_ID
   if (id == null || id.length === 0) {
-    throw new Error("COGNITO_USER_POOL_ID is required for Cognito and JWT verification");
+    throw new Error('COGNITO_USER_POOL_ID is required for Cognito and JWT verification')
   }
-  return id;
+  return id
 }
 
 export function getCognitoAppClientId(): string {
-  const id = process.env.COGNITO_APP_CLIENT_ID;
+  const id = process.env.COGNITO_APP_CLIENT_ID
   if (id == null || id.length === 0) {
-    throw new Error("COGNITO_APP_CLIENT_ID is required for JWT verification");
+    throw new Error('COGNITO_APP_CLIENT_ID is required for JWT verification')
   }
-  return id;
+  return id
 }
 
 /** Deployment stage, e.g. `prod` / `staging` — used in Secrets Manager secret name prefixes. */
 export function getEnvName(): string {
-  const n = process.env.QUIVER_ENV ?? process.env.ENV_NAME;
+  const n = process.env.QUIVER_ENV ?? process.env.ENV_NAME
   if (n == null || n.length === 0) {
-    return "dev";
+    return 'dev'
   }
-  return n;
+  return n
 }
 
 /** e.g. `https://your-domain.auth.region.amazoncognito.com` or `https://auth.brand.com` (no path). */
 export function getCognitoOAuthBaseUrl(): string {
-  const u = process.env.COGNITO_OAUTH_BASE_URL;
+  const u = process.env.COGNITO_OAUTH_BASE_URL
   if (u == null || u.length === 0) {
-    throw new Error("COGNITO_OAUTH_BASE_URL is required (Cognito managed login / OAuth2 base URL, no path)");
+    throw new Error(
+      'COGNITO_OAUTH_BASE_URL is required (Cognito managed login / OAuth2 base URL, no path)',
+    )
   }
-  return u.replace(/\/$/, "");
+  return u.replace(/\/$/, '')
 }
 
 /** Public origin of this API, used for `redirect_uri` and cookie defaults, e.g. `https://api.brand.com`. */
 export function getApiPublicBaseUrl(): string {
-  const u = process.env.API_PUBLIC_BASE_URL;
+  const u = process.env.API_PUBLIC_BASE_URL
   if (u == null || u.length === 0) {
-    return "http://localhost:3000";
+    return 'http://localhost:3000'
   }
-  return u.replace(/\/$/, "");
+  return u.replace(/\/$/, '')
 }
 
 /** Comma-separated hostnames allowed for `next` / post-login redirect (e.g. `app.brand.com,localhost:3001`). */
 export function getAuthRedirectAllowlistHosts(): Set<string> {
-  const raw = process.env.AUTH_REDIRECT_HOST_ALLOWLIST ?? "localhost,localhost:3000,localhost:3001";
-  const s = new Set<string>();
-  for (const p of raw.split(",")) {
-    const h = p.trim().toLowerCase();
-    if (h.length > 0) s.add(h);
+  const raw = process.env.AUTH_REDIRECT_HOST_ALLOWLIST ?? 'localhost,localhost:3000,localhost:3001'
+  const s = new Set<string>()
+  for (const p of raw.split(',')) {
+    const h = p.trim().toLowerCase()
+    if (h.length > 0) s.add(h)
   }
-  return s;
+  return s
 }
 
 /** Default SPA URL when `next` is omitted, must match allowlist. */
 export function getDefaultPostLoginPath(): string {
-  return process.env.AUTH_DEFAULT_NEXT_PATH ?? "/";
+  return process.env.AUTH_DEFAULT_NEXT_PATH ?? '/'
 }
 
 export function getSessionCookieName(): string {
-  return process.env.SESSION_COOKIE_NAME ?? "quiver.sid";
+  return process.env.SESSION_COOKIE_NAME ?? 'quiver.sid'
 }
 
 /** `Domain` Set-Cookie attribute; unset in dev. */
 export function getSessionCookieDomain(): string | undefined {
-  const d = process.env.SESSION_COOKIE_DOMAIN;
+  const d = process.env.SESSION_COOKIE_DOMAIN
   if (d == null || d.length === 0) {
-    return undefined;
+    return undefined
   }
-  return d;
+  return d
 }
 
 /** SPA origin for default `next` and relative `next` paths (Plan 04). */
 export function getSpaBaseUrl(): string {
-  const u = process.env.SPA_BASE_URL;
+  const u = process.env.SPA_BASE_URL
   if (u == null || u.length === 0) {
-    return "http://localhost:3001";
+    return 'http://localhost:3001'
   }
-  return u.replace(/\/$/, "");
+  return u.replace(/\/$/, '')
 }
 
 /**
@@ -92,13 +94,13 @@ export function getSpaBaseUrl(): string {
  * Point at a system org in production; dev defaults to 1.
  */
 export function getAuthSystemAuditOrgId(): number {
-  const raw = process.env.AUTH_SYSTEM_AUDIT_ORG_ID;
+  const raw = process.env.AUTH_SYSTEM_AUDIT_ORG_ID
   if (raw == null || raw.length === 0) {
-    return 1;
+    return 1
   }
-  const n = parseInt(raw, 10);
+  const n = parseInt(raw, 10)
   if (Number.isNaN(n) || n < 1) {
-    return 1;
+    return 1
   }
-  return n;
+  return n
 }

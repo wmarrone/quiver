@@ -6,7 +6,7 @@ This document is the **default technical contract** for the product codenamed **
 
 **Domain language** (practices, locations, roles, clinical/business substrates) lives elsewhere—use it for terminology alignment, not for stack decisions:
 
-- [substrates.md](./substrates.md) — human and technical substrates, clinical vs business systems  
+- [substrates.md](./substrates.md) — human and technical substrates, clinical vs business systems
 
 **Non-goals:** Content under `Software/` is **not** a source of truth for code, architecture, or UX; it is a prototype area for requirements exploration only.
 
@@ -14,18 +14,18 @@ This document is the **default technical contract** for the product codenamed **
 
 ## Core stack
 
-| Layer | Choice |
-|--------|--------|
-| Language | TypeScript everywhere |
-| Monorepo | Turborepo |
-| Web UI styling | [Tailwind CSS](https://tailwindcss.com/) — utility-first styling; shared theme tokens (colors, spacing, typography, radii) in the monorepo. No parallel CSS-in-JS stacks for product UI unless an ADR. |
-| Web UI components | React + Vite + [shadcn/ui](https://ui.shadcn.com/) (Radix primitives; Tailwind-native patterns). Compose from the shared design system; do not introduce one-off parallel component libraries per feature. |
-| API | Node.js + Express |
-| ORM | TypeORM |
-| Primary datastore | **Amazon Aurora (MySQL-compatible)** — treat as the main transactional system (cluster/endpoints/failover), not “generic RDS” as the mental model. |
-| Auxiliary datastores | **SQLite** and/or **DuckDB** only for **targeted** cases (e.g. local/dev ergonomics, embedded analytics, OLAP-shaped workloads). Each use requires a one-line rationale in the feature plan or an ADR. |
-| Cloud | AWS (deployment target) |
-| AI | AWS Bedrock (when AI is in scope) |
+| Layer                | Choice                                                                                                                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Language             | TypeScript everywhere                                                                                                                                                                                      |
+| Monorepo             | Turborepo                                                                                                                                                                                                  |
+| Web UI styling       | [Tailwind CSS](https://tailwindcss.com/) — utility-first styling; shared theme tokens (colors, spacing, typography, radii) in the monorepo. No parallel CSS-in-JS stacks for product UI unless an ADR.     |
+| Web UI components    | React + Vite + [shadcn/ui](https://ui.shadcn.com/) (Radix primitives; Tailwind-native patterns). Compose from the shared design system; do not introduce one-off parallel component libraries per feature. |
+| API                  | Node.js + Express                                                                                                                                                                                          |
+| ORM                  | TypeORM                                                                                                                                                                                                    |
+| Primary datastore    | **Amazon Aurora (MySQL-compatible)** — treat as the main transactional system (cluster/endpoints/failover), not “generic RDS” as the mental model.                                                         |
+| Auxiliary datastores | **SQLite** and/or **DuckDB** only for **targeted** cases (e.g. local/dev ergonomics, embedded analytics, OLAP-shaped workloads). Each use requires a one-line rationale in the feature plan or an ADR.     |
+| Cloud                | AWS (deployment target)                                                                                                                                                                                    |
+| AI                   | AWS Bedrock (when AI is in scope)                                                                                                                                                                          |
 
 ### UX and UI quality
 
@@ -56,10 +56,10 @@ Intended shape (exact package names may evolve):
 
 ## Public identifiers (slugs vs internal IDs)
 
-- **Internal storage:** Tables may use **numeric primary keys** (or other internal surrogates) in Aurora; that is an implementation detail.  
-- **Application and API surface:** Address resources in **URLs, path params, and request bodies** using a **stable public identifier**: a **lowercase alphanumeric slug** (ASCII `a–z` and `0–9` only—no uppercase, no predictable sequences).  
-- **Unguessable by design:** Public slugs must be **opaque and high-entropy** (e.g. generated with a CSPRNG), **not** sequential integers, **not** enumerable patterns, and **not** guessable from other fields. The goal is that an attacker cannot plausibly **spray IDs** in URLs or POST bodies and receive useful data. Human-readable names belong in **display fields**, not in the sole public key.  
-- **Never expose internal numeric IDs** to clients as the primary handle for protected resources, and **do not accept** client-supplied numeric primary keys as the only locator for authorization-sensitive reads or writes—resolve **slug → internal row** in the service layer after **authz**.  
+- **Internal storage:** Tables may use **numeric primary keys** (or other internal surrogates) in Aurora; that is an implementation detail.
+- **Application and API surface:** Address resources in **URLs, path params, and request bodies** using a **stable public identifier**: a **lowercase alphanumeric slug** (ASCII `a–z` and `0–9` only—no uppercase, no predictable sequences).
+- **Unguessable by design:** Public slugs must be **opaque and high-entropy** (e.g. generated with a CSPRNG), **not** sequential integers, **not** enumerable patterns, and **not** guessable from other fields. The goal is that an attacker cannot plausibly **spray IDs** in URLs or POST bodies and receive useful data. Human-readable names belong in **display fields**, not in the sole public key.
+- **Never expose internal numeric IDs** to clients as the primary handle for protected resources, and **do not accept** client-supplied numeric primary keys as the only locator for authorization-sensitive reads or writes—resolve **slug → internal row** in the service layer after **authz**.
 - **Uniqueness:** Enforce **globally unique** (or clearly scoped-unique, if documented) public slugs at the database layer where appropriate (`UNIQUE` on the slug column).
 
 **For agents:** New resources should specify the **public slug column**, **generation strategy**, **uniqueness scope**, and how OpenAPI documents the slug—not the internal id.
@@ -96,25 +96,25 @@ Practices and **affiliated organizations** use different authentication mechanis
 
 At minimum, Quiver must support SSO for:
 
-- **Google Workspace** domains  
+- **Google Workspace** domains
 - **Microsoft 365** domains (identity typically **Entra ID / Microsoft Entra ID**, formerly Azure AD)
 
 Treat these as **first-class** paths through Cognito. Onboarding, admin tooling, and tests must **not** assume a single enterprise IdP. Additional IdPs are **additive**.
 
 ### Sign-in experience: email first, then route by domain
 
-- **Collect email before anything else.** The sign-in journey should begin with the user entering an **email address** (not a password field and not an IdP picker as the first step).  
-- **Domain drives the auth path.** After the email is known, its **domain** determines what happens next:  
-  - Domains tied to **federated SSO** (e.g. **Google Workspace**, **Microsoft Entra** for Microsoft 365) → send the user through the **third-party IdP** handoff (brokered by Cognito).  
-  - Domains configured for **native Cognito** authentication (e.g. email/password managed in the user pool, or Cognito-hosted flows for those identities) → continue with the **Cognito email/password** (or equivalent) path for that domain.  
-- **App + Cognito data must agree** on which domains map to **SSO vs native** flows; that mapping lives in **Aurora** (and Cognito federation config) as described below.  
+- **Collect email before anything else.** The sign-in journey should begin with the user entering an **email address** (not a password field and not an IdP picker as the first step).
+- **Domain drives the auth path.** After the email is known, its **domain** determines what happens next:
+  - Domains tied to **federated SSO** (e.g. **Google Workspace**, **Microsoft Entra** for Microsoft 365) → send the user through the **third-party IdP** handoff (brokered by Cognito).
+  - Domains configured for **native Cognito** authentication (e.g. email/password managed in the user pool, or Cognito-hosted flows for those identities) → continue with the **Cognito email/password** (or equivalent) path for that domain.
+- **App + Cognito data must agree** on which domains map to **SSO vs native** flows; that mapping lives in **Aurora** (and Cognito federation config) as described below.
 - **Hosted UI:** Use **Cognito Hosted UI** when it can support this **email-first, domain-routed** model cleanly. If Hosted UI cannot deliver the required UX, a **custom** login UI is acceptable—same routing rules apply. Do not default to custom UI without trying Hosted UI first.
 
 ### Two coordinated planes
 
 Do **not** conflate these:
 
-1. **Cognito (AWS)** — Federation **configuration**: identity providers, app clients, **Hosted UI** vs custom login (see **Sign-in experience** above), attribute mapping, etc., per product strategy.  
+1. **Cognito (AWS)** — Federation **configuration**: identity providers, app clients, **Hosted UI** vs custom login (see **Sign-in experience** above), attribute mapping, etc., per product strategy.
 2. **Quiver application data (Aurora)** — **Domain and organization mapping** and product semantics: which **email domains** (or other stable identifiers) map to which **organizations** (`org_id`, **type**, display metadata), **many-to-many links** between orgs where the product needs them, and onboarding lifecycle. Required to **route users to the correct organization(s)** and for UX/business rules Cognito alone does not store.
 
 ### Provisioning and sync
@@ -129,9 +129,9 @@ Feature plans for onboarding should name **which side** is updated (Cognito vs a
 
 **For agents:**
 
-- Separate **authentication** (who; broker + IdP) from **authorization** (what **organization(s)** and **roles** the principal may exercise).  
-- Document **claim → organization resolution**, including **domain/email → `org_id`** rules and any use of **org type** or **org-to-org** relationships.  
-- Map **Cognito claims/groups** vs app-level **roles** in **one place** (e.g. an auth module)—do not scatter.  
+- Separate **authentication** (who; broker + IdP) from **authorization** (what **organization(s)** and **roles** the principal may exercise).
+- Document **claim → organization resolution**, including **domain/email → `org_id`** rules and any use of **org type** or **org-to-org** relationships.
+- Map **Cognito claims/groups** vs app-level **roles** in **one place** (e.g. an auth module)—do not scatter.
 - Admin flows for “add practice” / “connect SSO” should assume **API-driven Cognito updates** unless an ADR says otherwise.
 
 ### Auth flow (conceptual)
@@ -181,7 +181,7 @@ flowchart LR
 
 ## Multiple front ends
 
-- **Standard web:** Vite + React + Tailwind, **shadcn/ui** for components. Keep `tailwind.config` and CSS variables aligned across apps that share the design system.  
+- **Standard web:** Vite + React + Tailwind, **shadcn/ui** for components. Keep `tailwind.config` and CSS variables aligned across apps that share the design system.
 - **Chrome extension (and similar):** Additional **clients of the same REST API**; reuse shared packages (types, API client, Tailwind theme tokens). The extension may not ship every web component verbatim; keep **interaction quality and visual sophistication** aligned with the main app. Account for **CSP**, **token storage**, and **minimal extension permissions**.
 
 ---
@@ -190,31 +190,31 @@ flowchart LR
 
 This is **not** legal advice. Engineering expectations for plans:
 
-- Use **HIPAA-eligible** AWS services where PHI is involved; maintain a **BAA** where required.  
-- **HITRUST certification** is an expected target. Prefer **AWS-managed building blocks** that reduce undifferentiated compliance toil and align with common HITRUST control expectations—e.g. **ECS on Fargate** (no self-managed EC2 cluster patching for that layer), managed databases, and other services that keep **clear boundaries, logging, and patching** under AWS’s shared responsibility model. Deviations (e.g. raw EC2 for core workloads) need an explicit **ADR** with control ownership spelled out.  
-- Encryption in transit and at rest; **least-privilege** IAM; **no secrets** in the repository.  
-- **Audit logging** for PHI access and security-sensitive admin actions (at minimum: actor, **organization context** (e.g. `org_id` or relevant org ids), resource type, action, timestamp—exact schema left to implementation).  
-- **Minimum necessary** PHI in APIs and logs; **no PHI in client-side logs** by default.  
+- Use **HIPAA-eligible** AWS services where PHI is involved; maintain a **BAA** where required.
+- **HITRUST certification** is an expected target. Prefer **AWS-managed building blocks** that reduce undifferentiated compliance toil and align with common HITRUST control expectations—e.g. **ECS on Fargate** (no self-managed EC2 cluster patching for that layer), managed databases, and other services that keep **clear boundaries, logging, and patching** under AWS’s shared responsibility model. Deviations (e.g. raw EC2 for core workloads) need an explicit **ADR** with control ownership spelled out.
+- Encryption in transit and at rest; **least-privilege** IAM; **no secrets** in the repository.
+- **Audit logging** for PHI access and security-sensitive admin actions (at minimum: actor, **organization context** (e.g. `org_id` or relevant org ids), resource type, action, timestamp—exact schema left to implementation).
+- **Minimum necessary** PHI in APIs and logs; **no PHI in client-side logs** by default.
 - **Bedrock:** Treat **raw PHI in prompts or retrieval** as opt-in per feature, with an approved pattern (e.g. de-identification, dedicated environment, review) documented in the feature plan.
 
 ---
 
 ## AWS deployment (conceptual)
 
-- **Database:** **Aurora** as the primary managed MySQL-compatible store (clusters, reader/writer endpoints, failover).  
-- **API compute:** Default assumption: the API runs as a **long-lived service** on **ECS on Fargate** unless an ADR chooses a different model (e.g. Lambda). **Fargate** is the preferred default for compute: serverless containers fit both **HITRUST-oriented** operations (no cluster node OS to manage) and predictable packaging of the Express stack.  
-- **Targeted compute exception:** **Elastic Beanstalk** may be used for **dedicated high-volume import/export workloads** when workload-specific machine tuning or transfer economics show a clear performance/cost advantage. Treat this as an explicit design decision per workload, not a silent default for core API runtime.  
-- **Networking and data transfer (cost and design):** The product will perform **substantial data ingestion and movement** (integrations, sync, analytics handoffs, etc.). Design **explicitly for data locality and path efficiency** to limit avoidable **network egress, cross-AZ, and cross-region** charges: keep processing **near** data stores where possible, prefer **private** connectivity patterns between AWS services in the same region, batch or compress payloads when crossing boundaries, and avoid “chatty” cross-VPC or internet round-trips for bulk flows. Feature plans for large pipelines should note **expected volume**, **egress/ingress path**, and **any** cost-sensitive hop (e.g. SaaS → VPC → S3 → Aurora). Treat surprise **throughput bills** as a design smell—address in architecture reviews.  
+- **Database:** **Aurora** as the primary managed MySQL-compatible store (clusters, reader/writer endpoints, failover).
+- **API compute:** Default assumption: the API runs as a **long-lived service** on **ECS on Fargate** unless an ADR chooses a different model (e.g. Lambda). **Fargate** is the preferred default for compute: serverless containers fit both **HITRUST-oriented** operations (no cluster node OS to manage) and predictable packaging of the Express stack.
+- **Targeted compute exception:** **Elastic Beanstalk** may be used for **dedicated high-volume import/export workloads** when workload-specific machine tuning or transfer economics show a clear performance/cost advantage. Treat this as an explicit design decision per workload, not a silent default for core API runtime.
+- **Networking and data transfer (cost and design):** The product will perform **substantial data ingestion and movement** (integrations, sync, analytics handoffs, etc.). Design **explicitly for data locality and path efficiency** to limit avoidable **network egress, cross-AZ, and cross-region** charges: keep processing **near** data stores where possible, prefer **private** connectivity patterns between AWS services in the same region, batch or compress payloads when crossing boundaries, and avoid “chatty” cross-VPC or internet round-trips for bulk flows. Feature plans for large pipelines should note **expected volume**, **egress/ingress path**, and **any** cost-sensitive hop (e.g. SaaS → VPC → S3 → Aurora). Treat surprise **throughput bills** as a design smell—address in architecture reviews.
 - **Observability:** Initially use **AWS-native** metrics, logs, and tracing (e.g. **CloudWatch**, **X-Ray** where applicable) so telemetry stays largely inside the **HIPAA BAA** boundary and does not multiply subprocessors or compliance review surface. Third-party APM or log platforms are an explicit **ADR** if they would process **PHI-adjacent** operational data.
 
 ---
 
 ## Source control and release defaults
 
-- **Branch strategy:** trunk-based development on `master`.  
-- **Environment promotion:** commits to `master` auto-deploy to non-production environments; production deployment is promoted from immutable **release tags** (e.g. `v*`) through protected approval gates.  
-- **Default runtime deployment mode:** **rolling zero-downtime deployment** for ECS/Fargate services (health-checked, multi-AZ).  
-- **Database release contract:** use **N-1 compatible** migrations (`expand -> migrate/backfill -> contract`) so old and new app versions can safely overlap during rolling deploys.  
+- **Branch strategy:** trunk-based development on `master`.
+- **Environment promotion:** commits to `master` auto-deploy to non-production environments; production deployment is promoted from immutable **release tags** (e.g. `v*`) through protected approval gates.
+- **Default runtime deployment mode:** **rolling zero-downtime deployment** for ECS/Fargate services (health-checked, multi-AZ).
+- **Database release contract:** use **N-1 compatible** migrations (`expand -> migrate/backfill -> contract`) so old and new app versions can safely overlap during rolling deploys.
 - **Blue/green strategy:** not required on day 1; keep an ADR path to adopt blue/green later where stricter release isolation is needed.
 
 ---
@@ -230,15 +230,15 @@ This is **not** legal advice. Engineering expectations for plans:
 
 Every feature spec should address the following where applicable:
 
-- **Organizations + authz:** **`org_id`**, **org type**, and authorization (including **many-to-many org relationships** when they affect access). For auth/onboarding, **email-first** sign-in, **domain → SSO vs native Cognito** routing, **domain or identifier → organization** mapping, and **Cognito vs app DB** responsibilities. If touching SSO, ensure **Google Workspace** and **Microsoft 365** are considered—not only one IdP.  
-- **API:** Resources, OpenAPI touchpoints, idempotency, error contract.  
-- **Public IDs:** **Lowercase alphanumeric opaque slugs** in URLs/bodies; **no** reliance on guessable or client-supplied **numeric** primary keys for protected access (see **Public identifiers**).  
-- **Data:** Entities, **`org_id`** (and **org–org** links when applicable), migrations/indexes (assume **primary MySQL/Aurora**; mention SQLite/DuckDB **only** if the feature uses an alternate store).  
-- **Integrations:** External systems, direction, triggers, idempotency, PHI, failure handling.  
-- **PHI:** Classification and logging/audit implications.  
-- **AWS:** Services touched (e.g. Cognito federation/provisioning APIs, Aurora, Bedrock). For **high-volume data** or **integration** features, note **network path**, **HITRUST-relevant** service choices, and **cost/throughput** assumptions.  
-- **Delivery:** Branch/release behavior (trunk + tags), deployment mode (rolling by default), and any CI/CD workflow or Terraform module touchpoints required for safe rollout.  
-- **UI/UX:** Tailwind + shadcn; loading/empty/error states; accessibility for user-visible flows.  
+- **Organizations + authz:** **`org_id`**, **org type**, and authorization (including **many-to-many org relationships** when they affect access). For auth/onboarding, **email-first** sign-in, **domain → SSO vs native Cognito** routing, **domain or identifier → organization** mapping, and **Cognito vs app DB** responsibilities. If touching SSO, ensure **Google Workspace** and **Microsoft 365** are considered—not only one IdP.
+- **API:** Resources, OpenAPI touchpoints, idempotency, error contract.
+- **Public IDs:** **Lowercase alphanumeric opaque slugs** in URLs/bodies; **no** reliance on guessable or client-supplied **numeric** primary keys for protected access (see **Public identifiers**).
+- **Data:** Entities, **`org_id`** (and **org–org** links when applicable), migrations/indexes (assume **primary MySQL/Aurora**; mention SQLite/DuckDB **only** if the feature uses an alternate store).
+- **Integrations:** External systems, direction, triggers, idempotency, PHI, failure handling.
+- **PHI:** Classification and logging/audit implications.
+- **AWS:** Services touched (e.g. Cognito federation/provisioning APIs, Aurora, Bedrock). For **high-volume data** or **integration** features, note **network path**, **HITRUST-relevant** service choices, and **cost/throughput** assumptions.
+- **Delivery:** Branch/release behavior (trunk + tags), deployment mode (rolling by default), and any CI/CD workflow or Terraform module touchpoints required for safe rollout.
+- **UI/UX:** Tailwind + shadcn; loading/empty/error states; accessibility for user-visible flows.
 - **Clients:** Impact on web vs extension (or other clients).
 
 ---
@@ -247,10 +247,10 @@ Every feature spec should address the following where applicable:
 
 Decisions to record explicitly rather than diverge silently:
 
-- Per-organization vs pooled Cognito app clients.  
-- Preferred **OIDC vs SAML** (or hybrid) for Google vs Microsoft in production.  
-- Hosted UI vs custom login: only where **email-first / domain routing** cannot be met with **Cognito Hosted UI** (default is to use Hosted UI when feasible).  
-- Exact **domain and claim mapping** rules for **organization** resolution (`org_id`, **org type**, **M2M** edges).  
-- Observability: retention, dashboards, sampling, and alarms on top of the **AWS-native** default (see **AWS deployment**); any move to **non-AWS** observability vendors.  
-- E2E and contract testing strategy.  
+- Per-organization vs pooled Cognito app clients.
+- Preferred **OIDC vs SAML** (or hybrid) for Google vs Microsoft in production.
+- Hosted UI vs custom login: only where **email-first / domain routing** cannot be met with **Cognito Hosted UI** (default is to use Hosted UI when feasible).
+- Exact **domain and claim mapping** rules for **organization** resolution (`org_id`, **org type**, **M2M** edges).
+- Observability: retention, dashboards, sampling, and alarms on top of the **AWS-native** default (see **AWS deployment**); any move to **non-AWS** observability vendors.
+- E2E and contract testing strategy.
 - Any change to default API compute, release/deployment model, or auxiliary datastore choices above.
