@@ -8,10 +8,12 @@ import {
   Org,
   OrgRelationship,
   User,
+  UserLocation,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { AddExpressSession1745644800001 } from '../migrations/1745644800001-AddExpressSession'
 import { AuthDomainSync1745644800002 } from '../migrations/1745644800002-AuthDomainSync'
+import { UserLocation1745644800003 } from '../migrations/1745644800003-UserLocation'
 
 export const AppDataSource = new DataSource({
   type: 'mysql',
@@ -24,11 +26,21 @@ export const AppDataSource = new DataSource({
   timezone: 'Z',
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
-  entities: [Org, OrgRelationship, AuthDomain, User, Location, AuditLog, ExpressSession],
+  entities: [
+    Org,
+    OrgRelationship,
+    AuthDomain,
+    User,
+    UserLocation,
+    Location,
+    AuditLog,
+    ExpressSession,
+  ],
   migrations: [
     InitialSchema1745644800000,
     AddExpressSession1745644800001,
     AuthDomainSync1745644800002,
+    UserLocation1745644800003,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

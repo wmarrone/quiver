@@ -1,0 +1,31 @@
+/** HTTP API DTOs for `/api/users`. */
+export type UserResponse = {
+  id: number
+  slug: string
+  email: string
+  firstName: string
+  lastName: string
+  orgId: number
+  isAdmin: boolean
+  cognitoSub: string | null
+  deactivatedAt: string | null
+  createdAt: string
+  updatedAt: string
+  locationIds: number[]
+}
+
+export type CreateUserRequest = {
+  email: string
+  isAdmin: boolean
+  locationIds: number[]
+  /** Rejected with 400 if present and not equal to effective org (use header context instead). */
+  orgId?: number
+}
+
+export type PatchUserRequest = {
+  email?: string
+  isAdmin?: boolean
+  locationIds?: number[]
+  cognitoSub?: never
+  orgId?: never
+}

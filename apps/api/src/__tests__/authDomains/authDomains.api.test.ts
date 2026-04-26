@@ -1,0 +1,511 @@
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import express, { type RequestHandler } from 'express'
+import { Router } from 'express'
+import request from 'supertest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EntityTarget } from 'typeorm'
+import type { DataSource } from 'typeorm'
+import { AuthDomain } from '../../entities/AuthDomain'
+import { Org } from '../../entities/Org'
+import { createAuthDomainController } from '../../controllers/authDomainController'
+import type { Principal } from '../../types/principal'
+import type { AuthDomainSyncService } from '../../services/authDomainSync/AuthDomainSyncService'
+import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
+import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
+
+const putSecret = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ secretArn: 'arn:aws:secretsmanager:us-east-2:1:secret:test' }),
+)
+const verifyTxt = vi.hoisted(() => vi.fn())
+
+vi.mock('../../services/authDomainSync/AuthDomainSecretWriter', () => ({
+  putAuthDomainOidcClientSecret: putSecret,
+}))
+
+vi.mock('../../services/authDomainSync/DnsVerifier', () => ({
+  verifyAuthDomainTxtRecord: verifyTxt,
+}))
+
+vi.mock('@quiver/types', async (importOriginal) => {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- vitest importOriginal typing
+  const actual = await importOriginal<typeof import('@quiver/types')>()
+  return {
+    ...actual,
+    generateSlug: () => 'fixedslugzzzzzzzzzzzzzzzz',
+  }
+})
+
+function isDeactivatedNull(where: Record<string, unknown>): boolean {
+  const v = where.deactivatedAt
+  if (v == null) {
+    return true
+  }
+  return (
+    typeof v === 'object' &&
+    v != null &&
+    '_type' in v &&
+    (v as { _type: string })._type === 'isNull'
+  )
+}
+
+function cloneAd(d: AuthDomain): AuthDomain {
+  const c = Object.assign(new AuthDomain(), d)
+  c.createdAt = new Date(d.createdAt)
+  c.updatedAt = new Date(d.updatedAt)
+  if (d.verifiedAt) {
+    c.verifiedAt = new Date(d.verifiedAt)
+  }
+  if (d.deactivatedAt) {
+    c.deactivatedAt = new Date(d.deactivatedAt)
+  }
+  return c
+}
+
+function makeStore() {
+  const orgs: Org[] = []
+  const domains: AuthDomain[] = []
+  let nextOrgId = 1
+  let nextAdId = 1
+
+  const dataSource = {
+    getRepository(entity: EntityTarget<object>) {
+      if (entity === Org) {
+        return {
+          findOne: async ({ where: w }: { where: { slug?: string } }) =>
+            orgs.find((o) => o.slug === w.slug) ?? null,
+          save: async (o: Org) => {
+            if (!o.id) {
+              o.id = nextOrgId++
+            }
+            const i = orgs.findIndex((x) => x.id === o.id)
+            if (i >= 0) {
+              orgs[i] = o
+            } else {
+              orgs.push(o)
+            }
+            return o
+          },
+        }
+      }
+      if (entity === AuthDomain) {
+        const findOne = async ({ where: w }: { where: Record<string, unknown> }) => {
+          let rows = [...domains]
+          if (typeof w.slug === 'string') {
+            rows = rows.filter((d) => d.slug === w.slug)
+          }
+          if (typeof w.id === 'number') {
+            rows = rows.filter((d) => d.id === w.id)
+          }
+          if (isDeactivatedNull(w)) {
+            rows = rows.filter((d) => d.deactivatedAt == null)
+          }
+          return rows[0] ?? null
+        }
+        return {
+          find: async ({
+            where: w,
+            order,
+          }: {
+            where: { orgId?: number; deactivatedAt?: unknown }
+            order?: { domain: string }
+          }) => {
+            let rows = domains.filter((d) => d.deactivatedAt == null)
+            if (w.orgId != null) {
+              rows = rows.filter((d) => d.orgId === w.orgId)
+            }
+            if (isDeactivatedNull(w as Record<string, unknown>)) {
+              rows = rows.filter((d) => d.deactivatedAt == null)
+            }
+            if (order?.domain === 'ASC') {
+              rows.sort((a, b) => a.domain.localeCompare(b.domain))
+            }
+            return rows
+          },
+          findOne,
+          findOneOrFail: async (opts: { where: Record<string, unknown> }) => {
+            const r = await findOne(opts)
+            if (r == null) {
+              throw new Error('not found')
+            }
+            return r
+          },
+          save: async (ad: AuthDomain) => {
+            const now = new Date()
+            if (!ad.id) {
+              ad.id = nextAdId++
+              ad.createdAt = ad.createdAt ?? now
+              ad.updatedAt = ad.updatedAt ?? now
+              domains.push(ad)
+            } else {
+              const i = domains.findIndex((d) => d.id === ad.id)
+              if (i >= 0) {
+                ad.updatedAt = now
+                domains[i] = ad
+              }
+            }
+            return ad
+          },
+          update: async (criteria: { id: number }, partial: Record<string, unknown>) => {
+            const row = domains.find((d) => d.id === criteria.id)
+            if (row == null) {
+              return
+            }
+            for (const [k, v] of Object.entries(partial)) {
+              if (k === 'updatedAt' && v instanceof Date) {
+                row.updatedAt = v
+              } else if (k === 'verifiedAt' && v instanceof Date) {
+                row.verifiedAt = v
+              } else if (k === 'deactivatedAt' && v instanceof Date) {
+                row.deactivatedAt = v
+              } else if (k in row) {
+                ;(row as unknown as Record<string, unknown>)[k] = v
+              }
+            }
+          },
+        }
+      }
+      throw new Error(`unexpected entity ${String(entity)}`)
+    },
+    transaction: async (
+      fn: (m: { getRepository: DataSource['getRepository'] }) => Promise<void>,
+    ) => {
+      const backup = domains.map(cloneAd)
+      try {
+        await fn({ getRepository: (e) => dataSource.getRepository(e) })
+      } catch (e) {
+        domains.length = 0
+        domains.push(...backup.map(cloneAd))
+        throw e
+      }
+    },
+  } as unknown as DataSource
+
+  return { orgs, domains, dataSource }
+}
+
+const platformP: Principal = {
+  userId: 1,
+  orgId: 1,
+  orgSlug: 'platform',
+  isAdmin: true,
+  orgType: 0,
+  effectiveOrgId: 1,
+  effectiveOrgSlug: 'platform',
+  effectiveOrgType: 0,
+  isCrossOrg: false,
+}
+
+function makeApp(
+  dataSource: DataSource,
+  sync: Pick<
+    AuthDomainSyncService,
+    'provisionAfterVerify' | 'updateCognitoIdp' | 'deleteCognitoIdp' | 'listDrift'
+  >,
+) {
+  const auditLog: unknown[] = []
+  const audit = {
+    log: vi.fn(async (e: unknown) => {
+      auditLog.push(e)
+    }),
+  }
+  const secrets = { clearCache: vi.fn() } as unknown as SecretsLoader
+  const c = createAuthDomainController({
+    dataSource,
+    secrets,
+    secretsManagerClient: {} as unknown as SecretsManagerClient,
+    envName: 'test',
+    sync: sync as AuthDomainSyncService,
+  })
+  const r = Router()
+  r.get('/orgs/:orgSlug/auth-domains', c.listByOrg)
+  r.post('/orgs/:orgSlug/auth-domains', c.createForOrg)
+  r.get('/auth-domains/:slug', c.getBySlug)
+  r.patch('/auth-domains/:slug', c.patchBySlug)
+  r.delete('/auth-domains/:slug', c.deleteBySlug)
+  r.post('/auth-domains/:slug/verify', c.verifyBySlug)
+  r.post('/internal/auth-domains/reconcile', c.reconcile)
+  const app = express()
+  app.use(express.json())
+  app.use(((req, _res, next) => {
+    ;(req as express.Request & { principal?: Principal }).principal = platformP
+    ;(req as express.Request & { audit?: AuditLogWriter }).audit =
+      audit as unknown as AuditLogWriter
+    next()
+  }) as RequestHandler)
+  app.use(r)
+  return { app, auditLog }
+}
+
+describe('auth domain HTTP handlers (Plan 07)', () => {
+  beforeEach(() => {
+    putSecret.mockClear()
+    verifyTxt.mockClear()
+  })
+
+  it('POST create OIDC stores secret ARN, unverified, verification_record', async () => {
+    const { domains, dataSource } = makeStore()
+    const o = new Org()
+    o.slug = 'acme'
+    o.name = 'Acme'
+    o.type = 1
+    o.isHipaaCe = false
+    o.deactivatedAt = null
+    await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app)
+      .post('/orgs/acme/auth-domains')
+      .send({
+        domain: 'mail.acme.com',
+        providerType: 'oidc_generic',
+        providerConfig: {
+          client_id: 'cid',
+          client_secret: 'supersecret',
+          oidc_issuer: 'https://issuer.example',
+        },
+      })
+    expect(res.status).toBe(201)
+    expect(putSecret).toHaveBeenCalled()
+    expect(res.body.syncStatus).toBe('unverified')
+    expect(res.body.verificationRecord?.host).toBe('_quiver-verify.mail.acme.com')
+    expect(res.body.verificationRecord?.value).toMatch(/^quiver-verify=/)
+    expect(res.body.providerConfig.oidc_client_secret_secret_arn).toContain('arn:')
+    expect(res.body.providerConfig.client_secret).toBeUndefined()
+    expect(domains).toHaveLength(1)
+  })
+
+  it('POST verify happy path: DNS ok then provision → active', async () => {
+    const { domains, dataSource } = makeStore()
+    const o = new Org()
+    o.id = 1
+    o.slug = 'acme'
+    o.name = 'Acme'
+    o.type = 1
+    o.isHipaaCe = false
+    o.deactivatedAt = null
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad1'
+    ad.orgId = 1
+    ad.domain = 'x.com'
+    ad.providerType = 'google_workspace'
+    ad.cognitoIdpName = null
+    ad.providerConfig = { client_id: 'c' }
+    ad.verificationToken = 'quiver-verify=TOKENTOKENTOKENTOKENTOKENTOKEN'
+    ad.verifiedAt = null
+    ad.syncStatus = 'unverified'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+
+    verifyTxt.mockResolvedValue({ verified: true, observedRecords: [ad.verificationToken] })
+    const sync = {
+      provisionAfterVerify: vi.fn(async (_id, _a, _p) => {
+        const row = domains.find((d) => d.id === 1)!
+        row.syncStatus = 'active'
+        row.cognitoIdpName = 'idp-1'
+        return row
+      }),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/auth-domains/ad1/verify').send({})
+    expect(res.status).toBe(200)
+    expect(res.body.status).toBe('active')
+    expect(sync.provisionAfterVerify).toHaveBeenCalled()
+    expect(domains[0]!.syncStatus).toBe('active')
+  })
+
+  it('POST verify DNS timeout: stays unverified and returns 400', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad-timeout'
+    ad.orgId = 1
+    ad.domain = 'timeout.com'
+    ad.providerType = 'cognito_native'
+    ad.cognitoIdpName = null
+    ad.providerConfig = {}
+    ad.verificationToken = 'quiver-verify=EXPECTED'
+    ad.verifiedAt = null
+    ad.syncStatus = 'unverified'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    verifyTxt.mockRejectedValue(new Error('DNS resolution timed out'))
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/auth-domains/ad-timeout/verify').send({})
+    expect(res.status).toBe(400)
+    expect(domains[0]!.syncStatus).toBe('unverified')
+  })
+
+  it('POST verify TXT mismatch: unverified + DOMAIN_VERIFY_FAILED audit', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad2'
+    ad.orgId = 1
+    ad.domain = 'y.com'
+    ad.providerType = 'cognito_native'
+    ad.cognitoIdpName = null
+    ad.providerConfig = {}
+    ad.verificationToken = 'quiver-verify=EXPECTED'
+    ad.verifiedAt = null
+    ad.syncStatus = 'unverified'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    verifyTxt.mockResolvedValue({ verified: false, observedRecords: ['wrong'] })
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app, auditLog } = makeApp(dataSource, sync)
+    const res = await request(app).post('/auth-domains/ad2/verify').send({})
+    expect(res.status).toBe(400)
+    expect(domains[0]!.syncStatus).toBe('unverified')
+    expect(auditLog.some((e) => (e as { action: string }).action === 'DOMAIN_VERIFY_FAILED')).toBe(
+      true,
+    )
+  })
+
+  it('POST verify after DNS: Cognito provision failure → 502, stays verified', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad3'
+    ad.orgId = 1
+    ad.domain = 'z.com'
+    ad.providerType = 'oidc_generic'
+    ad.cognitoIdpName = null
+    ad.providerConfig = { client_id: 'c' }
+    ad.verificationToken = 'quiver-verify=ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ'
+    ad.verifiedAt = null
+    ad.syncStatus = 'unverified'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    verifyTxt.mockResolvedValue({ verified: true, observedRecords: [] })
+    const sync = {
+      provisionAfterVerify: vi.fn(async () => {
+        const row = domains.find((d) => d.id === 1)!
+        row.syncStatus = 'verified'
+        row.verifiedAt = new Date()
+        return row
+      }),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/auth-domains/ad3/verify').send({})
+    expect(res.status).toBe(502)
+    expect(res.body.status).toBe('verified_pending_provision')
+    expect(domains[0]!.verifiedAt).not.toBeNull()
+    expect(domains[0]!.syncStatus).toBe('verified')
+  })
+
+  it('PATCH rolls back provider_config when Cognito update throws', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad4'
+    ad.orgId = 1
+    ad.domain = 'p.com'
+    ad.providerType = 'google_workspace'
+    ad.cognitoIdpName = 'idp-x'
+    ad.providerConfig = { client_id: 'old' }
+    ad.verificationToken = null
+    ad.verifiedAt = new Date()
+    ad.syncStatus = 'active'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn().mockRejectedValue(new Error('cognito down')),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app)
+      .patch('/auth-domains/ad4')
+      .send({ providerConfig: { client_id: 'new', oidc_issuer: 'https://accounts.google.com' } })
+    expect(res.status).toBe(502)
+    expect(domains[0]!.providerConfig.client_id).toBe('old')
+  })
+
+  it('DELETE rolls back when Cognito delete throws', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad5'
+    ad.orgId = 1
+    ad.domain = 'd.com'
+    ad.providerType = 'google_workspace'
+    ad.cognitoIdpName = 'idp-y'
+    ad.providerConfig = { client_id: 'c' }
+    ad.verificationToken = null
+    ad.verifiedAt = new Date()
+    ad.syncStatus = 'active'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn().mockRejectedValue(new Error('no')),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).delete('/auth-domains/ad5')
+    expect(res.status).toBe(502)
+    expect(domains[0]!.deactivatedAt).toBeNull()
+    expect(domains[0]!.syncStatus).toBe('active')
+  })
+
+  it('GET reconcile returns drift from sync.listDrift', async () => {
+    const { dataSource } = makeStore()
+    const drift = [
+      {
+        authDomainId: 9,
+        slug: 'x',
+        syncStatus: 'active',
+        cognitoIdpName: 'm',
+        issue: 'cognito_idp_missing',
+      },
+    ]
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue(drift),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/internal/auth-domains/reconcile').send({})
+    expect(res.status).toBe(200)
+    expect(res.body.drift).toEqual(drift)
+  })
+})

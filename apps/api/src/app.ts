@@ -15,8 +15,10 @@ import {
   getSessionCookieName,
 } from './config/env'
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
+import { createLocationsRouter } from './routes/locations'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
+import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
@@ -130,6 +132,8 @@ export async function createApp(
   app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
   app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
+  app.use('/api/users', createUsersRouter(dataSource))
+  app.use('/api/locations', createLocationsRouter(dataSource))
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

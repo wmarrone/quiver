@@ -4,7 +4,7 @@ overview: Org-admin (and platform-admin) CRUD endpoints for users and locations.
 todos:
   - id: user-controller
     content: Implement /api/users CRUD with org-admin guard, soft-delete, and audit hooks
-    status: pending
+    status: in_progress
   - id: location-controller
     content: Implement /api/locations CRUD with org-admin guard and audit hooks
     status: pending

@@ -30,3 +30,9 @@ export type {
   PatchAuthDomainRequest,
   PostVerifyResponse,
 } from './api/authDomains.js'
+export type { CreateUserRequest, PatchUserRequest, UserResponse } from './api/users.js'
+export type {
+  CreateLocationRequest,
+  LocationResponse,
+  PatchLocationRequest,
+} from './api/locations.js'

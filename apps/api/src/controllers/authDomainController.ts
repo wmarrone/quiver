@@ -364,7 +364,33 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         p,
       )
       await repo.update({ id: ad.id }, { syncStatus: 'verifying' })
-      const { verified, observedRecords } = await verifyAuthDomainTxtRecord(host, token)
+      let verified: boolean
+      let observedRecords: string[]
+      try {
+        const r = await verifyAuthDomainTxtRecord(host, token)
+        verified = r.verified
+        observedRecords = r.observedRecords
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        await repo.update({ id: ad.id }, { syncStatus: 'unverified' })
+        await audit.log(
+          {
+            action: 'DOMAIN_VERIFY_FAILED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: { host, reason: 'dns_error', message: msg },
+          },
+          p,
+        )
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Domain verification failed',
+          'DNS lookup failed or timed out',
+        )
+        return
+      }
       if (!verified) {
         await repo.update({ id: ad.id }, { syncStatus: 'unverified' })
         await audit.log(

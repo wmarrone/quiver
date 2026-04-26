@@ -7,7 +7,7 @@
 
 ## Decision
 
-The API performs **synchronous** DNS `TXT` lookups when a platform admin calls `POST /api/auth-domains/:slug/verify`, using a **5 second** per-attempt resolution budget and **3** retries (defaults). The implementation lives in `apps/api/src/services/authDomainSync/DnsVerifier.ts` and is invoked from `authDomainController`.
+The API performs **synchronous** DNS `TXT` lookups when a platform admin calls `POST /api/auth-domains/:slug/verify`, using a **5 second** per-attempt resolution budget and **3** retries (defaults). The implementation lives in `apps/api/src/services/authDomainSync/DnsVerifier.ts` and is invoked from `authDomainController`. Resolver-level failures (timeouts, transport errors) are treated like a failed check: the row returns to `unverified`, `DOMAIN_VERIFY_FAILED` is audited with `reason: dns_error`, and the client receives HTTP 400 with a distinct detail string so operators can distinguish DNS infrastructure issues from TXT mismatch.
 
 ## Rationale
 

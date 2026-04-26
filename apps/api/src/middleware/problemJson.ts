@@ -8,6 +8,7 @@ export const PROBLEM_TYPES = {
   conflict: '/problems/conflict',
   notFound: '/problems/not-found',
   upstreamError: '/problems/upstream-error',
+  domainNotAllowed: '/problems/domain-not-allowed',
 } as const
 
 /**
