@@ -1,4 +1,5 @@
-# Quiver 
+# Quiver
+
 by Arrow Audiology
 
 TypeScript monorepo — Express API, React web app, and shared component library.
@@ -62,14 +63,28 @@ packages/
 
 ## Common commands
 
-| Command | Description |
-|---|---|
-| `pnpm dev` | Start all apps in dev mode |
-| `pnpm build` | Build all packages and apps |
-| `pnpm typecheck` | Type-check everything |
-| `pnpm lint` | Lint everything |
-| `pnpm test` | Run all tests |
-| `pnpm clean` | Remove all build outputs and node_modules |
+| Command             | Description                               |
+| ------------------- | ----------------------------------------- |
+| `pnpm dev`          | Start all apps in dev mode                |
+| `pnpm build`        | Build all packages and apps               |
+| `pnpm typecheck`    | Type-check everything                     |
+| `pnpm lint`         | Lint everything                           |
+| `pnpm test`         | Run all tests                             |
+| `pnpm clean`        | Remove all build outputs and node_modules |
+| `pnpm format`       | Run Prettier on the repo (write)          |
+| `pnpm format:check` | Check formatting (e.g. in CI)             |
+
+## Code style
+
+**Prettier** (single-quoted strings, no semicolons) formats the repo; **ESLint** lints with shared rules from `packages/eslint-config`. The [`.vscode/extensions.json`](.vscode/extensions.json) in this repo recommends the Prettier, ESLint, and Tailwind CSS IntelliSense extensions for Cursor/VS Code.
+
+## Git blame and the bulk format commit
+
+The first mass Prettier run is recorded in [`.git-blame-ignore-revs`](.git-blame-ignore-revs) so it can be skipped when tracing history. Enable it locally (once per clone):
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
 
 ## Adding shadcn components
 
@@ -83,7 +98,7 @@ pnpm dlx shadcn@latest add <component>
 Then re-export from `packages/core-ui/src/index.ts` and import in any app:
 
 ```ts
-import { Button, Dialog } from "@quiver/core-ui";
+import { Button, Dialog } from '@quiver/core-ui'
 ```
 
 ## Style guide (ztheme)
@@ -96,13 +111,13 @@ pnpm --filter @quiver/ztheme dev
 
 It showcases every UI primitive from `@quiver/core-ui` and renders the primary `AppShell` layout (sidebar-07 collapsible sidebar + sidebar-16 sticky header + dashboard-01 content). Routes:
 
-| Route | Description |
-|---|---|
-| `/` | Dashboard (SectionCards + ChartAreaInteractive + DataTable) |
-| `/components` | Kitchen sink — all components with variants |
-| `/colors` | Live token viewer (oklch / hex / hsl, light + dark) |
-| `/charts` | Area chart gallery |
-| `/login` | Login page (login-02 two-column layout) |
+| Route         | Description                                                 |
+| ------------- | ----------------------------------------------------------- |
+| `/`           | Dashboard (SectionCards + ChartAreaInteractive + DataTable) |
+| `/components` | Kitchen sink — all components with variants                 |
+| `/colors`     | Live token viewer (oklch / hex / hsl, light + dark)         |
+| `/charts`     | Area chart gallery                                          |
+| `/login`      | Login page (login-02 two-column layout)                     |
 
 **The `AppShell` component** (`@quiver/core-ui/layouts`) is the intended primary app layout for `apps/web` going forward.
 
