@@ -1,0 +1,309 @@
+import express from 'express'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import request from 'supertest'
+import { generateSlug } from '@quiver/types'
+import { AppDataSource } from '../../db/data-source'
+import { AuditLog } from '../../entities/AuditLog'
+import { AuthDomain } from '../../entities/AuthDomain'
+import { Location } from '../../entities/Location'
+import { Org } from '../../entities/Org'
+import { User } from '../../entities/User'
+import { createAuditContextMiddleware } from '../../middleware/auditContext'
+import { createOrgContextMiddleware } from '../../middleware/orgContext'
+import { createLocationsRouter } from '../../routes/locations'
+import { createUsersRouter } from '../../routes/users'
+import type { Principal } from '../../types/principal'
+
+const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const describeOrSkip = run ? describe : describe.skip
+
+function makeTestApp(getPrincipal: () => Principal | undefined) {
+  const app = express()
+  app.use(express.json())
+  app.use(createAuditContextMiddleware(AppDataSource))
+  app.use((req, _res, next) => {
+    const p = getPrincipal()
+    if (p != null) {
+      ;(req as express.Request & { principal?: Principal }).principal = p
+    }
+    next()
+  })
+  app.use(createOrgContextMiddleware(AppDataSource))
+  app.use('/api/users', createUsersRouter(AppDataSource))
+  app.use('/api/locations', createLocationsRouter(AppDataSource))
+  return app
+}
+
+function adminPrincipal(
+  userId: number,
+  orgId: number,
+  orgSlug: string,
+  orgType: number,
+  overrides?: Partial<
+    Pick<Principal, 'effectiveOrgId' | 'effectiveOrgSlug' | 'effectiveOrgType' | 'isCrossOrg'>
+  >,
+): Principal {
+  return {
+    userId,
+    orgId,
+    orgSlug,
+    isAdmin: true,
+    orgType,
+    effectiveOrgId: overrides?.effectiveOrgId ?? orgId,
+    effectiveOrgSlug: overrides?.effectiveOrgSlug ?? orgSlug,
+    effectiveOrgType: overrides?.effectiveOrgType ?? orgType,
+    isCrossOrg: overrides?.isCrossOrg ?? false,
+  }
+}
+
+async function makeOrg(name: string, type: number): Promise<Org> {
+  const o = new Org()
+  o.name = name
+  o.type = type
+  o.isHipaaCe = false
+  o.deactivatedAt = null
+  return AppDataSource.getRepository(Org).save(o)
+}
+
+async function makeUser(orgId: number, isAdmin: boolean, email?: string): Promise<User> {
+  const u = new User()
+  u.email = email ?? `u-${generateSlug()}@ex.com`
+  u.firstName = 'T'
+  u.lastName = 'U'
+  u.orgId = orgId
+  u.isAdmin = isAdmin
+  u.cognitoSub = null
+  u.deactivatedAt = null
+  return AppDataSource.getRepository(User).save(u)
+}
+
+async function makeActiveAuthDomain(orgId: number, domain: string): Promise<AuthDomain> {
+  const ad = new AuthDomain()
+  ad.orgId = orgId
+  ad.domain = domain
+  ad.providerType = 'oidc_generic'
+  ad.cognitoIdpName = null
+  ad.providerConfig = {}
+  ad.verificationToken = null
+  ad.verifiedAt = new Date()
+  ad.syncStatus = 'active'
+  ad.deactivatedAt = null
+  return AppDataSource.getRepository(AuthDomain).save(ad)
+}
+
+async function makeLocation(
+  orgId: number,
+  name: string,
+  type: 'physical' | 'virtual',
+): Promise<Location> {
+  const l = new Location()
+  l.orgId = orgId
+  l.name = name
+  l.type = type
+  l.addressLine1 = null
+  l.addressLine2 = null
+  l.city = null
+  l.state = null
+  l.postalCode = null
+  l.country = 'US'
+  l.phone = null
+  l.deactivatedAt = null
+  return AppDataSource.getRepository(Location).save(l)
+}
+
+describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL required)', () => {
+  let practiceOrg: Org
+  let practiceAdmin: User
+  let practicePrincipal: Principal
+  let allowedDomain: string
+  let loc: Location
+  let platformOrg: Org
+  let platformAdmin: User
+  let platformPrincipal: Principal
+
+  beforeAll(async () => {
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize()
+    }
+    await AppDataSource.runMigrations()
+    practiceOrg = await makeOrg(`Practice ${generateSlug()}`, 2)
+    practiceAdmin = await makeUser(practiceOrg.id, true)
+    practicePrincipal = adminPrincipal(practiceAdmin.id, practiceOrg.id, practiceOrg.slug, 2)
+    allowedDomain = `acme-${generateSlug()}.test`
+    await makeActiveAuthDomain(practiceOrg.id, allowedDomain)
+    loc = await makeLocation(practiceOrg.id, 'Main', 'physical')
+    platformOrg = await makeOrg(`Platform ${generateSlug()}`, 0)
+    platformAdmin = await makeUser(platformOrg.id, true)
+    platformPrincipal = adminPrincipal(platformAdmin.id, platformOrg.id, platformOrg.slug, 0)
+  })
+
+  afterAll(async () => {
+    if (AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
+  })
+
+  it('GET /api/users is 401 without principal', async () => {
+    const app = makeTestApp(() => undefined)
+    const res = await request(app).get('/api/users')
+    expect(res.status).toBe(401)
+  })
+
+  it('GET /api/users is 403 for non-admin', async () => {
+    const u = await makeUser(practiceOrg.id, false)
+    const app = makeTestApp(() => ({
+      userId: u.id,
+      orgId: practiceOrg.id,
+      orgSlug: practiceOrg.slug,
+      isAdmin: false,
+      orgType: 2,
+      effectiveOrgId: practiceOrg.id,
+      effectiveOrgSlug: practiceOrg.slug,
+      effectiveOrgType: 2,
+      isCrossOrg: false,
+    }))
+    const res = await request(app).get('/api/users')
+    expect(res.status).toBe(403)
+  })
+
+  it('POST user rejects orgId in body', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app)
+      .post('/api/users')
+      .send({
+        email: `a@${allowedDomain}`,
+        isAdmin: false,
+        locationIds: [],
+        orgId: practiceOrg.id,
+      })
+    expect(res.status).toBe(400)
+  })
+
+  it('POST user 422 when domain not allowed', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app).post('/api/users').send({
+      email: 'alice@evil-not-allowed.example',
+      isAdmin: false,
+      locationIds: [],
+    })
+    expect(res.status).toBe(422)
+    expect(res.body.type).toContain('domain-not-allowed')
+  })
+
+  it('POST user 201 when domain matches active auth_domain + USER_CREATED audit', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const email = `alice-${generateSlug()}@${allowedDomain}`
+    const res = await request(app)
+      .post('/api/users')
+      .send({
+        email,
+        isAdmin: true,
+        locationIds: [loc.id],
+      })
+    expect(res.status).toBe(201)
+    expect(res.body.orgId).toBe(practiceOrg.id)
+    expect(res.body.email).toBe(email.toLowerCase())
+    expect(res.body.isAdmin).toBe(true)
+    expect(res.body.locationIds).toEqual([loc.id])
+    const audit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'USER_CREATED', resourceId: res.body.id as number },
+      order: { id: 'DESC' },
+    })
+    expect(audit).not.toBeNull()
+    expect(audit?.resourceType).toBe('user')
+  })
+
+  it('POST user 400 when locationId is not in org', async () => {
+    const other = await makeOrg('Other', 2)
+    const otherLoc = await makeLocation(other.id, 'X', 'virtual')
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app)
+      .post('/api/users')
+      .send({
+        email: `x-${generateSlug()}@${allowedDomain}`,
+        isAdmin: false,
+        locationIds: [otherLoc.id],
+      })
+    expect(res.status).toBe(400)
+  })
+
+  it('platform org may create user with arbitrary email without auth_domain', async () => {
+    const app = makeTestApp(() => platformPrincipal)
+    const email = `plat-${generateSlug()}@no-auth-domain-here.example`
+    const res = await request(app).post('/api/users').send({
+      email,
+      isAdmin: false,
+      locationIds: [],
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.orgId).toBe(platformOrg.id)
+  })
+
+  it('platform admin with X-Org-Context creates user in target org', async () => {
+    const app = makeTestApp(() => platformPrincipal)
+    const email = `ctx-${generateSlug()}@${allowedDomain}`
+    const res = await request(app)
+      .post('/api/users')
+      .set('X-Org-Context', practiceOrg.slug)
+      .send({ email, isAdmin: false, locationIds: [] })
+    expect(res.status).toBe(201)
+    expect(res.body.orgId).toBe(practiceOrg.id)
+  })
+
+  it('soft-deleted user hidden from list unless includeDeactivated', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const email = `gone-${generateSlug()}@${allowedDomain}`
+    const c = await request(app).post('/api/users').send({ email, isAdmin: false, locationIds: [] })
+    expect(c.status).toBe(201)
+    const uid = c.body.id as number
+    const d = await request(app).delete(`/api/users/${uid}`)
+    expect(d.status).toBe(204)
+    const list1 = await request(app).get('/api/users')
+    expect(list1.body.some((u: { id: number }) => u.id === uid)).toBe(false)
+    const list2 = await request(app).get('/api/users?includeDeactivated=true')
+    expect(list2.body.some((u: { id: number }) => u.id === uid)).toBe(true)
+  })
+
+  it('GET /api/users?locationId= filters by association', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const email = `locf-${generateSlug()}@${allowedDomain}`
+    const c = await request(app)
+      .post('/api/users')
+      .send({
+        email,
+        isAdmin: false,
+        locationIds: [loc.id],
+      })
+    expect(c.status).toBe(201)
+    const uid = c.body.id as number
+    const r = await request(app).get(`/api/users?locationId=${loc.id}`)
+    expect(r.status).toBe(200)
+    expect(r.body.some((u: { id: number }) => u.id === uid)).toBe(true)
+  })
+
+  it('POST location rejects invalid type', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app).post('/api/locations').send({
+      name: 'Bad',
+      type: 'warehouse',
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('POST location 201 + LOCATION_CREATED audit', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const name = `Clinic ${generateSlug()}`
+    const res = await request(app).post('/api/locations').send({
+      name,
+      type: 'virtual',
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.type).toBe('virtual')
+    const audit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'LOCATION_CREATED', resourceId: res.body.id as number },
+      order: { id: 'DESC' },
+    })
+    expect(audit).not.toBeNull()
+    expect(audit?.resourceType).toBe('location')
+  })
+})
