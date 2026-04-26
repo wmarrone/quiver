@@ -4,6 +4,9 @@ export const PROBLEM_TYPES = {
   authRequired: '/problems/auth-required',
   forbidden: '/problems/forbidden',
   crossOrgDenied: '/problems/cross-org-denied',
+  badRequest: '/problems/bad-request',
+  conflict: '/problems/conflict',
+  notFound: '/problems/not-found',
 } as const
 
 /**

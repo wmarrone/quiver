@@ -15,3 +15,8 @@ export {
 } from './relationshipContexts.js'
 export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
 export { generateSlug } from './slug.js'
+export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.js'
+export type {
+  CreateOrgRelationshipRequest,
+  OrgRelationshipResponse,
+} from './api/orgRelationships.js'

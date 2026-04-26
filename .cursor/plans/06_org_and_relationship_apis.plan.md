@@ -4,16 +4,16 @@ overview: Platform-admin CRUD endpoints for orgs and org_relationships, with slu
 todos:
   - id: org-controller
     content: Implement /api/orgs CRUD with platform-admin guard, soft-delete, slug generation, and audit hooks
-    status: pending
+    status: completed
   - id: org-relationship-controller
     content: Implement /api/org-relationships CRUD with uniqueness constraint and audit hooks
-    status: pending
+    status: completed
   - id: audit-integration
     content: Wire AuditLogWriter for ORG_CREATED, ORG_UPDATED, ORG_DEACTIVATED, RELATIONSHIP_CREATED, RELATIONSHIP_DELETED
-    status: pending
+    status: completed
   - id: crud-tests
     content: Integration tests covering platform-admin gate, uniqueness, soft-delete behavior, and audit row creation
-    status: pending
+    status: completed
 isProject: false
 ---
 

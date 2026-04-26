@@ -1,0 +1,251 @@
+import express from 'express'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import request from 'supertest'
+import { generateSlug } from '@quiver/types'
+import { AppDataSource } from '../../db/data-source'
+import { AuditLog } from '../../entities/AuditLog'
+import { Org } from '../../entities/Org'
+import { OrgRelationship } from '../../entities/OrgRelationship'
+import { User } from '../../entities/User'
+import { createAuditContextMiddleware } from '../../middleware/auditContext'
+import { createOrgRelationshipsRouter } from '../../routes/orgRelationships'
+import { createOrgsRouter } from '../../routes/orgs'
+import type { Principal } from '../../types/principal'
+import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+
+const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const describeOrSkip = run ? describe : describe.skip
+
+function makeTestApp(getPrincipal: () => Principal | undefined) {
+  const app = express()
+  app.use(express.json())
+  app.use(createAuditContextMiddleware(AppDataSource))
+  app.use((req, _res, next) => {
+    const p = getPrincipal()
+    if (p != null) {
+      ;(req as express.Request & { principal?: Principal }).principal = p
+    }
+    next()
+  })
+  app.use('/api/orgs', createOrgsRouter(AppDataSource))
+  app.use('/api/org-relationships', createOrgRelationshipsRouter(AppDataSource))
+  return app
+}
+
+function platformPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
+  return {
+    userId,
+    orgId,
+    orgSlug,
+    isAdmin: true,
+    orgType: 0,
+    effectiveOrgId: orgId,
+    effectiveOrgSlug: orgSlug,
+    effectiveOrgType: 0,
+    isCrossOrg: false,
+  }
+}
+
+function nonPlatformPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
+  return {
+    userId,
+    orgId,
+    orgSlug,
+    isAdmin: true,
+    orgType: 2,
+    effectiveOrgId: orgId,
+    effectiveOrgSlug: orgSlug,
+    effectiveOrgType: 2,
+    isCrossOrg: false,
+  }
+}
+
+async function makeOrg(
+  name: string,
+  type: number,
+  extra?: { slug?: string; deactivatedAt?: Date | null },
+): Promise<Org> {
+  const o = new Org()
+  o.name = name
+  o.type = type
+  o.isHipaaCe = false
+  o.deactivatedAt = extra?.deactivatedAt ?? null
+  if (extra?.slug != null) {
+    o.slug = extra.slug
+  }
+  return AppDataSource.getRepository(Org).save(o)
+}
+
+async function makeUser(
+  orgId: number,
+  isAdmin: boolean,
+  email = `u-${generateSlug()}@ex.com`,
+): Promise<User> {
+  const u = new User()
+  u.email = email
+  u.firstName = 'T'
+  u.lastName = 'U'
+  u.orgId = orgId
+  u.isAdmin = isAdmin
+  u.cognitoSub = null
+  u.deactivatedAt = null
+  return AppDataSource.getRepository(User).save(u)
+}
+
+describeOrSkip(
+  'platform-admin org & org-relationship APIs (set QUIVER_INTEGRATION_DB=1, MySQL required)',
+  () => {
+    let platformUserId: number
+    let platformOrgId: number
+    let platformOrgSlug: string
+    let otherAdminPrincipal: Principal
+    const ownerContext = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+
+    beforeAll(async () => {
+      if (!AppDataSource.isInitialized) {
+        await AppDataSource.initialize()
+      }
+      await AppDataSource.runMigrations()
+      const plat = await makeOrg('Platform IT', 0)
+      platformOrgId = plat.id
+      platformOrgSlug = plat.slug
+      const pu = await makeUser(plat.id, true)
+      platformUserId = pu.id
+      const other = await makeOrg('Audio Place', 2)
+      const ou = await makeUser(other.id, true)
+      otherAdminPrincipal = nonPlatformPrincipal(ou.id, other.id, other.slug)
+    })
+
+    afterAll(async () => {
+      if (AppDataSource.isInitialized) {
+        await AppDataSource.destroy()
+      }
+    })
+
+    it('GET /api/orgs is 401 without principal', async () => {
+      const app = makeTestApp(() => undefined)
+      const res = await request(app).get('/api/orgs')
+      expect(res.status).toBe(401)
+    })
+
+    it('GET /api/orgs is 403 + ACCESS_DENIED for non–platform admin', async () => {
+      const app = makeTestApp(() => otherAdminPrincipal)
+      const res = await request(app).get('/api/orgs')
+      expect(res.status).toBe(403)
+      const last = await AppDataSource.getRepository(AuditLog).find({
+        where: { action: 'ACCESS_DENIED' },
+        order: { id: 'DESC' },
+        take: 1,
+      })
+      expect(last.length).toBe(1)
+    })
+
+    it('POST /api/orgs 201, auto slug, ORG_CREATED audit; duplicate slug 409', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const name = `Org ${generateSlug()}`
+      const r1 = await request(app).post('/api/orgs').send({ name, type: 2 })
+      expect(r1.status).toBe(201)
+      expect(r1.body.slug).toBeTruthy()
+      const createdId = r1.body.id as number
+      const audit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_CREATED', resourceId: createdId },
+        order: { id: 'DESC' },
+      })
+      expect(audit).not.toBeNull()
+      expect(audit?.actorUserId).toBe(platformUserId)
+      expect(audit?.resourceType).toBe('org')
+      expect((audit?.details as { effectiveOrgId?: number })?.effectiveOrgId).toBe(platformOrgId)
+
+      const r2 = await request(app)
+        .post('/api/orgs')
+        .send({ name: 'Dup', type: 2, slug: r1.body.slug as string })
+      expect(r2.status).toBe(409)
+    })
+
+    it('PATCH unknown org slug 404; partial PATCH 200 + ORG_UPDATED', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r0 = await request(app).patch('/api/orgs/unknown-slug-xyz').send({ name: 'N' })
+      expect(r0.status).toBe(404)
+
+      const o = await makeOrg('Patchy', 2)
+      const r1 = await request(app).patch(`/api/orgs/${o.slug}`).send({ isHipaaCe: true })
+      expect(r1.status).toBe(200)
+      expect(r1.body.isHipaaCe).toBe(true)
+      const a = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_UPDATED', resourceId: o.id },
+        order: { id: 'DESC' },
+      })
+      expect(a).not.toBeNull()
+    })
+
+    it('DELETE deactivates; GET 404 unless includeDeactivated; PATCH reactivates', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const o = await makeOrg('To Deac', 2)
+      const d = await request(app).delete(`/api/orgs/${o.slug}`)
+      expect(d.status).toBe(204)
+      const deAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_DEACTIVATED', resourceId: o.id },
+      })
+      expect(deAudit).not.toBeNull()
+      const g1 = await request(app).get(`/api/orgs/${o.slug}`)
+      expect(g1.status).toBe(404)
+      const g2 = await request(app).get(`/api/orgs/${o.slug}?includeDeactivated=true`)
+      expect(g2.status).toBe(200)
+      expect(g2.body.deactivatedAt).not.toBeNull()
+      const r3 = await request(app).patch(`/api/orgs/${o.slug}`).send({ deactivatedAt: null })
+      expect(r3.status).toBe(200)
+      expect(r3.body.deactivatedAt).toBeNull()
+      const g3 = await request(app).get(`/api/orgs/${o.slug}`)
+      expect(g3.status).toBe(200)
+    })
+
+    it('relationship: self 400; duplicate 409; create + delete 204 with RELATIONSHIP_DELETED', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const a = await makeOrg(`RA ${generateSlug()}`, 2)
+      const b = await makeOrg(`RB ${generateSlug()}`, 2)
+
+      const self = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: a.id,
+        targetOrgId: a.id,
+        context: ownerContext,
+      })
+      expect(self.status).toBe(400)
+
+      const first = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: a.id,
+        targetOrgId: b.id,
+        context: ownerContext,
+      })
+      expect(first.status).toBe(201)
+      const relId = first.body.id as number
+      const createAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'RELATIONSHIP_CREATED', resourceId: relId },
+      })
+      expect(createAudit).not.toBeNull()
+      expect(createAudit?.resourceType).toBe('org_relationship')
+
+      const dup = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: a.id,
+        targetOrgId: b.id,
+        context: ownerContext,
+      })
+      expect(dup.status).toBe(409)
+
+      const del = await request(app).delete(`/api/org-relationships/${relId}`)
+      expect(del.status).toBe(204)
+      const gone = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { id: relId },
+      })
+      expect(gone).toBeNull()
+      const delAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'RELATIONSHIP_DELETED', resourceId: relId },
+      })
+      expect(delAudit).not.toBeNull()
+      expect(delAudit?.resourceType).toBe('org_relationship')
+    })
+  },
+)

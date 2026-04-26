@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { requireAdmin } from '../../services/authz/withinOrg'
+import { requireAdmin, requirePlatformAdmin } from '../../services/authz/withinOrg'
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 
@@ -40,5 +40,28 @@ describe('withinOrg', () => {
     expect(out.code).toBe(403)
     expect(out.body?.type).toBe(PROBLEM_TYPES.forbidden)
     expect((auditCalls[0] as { action: string })?.action).toBe('AUTHZ_FORBIDDEN')
+  })
+
+  it('requirePlatformAdmin: 403 + ACCESS_DENIED when not platform admin', async () => {
+    const m = requirePlatformAdmin()
+    const auditCalls: unknown[] = []
+    const p = baseP({ isAdmin: true, orgType: 2 })
+    const req = { principal: p, audit: { log: async (e: unknown) => auditCalls.push(e) } } as any
+    const out: { code?: number; body?: { type: string } } = {}
+    const res = {
+      status: (c: number) => {
+        out.code = c
+        return res
+      },
+      type: () => res,
+      json: (b: { type: string }) => {
+        out.body = b
+        return res
+      },
+    } as any
+    await m(req, res, () => {})
+    expect(out.code).toBe(403)
+    expect(out.body?.type).toBe(PROBLEM_TYPES.forbidden)
+    expect((auditCalls[0] as { action: string })?.action).toBe('ACCESS_DENIED')
   })
 })

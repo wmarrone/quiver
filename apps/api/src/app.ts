@@ -15,6 +15,8 @@ import {
   getSessionCookieName,
 } from './config/env'
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
+import { createOrgRelationshipsRouter } from './routes/orgRelationships'
+import { createOrgsRouter } from './routes/orgs'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
@@ -116,6 +118,8 @@ export async function createApp(
     createOrgContextMiddleware(dataSource),
   ]
   app.use('/api', ...apiPrincipalStack)
+  app.use('/api/orgs', createOrgsRouter(dataSource))
+  app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

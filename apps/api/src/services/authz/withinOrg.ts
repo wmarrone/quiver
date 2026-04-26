@@ -13,12 +13,16 @@ function isPlatformAdmin(p: Principal): boolean {
   return p.isAdmin && p.orgType === platformType
 }
 
-async function logDenial(req: Request, p: Principal): Promise<void> {
+async function logDenial(
+  req: Request,
+  p: Principal,
+  action: string = 'AUTHZ_FORBIDDEN',
+): Promise<void> {
   const audit = (req as Request & { audit?: AuditLogWriter }).audit
   if (audit) {
     await audit.log(
       {
-        action: 'AUTHZ_FORBIDDEN',
+        action,
         resourceType: 'authorization',
         resourceId: p.userId,
         details: { reason: 'within_org_policy' },
@@ -64,7 +68,7 @@ export function requirePlatformAdmin(): RequestHandler {
       return
     }
     if (!isPlatformAdmin(p)) {
-      await logDenial(req, p)
+      await logDenial(req, p, 'ACCESS_DENIED')
       sendProblem(
         res,
         403,
