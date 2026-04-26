@@ -1,6 +1,23 @@
-// Typed REST API client for Quiver.
-// Plan 01 (principals-and-auth) will add:
-//   - Auth client (/auth/initiate, /auth/callback, /auth/session, /auth/logout)
-//   - Org, OrgRelationship, AuthDomain, User, Location CRUD clients
-// This package is intended for use by apps/web and future extension surfaces.
-export {}
+export * from '@quiver/types'
+export {
+  ApiClient,
+  type ApiClientConfig,
+  type ApiClientHttpContext,
+  type ApiRequester,
+  type HttpMethod,
+  type RequestOptions,
+} from './client.js'
+export { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.js'
+export type {
+  AuthApi,
+  AuthCallbackQuery,
+  InitiateAuthBody,
+  InitiateAuthResponse,
+  RefreshTokenResponse,
+  SessionResponse,
+} from './auth.js'
+export type { OrgsApi, OrgGetQuery, OrgListQuery } from './orgs.js'
+export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelationships.js'
+export type { AuthDomainsApi } from './authDomains.js'
+export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
+export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'

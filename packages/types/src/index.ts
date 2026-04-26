@@ -36,3 +36,4 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
+export type { SessionPrincipal } from './api/session.js'

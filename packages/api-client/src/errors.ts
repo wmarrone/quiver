@@ -1,0 +1,57 @@
+/** RFC 7807 problem details plus optional `cause` for non-problem failures. */
+export class ApiError extends Error {
+  readonly type: string
+  readonly title: string
+  readonly status: number
+  readonly detail?: string
+  readonly instance?: string
+
+  constructor(init: {
+    type: string
+    title: string
+    status: number
+    detail?: string
+    instance?: string
+    cause?: unknown
+  }) {
+    super(init.title, init.cause !== undefined ? { cause: init.cause } : undefined)
+    this.name = 'ApiError'
+    this.type = init.type
+    this.title = init.title
+    this.status = init.status
+    this.detail = init.detail
+    this.instance = init.instance
+  }
+}
+
+export function isProblemJsonContentType(ct: string | null): boolean {
+  if (ct == null) {
+    return false
+  }
+  const base = ct.split(';')[0]?.trim().toLowerCase() ?? ''
+  return base === 'application/problem+json'
+}
+
+export function parseProblemBody(
+  body: unknown,
+): Omit<ConstructorParameters<typeof ApiError>[0], 'cause'> | null {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return null
+  }
+  const o = body as Record<string, unknown>
+  const type = o.type
+  const title = o.title
+  const status = o.status
+  if (typeof type !== 'string' || typeof title !== 'string' || typeof status !== 'number') {
+    return null
+  }
+  const detail = o.detail
+  const instance = o.instance
+  return {
+    type,
+    title,
+    status,
+    ...(typeof detail === 'string' ? { detail } : {}),
+    ...(typeof instance === 'string' ? { instance } : {}),
+  }
+}

@@ -1,0 +1,203 @@
+import { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.js'
+import { createAuthApi, type AuthApi } from './auth.js'
+import { createOrgsApi, type OrgsApi } from './orgs.js'
+import { createOrgRelationshipsApi, type OrgRelationshipsApi } from './orgRelationships.js'
+import { createAuthDomainsApi, type AuthDomainsApi } from './authDomains.js'
+import { createUsersApi, type UsersApi } from './users.js'
+import { createLocationsApi, type LocationsApi } from './locations.js'
+
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
+export type ApiClientConfig = {
+  baseUrl: string
+  fetch?: typeof globalThis.fetch
+  defaultHeaders?: Record<string, string>
+}
+
+export type RequestOptions = {
+  body?: unknown
+  query?: Record<string, string | number | boolean | undefined | null>
+  headers?: Record<string, string | undefined>
+  /** Sent as `X-Org-Context` (organization slug). */
+  xOrgContext?: string
+  signal?: AbortSignal
+  /**
+   * When false, the response body is not parsed as JSON (204 / opaque bodies).
+   * Default true for 2xx except 204/205.
+   */
+  parseJson?: boolean
+}
+
+function trimBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '')
+}
+
+function appendQuery(path: string, query?: RequestOptions['query']): string {
+  if (query == null) {
+    return path
+  }
+  const u = new URL(path, 'http://placeholder.local')
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined || v === null) {
+      continue
+    }
+    if (typeof v === 'boolean') {
+      u.searchParams.set(k, v ? 'true' : 'false')
+    } else {
+      u.searchParams.set(k, String(v))
+    }
+  }
+  const s = u.pathname + u.search
+  return s.startsWith('/') ? s : `/${s}`
+}
+
+export type ApiClientHttpContext = {
+  baseUrl: string
+  fetchImpl: typeof fetch
+  defaultHeaders: Record<string, string>
+}
+
+/** Narrow surface passed into resource modules (avoids circular runtime imports). */
+export type ApiRequester = {
+  request<T>(method: HttpMethod, path: string, options?: RequestOptions): Promise<T>
+  request(
+    method: HttpMethod,
+    path: string,
+    options: RequestOptions & { parseJson: false },
+  ): Promise<{ status: number; headers: Headers; bodyText: string }>
+  getHttpContext(): ApiClientHttpContext
+}
+
+export class ApiClient implements ApiRequester {
+  private readonly baseUrl: string
+  private readonly fetchImpl: typeof fetch
+  private readonly defaultHeaders: Record<string, string>
+
+  readonly auth: AuthApi
+  readonly orgs: OrgsApi
+  readonly orgRelationships: OrgRelationshipsApi
+  readonly authDomains: AuthDomainsApi
+  readonly users: UsersApi
+  readonly locations: LocationsApi
+
+  constructor(config: ApiClientConfig) {
+    this.baseUrl = trimBaseUrl(config.baseUrl)
+    this.fetchImpl = config.fetch ?? globalThis.fetch.bind(globalThis)
+    this.defaultHeaders = { ...config.defaultHeaders }
+    this.auth = createAuthApi(this)
+    this.orgs = createOrgsApi(this)
+    this.orgRelationships = createOrgRelationshipsApi(this)
+    this.authDomains = createAuthDomainsApi(this)
+    this.users = createUsersApi(this)
+    this.locations = createLocationsApi(this)
+  }
+
+  /** @internal Used by auth callback (manual redirect). */
+  getHttpContext(): ApiClientHttpContext {
+    return {
+      baseUrl: this.baseUrl,
+      fetchImpl: this.fetchImpl,
+      defaultHeaders: this.defaultHeaders,
+    }
+  }
+
+  /**
+   * Low-level request. Uses `credentials: 'include'`. Throws {@link ApiError} on non-2xx.
+   */
+  async request(
+    method: HttpMethod,
+    path: string,
+    options: RequestOptions & { parseJson: false },
+  ): Promise<{ status: number; headers: Headers; bodyText: string }>
+  async request<T>(method: HttpMethod, path: string, options?: RequestOptions): Promise<T>
+  async request<T>(
+    method: HttpMethod,
+    path: string,
+    options?: RequestOptions,
+  ): Promise<T | { status: number; headers: Headers; bodyText: string }> {
+    const pathWithQuery = appendQuery(path.startsWith('/') ? path : `/${path}`, options?.query)
+    const url = `${this.baseUrl}${pathWithQuery}`
+    const headers = new Headers(this.defaultHeaders)
+    if (options?.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        if (v !== undefined) {
+          headers.set(k, v)
+        }
+      }
+    }
+    if (options?.xOrgContext != null && options.xOrgContext.length > 0) {
+      headers.set('X-Org-Context', options.xOrgContext)
+    }
+    const hasBody = options?.body !== undefined && method !== 'GET' && method !== 'DELETE'
+    if (hasBody) {
+      headers.set('Content-Type', 'application/json')
+    }
+    const parseJsonOpt = options && 'parseJson' in options ? options.parseJson : undefined
+    const res = await this.fetchImpl(url, {
+      method,
+      credentials: 'include',
+      headers,
+      body: hasBody ? JSON.stringify(options?.body) : undefined,
+      signal: options?.signal,
+    })
+    const ct = res.headers.get('content-type')
+    const bodyText = await res.text()
+    if (res.ok) {
+      if (res.status === 204 || res.status === 205) {
+        return undefined as T
+      }
+      if (parseJsonOpt === false) {
+        return { status: res.status, headers: res.headers, bodyText }
+      }
+      if (!bodyText.length) {
+        return undefined as T
+      }
+      try {
+        return JSON.parse(bodyText) as T
+      } catch (e) {
+        throw new ApiError({
+          type: 'about:blank',
+          title: 'Invalid JSON response',
+          status: res.status,
+          detail: 'Response body is not valid JSON',
+          cause: e,
+        })
+      }
+    }
+    if (isProblemJsonContentType(ct)) {
+      try {
+        const json = JSON.parse(bodyText) as unknown
+        const parsed = parseProblemBody(json)
+        if (parsed != null) {
+          throw new ApiError(parsed)
+        }
+      } catch (e) {
+        if (e instanceof ApiError) {
+          throw e
+        }
+        throw new ApiError({
+          type: 'about:blank',
+          title: res.statusText || 'Error',
+          status: res.status,
+          detail: bodyText.slice(0, 500),
+          cause: e,
+        })
+      }
+    }
+    let detail = bodyText.slice(0, 500)
+    try {
+      const j = JSON.parse(bodyText) as Record<string, unknown>
+      if (typeof j.error === 'string') {
+        detail = j.error
+      }
+    } catch {
+      // keep text slice
+    }
+    throw new ApiError({
+      type: 'about:blank',
+      title: res.statusText || 'Request failed',
+      status: res.status,
+      detail: detail.length > 0 ? detail : undefined,
+    })
+  }
+}

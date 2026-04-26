@@ -1,0 +1,87 @@
+import { describe, expect, it, beforeAll, afterEach, afterAll } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { ApiClient } from '../client.js'
+
+const baseUrl = 'http://127.0.0.1:4716'
+
+const server = setupServer()
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => server.resetHandlers())
+afterAll(() => server.close())
+
+const user = {
+  id: 3,
+  slug: 'usr',
+  email: 'u@example.com',
+  firstName: 'U',
+  lastName: 'R',
+  orgId: 1,
+  isAdmin: false,
+  cognitoSub: null,
+  deactivatedAt: null,
+  createdAt: '2020-01-01T00:00:00.000Z',
+  updatedAt: '2020-01-01T00:00:00.000Z',
+  locationIds: [1],
+}
+
+describe('users', () => {
+  it('list passes query and optional X-Org-Context', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/users`, ({ request }) => {
+        expect(request.headers.get('X-Org-Context')).toBe('other')
+        const u = new URL(request.url)
+        expect(u.searchParams.get('isAdmin')).toBe('true')
+        expect(u.searchParams.get('locationId')).toBe('5')
+        return HttpResponse.json([user])
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const rows = await client.users.list({ isAdmin: true, locationId: 5 }, 'other')
+    expect(rows).toHaveLength(1)
+  })
+
+  it('create', async () => {
+    server.use(
+      http.post(`${baseUrl}/api/users`, async ({ request }) => {
+        const body = (await request.json()) as { email: string; isAdmin: boolean }
+        expect(body.email).toBe('n@example.com')
+        expect(body.isAdmin).toBe(false)
+        return HttpResponse.json({ ...user, email: 'n@example.com' }, { status: 201 })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const u = await client.users.create({
+      email: 'n@example.com',
+      isAdmin: false,
+      locationIds: [],
+    })
+    expect(u.email).toBe('n@example.com')
+  })
+
+  it('get', async () => {
+    server.use(http.get(`${baseUrl}/api/users/3`, () => HttpResponse.json(user)))
+    const client = new ApiClient({ baseUrl })
+    const u = await client.users.get(3)
+    expect(u.id).toBe(3)
+  })
+
+  it('update', async () => {
+    server.use(
+      http.patch(`${baseUrl}/api/users/3`, async ({ request }) => {
+        const body = (await request.json()) as { email?: string }
+        expect(body.email).toBe('new@example.com')
+        return HttpResponse.json({ ...user, email: 'new@example.com' })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const u = await client.users.update(3, { email: 'new@example.com' })
+    expect(u.email).toBe('new@example.com')
+  })
+
+  it('remove', async () => {
+    server.use(http.delete(`${baseUrl}/api/users/3`, () => new HttpResponse(null, { status: 204 })))
+    const client = new ApiClient({ baseUrl })
+    await expect(client.users.remove(3)).resolves.toBeUndefined()
+  })
+})

@@ -4,22 +4,22 @@ overview: Typed REST wrapper at packages/api-client covering every endpoint ship
 todos:
   - id: api-client-bootstrap
     content: Scaffold packages/api-client (TypeScript, Turborepo workspace, fetch-based, framework-agnostic)
-    status: pending
+    status: completed
   - id: auth-client-methods
     content: Implement initiate, callback, refresh, logout, and session methods
-    status: pending
+    status: completed
   - id: org-and-relationship-client
     content: Implement org and org-relationship CRUD methods
-    status: pending
+    status: completed
   - id: auth-domain-client
     content: Implement auth-domain CRUD methods plus the verify endpoint
-    status: pending
+    status: completed
   - id: user-and-location-client
     content: Implement user and location CRUD methods with optional X-Org-Context header
-    status: pending
+    status: completed
   - id: error-envelope-handling
     content: Parse RFC 7807 problem JSON into a typed ApiError class with type/title/detail/status fields
-    status: pending
+    status: completed
 isProject: false
 ---
 

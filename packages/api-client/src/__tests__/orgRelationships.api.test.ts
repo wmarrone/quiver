@@ -1,0 +1,85 @@
+import { describe, expect, it, beforeAll, afterEach, afterAll } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { ApiClient } from '../client.js'
+
+const baseUrl = 'http://127.0.0.1:4714'
+
+const server = setupServer()
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => server.resetHandlers())
+afterAll(() => server.close())
+
+const rel = {
+  id: 10,
+  slug: 'r1',
+  sourceOrgId: 1,
+  targetOrgId: 2,
+  context: 1,
+  isHipaaBa: false,
+  metadata: null,
+  deactivatedAt: null,
+  createdAt: '2020-01-01T00:00:00.000Z',
+  updatedAt: '2020-01-01T00:00:00.000Z',
+}
+
+describe('orgRelationships', () => {
+  it('list maps query keys source, target, context', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/org-relationships`, ({ request }) => {
+        const u = new URL(request.url)
+        expect(u.searchParams.get('source')).toBe('1')
+        expect(u.searchParams.get('target')).toBe('2')
+        expect(u.searchParams.get('context')).toBe('3')
+        return HttpResponse.json([rel])
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const rows = await client.orgRelationships.list({
+      sourceOrgId: 1,
+      targetOrgId: 2,
+      context: 3,
+    })
+    expect(rows).toHaveLength(1)
+  })
+
+  it('create', async () => {
+    server.use(
+      http.post(`${baseUrl}/api/org-relationships`, async ({ request }) => {
+        const body = (await request.json()) as { sourceOrgId: number; targetOrgId: number }
+        expect(body.sourceOrgId).toBe(1)
+        expect(body.targetOrgId).toBe(2)
+        return HttpResponse.json(rel, { status: 201 })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.orgRelationships.create({
+      sourceOrgId: 1,
+      targetOrgId: 2,
+      context: 1,
+    })
+    expect(r.id).toBe(10)
+  })
+
+  it('remove', async () => {
+    server.use(
+      http.delete(
+        `${baseUrl}/api/org-relationships/10`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    )
+    const client = new ApiClient({ baseUrl })
+    await expect(client.orgRelationships.remove(10)).resolves.toBeUndefined()
+  })
+
+  it('sends X-Org-Context when provided', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/org-relationships`, ({ request }) => {
+        expect(request.headers.get('X-Org-Context')).toBe('platform')
+        return HttpResponse.json([])
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    await client.orgRelationships.list(undefined, 'platform')
+  })
+})
