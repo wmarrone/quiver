@@ -1,5 +1,7 @@
 import "reflect-metadata";
 import { DataSource } from "typeorm";
+import { AuditLog, AuthDomain, Location, Org, OrgRelationship, User } from "../entities";
+import { InitialSchema1745644800000 } from "../migrations/1745644800000-InitialSchema";
 
 export const AppDataSource = new DataSource({
   type: "mysql",
@@ -12,7 +14,8 @@ export const AppDataSource = new DataSource({
   timezone: "Z",
   synchronize: false,
   logging: process.env.NODE_ENV === "development",
-  entities: [],
-  migrations: [],
+  entities: [Org, OrgRelationship, AuthDomain, User, Location, AuditLog],
+  migrations: [InitialSchema1745644800000],
   subscribers: [],
+  migrationsTableName: "typeorm_migrations",
 });

@@ -4,16 +4,16 @@ overview: Establish the shared TypeScript constants and TypeORM entities for the
 todos:
   - id: shared-types
     content: Build packages/types with ORG_TYPES, RELATIONSHIP_CONTEXTS, HIERARCHICAL_CONTEXTS, LocationType, and slug helper
-    status: pending
+    status: completed
   - id: entity-definitions
     content: Define TypeORM entities for org, org_relationship, auth_domain, user, location, audit_log in apps/api
-    status: pending
+    status: completed
   - id: initial-migrations
     content: Generate initial expand-only migrations for all seven tables with required indexes and unique constraints
-    status: pending
+    status: completed
   - id: entity-tests
     content: Unit tests for slug generation, soft-delete behavior, unique constraint enforcement, and audit_log immutability
-    status: pending
+    status: completed
 isProject: false
 ---
 

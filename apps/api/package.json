@@ -7,9 +7,14 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migration:run": "tsc && typeorm -d dist/db/data-source.js migration:run",
+    "migration:revert": "tsc && typeorm -d dist/db/data-source.js migration:revert"
   },
   "dependencies": {
+    "@quiver/types": "workspace:*",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
     "mysql2": "^3.14.0",
@@ -23,6 +28,7 @@
     "@types/node": "^24.12.2",
     "eslint": "^10.2.1",
     "tsx": "^4.19.4",
-    "typescript": "~6.0.2"
+    "typescript": "~6.0.2",
+    "vitest": "^3.0.0"
   }
 }

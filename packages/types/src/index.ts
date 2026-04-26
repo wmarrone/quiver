@@ -1,7 +1,21 @@
-// Shared TypeScript types and constants.
-// Plan 01 (principals-and-auth) will add:
-//   - ORG_TYPES lookup (code, name, description)
-//   - RELATIONSHIP_CONTEXTS lookup (code, name, isHierarchical)
-//   - LocationType enum
-//   - Shared API request/response DTOs
-export {};
+export {
+  ORG_TYPES,
+  ORG_TYPE_BY_CODE,
+  ORG_TYPE_BY_KEY,
+  type OrgTypeDefinition,
+  type OrgTypeKey,
+} from "./orgTypes.js";
+export {
+  HIERARCHICAL_CONTEXTS,
+  RELATIONSHIP_CONTEXTS,
+  RELATIONSHIP_CONTEXT_BY_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  type RelationshipContextDefinition,
+  type RelationshipContextKey,
+} from "./relationshipContexts.js";
+export {
+  LOCATION_TYPES,
+  isLocationType,
+  type LocationType,
+} from "./locationType.js";
+export { generateSlug } from "./slug.js";

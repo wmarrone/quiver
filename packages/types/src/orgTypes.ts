@@ -1,0 +1,61 @@
+export interface OrgTypeDefinition {
+  readonly code: number;
+  readonly key: string;
+  readonly name: string;
+  readonly description: string;
+}
+
+export const ORG_TYPES: readonly OrgTypeDefinition[] = [
+  {
+    code: 0,
+    key: "platform",
+    name: "Platform",
+    description: "The Quiver operator org (platform administrators).",
+  },
+  {
+    code: 1,
+    key: "network",
+    name: "Network",
+    description: "A network of orgs operating under shared governance or branding.",
+  },
+  {
+    code: 2,
+    key: "aud_practice",
+    name: "Audiology Practice",
+    description: "An audiology practice.",
+  },
+  {
+    code: 3,
+    key: "ent_practice",
+    name: "ENT Practice",
+    description: "An ENT practice.",
+  },
+  {
+    code: 4,
+    key: "buying_group",
+    name: "Buying Group",
+    description: "A buying group organization.",
+  },
+  {
+    code: 5,
+    key: "support_service",
+    name: "Support Service",
+    description: "A support services organization.",
+  },
+  {
+    code: 6,
+    key: "franchisor",
+    name: "Franchisor",
+    description: "A franchisor organization.",
+  },
+] as const;
+
+export type OrgTypeKey = (typeof ORG_TYPES)[number]["key"];
+
+export const ORG_TYPE_BY_CODE: ReadonlyMap<number, OrgTypeDefinition> = new Map(
+  ORG_TYPES.map((t) => [t.code, t]),
+);
+
+export const ORG_TYPE_BY_KEY: ReadonlyMap<string, OrgTypeDefinition> = new Map(
+  ORG_TYPES.map((t) => [t.key, t]),
+);
