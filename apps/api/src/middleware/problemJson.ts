@@ -7,6 +7,7 @@ export const PROBLEM_TYPES = {
   badRequest: '/problems/bad-request',
   conflict: '/problems/conflict',
   notFound: '/problems/not-found',
+  upstreamError: '/problems/upstream-error',
 } as const
 
 /**

@@ -79,6 +79,7 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     ad1.providerType = 'oidc_generic'
     ad1.cognitoIdpName = null
     ad1.providerConfig = {}
+    ad1.syncStatus = 'unverified'
     ad1.deactivatedAt = null
     await adRepo.save(ad1)
     const ad2 = new AuthDomain()
@@ -87,6 +88,7 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     ad2.providerType = 'oidc_generic'
     ad2.cognitoIdpName = null
     ad2.providerConfig = {}
+    ad2.syncStatus = 'unverified'
     ad2.deactivatedAt = null
     await expect(adRepo.save(ad2)).rejects.toThrow(QueryFailedError)
 

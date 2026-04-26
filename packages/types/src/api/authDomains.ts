@@ -1,0 +1,65 @@
+/** Auth domain sync states (DB `auth_domain.sync_status`). @see Plan 07 */
+export type AuthDomainSyncStatus =
+  | 'unverified'
+  | 'verifying'
+  | 'verified'
+  | 'provisioning'
+  | 'active'
+  | 'deprovisioning'
+  | 'inactive'
+
+export type AuthDomainProviderType =
+  | 'cognito_native'
+  | 'oidc_generic'
+  | 'google_workspace'
+  | 'microsoft_entra'
+  | 'saml_generic'
+
+export type CreateAuthDomainRequest = {
+  domain: string
+  providerType: AuthDomainProviderType
+  providerConfig: Record<string, unknown>
+  /** Optional; default is generated. */
+  slug?: string
+}
+
+export type PatchAuthDomainRequest = {
+  providerConfig: Record<string, unknown>
+}
+
+export type AuthDomainVerificationRecord = {
+  host: string
+  value: string
+}
+
+export type AuthDomainResponse = {
+  id: number
+  slug: string
+  orgId: number
+  domain: string
+  providerType: string
+  providerConfig: Record<string, unknown>
+  cognitoIdpName: string | null
+  syncStatus: string
+  verifiedAt: string | null
+  /** Present while DNS verification is still required. */
+  verificationRecord: AuthDomainVerificationRecord | null
+  deactivatedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type AuthDomainReconcileResponse = {
+  drift: Array<{
+    authDomainId: number
+    slug: string
+    syncStatus: string
+    cognitoIdpName: string | null
+    issue: string
+  }>
+}
+
+export type PostVerifyResponse = {
+  status: 'active' | 'verified_pending_provision' | 'already_active'
+  authDomain: AuthDomainResponse
+}

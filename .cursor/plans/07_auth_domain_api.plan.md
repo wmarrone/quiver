@@ -4,19 +4,19 @@ overview: Endpoints for managing auth_domain records, orchestration with Cognito
 todos:
   - id: auth-domain-controller
     content: Implement /api/orgs/:slug/auth-domains and /api/auth-domains/:slug CRUD with platform-admin guard
-    status: pending
+    status: completed
   - id: cognito-sync-orchestration
     content: Wire CognitoProvisioningService for create/update/delete with transactional rollback on Cognito or DB failure
-    status: pending
+    status: completed
   - id: dns-verification-flow
     content: Generate TXT challenge token on create; POST /api/auth-domains/:slug/verify performs DNS lookup and flips verification state
-    status: pending
+    status: completed
   - id: rollback-paths
     content: Test and document the rollback paths for partial Cognito provisioning and reconciliation job for drift
-    status: pending
+    status: completed
   - id: auth-domain-tests
     content: Integration tests covering each provider type, verify happy/sad paths, and Cognito rollback
-    status: pending
+    status: completed
 isProject: false
 ---
 

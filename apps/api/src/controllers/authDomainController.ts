@@ -1,0 +1,424 @@
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import type { Request, RequestHandler } from 'express'
+import { IsNull, type DataSource } from 'typeorm'
+import type { AuthDomainResponse, PostVerifyResponse } from '@quiver/types'
+import { generateSlug } from '@quiver/types'
+import { AuthDomain } from '../entities/AuthDomain'
+import { Org } from '../entities/Org'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import {
+  parseCreateAuthDomainBody,
+  parsePatchAuthDomainBody,
+  sanitizeProviderConfigForResponse,
+} from '../schemas/authDomains'
+import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
+import { newAuthDomainDnsVerificationValue } from '../util/verificationToken'
+import type { Principal } from '../types/principal'
+import { putAuthDomainOidcClientSecret } from '../services/authDomainSync/AuthDomainSecretWriter'
+import type { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
+import { verifyAuthDomainTxtRecord } from '../services/authDomainSync/DnsVerifier'
+import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+
+function isOidcLike(providerType: string): boolean {
+  return (
+    providerType === 'oidc_generic' ||
+    providerType === 'google_workspace' ||
+    providerType === 'microsoft_entra'
+  )
+}
+
+function verificationHostForDomain(emailDomain: string): string {
+  return `_quiver-verify.${emailDomain}`
+}
+
+function toResponse(
+  ad: AuthDomain,
+  options?: { includeVerificationRecord: boolean },
+): AuthDomainResponse {
+  const needRecord =
+    options?.includeVerificationRecord ??
+    (ad.syncStatus === 'unverified' &&
+      ad.verifiedAt == null &&
+      (ad.verificationToken?.length ?? 0) > 0)
+  const ver =
+    needRecord && ad.verificationToken
+      ? {
+          host: verificationHostForDomain(ad.domain),
+          value: ad.verificationToken,
+        }
+      : null
+  return {
+    id: ad.id,
+    slug: ad.slug,
+    orgId: ad.orgId,
+    domain: ad.domain,
+    providerType: ad.providerType,
+    providerConfig: sanitizeProviderConfigForResponse(ad.providerConfig),
+    cognitoIdpName: ad.cognitoIdpName,
+    syncStatus: ad.syncStatus,
+    verifiedAt: ad.verifiedAt != null ? ad.verifiedAt.toISOString() : null,
+    verificationRecord: ver,
+    deactivatedAt: ad.deactivatedAt != null ? ad.deactivatedAt.toISOString() : null,
+    createdAt: ad.createdAt.toISOString(),
+    updatedAt: ad.updatedAt.toISOString(),
+  }
+}
+
+function principal(req: Request): Principal {
+  return (req as Request & { principal: Principal }).principal
+}
+
+function auditW(req: Request): AuditLogWriter {
+  return (req as Request & { audit: AuditLogWriter }).audit
+}
+
+export type AuthDomainControllerDeps = {
+  dataSource: DataSource
+  secrets: SecretsLoader
+  secretsManagerClient: SecretsManagerClient
+  envName: string
+  sync: AuthDomainSyncService
+}
+
+export function createAuthDomainController(d: AuthDomainControllerDeps): {
+  listByOrg: RequestHandler
+  createForOrg: RequestHandler
+  getBySlug: RequestHandler
+  patchBySlug: RequestHandler
+  deleteBySlug: RequestHandler
+  verifyBySlug: RequestHandler
+  reconcile: RequestHandler
+} {
+  return {
+    listByOrg: async (req, res) => {
+      const orgSlug = req.params.orgSlug as string
+      const o = await d.dataSource.getRepository(Org).findOne({ where: { slug: orgSlug } })
+      if (o == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const rows = await d.dataSource.getRepository(AuthDomain).find({
+        where: { orgId: o.id, deactivatedAt: IsNull() },
+        order: { domain: 'ASC' },
+      })
+      res.json(rows.map((r) => toResponse(r)))
+    },
+
+    createForOrg: async (req, res) => {
+      const orgSlug = req.params.orgSlug as string
+      const o = await d.dataSource.getRepository(Org).findOne({ where: { slug: orgSlug } })
+      if (o == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const parsed = parseCreateAuthDomainBody(req.body)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const slug = parsed.value.slug ?? generateSlug()
+      const verification = newAuthDomainDnsVerificationValue()
+      let providerConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
+      if (isOidcLike(parsed.value.providerType)) {
+        const rawSecret = providerConfig.client_secret
+        if (typeof rawSecret !== 'string' || rawSecret.length === 0) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'provider_config.client_secret is required for OIDC providers',
+          )
+          return
+        }
+        const { secretArn } = await putAuthDomainOidcClientSecret(
+          d.secretsManagerClient,
+          d.secrets,
+          d.envName,
+          slug,
+          rawSecret,
+        )
+        const { client_secret: _c, ...rest } = providerConfig
+        providerConfig = {
+          ...rest,
+          oidc_client_secret_secret_arn: secretArn,
+        }
+      } else {
+        delete (providerConfig as { client_secret?: unknown }).client_secret
+      }
+      const ad = new AuthDomain()
+      ad.slug = slug
+      ad.orgId = o.id
+      ad.domain = parsed.value.domain
+      ad.providerType = parsed.value.providerType
+      ad.providerConfig = providerConfig
+      ad.cognitoIdpName = null
+      ad.verificationToken = verification
+      ad.verifiedAt = null
+      ad.syncStatus = 'unverified'
+      ad.deactivatedAt = null
+      try {
+        await d.dataSource.getRepository(AuthDomain).save(ad)
+      } catch (e) {
+        if (isMysqlDuplicateKeyError(e)) {
+          sendProblem(
+            res,
+            409,
+            PROBLEM_TYPES.conflict,
+            'Conflict',
+            'domain or slug already exists for an auth domain',
+          )
+          return
+        }
+        throw e
+      }
+      res.status(201).json(toResponse(ad, { includeVerificationRecord: true }))
+    },
+
+    getBySlug: async (req, res) => {
+      const slug = req.params.slug as string
+      const ad = await d.dataSource
+        .getRepository(AuthDomain)
+        .findOne({ where: { slug, deactivatedAt: IsNull() } })
+      if (ad == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
+        return
+      }
+      res.json(toResponse(ad))
+    },
+
+    patchBySlug: async (req, res) => {
+      const slug = req.params.slug as string
+      const repo = d.dataSource.getRepository(AuthDomain)
+      const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })
+      if (ad == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
+        return
+      }
+      const parsed = parsePatchAuthDomainBody(req.body, ad.providerType)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const p = principal(req)
+      const audit = auditW(req)
+      let nextConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
+      if (isOidcLike(ad.providerType) && 'client_secret' in nextConfig) {
+        const cs = nextConfig.client_secret
+        if (cs != null) {
+          if (typeof cs !== 'string' || cs.length === 0) {
+            sendProblem(
+              res,
+              400,
+              PROBLEM_TYPES.badRequest,
+              'Invalid request',
+              'client_secret must be a non-empty string if provided',
+            )
+            return
+          }
+          const { secretArn } = await putAuthDomainOidcClientSecret(
+            d.secretsManagerClient,
+            d.secrets,
+            d.envName,
+            ad.slug,
+            cs,
+          )
+          const { client_secret: _x, ...rest } = nextConfig
+          nextConfig = { ...rest, oidc_client_secret_secret_arn: secretArn }
+        } else {
+          delete nextConfig.client_secret
+        }
+      } else {
+        delete (nextConfig as { client_secret?: unknown }).client_secret
+      }
+      try {
+        await d.dataSource.transaction(async (m) => {
+          const r = m.getRepository(AuthDomain)
+          const current = await r.findOneOrFail({ where: { id: ad.id } })
+          current.providerConfig = nextConfig
+          await r.save(current)
+          const forCognito = Object.assign(new AuthDomain(), current)
+          await d.sync.updateCognitoIdp(forCognito, audit, p)
+        })
+        const finalRow = (await repo.findOneOrFail({ where: { id: ad.id } })) as AuthDomain
+        res.json(toResponse(finalRow))
+      } catch {
+        sendProblem(
+          res,
+          502,
+          PROBLEM_TYPES.upstreamError,
+          'Upstream sync failed',
+          'Cognito could not be updated. No changes were applied.',
+        )
+      }
+    },
+
+    deleteBySlug: async (req, res) => {
+      const slug = req.params.slug as string
+      const p = principal(req)
+      const audit = auditW(req)
+      const repo = d.dataSource.getRepository(AuthDomain)
+      const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })
+      if (ad == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
+        return
+      }
+      const needsCognitoDelete =
+        ad.cognitoIdpName != null &&
+        ad.providerType !== 'cognito_native' &&
+        ad.cognitoIdpName.length > 0
+      if (!needsCognitoDelete) {
+        await repo.update(
+          { id: ad.id },
+          { deactivatedAt: new Date(), syncStatus: 'inactive', updatedAt: new Date() },
+        )
+        res.status(204).end()
+        return
+      }
+      try {
+        await d.dataSource.transaction(async (m) => {
+          const r = m.getRepository(AuthDomain)
+          const row = await r.findOne({ where: { id: ad.id, deactivatedAt: IsNull() } })
+          if (row == null) {
+            throw new Error('auth_domain row missing')
+          }
+          await r.update({ id: row.id }, { syncStatus: 'deprovisioning', updatedAt: new Date() })
+          await d.sync.deleteCognitoIdp(
+            Object.assign(new AuthDomain(), { ...row, syncStatus: 'deprovisioning' }),
+            audit,
+            p,
+          )
+          await r.update(
+            { id: row.id },
+            {
+              deactivatedAt: new Date(),
+              syncStatus: 'inactive',
+              updatedAt: new Date(),
+            },
+          )
+        })
+        res.status(204).end()
+      } catch (e) {
+        sendProblem(
+          res,
+          502,
+          PROBLEM_TYPES.upstreamError,
+          'Deprovision failed',
+          e instanceof Error ? e.message : 'Cognito deprovision or database update failed',
+        )
+      }
+    },
+
+    verifyBySlug: async (req, res) => {
+      const slug = req.params.slug as string
+      const p = principal(req)
+      const audit = auditW(req)
+      const repo = d.dataSource.getRepository(AuthDomain)
+      const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })
+      if (ad == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
+        return
+      }
+      if (ad.syncStatus === 'active') {
+        const body: PostVerifyResponse = {
+          status: 'already_active',
+          authDomain: toResponse(ad),
+        }
+        res.json(body)
+        return
+      }
+      if (ad.syncStatus === 'verified' && ad.verifiedAt) {
+        const after = await d.sync.provisionAfterVerify(ad.id, audit, p)
+        if (after.syncStatus === 'active') {
+          const body: PostVerifyResponse = { status: 'active', authDomain: toResponse(after) }
+          res.json(body)
+          return
+        }
+        const body: PostVerifyResponse = {
+          status: 'verified_pending_provision',
+          authDomain: toResponse(after),
+        }
+        res.status(502).json(body)
+        return
+      }
+      const token = ad.verificationToken
+      if (token == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid state',
+          'Missing verification token',
+        )
+        return
+      }
+      const host = verificationHostForDomain(ad.domain)
+      await audit.log(
+        {
+          action: 'DOMAIN_VERIFY_ATTEMPTED',
+          resourceType: 'auth_domain',
+          resourceId: ad.id,
+          details: { host },
+        },
+        p,
+      )
+      await repo.update({ id: ad.id }, { syncStatus: 'verifying' })
+      const { verified, observedRecords } = await verifyAuthDomainTxtRecord(host, token)
+      if (!verified) {
+        await repo.update({ id: ad.id }, { syncStatus: 'unverified' })
+        await audit.log(
+          {
+            action: 'DOMAIN_VERIFY_FAILED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: { host, observedRecords },
+          },
+          p,
+        )
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Domain verification failed',
+          'DNS TXT did not match the expected quiver verification value',
+        )
+        return
+      }
+      const now = new Date()
+      await repo.update(
+        { id: ad.id },
+        {
+          syncStatus: 'verified',
+          verifiedAt: now,
+        },
+      )
+      await audit.log(
+        {
+          action: 'DOMAIN_VERIFIED',
+          resourceType: 'auth_domain',
+          resourceId: ad.id,
+          details: { host },
+        },
+        p,
+      )
+      const afterRow = (await repo.findOneOrFail({ where: { id: ad.id } })) as AuthDomain
+      const after = await d.sync.provisionAfterVerify(afterRow.id, audit, p)
+      if (after.syncStatus === 'active') {
+        const body: PostVerifyResponse = { status: 'active', authDomain: toResponse(after) }
+        res.json(body)
+        return
+      }
+      const body: PostVerifyResponse = {
+        status: 'verified_pending_provision',
+        authDomain: toResponse(after),
+      }
+      res.status(502).json(body)
+    },
+
+    reconcile: async (_req, res) => {
+      const drift = await d.sync.listDrift()
+      res.json({ drift })
+    },
+  }
+}

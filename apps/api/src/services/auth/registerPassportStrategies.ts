@@ -135,7 +135,7 @@ export async function registerPassportStrategies(opts: RegisterPassportOptions):
     const idps = await cognitoProv.listIdentityProviders()
     const oidcRows = await dataSource
       .getRepository(AuthDomain)
-      .find({ where: { deactivatedAt: IsNull() } })
+      .find({ where: { deactivatedAt: IsNull(), syncStatus: 'active' } })
     for (const ad of oidcRows) {
       if (ad.cognitoIdpName) {
         const has = idps.Providers?.some((p) => p.ProviderName === ad.cognitoIdpName)

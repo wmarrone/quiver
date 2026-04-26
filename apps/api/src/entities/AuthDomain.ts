@@ -36,6 +36,16 @@ export class AuthDomain {
   @Column({ type: 'json', name: 'provider_config' })
   providerConfig!: Record<string, unknown>
 
+  /** Expected `quiver-verify=...` TXT value at `_quiver-verify.<domain>`; cleared after success when desired (optional). */
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'verification_token' })
+  verificationToken!: string | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'verified_at' })
+  verifiedAt!: Date | null
+
+  @Column({ type: 'varchar', length: 32, name: 'sync_status', default: 'unverified' })
+  syncStatus!: string
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

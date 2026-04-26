@@ -1,0 +1,57 @@
+import { Router } from 'express'
+import type { DataSource } from 'typeorm'
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { getEnvName } from '../config/env'
+import {
+  createAuthDomainController,
+  type AuthDomainControllerDeps,
+} from '../controllers/authDomainController'
+import { requirePlatformAdmin } from '../services/authz/withinOrg'
+import { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
+import type { CognitoProvisioningService } from '../services/cognito/CognitoProvisioningService'
+import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+
+export type MountAuthDomainRoutesDeps = {
+  dataSource: DataSource
+  secrets: SecretsLoader
+  secretsManagerClient: SecretsManagerClient
+  cognito: CognitoProvisioningService
+}
+
+export function buildAuthDomainControllerDeps(
+  d: MountAuthDomainRoutesDeps,
+): AuthDomainControllerDeps {
+  return {
+    dataSource: d.dataSource,
+    secrets: d.secrets,
+    secretsManagerClient: d.secretsManagerClient,
+    envName: getEnvName(),
+    sync: new AuthDomainSyncService(d.dataSource, d.cognito),
+  }
+}
+
+/**
+ * `GET|PATCH|DELETE /api/auth-domains/:slug` and `POST /api/auth-domains/:slug/verify`.
+ */
+export function createAuthDomainsApiRouter(
+  d: MountAuthDomainRoutesDeps,
+): ReturnType<typeof Router> {
+  const r = Router()
+  const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
+  r.use(requirePlatformAdmin)
+  r.get('/:slug', c.getBySlug)
+  r.patch('/:slug', c.patchBySlug)
+  r.delete('/:slug', c.deleteBySlug)
+  r.post('/:slug/verify', c.verifyBySlug)
+  return r
+}
+
+export function createInternalAuthDomainsRouter(
+  d: MountAuthDomainRoutesDeps,
+): ReturnType<typeof Router> {
+  const r = Router()
+  const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
+  r.use(requirePlatformAdmin)
+  r.post('/auth-domains/reconcile', c.reconcile)
+  return r
+}

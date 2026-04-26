@@ -45,6 +45,9 @@ function makeAuthDomain(
   ad.cognitoIdpName = partial.cognitoIdpName
   ad.providerConfig = partial.providerConfig ?? {}
   ad.deactivatedAt = null
+  ad.syncStatus = 'active'
+  ad.verificationToken = null
+  ad.verifiedAt = null
   return ad
 }
 

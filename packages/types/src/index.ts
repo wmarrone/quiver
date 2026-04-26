@@ -20,3 +20,13 @@ export type {
   CreateOrgRelationshipRequest,
   OrgRelationshipResponse,
 } from './api/orgRelationships.js'
+export type {
+  AuthDomainReconcileResponse,
+  AuthDomainResponse,
+  AuthDomainSyncStatus,
+  AuthDomainProviderType,
+  AuthDomainVerificationRecord,
+  CreateAuthDomainRequest,
+  PatchAuthDomainRequest,
+  PostVerifyResponse,
+} from './api/authDomains.js'

@@ -1,12 +1,30 @@
 import { Router } from 'express'
-import type { DataSource } from 'typeorm'
+import { DataSource } from 'typeorm'
 import { createOrgController } from '../controllers/orgController'
+import { createAuthDomainController } from '../controllers/authDomainController'
 import { requirePlatformAdmin } from '../services/authz/withinOrg'
+import { buildAuthDomainControllerDeps, type MountAuthDomainRoutesDeps } from './authDomains'
 
-export function createOrgsRouter(dataSource: DataSource): ReturnType<typeof Router> {
+/**
+ * @param d — `DataSource` only, or full deps. With Cognito, `/:orgSlug/auth-domains` is registered first.
+ */
+export function createOrgsRouter(
+  d: DataSource | MountAuthDomainRoutesDeps,
+): ReturnType<typeof Router> {
   const r = Router()
+  const dataSource: DataSource = d instanceof DataSource ? d : d.dataSource
   const c = createOrgController(dataSource)
-  r.use(requirePlatformAdmin)
+  const hasAuthDomains = !(d instanceof DataSource)
+  if (hasAuthDomains) {
+    const adC = createAuthDomainController(
+      buildAuthDomainControllerDeps(d as MountAuthDomainRoutesDeps),
+    )
+    r.use(requirePlatformAdmin)
+    r.get('/:orgSlug/auth-domains', adC.listByOrg)
+    r.post('/:orgSlug/auth-domains', adC.createForOrg)
+  } else {
+    r.use(requirePlatformAdmin)
+  }
   r.get('/', c.list)
   r.post('/', c.create)
   r.get('/:slug', c.get)

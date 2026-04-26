@@ -17,6 +17,7 @@ import {
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
+import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
@@ -42,6 +43,7 @@ export const sessionCookieConfig = {
 export type CreateAppOptions = {
   dataSource: DataSource
   secrets: SecretsLoader
+  secretsManagerClient: SecretsManagerClient
 }
 
 /**
@@ -64,7 +66,7 @@ export async function resolveSessionMaterial(
 export async function createApp(
   opts: CreateAppOptions,
 ): Promise<{ app: ReturnType<typeof express> }> {
-  const { dataSource, secrets } = opts
+  const { dataSource, secrets, secretsManagerClient } = opts
   const envName = getEnvName()
   const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
   const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
@@ -117,8 +119,16 @@ export async function createApp(
     createPrincipalMiddleware(dataSource),
     createOrgContextMiddleware(dataSource),
   ]
+  const authDomainRouteDeps = {
+    dataSource,
+    secrets,
+    secretsManagerClient,
+    cognito: prov,
+  }
   app.use('/api', ...apiPrincipalStack)
-  app.use('/api/orgs', createOrgsRouter(dataSource))
+  app.use('/api/orgs', createOrgsRouter(authDomainRouteDeps))
+  app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
+  app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
 
   const authDeps: AuthRoutesDeps = {
@@ -138,9 +148,10 @@ export async function createApp(
 export async function bootstrapWithDefaultDataSource(): Promise<{
   app: ReturnType<typeof express>
 }> {
-  const secrets = new SecretsLoader(new SecretsManagerClient({ region: getAwsRegion() }))
+  const secretsManagerClient = new SecretsManagerClient({ region: getAwsRegion() })
+  const secrets = new SecretsLoader(secretsManagerClient)
   if (!AppDataSource.isInitialized) {
     await AppDataSource.initialize()
   }
-  return createApp({ dataSource: AppDataSource, secrets })
+  return createApp({ dataSource: AppDataSource, secrets, secretsManagerClient })
 }

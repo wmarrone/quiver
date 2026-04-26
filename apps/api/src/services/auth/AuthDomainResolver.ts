@@ -40,7 +40,7 @@ export class AuthDomainResolver {
     }
     const repo = this.dataSource.getRepository(AuthDomain)
     const ad = await repo.findOne({
-      where: { domain, deactivatedAt: IsNull() },
+      where: { domain, deactivatedAt: IsNull(), syncStatus: 'active' },
     })
     if (ad == null) {
       return null
@@ -93,6 +93,6 @@ export async function findActiveAuthDomainByEmailDomain(
   })()
   if (d == null) return null
   return dataSource.getRepository(AuthDomain).findOne({
-    where: { domain: d, deactivatedAt: IsNull() },
+    where: { domain: d, deactivatedAt: IsNull(), syncStatus: 'active' },
   })
 }
