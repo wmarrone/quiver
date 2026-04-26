@@ -13,6 +13,7 @@ if (typeof Element !== 'undefined') {
     hasPointerCapture?: (id: number) => boolean
     setPointerCapture?: (id: number) => void
     releasePointerCapture?: (id: number) => void
+    scrollIntoView?: () => void
   }
   if (proto.hasPointerCapture == null) {
     proto.hasPointerCapture = () => false
@@ -22,5 +23,8 @@ if (typeof Element !== 'undefined') {
   }
   if (proto.releasePointerCapture == null) {
     proto.releasePointerCapture = () => {}
+  }
+  if (proto.scrollIntoView == null) {
+    proto.scrollIntoView = () => {}
   }
 }

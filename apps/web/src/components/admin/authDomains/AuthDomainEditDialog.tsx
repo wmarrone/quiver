@@ -1,0 +1,189 @@
+import { DiffList, type DiffEntry } from '@/components/common/DiffList'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type {
+  AuthDomainProviderTypeValue,
+  AuthDomainResponse,
+  EditAuthDomainFormValues,
+} from '@quiver/types'
+import { buildProviderConfig, editAuthDomainFormSchema } from '@quiver/types'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import { Separator } from '@quiver/core-ui/components/ui/separator'
+import { useEffect, useMemo } from 'react'
+import { useForm, type UseFormReturn } from 'react-hook-form'
+import { toast } from 'sonner'
+import { isOidcProvider, isSamlProvider } from '@/lib/authDomainProviders'
+import { ProviderConfigFields } from './ProviderConfigFields'
+
+type AuthDomainEditDialogProps = {
+  authDomain: AuthDomainResponse
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+function asString(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  return String(value)
+}
+
+function defaultsFromDomain(d: AuthDomainResponse): EditAuthDomainFormValues {
+  const cfg = d.providerConfig
+  const providerType = d.providerType as AuthDomainProviderTypeValue
+  return {
+    providerType,
+    clientId: asString(cfg.client_id),
+    clientSecret: '',
+    oidcIssuer: asString(cfg.oidc_issuer),
+    authorizeScopes: asString(cfg.authorize_scopes),
+    metadataUrl: asString(cfg.metadata_url),
+    metadataXml: asString(cfg.metadata_xml),
+    idpSignout: cfg.idp_signout === true,
+  }
+}
+
+function diffEntries(
+  before: EditAuthDomainFormValues,
+  after: EditAuthDomainFormValues,
+): DiffEntry[] {
+  const isOidc = isOidcProvider(after.providerType)
+  const isSaml = isSamlProvider(after.providerType)
+  const entries: DiffEntry[] = []
+  if (isOidc) {
+    entries.push({
+      label: 'Client ID',
+      before: before.clientId ?? '',
+      after: after.clientId ?? '',
+    })
+    entries.push({
+      label: 'Client secret',
+      before: before.clientSecret != null && before.clientSecret.length > 0 ? '••••' : '',
+      after: after.clientSecret != null && after.clientSecret.length > 0 ? '•••• (rotated)' : '',
+    })
+    entries.push({
+      label: 'OIDC issuer',
+      before: before.oidcIssuer ?? '',
+      after: after.oidcIssuer ?? '',
+    })
+    entries.push({
+      label: 'Authorize scopes',
+      before: before.authorizeScopes ?? '',
+      after: after.authorizeScopes ?? '',
+    })
+  }
+  if (isSaml) {
+    entries.push({
+      label: 'Metadata URL',
+      before: before.metadataUrl ?? '',
+      after: after.metadataUrl ?? '',
+    })
+    entries.push({
+      label: 'Metadata XML',
+      before: (before.metadataXml ?? '').length > 0 ? '<pasted>' : '',
+      after: (after.metadataXml ?? '').length > 0 ? '<pasted>' : '',
+    })
+    entries.push({
+      label: 'IdP-initiated sign-out',
+      before: before.idpSignout === true ? 'enabled' : 'disabled',
+      after: after.idpSignout === true ? 'enabled' : 'disabled',
+    })
+  }
+  return entries
+}
+
+export function AuthDomainEditDialog({
+  authDomain,
+  open,
+  onOpenChange,
+}: AuthDomainEditDialogProps) {
+  const initial = useMemo(() => defaultsFromDomain(authDomain), [authDomain])
+  const form: UseFormReturn<EditAuthDomainFormValues> = useForm<EditAuthDomainFormValues>({
+    resolver: zodResolver(editAuthDomainFormSchema),
+    defaultValues: initial,
+  })
+
+  useEffect(() => {
+    if (open) {
+      form.reset(initial)
+    }
+  }, [open, initial, form])
+
+  const watched = form.watch()
+  const entries = useMemo(() => diffEntries(initial, watched), [initial, watched])
+
+  const client = useApiClient()
+  const qc = useQueryClient()
+
+  const editMut = useMutation({
+    mutationFn: (values: EditAuthDomainFormValues) =>
+      client.authDomains.patch(authDomain.slug, {
+        providerConfig: buildProviderConfig(values),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['auth-domains'] })
+      await qc.invalidateQueries({ queryKey: ['auth-domain', authDomain.slug] })
+      toast.success('Auth domain updated.')
+      onOpenChange(false)
+    },
+    onError: () => {
+      toast.error('Could not update auth domain.')
+    },
+  })
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Edit auth domain</DialogTitle>
+          <DialogDescription>
+            Changes are written to the local row and synced to the corresponding Cognito identity
+            provider.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={form.handleSubmit((values) => editMut.mutate(values))}
+        >
+          <ProviderConfigFields
+            providerType={watched.providerType}
+            register={
+              form.register as unknown as Parameters<typeof ProviderConfigFields>[0]['register']
+            }
+            control={
+              form.control as unknown as Parameters<typeof ProviderConfigFields>[0]['control']
+            }
+            errors={
+              form.formState.errors as unknown as Parameters<
+                typeof ProviderConfigFields
+              >[0]['errors']
+            }
+            clientSecretMode="optional"
+            idPrefix="edit"
+          />
+          <Separator />
+          <div className="space-y-2">
+            <h4 className="text-sm font-medium">Diff preview</h4>
+            <DiffList entries={entries} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={editMut.isPending}>
+              {editMut.isPending ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

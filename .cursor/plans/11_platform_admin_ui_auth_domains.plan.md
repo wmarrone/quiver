@@ -4,19 +4,19 @@ overview: Most UX-heavy admin screen. List, create, verify (DNS TXT), edit, and 
 todos:
   - id: auth-domain-list-view
     content: List view filterable by org and sync_status with badges for sync state and verification state
-    status: pending
+    status: completed
   - id: auth-domain-create-dialog
     content: Create dialog with provider-type-conditional fields for OIDC, SAML, and Cognito-native
-    status: pending
+    status: completed
   - id: dns-verification-step-ui
     content: Verification step with displayed TXT record, copy-to-clipboard, "I've added it - verify" button, and progress feedback
-    status: pending
+    status: completed
   - id: cognito-sync-status-badge
     content: Sync status badge with color coding and a "Reconcile" action for platform admins
-    status: pending
+    status: completed
   - id: auth-domain-edit-delete
     content: Edit dialog with diff preview and delete confirmation that surfaces Cognito-side consequences
-    status: pending
+    status: completed
 isProject: false
 ---
 

@@ -45,3 +45,14 @@ export {
   type OrgEditFormValues,
   type PatchOrgFormValues,
 } from './schemas/orgs.js'
+export {
+  AUTH_DOMAIN_PROVIDER_TYPES,
+  AUTH_DOMAIN_SYNC_STATUSES,
+  buildProviderConfig,
+  createAuthDomainFormSchema,
+  editAuthDomainFormSchema,
+  type AuthDomainProviderTypeValue,
+  type AuthDomainSyncStatusValue,
+  type CreateAuthDomainFormValues,
+  type EditAuthDomainFormValues,
+} from './schemas/authDomains.js'

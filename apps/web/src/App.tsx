@@ -3,7 +3,8 @@ import { getApiBaseUrl } from '@/lib/env'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { AppQueryClientProvider } from '@/providers/AppQueryClientProvider'
 import { AdminGate } from '@/routes/admin/AdminGate'
-import { AuthDomainsPlaceholderRoute } from '@/routes/admin/AuthDomainsPlaceholderRoute'
+import AdminAuthDomainDetailRoute from '@/routes/admin/auth-domains/[slug]'
+import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
 import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
@@ -45,7 +46,8 @@ export default function App() {
                   <Route path="orgs" element={<AdminOrgsListRoute />} />
                   <Route path="orgs/new" element={<AdminOrgNewRoute />} />
                   <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
-                  <Route path="auth-domains" element={<AuthDomainsPlaceholderRoute />} />
+                  <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
+                  <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="users" element={<UsersPlaceholderRoute />} />
                 </Route>
               </Route>
