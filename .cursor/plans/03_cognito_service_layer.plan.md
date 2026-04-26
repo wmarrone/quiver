@@ -4,19 +4,19 @@ overview: Build the Cognito-facing service module - IdP CRUD via CognitoProvisio
 todos:
   - id: cognito-provisioning-service
     content: Implement CognitoProvisioningService with IdP create/update/delete/describe against the configured user pool
-    status: pending
+    status: completed
   - id: token-verifier
     content: Implement JWT verifier with JWKS caching, issuer/audience validation, and cognito_sub consistency check
-    status: pending
+    status: completed
   - id: secrets-loader
     content: Implement Secrets Manager loader using documented secret-name convention with in-process caching and rotation-safe refresh
-    status: pending
+    status: completed
   - id: iam-policy-spec
     content: Commit the ECS task-role IAM policy spec from Plan 01 5.1 as a reference doc consumed by the infra (Plan 00) work
-    status: pending
+    status: completed
   - id: unit-tests
     content: Mocked-AWS unit tests for provisioning, token verification (valid/expired/wrong-aud/missing-sub), and secrets caching
-    status: pending
+    status: completed
 isProject: false
 ---
 

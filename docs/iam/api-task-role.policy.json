@@ -1,0 +1,32 @@
+[
+  {
+    "Effect": "Allow",
+    "Action": [
+      "cognito-idp:CreateIdentityProvider",
+      "cognito-idp:UpdateIdentityProvider",
+      "cognito-idp:DeleteIdentityProvider",
+      "cognito-idp:DescribeIdentityProvider",
+      "cognito-idp:ListIdentityProviders",
+      "cognito-idp:GetIdentityProviderByIdentifier",
+      "cognito-idp:AdminGetUser",
+      "cognito-idp:AdminUpdateUserAttributes",
+      "cognito-idp:RevokeToken"
+    ],
+    "Resource": "arn:aws:cognito-idp:us-east-2:<hipaa-prod-account-id>:userpool/<pool-id>"
+  },
+  {
+    "Effect": "Allow",
+    "Action": ["secretsmanager:GetSecretValue"],
+    "Resource": [
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/db-credentials-*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/session-secret-*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/cognito-app-client-*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*"
+    ]
+  },
+  {
+    "Effect": "Allow",
+    "Action": ["kms:Decrypt", "kms:GenerateDataKey"],
+    "Resource": "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
+  }
+]
