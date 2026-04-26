@@ -4,19 +4,19 @@ overview: End-to-end test coverage for the auth flow, Cognito sync, cross-org ac
 todos:
   - id: auth-flow-e2e
     content: E2E tests for /auth/initiate -> /auth/callback -> /auth/session for both Cognito-native and one mocked federated IdP path
-    status: pending
+    status: completed
   - id: cognito-sync-e2e
     content: E2E test that creates an auth_domain, verifies it, asserts Cognito IdP exists, deactivates it, and asserts removal
-    status: pending
+    status: completed
   - id: cross-org-access-tests
     content: Coverage for each relationship context (parent/child, partner, vendor, BA, custodian) including X-Org-Context switching
-    status: pending
+    status: completed
   - id: admin-crud-coverage
     content: End-to-end coverage of org, relationship, user, location admin flows from API client through DB and audit log
-    status: pending
+    status: completed
   - id: smoke-test-runner
     content: Smoke runner runnable against deployed nonprod that exercises auth + read-only admin endpoints
-    status: pending
+    status: completed
 isProject: false
 ---
 

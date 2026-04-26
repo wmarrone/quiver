@@ -1,0 +1,136 @@
+import {
+  CreateSecretCommand,
+  DescribeSecretCommand,
+  GetSecretValueCommand,
+  PutSecretValueCommand,
+  SecretsManagerClient,
+} from '@aws-sdk/client-secrets-manager'
+import {
+  CognitoIdentityProviderClient,
+  CreateIdentityProviderCommand,
+  DeleteIdentityProviderCommand,
+  ListIdentityProvidersCommand,
+} from '@aws-sdk/client-cognito-identity-provider'
+import { mockClient } from 'aws-sdk-client-mock'
+import type { Express } from 'express'
+import {
+  exportJWK,
+  generateKeyPair,
+  importJWK,
+  type JWK,
+  type JSONWebKeySet,
+  type KeyLike,
+} from 'jose'
+import type { DataSource } from 'typeorm'
+import { createApp } from '../../../apps/api/src/app'
+import {
+  buildCognitoIssuerIdToken,
+  CognitoIdTokenVerifier,
+} from '../../../apps/api/src/services/cognito/tokenVerifier'
+import { createCognitoProvisioningService } from '../../../apps/api/src/services/cognito/CognitoProvisioningService'
+import { SecretsLoader } from '../../../apps/api/src/services/secrets/SecretsLoader'
+import { applyIntegrationAuthEnv } from './integrationEnv'
+
+const secretsMock = mockClient(SecretsManagerClient)
+const cognitoMock = mockClient(CognitoIdentityProviderClient)
+
+export type IntegrationAppResult = {
+  app: Express
+  secretsMock: typeof secretsMock
+  cognitoMock: typeof cognitoMock
+  jwks: JSONWebKeySet
+  idTokenSigningKey: KeyLike
+  idTokenVerifier: CognitoIdTokenVerifier
+}
+
+function wireDefaultSecretsMocks(): void {
+  secretsMock.on(GetSecretValueCommand).callsFake((input) => {
+    const id = input.SecretId ?? ''
+    if (id.includes('cognito-app-client')) {
+      return {
+        SecretString: JSON.stringify({
+          clientId: process.env.COGNITO_APP_CLIENT_ID,
+          client_secret: null,
+        }),
+      }
+    }
+    if (id.includes('auth-domain')) {
+      return { SecretString: 'integration-oidc-client-secret-value' }
+    }
+    return { SecretString: '{}' }
+  })
+  secretsMock.on(CreateSecretCommand).resolves({
+    ARN: 'arn:aws:secretsmanager:us-east-2:111122223333:secret:integration-test',
+  })
+  secretsMock.on(PutSecretValueCommand).resolves({})
+  secretsMock.on(DescribeSecretCommand).resolves({
+    ARN: 'arn:aws:secretsmanager:us-east-2:111122223333:secret:integration-test',
+  })
+}
+
+function wireDefaultCognitoMocks(): void {
+  cognitoMock.on(ListIdentityProvidersCommand).resolves({ Providers: [] })
+  cognitoMock.on(CreateIdentityProviderCommand).callsFake((input) => ({
+    IdentityProvider: {
+      ProviderName: input.input.ProviderName ?? 'idp-integration',
+    },
+  }))
+  cognitoMock.on(DeleteIdentityProviderCommand).resolves({})
+}
+
+/**
+ * Full Express app (Plan 04 wiring) against the given `DataSource`, with remote JWKS disabled and
+ * AWS SDK clients mocked via `aws-sdk-client-mock`.
+ */
+export async function createIntegrationApp(dataSource: DataSource): Promise<IntegrationAppResult> {
+  applyIntegrationAuthEnv()
+  secretsMock.reset()
+  cognitoMock.reset()
+  wireDefaultSecretsMocks()
+  wireDefaultCognitoMocks()
+
+  const region = process.env.AWS_REGION ?? 'us-east-2'
+  const pool = process.env.COGNITO_USER_POOL_ID!
+  const clientId = process.env.COGNITO_APP_CLIENT_ID!
+  const issuer = buildCognitoIssuerIdToken(region, pool)
+
+  const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true })
+  const pubJwk = (await exportJWK(publicKey)) as JWK
+  pubJwk.kid = 'int-k1'
+  const privJwk = await exportJWK(privateKey)
+  const idTokenSigningKey = (await importJWK({
+    ...privJwk,
+    ...pubJwk,
+    kid: pubJwk.kid!,
+  } as JWK)) as KeyLike
+
+  const jwks: JSONWebKeySet = { keys: [pubJwk] }
+  const idTokenVerifier = CognitoIdTokenVerifier.forTestJwks({
+    issuer,
+    audience: clientId,
+    jwks,
+  })
+
+  const secretsManagerClient = new SecretsManagerClient({ region })
+  const secrets = new SecretsLoader(secretsManagerClient)
+  const cognitoSdk = new CognitoIdentityProviderClient({ region })
+  const cognitoProvisioning = createCognitoProvisioningService(
+    region,
+    pool,
+    secrets,
+    process.env.QUIVER_ENV ?? 'dev',
+    cognitoSdk,
+  )
+
+  const { app } = await createApp({
+    dataSource,
+    secrets,
+    secretsManagerClient,
+    cognitoTestOverrides: {
+      idTokenVerifier,
+      cognitoProvisioning,
+    },
+  })
+
+  return { app, secretsMock, cognitoMock, jwks, idTokenSigningKey, idTokenVerifier }
+}

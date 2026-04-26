@@ -23,7 +23,10 @@ import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './r
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
-import { createCognitoProvisioningService } from './services/cognito/CognitoProvisioningService'
+import {
+  createCognitoProvisioningService,
+  type CognitoProvisioningService,
+} from './services/cognito/CognitoProvisioningService'
 import { SecretsLoader } from './services/secrets/SecretsLoader'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
@@ -46,6 +49,14 @@ export type CreateAppOptions = {
   dataSource: DataSource
   secrets: SecretsLoader
   secretsManagerClient: SecretsManagerClient
+  /**
+   * Integration/E2E only: skip live Cognito JWKS and inject a mock provisioning service.
+   * When set, both overrides must be provided.
+   */
+  cognitoTestOverrides?: {
+    idTokenVerifier: CognitoIdTokenVerifier
+    cognitoProvisioning: CognitoProvisioningService
+  }
 }
 
 /**
@@ -72,17 +83,16 @@ export async function createApp(
   const envName = getEnvName()
   const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
   const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
-  const idTokenVerifier = CognitoIdTokenVerifier.forUserPool({
-    region: getAwsRegion(),
-    userPoolId: getCognitoUserPoolId(),
-    appClientId: cognitoAppClient.clientId,
-  })
-  const prov = createCognitoProvisioningService(
-    getAwsRegion(),
-    getCognitoUserPoolId(),
-    secrets,
-    envName,
-  )
+  const idTokenVerifier =
+    opts.cognitoTestOverrides?.idTokenVerifier ??
+    CognitoIdTokenVerifier.forUserPool({
+      region: getAwsRegion(),
+      userPoolId: getCognitoUserPoolId(),
+      appClientId: cognitoAppClient.clientId,
+    })
+  const prov =
+    opts.cognitoTestOverrides?.cognitoProvisioning ??
+    createCognitoProvisioningService(getAwsRegion(), getCognitoUserPoolId(), secrets, envName)
   await registerPassportStrategies({
     passport,
     dataSource,

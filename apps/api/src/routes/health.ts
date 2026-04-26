@@ -3,7 +3,7 @@ import { AppDataSource } from '../db/data-source'
 
 const router = Router()
 
-router.get('/health', async (_req, res) => {
+async function healthPayload(): Promise<{ status: 'ok'; db: 'up' | 'down' }> {
   let dbStatus: 'up' | 'down' = 'down'
 
   try {
@@ -16,7 +16,16 @@ router.get('/health', async (_req, res) => {
     dbStatus = 'down'
   }
 
-  res.json({ status: 'ok', db: dbStatus })
+  return { status: 'ok', db: dbStatus }
+}
+
+router.get('/health', async (_req, res) => {
+  res.json(await healthPayload())
+})
+
+/** Post-deploy smoke alias (same payload as `/health`). */
+router.get('/healthz', async (_req, res) => {
+  res.json(await healthPayload())
 })
 
 export default router

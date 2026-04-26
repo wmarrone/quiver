@@ -8,12 +8,33 @@ importers:
 
   .:
     devDependencies:
+      '@aws-sdk/client-cognito-identity-provider':
+        specifier: ^3.750.0
+        version: 3.1037.0
+      '@aws-sdk/client-secrets-manager':
+        specifier: ^3.750.0
+        version: 3.1037.0
+      '@quiver/api-client':
+        specifier: workspace:*
+        version: link:packages/api-client
       '@quiver/eslint-config':
         specifier: workspace:*
         version: link:packages/eslint-config
+      '@quiver/types':
+        specifier: workspace:*
+        version: link:packages/types
+      '@types/supertest':
+        specifier: ^7.2.0
+        version: 7.2.0
+      aws-sdk-client-mock:
+        specifier: ^4.0.0
+        version: 4.1.0
       eslint:
         specifier: ^10.2.1
         version: 10.2.1(jiti@2.6.1)
+      jose:
+        specifier: ^5.9.0
+        version: 5.10.0
       lint-staged:
         specifier: ^15.4.3
         version: 15.5.2
@@ -26,12 +47,21 @@ importers:
       simple-git-hooks:
         specifier: ^2.11.1
         version: 2.13.1
+      supertest:
+        specifier: ^7.2.2
+        version: 7.2.2
+      tsx:
+        specifier: ^4.19.4
+        version: 4.21.0
       turbo:
         specifier: latest
         version: 2.9.6
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.4(@types/node@24.12.2)(jiti@2.6.1)(jsdom@26.1.0)(lightningcss@1.32.0)(msw@2.13.6(@types/node@24.12.2)(typescript@6.0.3))(tsx@4.21.0)(yaml@2.8.3)
 
   apps/api:
     dependencies:
@@ -90,6 +120,9 @@ importers:
         specifier: ^0.3.24
         version: 0.3.28(mysql2@3.22.2(@types/node@24.12.2))
     devDependencies:
+      '@quiver/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@quiver/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
@@ -368,7 +401,7 @@ importers:
         version: 3.8.0(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react-is@19.2.5)(react@19.2.5)(redux@5.0.1)
       shadcn:
         specifier: ^4.4.0
-        version: 4.4.0(typescript@6.0.3)
+        version: 4.4.0(@types/node@24.12.2)(typescript@6.0.3)
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -9957,7 +9990,7 @@ snapshots:
       safe-buffer: 5.2.1
       to-buffer: 1.2.2
 
-  shadcn@4.4.0(typescript@6.0.3):
+  shadcn@4.4.0(@types/node@24.12.2)(typescript@6.0.3):
     dependencies:
       '@babel/core': 7.29.0
       '@babel/parser': 7.29.2

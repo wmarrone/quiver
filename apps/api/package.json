@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "migration:run": "tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "tsc && typeorm -d dist/db/data-source.js migration:revert"
@@ -34,6 +35,7 @@
     "typeorm": "^0.3.24"
   },
   "devDependencies": {
+    "@quiver/api-client": "workspace:*",
     "@quiver/eslint-config": "workspace:*",
     "@quiver/tsconfig": "workspace:*",
     "@types/express": "^5.0.2",
