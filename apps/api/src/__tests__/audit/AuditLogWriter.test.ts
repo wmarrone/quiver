@@ -100,12 +100,17 @@ function mockDataSourceForAppend(capture: { rows: object[] }): DataSource {
     getRepository: (e: object) => {
       if (e === AuditLog) {
         return {
-          insert: async (row: object) => {
-            capture.rows.push(row)
-          },
+          extend: () => ({
+            insert: async (row: object) => {
+              capture.rows.push(row)
+            },
+            ...appendOnlyAuditLogGuards,
+          }),
         }
       }
-      return {}
+      return {
+        extend: () => ({}),
+      }
     },
   } as unknown as DataSource
 }
@@ -123,10 +128,12 @@ describe('appendAuditEvent', () => {
       ipAddress: '10.0.0.0',
     })
     const inserted = cap.rows[0] as {
-      details: { password: string }
+      details: { password: string; requestId: string }
       effectiveOrgId: number
     }
     expect(inserted.details.password).toBe('[REDACTED]')
+    expect(typeof inserted.details.requestId).toBe('string')
+    expect(inserted.details.requestId.length).toBeGreaterThan(0)
     expect(inserted.effectiveOrgId).toBe(2)
   })
 })

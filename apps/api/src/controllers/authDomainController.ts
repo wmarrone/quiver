@@ -14,7 +14,9 @@ import { sanitizeProviderConfigForResponse } from '../util/authDomain'
 import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { newAuthDomainDnsVerificationValue } from '../util/verificationToken'
-import type { Principal } from '../types/principal'
+import { requirePrincipal } from '../util/principal'
+import { requireSlugParam } from '../util/resourceSlug'
+import { problems } from '../middleware/problemFactories'
 import { putAuthDomainOidcClientSecret } from '../services/authDomainSync/AuthDomainSecretWriter'
 import type { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
 import { verifyAuthDomainTxtRecord } from '../services/authDomainSync/DnsVerifier'
@@ -66,10 +68,6 @@ function toResponse(
   }
 }
 
-function principal(req: Request): Principal {
-  return (req as Request & { principal: Principal }).principal
-}
-
 function auditW(req: Request): AuditLogWriter {
   return (req as Request & { audit: AuditLogWriter }).audit
 }
@@ -96,7 +94,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       const orgSlug = req.params.orgSlug as string
       const o = await d.dataSource.getRepository(Org).findOne({ where: { slug: orgSlug } })
       if (o == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        problems.orgNotFound(res)
         return
       }
       const rows = await d.dataSource.getRepository(AuthDomain).find({
@@ -110,7 +108,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       const orgSlug = req.params.orgSlug as string
       const o = await d.dataSource.getRepository(Org).findOne({ where: { slug: orgSlug } })
       if (o == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        problems.orgNotFound(res)
         return
       }
       const parsed = parseBody(req.body, createAuthDomainRequestSchema)
@@ -174,9 +172,9 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         }
         throw e
       }
-      const reqP = (req as Request & { principal?: Principal }).principal
+      const pCreate = req.principal
       const auditCreate = (req as Request & { audit?: AuditLogWriter }).audit
-      if (auditCreate != null && reqP != null) {
+      if (auditCreate != null && pCreate != null) {
         await auditCreate.log(
           {
             action: 'AUTH_DOMAIN_CREATED',
@@ -189,14 +187,17 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
               providerType: ad.providerType,
             },
           },
-          reqP,
+          pCreate,
         )
       }
       res.status(201).json(toResponse(ad, { includeVerificationRecord: true }))
     },
 
     getBySlug: async (req, res) => {
-      const slug = req.params.slug as string
+      const slug = requireSlugParam(req, res, 'Auth domain', 'format-only')
+      if (slug == null) {
+        return
+      }
       const ad = await d.dataSource
         .getRepository(AuthDomain)
         .findOne({ where: { slug, deactivatedAt: IsNull() } })
@@ -208,7 +209,10 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
     },
 
     patchBySlug: async (req, res) => {
-      const slug = req.params.slug as string
+      const slug = requireSlugParam(req, res, 'Auth domain', 'format-only')
+      if (slug == null) {
+        return
+      }
       const repo = d.dataSource.getRepository(AuthDomain)
       const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })
       if (ad == null) {
@@ -220,7 +224,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const p = principal(req)
+      const p = requirePrincipal(req)
       const audit = auditW(req)
       let nextConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
       if (isOidcLike(ad.providerType) && 'client_secret' in nextConfig) {
@@ -283,8 +287,11 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
     },
 
     deleteBySlug: async (req, res) => {
-      const slug = req.params.slug as string
-      const p = principal(req)
+      const slug = requireSlugParam(req, res, 'Auth domain', 'format-only')
+      if (slug == null) {
+        return
+      }
+      const p = requirePrincipal(req)
       const audit = auditW(req)
       const repo = d.dataSource.getRepository(AuthDomain)
       const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })
@@ -357,8 +364,11 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
     },
 
     verifyBySlug: async (req, res) => {
-      const slug = req.params.slug as string
-      const p = principal(req)
+      const slug = requireSlugParam(req, res, 'Auth domain', 'format-only')
+      if (slug == null) {
+        return
+      }
+      const p = requirePrincipal(req)
       const audit = auditW(req)
       const repo = d.dataSource.getRepository(AuthDomain)
       const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })

@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto'
 import type { DataSource, QueryDeepPartialEntity } from 'typeorm'
 import type { Request } from 'express'
 import { getAppendOnlyAuditLogRepository } from '../../repositories/auditLogRepository'
-import { AuditLog } from '../../entities/AuditLog'
+import type { AuditLog } from '../../entities/AuditLog'
 import type { Principal } from '../../types/principal'
+import { clientIpFromRequest } from '../../util/request'
 
 export type AuditLogEvent = {
   action: string
@@ -52,6 +53,73 @@ export function redactDetails(
   return out
 }
 
+function requestIdForDetails(req: Request): string {
+  const requestIdHeader = req.headers['x-request-id']
+  return typeof requestIdHeader === 'string' && requestIdHeader.length > 0
+    ? requestIdHeader
+    : randomBytes(8).toString('hex')
+}
+
+/**
+ * Build a `audit_log` row from an HTTP `Request` and logical event. Shared by
+ * `AuditLogWriter.log` and `recordAuditEvent` (when `req.audit` is not available).
+ */
+export function buildAuditLogRowFromHttpRequest(
+  req: Request,
+  event: AuditLogEvent,
+  principal?: Principal | null,
+): QueryDeepPartialEntity<AuditLog> {
+  const p = principal ?? req.principal
+  const actorUserId =
+    event.actorUserId !== undefined ? event.actorUserId : p != null ? p.userId : null
+  const actorOrgId = event.actorOrgId ?? p?.orgId
+  if (actorOrgId == null) {
+    throw new Error('AuditLogWriter: missing actor org id')
+  }
+  const effectiveOrgCol = p != null ? (p.effectiveOrgId ?? p.orgId) : actorOrgId
+  const uaHeader = req.headers['user-agent']
+  const userAgentCol =
+    typeof uaHeader === 'string' && uaHeader.length > 0 ? uaHeader.slice(0, 512) : null
+  const rawPath = req.originalUrl?.split('?')[0] ?? req.url?.split('?')[0] ?? ''
+  const requestPathCol = rawPath.length > 0 ? rawPath.slice(0, 2048) : null
+  const requestMethodCol = (req.method ?? 'GET').slice(0, 16)
+  const requestId = requestIdForDetails(req)
+  const baseDetails = redactDetails(event.details ?? undefined)
+  delete baseDetails.effectiveOrgId
+  delete baseDetails.userAgent
+  delete baseDetails.requestPath
+  delete baseDetails.requestMethod
+  const details: Record<string, unknown> = {
+    ...baseDetails,
+    requestId,
+  }
+  const ipAddress = clientIpFromRequest(req)
+  return {
+    actorUserId,
+    actorOrgId,
+    effectiveOrgId: effectiveOrgCol,
+    action: event.action,
+    resourceType: event.resourceType,
+    resourceId: event.resourceId,
+    details,
+    userAgent: userAgentCol,
+    requestPath: requestPathCol,
+    requestMethod: requestMethodCol,
+    ipAddress,
+  } as QueryDeepPartialEntity<AuditLog>
+}
+
+/**
+ * Inserts a row into `audit_log` via the append-only repository.
+ */
+export async function insertAppendOnlyAuditLogRow(
+  dataSource: DataSource,
+  row: QueryDeepPartialEntity<AuditLog>,
+): Promise<void> {
+  const repo = getAppendOnlyAuditLogRepository(dataSource)
+  await repo.insert(row)
+}
+
 export class AuditLogWriter {
   constructor(
     private readonly dataSource: DataSource,
@@ -63,60 +131,15 @@ export class AuditLogWriter {
    */
   async log(event: AuditLogEvent, principal?: Principal | null): Promise<void> {
     const req = this.getRequest()
-    const p = principal ?? (req as Request & { principal?: Principal }).principal
-    const actorUserId =
-      event.actorUserId !== undefined ? event.actorUserId : p != null ? p.userId : null
-    const actorOrgId = event.actorOrgId ?? p?.orgId
-    if (actorOrgId == null) {
-      throw new Error('AuditLogWriter: missing actor org id')
-    }
-    const effectiveOrgCol = p != null ? (p.effectiveOrgId ?? p.orgId) : actorOrgId
-    const uaHeader = req.headers['user-agent']
-    const userAgentCol =
-      typeof uaHeader === 'string' && uaHeader.length > 0 ? uaHeader.slice(0, 512) : null
-    const rawPath = req.originalUrl?.split('?')[0] ?? req.url?.split('?')[0] ?? ''
-    const requestPathCol = rawPath.length > 0 ? rawPath.slice(0, 2048) : null
-    const requestMethodCol = (req.method ?? 'GET').slice(0, 16)
-    const requestIdHeader = req.headers['x-request-id']
-    const requestId =
-      typeof requestIdHeader === 'string' && requestIdHeader.length > 0
-        ? requestIdHeader
-        : randomBytes(8).toString('hex')
-    const baseDetails = redactDetails(event.details ?? undefined)
-    delete baseDetails.effectiveOrgId
-    delete baseDetails.userAgent
-    delete baseDetails.requestPath
-    delete baseDetails.requestMethod
-    const details: Record<string, unknown> = {
-      ...baseDetails,
-      requestId,
-    }
-    const ip =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
-        : null) || req.ip
-    const ipAddress = ip && ip.length > 0 ? ip : '0.0.0.0'
-
-    const row = {
-      actorUserId,
-      actorOrgId,
-      effectiveOrgId: effectiveOrgCol,
-      action: event.action,
-      resourceType: event.resourceType,
-      resourceId: event.resourceId,
-      details,
-      userAgent: userAgentCol,
-      requestPath: requestPathCol,
-      requestMethod: requestMethodCol,
-      ipAddress,
-    }
-    const repo = getAppendOnlyAuditLogRepository(this.dataSource)
-    await repo.insert(row as QueryDeepPartialEntity<AuditLog>)
+    const row = buildAuditLogRowFromHttpRequest(req, event, principal)
+    await insertAppendOnlyAuditLogRow(this.dataSource, row)
   }
 }
 
 /**
  * For auth flows and jobs without a `Principal` (pre-login events).
+ * Uses the same redaction, `requestId` in `details`, and append-only insert as
+ * `AuditLogWriter.log`.
  */
 export async function appendAuditEvent(
   dataSource: DataSource,
@@ -134,22 +157,24 @@ export async function appendAuditEvent(
     requestMethod?: string | null
   },
 ): Promise<void> {
-  // Same as legacy `writeAuthAudit`: use base repository so test doubles need only `insert`.
-  // Use `getAppendOnlyAuditLogRepository` from application code for `AuditLogWriter.log`.
   const d = redactDetails({ ...event.details })
   delete d.effectiveOrgId
   delete d.userAgent
   delete d.requestPath
   delete d.requestMethod
-  const repo = dataSource.getRepository(AuditLog)
-  await repo.insert({
+  const requestId =
+    typeof d.requestId === 'string' && d.requestId.length > 0
+      ? d.requestId
+      : randomBytes(8).toString('hex')
+  const details: Record<string, unknown> = { ...d, requestId }
+  const row = {
     actorUserId: event.actorUserId,
     actorOrgId: event.actorOrgId,
     effectiveOrgId: event.effectiveOrgId ?? event.actorOrgId,
     action: event.action,
     resourceType: event.resourceType,
     resourceId: event.resourceId,
-    details: d as Record<string, unknown>,
+    details,
     userAgent:
       event.userAgent != null && event.userAgent.length > 0 ? event.userAgent.slice(0, 512) : null,
     requestPath:
@@ -161,5 +186,6 @@ export async function appendAuditEvent(
         ? event.requestMethod.slice(0, 16)
         : null,
     ipAddress: event.ipAddress,
-  } as QueryDeepPartialEntity<AuditLog>)
+  } as QueryDeepPartialEntity<AuditLog>
+  await insertAppendOnlyAuditLogRow(dataSource, row)
 }

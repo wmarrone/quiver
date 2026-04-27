@@ -30,8 +30,9 @@ import {
   UserDeactivatedError,
   UserNotProvisionedError,
 } from '../services/auth/onAuthSuccess'
-import { writeAuthAudit } from '../services/audit/writeAuthAudit'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import { recordAuditEvent } from '../services/audit/recordAuditEvent'
+import { clientIpFromRequest } from '../util/request'
 
 export type AuthRoutesDeps = {
   dataSource: DataSource
@@ -40,51 +41,6 @@ export type AuthRoutesDeps = {
   cognitoAppClient: CognitoAppClientCredentials
   callbackRedirectUri: string
   spaBaseUrl: string
-}
-
-function clientIp(req: Request): string {
-  const xf = req.headers['x-forwarded-for']
-  const fromHeader = typeof xf === 'string' ? xf.split(',')[0]?.trim() : null
-  return fromHeader && fromHeader.length > 0 ? fromHeader : (req.ip ?? '0.0.0.0')
-}
-
-async function writeAuthEvent(
-  req: Request,
-  dataSource: DataSource,
-  event: {
-    action: string
-    actorUserId: number | null
-    actorOrgId: number
-    resourceType: string
-    resourceId: number
-    details: Record<string, unknown>
-    ipFromRequest: string
-  },
-): Promise<void> {
-  const audit = (req as Request & { audit?: AuditLogWriter }).audit
-  if (audit) {
-    await audit.log(
-      {
-        action: event.action,
-        actorUserId: event.actorUserId,
-        actorOrgId: event.actorOrgId,
-        resourceType: event.resourceType,
-        resourceId: event.resourceId,
-        details: event.details,
-      },
-      null,
-    )
-    return
-  }
-  await writeAuthAudit(dataSource, {
-    action: event.action,
-    actorUserId: event.actorUserId,
-    actorOrgId: event.actorOrgId,
-    resourceType: event.resourceType,
-    resourceId: event.resourceId,
-    details: event.details,
-    ipAddress: event.ipFromRequest,
-  })
 }
 
 function appendQuery(u: string, p: Record<string, string>): string {
@@ -150,7 +106,7 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
       res.redirect(appendQuery(nextFromState, { auth_error: 'missing_code' }))
       return
     }
-    const ip = clientIp(req)
+    const ip = clientIpFromRequest(req)
     try {
       const tokens = await exchangeAuthorizationCode(
         code,
@@ -192,15 +148,17 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         res.redirect(appendQuery(nextFromState, { auth_error: 'account_mismatch' }))
         return
       }
-      await writeAuthEvent(req, deps.dataSource, {
-        action: 'LOGIN_FAILURE',
-        actorUserId: null,
-        actorOrgId: getAuthSystemAuditOrgId(),
-        resourceType: 'user',
-        resourceId: 0,
-        details: { via: 'callback', reason: e instanceof Error ? e.message : String(e) },
-        ipFromRequest: ip,
-      })
+      await recordAuditEvent(
+        { dataSource: deps.dataSource, request: req, principal: null },
+        {
+          action: 'LOGIN_FAILURE',
+          actorUserId: null,
+          actorOrgId: getAuthSystemAuditOrgId(),
+          resourceType: 'user',
+          resourceId: 0,
+          details: { via: 'callback', reason: e instanceof Error ? e.message : String(e) },
+        },
+      )
       res.redirect(appendQuery(nextFromState, { auth_error: 'login_failed' }))
     }
   }) as RequestHandler)
@@ -246,17 +204,18 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
     ).session
     const rt = s.cognitoRefreshToken
     const u = req.user
-    const ip = clientIp(req)
     if (u != null) {
-      await writeAuthEvent(req, deps.dataSource, {
-        action: 'LOGOUT',
-        actorUserId: u.id,
-        actorOrgId: u.orgId,
-        resourceType: 'user',
-        resourceId: u.id,
-        details: {},
-        ipFromRequest: ip,
-      })
+      await recordAuditEvent(
+        { dataSource: deps.dataSource, request: req, principal: null },
+        {
+          action: 'LOGOUT',
+          actorUserId: u.id,
+          actorOrgId: u.orgId,
+          resourceType: 'user',
+          resourceId: u.id,
+          details: {},
+        },
+      )
     }
     if (rt) {
       try {

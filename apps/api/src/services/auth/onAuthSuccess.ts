@@ -3,8 +3,7 @@ import type { VerifiedCognitoIdToken } from '../cognito/types'
 import { User } from '../../entities/User'
 import { getAuthSystemAuditOrgId } from '../../config/env'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
-import type { AuthAuditEvent } from '../audit/writeAuthAudit'
-import { writeAuthAudit } from '../audit/writeAuthAudit'
+import { recordAuditEvent } from '../audit/recordAuditEvent'
 
 function clampName(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max)
@@ -50,27 +49,6 @@ export type OnAuthSuccessContext = {
   audit?: AuditLogWriter | null
 }
 
-async function authAudit(
-  ctx: OnAuthSuccessContext,
-  event: Omit<AuthAuditEvent, 'ipAddress'>,
-): Promise<void> {
-  if (ctx.audit != null) {
-    await ctx.audit.log(
-      {
-        action: event.action,
-        actorUserId: event.actorUserId,
-        actorOrgId: event.actorOrgId,
-        resourceType: event.resourceType,
-        resourceId: event.resourceId,
-        details: event.details,
-      },
-      null,
-    )
-    return
-  }
-  await writeAuthAudit(ctx.dataSource, { ...event, ipAddress: ctx.ipAddress })
-}
-
 export type OnAuthSuccessResult = {
   user: User
   /** For `REFRESH_TOKEN_AUTH` + `SECRET_HASH` when the app client has a secret. */
@@ -106,10 +84,15 @@ export async function onAuthSuccess(
   token: VerifiedCognitoIdToken,
   ctx: OnAuthSuccessContext,
 ): Promise<OnAuthSuccessResult> {
+  const auditDeps = {
+    dataSource: ctx.dataSource,
+    boundWriter: ctx.audit ?? null,
+    ipAddress: ctx.ipAddress,
+  }
   const email =
     token.email == null || token.email.length === 0 ? null : token.email.trim().toLowerCase()
   if (email == null) {
-    await authAudit(ctx, {
+    await recordAuditEvent(auditDeps, {
       action: 'LOGIN_FAILURE',
       actorUserId: null,
       actorOrgId: getAuthSystemAuditOrgId(),
@@ -123,7 +106,7 @@ export async function onAuthSuccess(
   const repo = ctx.dataSource.getRepository(User)
   const user = await repo.findOne({ where: { email } })
   if (user == null) {
-    await authAudit(ctx, {
+    await recordAuditEvent(auditDeps, {
       action: 'LOGIN_FAILURE',
       actorUserId: null,
       actorOrgId: getAuthSystemAuditOrgId(),
@@ -135,7 +118,7 @@ export async function onAuthSuccess(
   }
 
   if (user.deactivatedAt != null) {
-    await authAudit(ctx, {
+    await recordAuditEvent(auditDeps, {
       action: 'LOGIN_REJECTED_DEACTIVATED',
       actorUserId: user.id,
       actorOrgId: user.orgId,
@@ -147,7 +130,7 @@ export async function onAuthSuccess(
   }
 
   if (user.cognitoSub != null && user.cognitoSub !== token.cognitoSub) {
-    await authAudit(ctx, {
+    await recordAuditEvent(auditDeps, {
       action: 'LOGIN_FAILURE',
       actorUserId: user.id,
       actorOrgId: user.orgId,
@@ -162,7 +145,7 @@ export async function onAuthSuccess(
   let linkedSub = false
   if (user.cognitoSub == null) {
     user.cognitoSub = token.cognitoSub
-    await authAudit(ctx, {
+    await recordAuditEvent(auditDeps, {
       action: 'COGNITO_SUB_LINKED',
       actorUserId: user.id,
       actorOrgId: user.orgId,
@@ -178,7 +161,7 @@ export async function onAuthSuccess(
   user.lastLoginAt = new Date()
   await repo.save(user)
 
-  await authAudit(ctx, {
+  await recordAuditEvent(auditDeps, {
     action: 'LOGIN_SUCCESS',
     actorUserId: user.id,
     actorOrgId: user.orgId,

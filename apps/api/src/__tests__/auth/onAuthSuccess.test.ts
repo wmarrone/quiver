@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DataSource, EntityTarget } from 'typeorm'
 import { User } from '../../entities/User'
 import { AuditLog } from '../../entities/AuditLog'
+import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import { Org } from '../../entities/Org'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { onAuthSuccess } from '../../services/auth/onAuthSuccess'
@@ -26,10 +27,13 @@ function makeDataSource(user: User, audit: unknown[]): DataSource {
       }
       if (e === AuditLog) {
         return {
-          insert: async (r: unknown) => {
-            audit.push(r)
-            return {} as never
-          },
+          extend: () => ({
+            insert: async (r: unknown) => {
+              audit.push(r)
+              return {} as never
+            },
+            ...appendOnlyAuditLogGuards,
+          }),
         }
       }
       if (e === Org) {

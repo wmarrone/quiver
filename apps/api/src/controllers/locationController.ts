@@ -11,18 +11,10 @@ import {
   parseBody,
 } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
-import { parseResourceSlugParam } from '../util/resourceSlug'
+import { requireSlugParam } from '../util/resourceSlug'
+import { parseBoolQuery } from '../util/requestQuery'
+import { applyPatchFields } from '../util/patch'
 import type { Principal } from '../types/principal'
-
-function parseBoolQuery(v: unknown): boolean {
-  if (v == null) {
-    return false
-  }
-  if (typeof v === 'string') {
-    return v === '1' || v.toLowerCase() === 'true'
-  }
-  return v === true
-}
 
 function locationToResponse(l: Location): LocationResponse {
   return {
@@ -53,7 +45,7 @@ export function createLocationController(dataSource: DataSource): {
 } {
   return {
     list: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
@@ -84,23 +76,12 @@ export function createLocationController(dataSource: DataSource): {
     },
 
     get: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
-      const slugParsed = parseResourceSlugParam(req.params['slug'])
-      if (slugParsed === 'invalid') {
-        sendProblem(
-          res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid slug',
-          'Location slug must be 1–24 alphanumeric characters',
-        )
-        return
-      }
+      const slugParsed = requireSlugParam(req, res, 'Location', 'format-or-missing')
       if (slugParsed == null) {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid slug', 'Location slug is required')
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
@@ -119,7 +100,7 @@ export function createLocationController(dataSource: DataSource): {
     },
 
     create: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
@@ -178,19 +159,12 @@ export function createLocationController(dataSource: DataSource): {
     },
 
     update: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
-      const slugParsed = parseResourceSlugParam(req.params['slug'])
-      if (slugParsed === 'invalid' || slugParsed == null) {
-        sendProblem(
-          res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid slug',
-          'Location slug must be 1–24 alphanumeric characters',
-        )
+      const slugParsed = requireSlugParam(req, res, 'Location', 'format-only')
+      if (slugParsed == null) {
         return
       }
       const parsed = parseBody(req.body, patchLocationRequestSchema, {
@@ -215,20 +189,13 @@ export function createLocationController(dataSource: DataSource): {
         l.type = parsed.value.type
         changed.push('type')
       }
-      for (const k of [
-        'addressLine1',
-        'addressLine2',
-        'city',
-        'state',
-        'postalCode',
-        'country',
-        'phone',
-      ] as const) {
-        if (k in parsed.value) {
-          ;(l as unknown as Record<string, unknown>)[k] = parsed.value[k]
-          changed.push(k)
-        }
-      }
+      applyPatchFields(
+        l,
+        parsed.value,
+        ['addressLine1', 'addressLine2', 'city', 'state', 'postalCode', 'country', 'phone'],
+        'ifKeyInSource',
+        changed,
+      )
       try {
         await repo.save(l)
       } catch (e) {
@@ -262,19 +229,12 @@ export function createLocationController(dataSource: DataSource): {
     },
 
     remove: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
-      const slugParsed = parseResourceSlugParam(req.params['slug'])
-      if (slugParsed === 'invalid' || slugParsed == null) {
-        sendProblem(
-          res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid slug',
-          'Location slug must be 1–24 alphanumeric characters',
-        )
+      const slugParsed = requireSlugParam(req, res, 'Location', 'format-only')
+      if (slugParsed == null) {
         return
       }
       const repo = dataSource.getRepository(Location)

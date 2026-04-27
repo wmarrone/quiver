@@ -6,16 +6,16 @@ Accepted — documents the implementation as of Plan-01 remediation.
 
 ## Context
 
-Plan 04 originally described Passport-driven `/auth/initiate` and `/auth/callback` using registered OIDC strategies. The codebase registers Passport strategies in `registerPassportStrategies.ts` but the HTTP surface for browser OAuth uses **hand-rolled** handlers in `apps/api/src/routes/auth.ts`:
+Plan 04 originally described Passport-driven `/auth/initiate` and `/auth/callback` using registered OIDC strategies. `registerPassportStrategies.ts` only wires **session (de)serialization**; the HTTP surface for browser OAuth uses **hand-rolled** handlers in `apps/api/src/routes/auth.ts`:
 
 - `POST /auth/initiate` resolves the auth domain, builds Cognito authorize URLs, and signs OAuth `state` (no `passport.authenticate`).
 - `GET /auth/callback` exchanges the authorization code via `tokenExchange`, verifies the ID token with `verifyCognitoIdToken`, calls `onAuthSuccess`, and establishes the Express session.
 
-Passport remains in use for **session serialization** and optional **resource-owner password** (`passport-custom`) flows where applicable.
+Passport remains in use for **session serialization** only (no registered OIDC or password strategies; native password / unused OIDC registrations were removed as dead code).
 
 ## Decision
 
-Keep the **hand-rolled initiate/callback** pipeline as the supported architecture for Cognito-hosted UI + multi-domain auth routing. Passport OIDC strategy types stay registered where they support future consolidation, but productized login is defined by `routes/auth.ts` + `oauthState` + `tokenExchange` + `onAuthSuccess`.
+Keep the **hand-rolled initiate/callback** pipeline as the supported architecture for Cognito-hosted UI + multi-domain auth routing. Productized login is defined by `routes/auth.ts` + `oauthState` + `tokenExchange` + `onAuthSuccess`.
 
 ## Consequences
 

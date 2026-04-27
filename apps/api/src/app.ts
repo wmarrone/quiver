@@ -94,8 +94,6 @@ export async function createApp(
   await registerPassportStrategies({
     passport,
     dataSource,
-    cognitoAppClient,
-    idTokenVerifier,
     cognitoProv: prov,
   })
 

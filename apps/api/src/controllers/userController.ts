@@ -12,18 +12,11 @@ import {
   DomainNotAllowedError,
 } from '../services/users/DomainMatchValidator'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
-import { parseResourceSlugParam } from '../util/resourceSlug'
+import { requireSlugParam } from '../util/resourceSlug'
+import { parseBoolQuery } from '../util/requestQuery'
+import { applyPatchFields } from '../util/patch'
+import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
-
-function parseBoolQuery(v: unknown): boolean {
-  if (v == null) {
-    return false
-  }
-  if (typeof v === 'string') {
-    return v === '1' || v.toLowerCase() === 'true'
-  }
-  return v === true
-}
 
 function parseOptionalBool(v: unknown): boolean | null | 'invalid' {
   if (v == null || v === '') {
@@ -114,7 +107,7 @@ export function createUserController(dataSource: DataSource): {
 } {
   return {
     list: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
@@ -172,23 +165,12 @@ export function createUserController(dataSource: DataSource): {
     },
 
     get: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
-      const slugParsed = parseResourceSlugParam(req.params['slug'])
-      if (slugParsed === 'invalid') {
-        sendProblem(
-          res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid slug',
-          'User slug must be 1–24 alphanumeric characters',
-        )
-        return
-      }
+      const slugParsed = requireSlugParam(req, res, 'User', 'format-or-missing')
       if (slugParsed == null) {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid slug', 'User slug is required')
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
@@ -208,7 +190,7 @@ export function createUserController(dataSource: DataSource): {
     },
 
     create: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
@@ -224,13 +206,7 @@ export function createUserController(dataSource: DataSource): {
         await assertEmailMatchesOrgAuthDomain(dataSource, orgId, parsed.value.email)
       } catch (e) {
         if (e instanceof DomainNotAllowedError) {
-          sendProblem(
-            res,
-            422,
-            PROBLEM_TYPES.domainNotAllowed,
-            'Domain not allowed',
-            'The email domain is not registered as an active auth domain for this organization.',
-          )
+          problems.domainNotAllowed(res)
           return
         }
         throw e
@@ -266,13 +242,7 @@ export function createUserController(dataSource: DataSource): {
         })
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
-          sendProblem(
-            res,
-            409,
-            PROBLEM_TYPES.conflict,
-            'Duplicate email',
-            'A user with this email already exists.',
-          )
+          problems.duplicateEmail(res)
           return
         }
         throw e
@@ -297,20 +267,13 @@ export function createUserController(dataSource: DataSource): {
     },
 
     update: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
       const orgId = p.effectiveOrgId
-      const slugParsed = parseResourceSlugParam(req.params['slug'])
-      if (slugParsed === 'invalid' || slugParsed == null) {
-        sendProblem(
-          res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid slug',
-          'User slug must be 1–24 alphanumeric characters',
-        )
+      const slugParsed = requireSlugParam(req, res, 'User', 'format-only')
+      if (slugParsed == null) {
         return
       }
       const parsed = parseBody(req.body, patchUserRequestSchema, {
@@ -334,13 +297,7 @@ export function createUserController(dataSource: DataSource): {
           await assertEmailMatchesOrgAuthDomain(dataSource, orgId, parsed.value.email)
         } catch (e) {
           if (e instanceof DomainNotAllowedError) {
-            sendProblem(
-              res,
-              422,
-              PROBLEM_TYPES.domainNotAllowed,
-              'Domain not allowed',
-              'The email domain is not registered as an active auth domain for this organization.',
-            )
+            problems.domainNotAllowed(res)
             return
           }
           throw e
@@ -348,18 +305,13 @@ export function createUserController(dataSource: DataSource): {
         u.email = parsed.value.email
         changed.push('email')
       }
-      if (parsed.value.firstName != null && parsed.value.firstName !== u.firstName) {
-        u.firstName = parsed.value.firstName
-        changed.push('firstName')
-      }
-      if (parsed.value.lastName != null && parsed.value.lastName !== u.lastName) {
-        u.lastName = parsed.value.lastName
-        changed.push('lastName')
-      }
-      if (parsed.value.isAdmin != null && parsed.value.isAdmin !== u.isAdmin) {
-        u.isAdmin = parsed.value.isAdmin
-        changed.push('isAdmin')
-      }
+      applyPatchFields(
+        u,
+        parsed.value,
+        ['firstName', 'lastName', 'isAdmin'],
+        'ifValueChanged',
+        changed,
+      )
       if (parsed.value.locationIds != null) {
         if (!(await validateLocationIdsBelongToOrg(dataSource, orgId, parsed.value.locationIds))) {
           sendProblem(
@@ -379,13 +331,7 @@ export function createUserController(dataSource: DataSource): {
         await userRepo.save(u)
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
-          sendProblem(
-            res,
-            409,
-            PROBLEM_TYPES.conflict,
-            'Duplicate email',
-            'A user with this email already exists.',
-          )
+          problems.duplicateEmail(res)
           return
         }
         throw e
@@ -410,20 +356,13 @@ export function createUserController(dataSource: DataSource): {
     },
 
     remove: async (req: Request, res: Response) => {
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
       const orgId = p.effectiveOrgId
-      const slugParsed = parseResourceSlugParam(req.params['slug'])
-      if (slugParsed === 'invalid' || slugParsed == null) {
-        sendProblem(
-          res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid slug',
-          'User slug must be 1–24 alphanumeric characters',
-        )
+      const slugParsed = requireSlugParam(req, res, 'User', 'format-only')
+      if (slugParsed == null) {
         return
       }
       const userRepo = dataSource.getRepository(User)

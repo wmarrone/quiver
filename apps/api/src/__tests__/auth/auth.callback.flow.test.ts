@@ -12,6 +12,7 @@ import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuditLog } from '../../entities/AuditLog'
+import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import {
   CognitoIdTokenVerifier,
   buildCognitoIssuerIdToken,
@@ -69,11 +70,14 @@ function makeDataSource(u: User, audit: unknown[]): DataSource {
       }
       if (e === AuditLog) {
         return {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          insert: async (r: any) => {
-            audit.push(r)
-            return {} as never
-          },
+          extend: () => ({
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            insert: async (r: any) => {
+              audit.push(r)
+              return {} as never
+            },
+            ...appendOnlyAuditLogGuards,
+          }),
         }
       }
       if (e === Org) {

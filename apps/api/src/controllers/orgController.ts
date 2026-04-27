@@ -5,8 +5,10 @@ import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { problems } from '../middleware/problemFactories'
 import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
+import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
 
 function orgToResponse(o: Org): OrgResponse {
@@ -20,16 +22,6 @@ function orgToResponse(o: Org): OrgResponse {
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
   }
-}
-
-function parseBoolQuery(v: unknown): boolean {
-  if (v == null) {
-    return false
-  }
-  if (typeof v === 'string') {
-    return v === '1' || v.toLowerCase() === 'true'
-  }
-  return v === true
 }
 
 /**
@@ -91,11 +83,11 @@ export function createOrgController(dataSource: DataSource): {
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const o = await dataSource.getRepository(Org).findOne({ where: { slug } })
       if (o == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        problems.orgNotFound(res)
         return
       }
       if (!includeDeactivated && o.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        problems.orgNotFound(res)
         return
       }
       res.json(orgToResponse(o))
@@ -107,7 +99,7 @@ export function createOrgController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
@@ -171,14 +163,14 @@ export function createOrgController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
       const repo = dataSource.getRepository(Org)
       const o = await repo.findOne({ where: { slug } })
       if (o == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        problems.orgNotFound(res)
         return
       }
       if (parsed.value.name != null) {
@@ -243,14 +235,14 @@ export function createOrgController(dataSource: DataSource): {
 
     deactivate: async (req: Request, res: Response) => {
       const slug = req.params.slug as string
-      const p = (req as Request & { principal?: Principal }).principal
+      const p = req.principal
       if (p == null) {
         return
       }
       const repo = dataSource.getRepository(Org)
       const o = await repo.findOne({ where: { slug } })
       if (o == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        problems.orgNotFound(res)
         return
       }
       o.deactivatedAt = new Date()

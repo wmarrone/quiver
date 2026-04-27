@@ -1,13 +1,8 @@
 import { IsNull } from 'typeorm'
 import type { DataSource } from 'typeorm'
-import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { Org } from '../../entities/Org'
-
-const platformOrgType = ORG_TYPE_BY_KEY.get('platform')?.code
-if (platformOrgType == null) {
-  throw new Error('Missing platform org type')
-}
+import { PLATFORM_ORG_TYPE } from '../authz/principalRoles'
 
 export class DomainNotAllowedError extends Error {
   readonly name = 'DomainNotAllowedError'
@@ -34,7 +29,7 @@ export async function assertEmailMatchesOrgAuthDomain(
   if (org == null) {
     throw new DomainNotAllowedError('Organization not found')
   }
-  if (org.type === platformOrgType) {
+  if (org.type === PLATFORM_ORG_TYPE) {
     return
   }
   const domain = emailDomain(email)

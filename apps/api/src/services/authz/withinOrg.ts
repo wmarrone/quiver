@@ -1,17 +1,8 @@
 import type { Request, RequestHandler } from 'express'
-import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
-
-const platformType = ORG_TYPE_BY_KEY.get('platform')?.code
-if (platformType == null) {
-  throw new Error('Missing platform org type')
-}
-
-function isPlatformAdmin(p: Principal): boolean {
-  return p.isAdmin && p.orgType === platformType
-}
+import { isPlatformAdmin } from './principalRoles'
 
 async function logDenial(
   req: Request,
@@ -37,7 +28,7 @@ async function logDenial(
  */
 export function requireAdmin(): RequestHandler {
   return async (req, res, next) => {
-    const p = (req as Request & { principal?: Principal }).principal
+    const p = req.principal
     if (p == null) {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
@@ -62,7 +53,7 @@ export function requireAdmin(): RequestHandler {
  */
 export function requirePlatformAdmin(): RequestHandler {
   return async (req, res, next) => {
-    const p = (req as Request & { principal?: Principal }).principal
+    const p = req.principal
     if (p == null) {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
@@ -90,7 +81,7 @@ export function requireOrgType(allowed: number | readonly number[]): RequestHand
     typeof allowed === 'number' ? [allowed] : (allowed as readonly number[]).slice(),
   )
   return async (req, res, next) => {
-    const p = (req as Request & { principal?: Principal }).principal
+    const p = req.principal
     if (p == null) {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return

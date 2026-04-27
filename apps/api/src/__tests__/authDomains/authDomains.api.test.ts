@@ -332,7 +332,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
     const { domains, dataSource } = makeStore()
     const ad = new AuthDomain()
     ad.id = 1
-    ad.slug = 'ad-timeout'
+    ad.slug = 'adtimeout'
     ad.orgId = 1
     ad.domain = 'timeout.com'
     ad.providerType = 'cognito_native'
@@ -353,7 +353,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
       listDrift: vi.fn().mockResolvedValue([]),
     }
     const { app } = makeApp(dataSource, sync)
-    const res = await request(app).post('/auth-domains/ad-timeout/verify').send({})
+    const res = await request(app).post('/auth-domains/adtimeout/verify').send({})
     expect(res.status).toBe(400)
     expect(domains[0]!.syncStatus).toBe('unverified')
   })
@@ -493,7 +493,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
     const { domains, dataSource } = makeStore()
     const ad = new AuthDomain()
     ad.id = 1
-    ad.slug = 'ad-patch-ok'
+    ad.slug = 'adpatchok'
     ad.orgId = 1
     ad.domain = 'ok.com'
     ad.providerType = 'google_workspace'
@@ -514,7 +514,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
     }
     const { app, auditLog } = makeApp(dataSource, sync)
     const res = await request(app)
-      .patch('/auth-domains/ad-patch-ok')
+      .patch('/auth-domains/adpatchok')
       .send({ providerConfig: { client_id: 'new', oidc_issuer: 'https://accounts.google.com' } })
     expect(res.status).toBe(200)
     expect(auditLog.some((e) => (e as { action: string }).action === 'AUTH_DOMAIN_UPDATED')).toBe(
@@ -526,7 +526,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
     const { domains, dataSource } = makeStore()
     const ad = new AuthDomain()
     ad.id = 1
-    ad.slug = 'ad-native-del'
+    ad.slug = 'adnativedel'
     ad.orgId = 1
     ad.domain = 'native.com'
     ad.providerType = 'cognito_native'
@@ -546,7 +546,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
       listDrift: vi.fn().mockResolvedValue([]),
     }
     const { app, auditLog } = makeApp(dataSource, sync)
-    const res = await request(app).delete('/auth-domains/ad-native-del')
+    const res = await request(app).delete('/auth-domains/adnativedel')
     expect(res.status).toBe(204)
     expect(auditLog.some((e) => (e as { action: string }).action === 'AUTH_DOMAIN_DELETED')).toBe(
       true,
