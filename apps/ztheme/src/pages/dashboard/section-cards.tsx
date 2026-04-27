@@ -13,7 +13,7 @@ import { TrendingUpIcon, TrendingDownIcon } from 'lucide-react'
 
 export function SectionCards() {
   return (
-    <div className="@xl/main:grid-cols-2 @5xl/main:grid-cols-4 dark:*:data-[slot=card]:from-white/4 grid grid-cols-1 gap-4 px-4 *:data-[slot=card]:bg-gradient-to-b *:data-[slot=card]:from-white/10 *:data-[slot=card]:to-transparent *:data-[slot=card]:to-40% lg:px-6 dark:*:data-[slot=card]:to-transparent dark:*:data-[slot=card]:to-35%">
+    <div className="@xl/main:grid-cols-2 @5xl/main:grid-cols-4 dark:*:data-[slot=card]:from-white/4 *:data-[slot=card]:bg-linear-to-b grid grid-cols-1 gap-4 px-4 *:data-[slot=card]:from-white/10 *:data-[slot=card]:to-transparent *:data-[slot=card]:to-40% lg:px-6 dark:*:data-[slot=card]:to-transparent dark:*:data-[slot=card]:to-35%">
       <Card className="@container/card">
         <CardHeader>
           <CardDescription>Total Revenue</CardDescription>
