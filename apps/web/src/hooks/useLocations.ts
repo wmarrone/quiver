@@ -31,12 +31,12 @@ export function useUpdateLocationMutation() {
   const { xOrgContext } = useOrgContext()
   return useMutation({
     mutationFn: ({
-      id,
+      slug,
       body,
     }: {
-      id: number
+      slug: string
       body: Parameters<typeof client.locations.update>[1]
-    }) => client.locations.update(id, body, xOrgContext),
+    }) => client.locations.update(slug, body, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['locations'] })
     },
@@ -48,7 +48,7 @@ export function useDeactivateLocationMutation() {
   const qc = useQueryClient()
   const { xOrgContext } = useOrgContext()
   return useMutation({
-    mutationFn: (id: number) => client.locations.remove(id, xOrgContext),
+    mutationFn: (slug: string) => client.locations.remove(slug, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['locations'] })
     },

@@ -2,6 +2,7 @@ import {
   CognitoIdentityProviderClient,
   InitiateAuthCommand,
 } from '@aws-sdk/client-cognito-identity-provider'
+import type { Request } from 'express'
 import type { PassportStatic, Strategy } from 'passport'
 import OpenIDConnectStrategy from 'passport-openidconnect'
 import { Strategy as CustomStrategy } from 'passport-custom'
@@ -16,6 +17,7 @@ import {
 import { buildCognitoIssuerIdToken, verifyCognitoIdToken } from '../cognito/tokenVerifier'
 import type { CognitoIdTokenVerifier } from '../cognito/tokenVerifier'
 import type { CognitoProvisioningService } from '../cognito/CognitoProvisioningService'
+import type { AuditLogWriter } from '../audit/AuditLogWriter'
 import { onAuthSuccess } from './onAuthSuccess'
 import type { CognitoAppClientCredentials } from './loadCognitoAppClient'
 import { cognitoSecretHash } from './cognitoSecretHash'
@@ -122,6 +124,7 @@ export async function registerPassportStrategies(opts: RegisterPassportOptions):
               (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ??
               req.ip ??
               '0.0.0.0',
+            audit: (req as Request & { audit?: AuditLogWriter }).audit,
           })
           return done(null, user)
         } catch (e) {

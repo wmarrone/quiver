@@ -161,6 +161,7 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
       const { user, cognitoUsername } = await onAuthSuccess(v, {
         dataSource: deps.dataSource,
         ipAddress: ip,
+        audit: (req as Request & { audit?: AuditLogWriter }).audit,
       })
       await new Promise<void>((resolve, reject) => {
         ;(req as Request & { login: (u: unknown, cb: (e?: Error) => void) => void }).login(

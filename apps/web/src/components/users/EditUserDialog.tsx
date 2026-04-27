@@ -64,7 +64,7 @@ export function EditUserDialog({ user, open, onOpenChange, locationOptions }: Ed
   async function onSubmit(values: EditUserFormValues) {
     try {
       await updateMut.mutateAsync({
-        id: user.id,
+        slug: user.slug,
         body: { isAdmin: values.isAdmin, locationIds: values.locationIds },
       })
       toast.success('User updated.')

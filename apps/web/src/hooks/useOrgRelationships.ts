@@ -7,24 +7,14 @@ export type OrgRelationshipsBundle = {
   hasHipaaBa: boolean
 }
 
-export function useOrgRelationships(orgId: number | undefined) {
+export function useOrgRelationships(orgSlug: string | undefined) {
   const client = useApiClient()
   return useQuery({
-    queryKey: ['org-relationships', orgId],
-    enabled: orgId != null && orgId > 0,
+    queryKey: ['org-relationships', orgSlug],
+    enabled: orgSlug != null && orgSlug.length > 0,
     queryFn: async (): Promise<OrgRelationshipsBundle> => {
-      const [asSource, asTarget] = await Promise.all([
-        client.orgRelationships.list({ sourceOrgId: orgId }),
-        client.orgRelationships.list({ targetOrgId: orgId }),
-      ])
-      const byId = new Map<number, OrgRelationshipResponse>()
-      for (const r of asSource) {
-        byId.set(r.id, r)
-      }
-      for (const r of asTarget) {
-        byId.set(r.id, r)
-      }
-      const relationships = [...byId.values()].filter((r) => r.deactivatedAt == null)
+      const rows = await client.orgs.listRelationships(orgSlug!)
+      const relationships = rows.filter((r) => r.deactivatedAt == null)
       const hasHipaaBa = relationships.some((r) => r.isHipaaBa)
       return { relationships, hasHipaaBa }
     },

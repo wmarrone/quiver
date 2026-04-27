@@ -1,4 +1,9 @@
-import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
+import type {
+  CreateOrgRequest,
+  OrgRelationshipResponse,
+  OrgResponse,
+  PatchOrgRequest,
+} from '@quiver/types'
 import type { ApiRequester } from './client.js'
 import type { RequestOptions } from './client.js'
 
@@ -22,6 +27,8 @@ function orgOpts(xOrgContext?: string, extra?: RequestOptions): RequestOptions |
 export type OrgsApi = {
   list(query?: OrgListQuery, xOrgContext?: string): Promise<OrgResponse[]>
   get(slug: string, query?: OrgGetQuery, xOrgContext?: string): Promise<OrgResponse>
+  /** All org_relationship rows where the org participates (source or target). */
+  listRelationships(orgSlug: string, xOrgContext?: string): Promise<OrgRelationshipResponse[]>
   create(body: CreateOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   update(slug: string, body: PatchOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   deactivate(slug: string, xOrgContext?: string): Promise<void>
@@ -49,6 +56,14 @@ export function createOrgsApi(client: ApiRequester): OrgsApi {
             ? { includeDeactivated: query.includeDeactivated }
             : undefined,
       })
+    },
+
+    listRelationships(orgSlug, xOrgContext) {
+      return client.request<OrgRelationshipResponse[]>(
+        'GET',
+        `/api/orgs/${encodeURIComponent(orgSlug)}/relationships`,
+        orgOpts(xOrgContext),
+      )
     },
 
     create(body, xOrgContext) {

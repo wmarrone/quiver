@@ -23,7 +23,7 @@ export function DeactivateUserDialog({ user, open, onOpenChange }: DeactivateUse
 
   async function onConfirm() {
     try {
-      await deactivateMut.mutateAsync(user.id)
+      await deactivateMut.mutateAsync(user.slug)
       toast.success('User deactivated.')
       onOpenChange(false)
     } catch {

@@ -47,7 +47,11 @@ describeDb('integration: admin locations via ApiClient + audit', () => {
     const u0 = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'LOCATION_UPDATED' as never },
     })
-    const patched = await client.locations.update(loc.id, { name: 'Clinic Renamed' }, practice.slug)
+    const patched = await client.locations.update(
+      loc.slug,
+      { name: 'Clinic Renamed' },
+      practice.slug,
+    )
     expect(patched.name).toBe('Clinic Renamed')
     const u1 = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'LOCATION_UPDATED' as never },
@@ -57,7 +61,7 @@ describeDb('integration: admin locations via ApiClient + audit', () => {
     const d0 = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'LOCATION_DEACTIVATED' as never },
     })
-    await client.locations.remove(loc.id, practice.slug)
+    await client.locations.remove(loc.slug, practice.slug)
     const d1 = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'LOCATION_DEACTIVATED' as never },
     })

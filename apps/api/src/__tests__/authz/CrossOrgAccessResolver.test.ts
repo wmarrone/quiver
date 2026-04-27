@@ -58,10 +58,29 @@ function makeDataSource(overrides: {
       }
       if (e === OrgRelationship) {
         return {
-          find: async (args: { where: { sourceOrgId: number; targetOrgId: number }[] }) => {
+          find: async (args: { where: Array<Record<string, unknown>> }) => {
             const w = args.where
             if (!Array.isArray(w)) {
               return []
+            }
+            const matchesCond = (
+              rel: (typeof overrides.rels)[number],
+              cond: Record<string, unknown>,
+            ): boolean => {
+              const s = cond['sourceOrgId'] as number | undefined
+              const t = cond['targetOrgId'] as number | undefined
+              if (s !== undefined && t !== undefined) {
+                return (
+                  (rel.source === s && rel.target === t) || (rel.source === t && rel.target === s)
+                )
+              }
+              if (s !== undefined && t === undefined) {
+                return rel.source === s
+              }
+              if (t !== undefined && s === undefined) {
+                return rel.target === t
+              }
+              return false
             }
             const seen = new Set<number>()
             const out: OrgRelationship[] = []
@@ -70,10 +89,7 @@ function makeDataSource(overrides: {
                 continue
               }
               for (const cond of w) {
-                const hit =
-                  (cond.sourceOrgId === rel.source && cond.targetOrgId === rel.target) ||
-                  (cond.sourceOrgId === rel.target && cond.targetOrgId === rel.source)
-                if (hit && !seen.has(rel.id)) {
+                if (matchesCond(rel, cond) && !seen.has(rel.id)) {
                   seen.add(rel.id)
                   out.push(toRel(rel))
                 }
@@ -174,5 +190,37 @@ describe('CrossOrgAccessResolver', () => {
     const r = new CrossOrgAccessResolver(ds)
     const g = (await r.resolveAccess(1, 2, { isAdmin: false, isPlatformAdmin: true }))[0]
     expect(g?.accessLevel).toBe('full')
+  })
+
+  it('resolves hierarchical grandchild via two owner hops', async () => {
+    const ds = makeDataSource({
+      orgs: {
+        2: { slug: 'child', deactivated: false },
+        3: { slug: 'grand', deactivated: false },
+      },
+      rels: [
+        { id: 1, source: 1, target: 2, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
+    expect(out[0]?.accessLevel).toBe('full')
+    expect(out[0]?.targetOrgSlug).toBe('grand')
+  })
+
+  it('does not walk past a partner edge to a hierarchical grandchild', async () => {
+    const ds = makeDataSource({
+      orgs: {
+        2: { slug: 'peer', deactivated: false },
+        3: { slug: 'deep', deactivated: false },
+      },
+      rels: [
+        { id: 1, source: 1, target: 2, context: partner, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    expect(await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })).toEqual([])
   })
 })

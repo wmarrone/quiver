@@ -256,7 +256,8 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
     const c = await request(app).post('/api/users').send({ email, isAdmin: false, locationIds: [] })
     expect(c.status).toBe(201)
     const uid = c.body.id as number
-    const d = await request(app).delete(`/api/users/${uid}`)
+    const userSlug = c.body.slug as string
+    const d = await request(app).delete(`/api/users/${userSlug}`)
     expect(d.status).toBe(204)
     const list1 = await request(app).get('/api/users')
     expect(list1.body.some((u: { id: number }) => u.id === uid)).toBe(false)

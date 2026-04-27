@@ -6,6 +6,6 @@ describe('session cookies (Plan 04 §7.3)', () => {
     expect(sessionCookieConfig.httpOnly).toBe(true)
     expect(sessionCookieConfig.sameSite).toBe('lax')
     expect(sessionCookieConfig.path).toBe('/')
-    expect(typeof sessionCookieConfig.secure).toBe('boolean')
+    expect(sessionCookieConfig.secure).toBe(true)
   })
 })

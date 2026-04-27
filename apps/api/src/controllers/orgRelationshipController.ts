@@ -7,8 +7,10 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   parseCreateOrgRelationshipBody,
   parseOrgRelationshipListQuery,
+  parsePatchOrgRelationshipBody,
 } from '../schemas/orgRelationships'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
+import { parseResourceSlugParam } from '../util/resourceSlug'
 import type { Principal } from '../types/principal'
 
 function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
@@ -29,6 +31,9 @@ function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
 export function createOrgRelationshipController(dataSource: DataSource): {
   list: RequestHandler
   create: RequestHandler
+  listByOrgSlug: RequestHandler
+  getBySlug: RequestHandler
+  patchBySlug: RequestHandler
   remove: RequestHandler
 } {
   return {
@@ -152,22 +157,118 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       res.status(201).json(relToResponse(rel))
     },
 
+    listByOrgSlug: async (req: Request, res: Response) => {
+      const orgSlug = req.params.slug as string
+      const o = await dataSource.getRepository(Org).findOne({ where: { slug: orgSlug } })
+      if (o == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const rows = await dataSource
+        .getRepository(OrgRelationship)
+        .createQueryBuilder('r')
+        .where('(r.sourceOrgId = :oid OR r.targetOrgId = :oid)', { oid: o.id })
+        .orderBy('r.id', 'ASC')
+        .getMany()
+      res.json(rows.map(relToResponse))
+    },
+
+    getBySlug: async (req: Request, res: Response) => {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid slug',
+          'Relationship slug must be 1–24 alphanumeric characters',
+        )
+        return
+      }
+      const r = await dataSource
+        .getRepository(OrgRelationship)
+        .findOne({ where: { slug: slugParsed } })
+      if (r == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
+        return
+      }
+      res.json(relToResponse(r))
+    },
+
+    patchBySlug: async (req: Request, res: Response) => {
+      const p = (req as Request & { principal?: Principal }).principal
+      if (p == null) {
+        return
+      }
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid slug',
+          'Relationship slug must be 1–24 alphanumeric characters',
+        )
+        return
+      }
+      const parsed = parsePatchOrgRelationshipBody(req.body)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const repo = dataSource.getRepository(OrgRelationship)
+      const r = await repo.findOne({ where: { slug: slugParsed } })
+      if (r == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
+        return
+      }
+      if (parsed.value.isHipaaBa != null) {
+        r.isHipaaBa = parsed.value.isHipaaBa
+      }
+      if (parsed.value.metadata !== undefined) {
+        r.metadata = parsed.value.metadata
+      }
+      await repo.save(r)
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RELATIONSHIP_UPDATED',
+            resourceType: 'org_relationship',
+            resourceId: r.id,
+            details: { slug: r.slug, patch: parsed.value },
+          },
+          p,
+        )
+      }
+      res.json(relToResponse(r))
+    },
+
     remove: async (req: Request, res: Response) => {
       const p = (req as Request & { principal?: Principal }).principal
       if (p == null) {
         return
       }
-      const id = Number(req.params.id)
-      if (!Number.isInteger(id) || id < 1) {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid id')
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid slug',
+          'Relationship slug must be 1–24 alphanumeric characters',
+        )
         return
       }
       const repo = dataSource.getRepository(OrgRelationship)
-      const r = await repo.findOne({ where: { id } })
+      const r = await repo.findOne({ where: { slug: slugParsed } })
       if (r == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
         return
       }
+      const relId = r.id
       const snap = { ...relToResponse(r) }
       await repo.remove(r)
       const audit = (
@@ -178,7 +279,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
           {
             action: 'RELATIONSHIP_DELETED',
             resourceType: 'org_relationship',
-            resourceId: id,
+            resourceId: relId,
             details: snap,
           },
           p,

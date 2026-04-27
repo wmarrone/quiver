@@ -19,3 +19,9 @@ export type CreateOrgRelationshipRequest = {
   isHipaaBa?: boolean
   metadata?: Record<string, unknown> | null
 }
+
+/** PATCH /api/org-relationships/:slug — only BA flag and metadata (immutable graph). */
+export type PatchOrgRelationshipRequest = {
+  isHipaaBa?: boolean
+  metadata?: Record<string, unknown> | null
+}

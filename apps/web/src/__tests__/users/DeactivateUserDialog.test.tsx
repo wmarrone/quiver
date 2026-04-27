@@ -28,7 +28,7 @@ const userRow: UserResponse = {
 let deleteCalled = false
 
 const server = setupServer(
-  http.delete(`${testApiBase}/api/users/5`, () => {
+  http.delete(`${testApiBase}/api/users/u5`, () => {
     deleteCalled = true
     return new HttpResponse(null, { status: 204 })
   }),

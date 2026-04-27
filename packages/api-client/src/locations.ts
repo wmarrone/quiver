@@ -22,9 +22,9 @@ function ctx(xOrgContext?: string) {
 export type LocationsApi = {
   list(query?: LocationListQuery, xOrgContext?: string): Promise<LocationResponse[]>
   create(body: CreateLocationRequest, xOrgContext?: string): Promise<LocationResponse>
-  get(id: number, query?: LocationGetQuery, xOrgContext?: string): Promise<LocationResponse>
-  update(id: number, body: PatchLocationRequest, xOrgContext?: string): Promise<LocationResponse>
-  remove(id: number, xOrgContext?: string): Promise<void>
+  get(slug: string, query?: LocationGetQuery, xOrgContext?: string): Promise<LocationResponse>
+  update(slug: string, body: PatchLocationRequest, xOrgContext?: string): Promise<LocationResponse>
+  remove(slug: string, xOrgContext?: string): Promise<void>
 }
 
 export function createLocationsApi(client: ApiRequester): LocationsApi {
@@ -48,32 +48,28 @@ export function createLocationsApi(client: ApiRequester): LocationsApi {
       })
     },
 
-    get(id, query, xOrgContext) {
-      return client.request<LocationResponse>(
-        'GET',
-        `/api/locations/${encodeURIComponent(String(id))}`,
-        {
-          ...ctx(xOrgContext),
-          query:
-            query?.includeDeactivated != null
-              ? { includeDeactivated: query.includeDeactivated }
-              : undefined,
-        },
-      )
+    get(slug, query, xOrgContext) {
+      return client.request<LocationResponse>('GET', `/api/locations/${encodeURIComponent(slug)}`, {
+        ...ctx(xOrgContext),
+        query:
+          query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : undefined,
+      })
     },
 
-    update(id, body, xOrgContext) {
+    update(slug, body, xOrgContext) {
       return client.request<LocationResponse>(
         'PATCH',
-        `/api/locations/${encodeURIComponent(String(id))}`,
+        `/api/locations/${encodeURIComponent(slug)}`,
         { ...ctx(xOrgContext), body },
       )
     },
 
-    remove(id, xOrgContext) {
+    remove(slug, xOrgContext) {
       return client.request<undefined>(
         'DELETE',
-        `/api/locations/${encodeURIComponent(String(id))}`,
+        `/api/locations/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
     },

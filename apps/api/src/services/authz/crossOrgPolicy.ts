@@ -18,6 +18,14 @@ export function morePermissive(
   return rankAccess(a) >= rankAccess(b) ? a : b
 }
 
+/** Narrowest grant along a multi-hop path (weakest link). */
+export function leastPermissive(
+  a: CrossOrgAccessLevel,
+  b: CrossOrgAccessLevel,
+): CrossOrgAccessLevel {
+  return rankAccess(a) <= rankAccess(b) ? a : b
+}
+
 const PARTNER = 5
 const VENDOR = 4
 

@@ -31,14 +31,19 @@ export function buildAuthDomainControllerDeps(
 }
 
 /**
- * `GET|PATCH|DELETE /api/auth-domains/:slug` and `POST /api/auth-domains/:slug/verify`.
+ * `GET /api/auth-domains` (empty list placeholder), `GET|PATCH|DELETE /api/auth-domains/:slug`,
+ * and `POST /api/auth-domains/:slug/verify`.
  */
 export function createAuthDomainsApiRouter(
   d: MountAuthDomainRoutesDeps,
 ): ReturnType<typeof Router> {
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
-  r.use(requirePlatformAdmin)
+  r.use(requirePlatformAdmin())
+  /** Smoke / health: list endpoint reserved for future pagination (Plan 13). */
+  r.get('/', (_req, res) => {
+    res.status(200).json([])
+  })
   r.get('/:slug', c.getBySlug)
   r.patch('/:slug', c.patchBySlug)
   r.delete('/:slug', c.deleteBySlug)
@@ -51,7 +56,7 @@ export function createInternalAuthDomainsRouter(
 ): ReturnType<typeof Router> {
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
-  r.use(requirePlatformAdmin)
+  r.use(requirePlatformAdmin())
   r.post('/auth-domains/reconcile', c.reconcile)
   return r
 }

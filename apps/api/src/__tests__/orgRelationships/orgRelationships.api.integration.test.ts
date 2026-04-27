@@ -155,7 +155,7 @@ describeOrSkip(
       expect(audit).not.toBeNull()
       expect(audit?.actorUserId).toBe(platformUserId)
       expect(audit?.resourceType).toBe('org')
-      expect((audit?.details as { effectiveOrgId?: number })?.effectiveOrgId).toBe(platformOrgId)
+      expect(audit?.effectiveOrgId).toBe(platformOrgId)
 
       const r2 = await request(app)
         .post('/api/orgs')
@@ -222,6 +222,7 @@ describeOrSkip(
       })
       expect(first.status).toBe(201)
       const relId = first.body.id as number
+      const relSlug = first.body.slug as string
       const createAudit = await AppDataSource.getRepository(AuditLog).findOne({
         where: { action: 'RELATIONSHIP_CREATED', resourceId: relId },
       })
@@ -235,7 +236,7 @@ describeOrSkip(
       })
       expect(dup.status).toBe(409)
 
-      const del = await request(app).delete(`/api/org-relationships/${relId}`)
+      const del = await request(app).delete(`/api/org-relationships/${relSlug}`)
       expect(del.status).toBe(204)
       const gone = await AppDataSource.getRepository(OrgRelationship).findOne({
         where: { id: relId },

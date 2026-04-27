@@ -55,7 +55,7 @@ const server = setupServer(
       { status: 201 },
     )
   }),
-  http.patch(`${testApiBase}/api/locations/4`, async ({ request }) => {
+  http.patch(`${testApiBase}/api/locations/branch`, async ({ request }) => {
     patchBody = await request.json()
     return HttpResponse.json({ ...existing, name: (patchBody as { name: string }).name })
   }),

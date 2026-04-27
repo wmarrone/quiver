@@ -14,6 +14,7 @@ import { User } from './User'
 @Index('IX_audit_actor_user_created', ['actorUserId', 'createdAt'])
 @Index('IX_audit_resource_type_id_created', ['resourceType', 'resourceId', 'createdAt'])
 @Index('IX_audit_actor_org_created', ['actorOrgId', 'createdAt'])
+@Index('IX_audit_effective_org_created', ['effectiveOrgId', 'createdAt'])
 export class AuditLog {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string
@@ -23,6 +24,10 @@ export class AuditLog {
 
   @Column({ type: 'int', name: 'actor_org_id' })
   actorOrgId!: number
+
+  /** Organization context the action applied in (cross-org / effective org). */
+  @Column({ type: 'int', nullable: true, name: 'effective_org_id' })
+  effectiveOrgId!: number | null
 
   @Column({ type: 'varchar', length: 50 })
   action!: string
@@ -35,6 +40,15 @@ export class AuditLog {
 
   @Column({ type: 'json' })
   details!: Record<string, unknown>
+
+  @Column({ type: 'varchar', length: 512, nullable: true, name: 'user_agent' })
+  userAgent!: string | null
+
+  @Column({ type: 'varchar', length: 2048, nullable: true, name: 'request_path' })
+  requestPath!: string | null
+
+  @Column({ type: 'varchar', length: 16, nullable: true, name: 'request_method' })
+  requestMethod!: string | null
 
   @Column({ type: 'varchar', length: 45, name: 'ip_address' })
   ipAddress!: string

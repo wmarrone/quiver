@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { accessAlongEdge, morePermissive, rankAccess } from '../../services/authz/crossOrgPolicy'
+import {
+  accessAlongEdge,
+  leastPermissive,
+  morePermissive,
+  rankAccess,
+} from '../../services/authz/crossOrgPolicy'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
@@ -52,5 +57,12 @@ describe('morePermissive', () => {
     expect(morePermissive('read', 'full')).toBe('full')
     expect(morePermissive('restricted', 'read')).toBe('read')
     expect(rankAccess('full')).toBeGreaterThan(rankAccess('read'))
+  })
+})
+
+describe('leastPermissive', () => {
+  it('picks the weaker access level (multi-hop weakest link)', () => {
+    expect(leastPermissive('read', 'full')).toBe('read')
+    expect(leastPermissive('restricted', 'read')).toBe('restricted')
   })
 })

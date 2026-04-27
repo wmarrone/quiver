@@ -73,6 +73,8 @@ export function parseCreateUserBody(
 
 export type PatchUserParsed = {
   email?: string
+  firstName?: string
+  lastName?: string
   isAdmin?: boolean
   locationIds?: number[]
 }
@@ -90,6 +92,33 @@ export function parsePatchUserBody(
     return { ok: false, message: 'orgId cannot be changed via this API' }
   }
   const out: PatchUserParsed = {}
+  const NAME_MAX = 100
+  if ('firstName' in body) {
+    if (typeof body.firstName !== 'string') {
+      return { ok: false, message: 'firstName must be a string' }
+    }
+    const t = body.firstName.trim()
+    if (t.length === 0) {
+      return { ok: false, message: 'firstName must not be empty' }
+    }
+    if (t.length > NAME_MAX) {
+      return { ok: false, message: 'firstName is too long' }
+    }
+    out.firstName = t
+  }
+  if ('lastName' in body) {
+    if (typeof body.lastName !== 'string') {
+      return { ok: false, message: 'lastName must be a string' }
+    }
+    const t = body.lastName.trim()
+    if (t.length === 0) {
+      return { ok: false, message: 'lastName must not be empty' }
+    }
+    if (t.length > NAME_MAX) {
+      return { ok: false, message: 'lastName is too long' }
+    }
+    out.lastName = t
+  }
   if ('email' in body) {
     if (typeof body.email !== 'string') {
       return { ok: false, message: 'email must be a string' }
@@ -121,7 +150,10 @@ export function parsePatchUserBody(
     out.locationIds = locationIds
   }
   if (Object.keys(out).length === 0) {
-    return { ok: false, message: 'At least one of email, isAdmin, or locationIds is required' }
+    return {
+      ok: false,
+      message: 'At least one of email, firstName, lastName, isAdmin, or locationIds is required',
+    }
   }
   return { ok: true, value: out }
 }

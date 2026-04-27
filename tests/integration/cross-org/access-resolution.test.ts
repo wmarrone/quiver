@@ -116,4 +116,57 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     await agent.get('/api/users').set('X-Org-Context', orgB.slug).expect(200)
     await agent.get('/api/users').set('X-Org-Context', orgF.slug).expect(403)
   })
+
+  it('hierarchical multi-hop: admin in org A can X-Org-Context to grandchild org via owner chain', async () => {
+    applyIntegrationAuthEnv()
+    const sys = await seedOrg(AppDataSource, { name: 'Sys2', type: 0 })
+    process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
+
+    const loginDomain = `${generateSlug()}.chain.test`
+    const homeEmail = `admin@${loginDomain}`
+
+    const orgA = await seedOrg(AppDataSource, { name: 'Chain A', type: 2 })
+    const orgB = await seedOrg(AppDataSource, { name: 'Chain B', type: 2 })
+    const orgC = await seedOrg(AppDataSource, { name: 'Chain C', type: 2 })
+
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: orgA.id,
+      targetOrgId: orgB.id,
+      context: owner,
+      isHipaaBa: false,
+    })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: orgB.id,
+      targetOrgId: orgC.id,
+      context: owner,
+      isHipaaBa: false,
+    })
+
+    await seedUser(AppDataSource, { orgId: orgA.id, email: homeEmail, isAdmin: true })
+    await seedAuthDomain(AppDataSource, {
+      orgId: orgA.id,
+      domain: loginDomain,
+      providerType: 'cognito_native',
+      syncStatus: 'active',
+    })
+
+    const resolver = new CrossOrgAccessResolver(AppDataSource)
+    const grants = await resolver.resolveAccess(orgA.id, orgC.id, {
+      isAdmin: true,
+      isPlatformAdmin: false,
+    })
+    expect(grants.length).toBe(1)
+    expect(grants[0]?.accessLevel).toBe('full')
+
+    const { app, idTokenSigningKey } = await createIntegrationApp(AppDataSource)
+    const agent = request.agent(app)
+    await loginWithMockJwtCallback(agent, {
+      app,
+      email: homeEmail,
+      idTokenSigningKey,
+      exchangeAuthorizationCode: vi.mocked(exchangeAuthorizationCode),
+    })
+
+    await agent.get('/api/users').set('X-Org-Context', orgC.slug).expect(200)
+  })
 })

@@ -18,9 +18,9 @@ function ctx(xOrgContext?: string) {
 export type UsersApi = {
   list(query?: UserListQuery, xOrgContext?: string): Promise<UserResponse[]>
   create(body: CreateUserRequest, xOrgContext?: string): Promise<UserResponse>
-  get(id: number, query?: UserGetQuery, xOrgContext?: string): Promise<UserResponse>
-  update(id: number, body: PatchUserRequest, xOrgContext?: string): Promise<UserResponse>
-  remove(id: number, xOrgContext?: string): Promise<void>
+  get(slug: string, query?: UserGetQuery, xOrgContext?: string): Promise<UserResponse>
+  update(slug: string, body: PatchUserRequest, xOrgContext?: string): Promise<UserResponse>
+  remove(slug: string, xOrgContext?: string): Promise<void>
 }
 
 export function createUsersApi(client: ApiRequester): UsersApi {
@@ -42,8 +42,8 @@ export function createUsersApi(client: ApiRequester): UsersApi {
       return client.request<UserResponse>('POST', '/api/users', { ...ctx(xOrgContext), body })
     },
 
-    get(id, query, xOrgContext) {
-      return client.request<UserResponse>('GET', `/api/users/${encodeURIComponent(String(id))}`, {
+    get(slug, query, xOrgContext) {
+      return client.request<UserResponse>('GET', `/api/users/${encodeURIComponent(slug)}`, {
         ...ctx(xOrgContext),
         query:
           query?.includeDeactivated != null
@@ -52,17 +52,17 @@ export function createUsersApi(client: ApiRequester): UsersApi {
       })
     },
 
-    update(id, body, xOrgContext) {
-      return client.request<UserResponse>('PATCH', `/api/users/${encodeURIComponent(String(id))}`, {
+    update(slug, body, xOrgContext) {
+      return client.request<UserResponse>('PATCH', `/api/users/${encodeURIComponent(slug)}`, {
         ...ctx(xOrgContext),
         body,
       })
     },
 
-    remove(id, xOrgContext) {
+    remove(slug, xOrgContext) {
       return client.request<undefined>(
         'DELETE',
-        `/api/users/${encodeURIComponent(String(id))}`,
+        `/api/users/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
     },

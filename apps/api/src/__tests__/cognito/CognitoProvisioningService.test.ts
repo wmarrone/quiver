@@ -113,14 +113,45 @@ describe('CognitoProvisioningService', () => {
     cognitoMock
       .on(DescribeIdentityProviderCommand)
       .resolves({ IdentityProvider: { ProviderName: 'p' } } as never)
-    cognitoMock.on(ListIdentityProvidersCommand).resolves({ IdentityProviders: [] } as never)
+    cognitoMock.on(ListIdentityProvidersCommand).resolves({ Providers: [] } as never)
     await service.deleteIdentityProvider('foo')
     const d = await service.describeIdentityProvider('foo')
     const l = await service.listIdentityProviders()
     const dels = cognitoMock.commandCalls(DeleteIdentityProviderCommand)
     expect((dels[0]!.args[0] as DeleteIdentityProviderCommand).input?.ProviderName).toBe('foo')
     expect(d.IdentityProvider?.ProviderName).toBe('p')
-    expect((l as { IdentityProviders?: unknown[] }).IdentityProviders ?? []).toEqual([])
+    expect(l.Providers ?? []).toEqual([])
+  })
+
+  it('listIdentityProviders follows NextToken until exhausted', async () => {
+    cognitoMock
+      .on(ListIdentityProvidersCommand)
+      .resolvesOnce({
+        Providers: [{ ProviderName: 'a', ProviderType: 'OIDC', ProviderDetails: {} }],
+        NextToken: 'more',
+      } as never)
+      .resolvesOnce({
+        Providers: [{ ProviderName: 'b', ProviderType: 'OIDC', ProviderDetails: {} }],
+      } as never)
+    const out = await service.listIdentityProviders()
+    expect(out.Providers?.map((p) => p.ProviderName)).toEqual(['a', 'b'])
+    expect(cognitoMock.commandCalls(ListIdentityProvidersCommand)).toHaveLength(2)
+    const second = cognitoMock.commandCalls(ListIdentityProvidersCommand)[1]!
+      .args[0] as ListIdentityProvidersCommand
+    expect(second.input?.NextToken).toBe('more')
+  })
+
+  it('updateIdentityProvider wraps SDK errors in CognitoSyncError', async () => {
+    cognitoMock.on(UpdateIdentityProviderCommand).rejects(new Error('simulated-update'))
+    await expect(
+      service.updateIdentityProvider({
+        slug: 'a1',
+        domain: 'x.com',
+        providerType: 'oidc_generic',
+        cognitoIdpName: 'idp1',
+        providerConfig: { client_id: 'c', oidc_issuer: 'https://i' },
+      }),
+    ).rejects.toMatchObject({ name: 'CognitoSyncError' })
   })
 
   it('propagates SDK errors as CognitoSyncError', async () => {

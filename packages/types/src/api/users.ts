@@ -24,6 +24,8 @@ export type CreateUserRequest = {
 
 export type PatchUserRequest = {
   email?: string
+  firstName?: string
+  lastName?: string
   isAdmin?: boolean
   locationIds?: number[]
   cognitoSub?: never

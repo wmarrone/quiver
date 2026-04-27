@@ -92,24 +92,32 @@ export class CognitoProvisioningService {
     }
     if (isOidcLike(auth.providerType)) {
       const details = await this.buildOidcProviderDetails(auth)
-      await this.client.send(
-        new UpdateIdentityProviderCommand({
-          UserPoolId: this.userPoolId,
-          ProviderName: auth.cognitoIdpName,
-          ProviderDetails: details,
-        }),
-      )
+      try {
+        await this.client.send(
+          new UpdateIdentityProviderCommand({
+            UserPoolId: this.userPoolId,
+            ProviderName: auth.cognitoIdpName,
+            ProviderDetails: details,
+          }),
+        )
+      } catch (e) {
+        throw this.wrap(e, 'SDK_ERROR')
+      }
       return
     }
     if (isSamlLike(auth.providerType)) {
       const details = this.buildSamlProviderDetails(auth)
-      await this.client.send(
-        new UpdateIdentityProviderCommand({
-          UserPoolId: this.userPoolId,
-          ProviderName: auth.cognitoIdpName,
-          ProviderDetails: details,
-        }),
-      )
+      try {
+        await this.client.send(
+          new UpdateIdentityProviderCommand({
+            UserPoolId: this.userPoolId,
+            ProviderName: auth.cognitoIdpName,
+            ProviderDetails: details,
+          }),
+        )
+      } catch (e) {
+        throw this.wrap(e, 'SDK_ERROR')
+      }
       return
     }
     throw new CognitoSyncError(
@@ -148,9 +156,24 @@ export class CognitoProvisioningService {
 
   async listIdentityProviders(): Promise<ListIdentityProvidersCommandOutput> {
     try {
-      return await this.client.send(
-        new ListIdentityProvidersCommand({ UserPoolId: this.userPoolId, MaxResults: 60 }),
-      )
+      const providers: NonNullable<ListIdentityProvidersCommandOutput['Providers']> = []
+      let nextToken: string | undefined
+      let last: ListIdentityProvidersCommandOutput | undefined
+      do {
+        const out = await this.client.send(
+          new ListIdentityProvidersCommand({
+            UserPoolId: this.userPoolId,
+            MaxResults: 60,
+            NextToken: nextToken,
+          }),
+        )
+        last = out
+        if (out.Providers?.length) {
+          providers.push(...out.Providers)
+        }
+        nextToken = out.NextToken
+      } while (nextToken != null && nextToken.length > 0)
+      return { ...last, Providers: providers, NextToken: undefined }
     } catch (e) {
       throw this.wrap(e, 'SDK_ERROR')
     }

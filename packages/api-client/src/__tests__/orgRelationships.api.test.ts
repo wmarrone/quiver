@@ -64,12 +64,36 @@ describe('orgRelationships', () => {
   it('remove', async () => {
     server.use(
       http.delete(
-        `${baseUrl}/api/org-relationships/10`,
+        `${baseUrl}/api/org-relationships/r1`,
         () => new HttpResponse(null, { status: 204 }),
       ),
     )
     const client = new ApiClient({ baseUrl })
-    await expect(client.orgRelationships.remove(10)).resolves.toBeUndefined()
+    await expect(client.orgRelationships.remove('r1')).resolves.toBeUndefined()
+  })
+
+  it('orgs.listRelationships hits /api/orgs/:slug/relationships', async () => {
+    server.use(http.get(`${baseUrl}/api/orgs/acme/relationships`, () => HttpResponse.json([rel])))
+    const client = new ApiClient({ baseUrl })
+    const rows = await client.orgs.listRelationships('acme')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.slug).toBe('r1')
+  })
+
+  it('get and patch by slug', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/org-relationships/r1`, () => HttpResponse.json(rel)),
+      http.patch(`${baseUrl}/api/org-relationships/r1`, async ({ request }) => {
+        const body = (await request.json()) as { isHipaaBa: boolean }
+        expect(body.isHipaaBa).toBe(true)
+        return HttpResponse.json({ ...rel, isHipaaBa: true })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const g = await client.orgRelationships.get('r1')
+    expect(g.slug).toBe('r1')
+    const p = await client.orgRelationships.patch('r1', { isHipaaBa: true })
+    expect(p.isHipaaBa).toBe(true)
   })
 
   it('sends X-Org-Context when provided', async () => {

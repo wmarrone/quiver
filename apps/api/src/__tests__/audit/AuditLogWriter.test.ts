@@ -61,6 +61,8 @@ describe('AuditLogWriter.log', () => {
       return {
         headers: { 'user-agent': 'vitest', 'x-request-id': 'req-1' },
         ip: '10.0.0.1',
+        method: 'POST',
+        originalUrl: '/api/test?x=1',
       } as any
     })
     const p: Principal = {
@@ -78,11 +80,18 @@ describe('AuditLogWriter.log', () => {
     expect(cap.rows).toHaveLength(1)
     const row = cap.rows[0] as {
       action: string
-      details: { requestId: string; effectiveOrgId: number; userAgent: string }
+      effectiveOrgId: number
+      userAgent: string
+      requestPath: string
+      requestMethod: string
+      details: { requestId: string }
     }
     expect(row.action).toBe('test.action')
     expect(row.details.requestId).toBe('req-1')
-    expect(row.details.effectiveOrgId).toBe(2)
+    expect(row.effectiveOrgId).toBe(2)
+    expect(row.userAgent).toBe('vitest')
+    expect(row.requestPath).toBe('/api/test')
+    expect(row.requestMethod).toBe('POST')
   })
 })
 
@@ -113,8 +122,11 @@ describe('appendAuditEvent', () => {
       details: { password: 'nope' },
       ipAddress: '10.0.0.0',
     })
-    const details = (cap.rows[0] as { details: { password: string; effectiveOrgId: number } })
-      .details
-    expect((details as { password: string }).password).toBe('[REDACTED]')
+    const inserted = cap.rows[0] as {
+      details: { password: string }
+      effectiveOrgId: number
+    }
+    expect(inserted.details.password).toBe('[REDACTED]')
+    expect(inserted.effectiveOrgId).toBe(2)
   })
 })

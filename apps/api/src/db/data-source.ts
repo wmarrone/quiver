@@ -14,6 +14,7 @@ import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialS
 import { AddExpressSession1745644800001 } from '../migrations/1745644800001-AddExpressSession'
 import { AuthDomainSync1745644800002 } from '../migrations/1745644800002-AuthDomainSync'
 import { UserLocation1745644800003 } from '../migrations/1745644800003-UserLocation'
+import { AuditLogContextColumns1745644800004 } from '../migrations/1745644800004-AuditLogContextColumns'
 
 export const AppDataSource = new DataSource({
   type: 'mysql',
@@ -41,6 +42,7 @@ export const AppDataSource = new DataSource({
     AddExpressSession1745644800001,
     AuthDomainSync1745644800002,
     UserLocation1745644800003,
+    AuditLogContextColumns1745644800004,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

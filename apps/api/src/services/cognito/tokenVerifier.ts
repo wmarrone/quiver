@@ -71,6 +71,27 @@ export class CognitoIdTokenVerifier {
   }
 
   /**
+   * Tests that need `createRemoteJWKSet` behavior (e.g. JWKS refetch when `kid` rotates).
+   * Supply a URL that your test doubles via `globalThis.fetch`.
+   */
+  static forTestRemoteJwksUrl(options: {
+    issuer: string
+    audience: string
+    jwksUrl: string | URL
+    cacheMaxAge?: number
+    /** Set to `0` in tests so a missing `kid` can trigger an immediate JWKS refetch (rotation). */
+    cooldownDuration?: number
+  }): CognitoIdTokenVerifier {
+    const jwks = createRemoteJWKSet(new URL(options.jwksUrl), {
+      cacheMaxAge: options.cacheMaxAge ?? 0,
+      ...(options.cooldownDuration !== undefined
+        ? { cooldownDuration: options.cooldownDuration }
+        : {}),
+    })
+    return new CognitoIdTokenVerifier(options.issuer, options.audience, jwks)
+  }
+
+  /**
    * Validates `iss`, `aud`, `exp`, `iat`, `token_use: id`, and `sub` (cognito_sub).
    */
   async verifyCognitoIdToken(idToken: string): Promise<VerifiedCognitoIdToken> {

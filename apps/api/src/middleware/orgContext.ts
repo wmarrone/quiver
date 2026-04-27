@@ -45,6 +45,27 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     const orgRepo = dataSource.getRepository(Org)
     const target = await orgRepo.findOne({ where: { slug: headerSlug, deactivatedAt: IsNull() } })
     if (target == null) {
+      if (reqExt.audit) {
+        await reqExt.audit.log(
+          {
+            action: 'ACCESS_DENIED',
+            resourceType: 'authorization',
+            resourceId: 0,
+            details: { reason: 'org_context_target', requestedOrgSlug: headerSlug },
+          },
+          p,
+        )
+      } else {
+        await appendAuditEvent(dataSource, {
+          action: 'ACCESS_DENIED',
+          actorUserId: p.userId,
+          actorOrgId: p.orgId,
+          resourceType: 'authorization',
+          resourceId: 0,
+          details: { reason: 'org_context_target', requestedOrgSlug: headerSlug },
+          ipAddress: clientIp(reqExt),
+        })
+      }
       sendProblem(
         res,
         403,

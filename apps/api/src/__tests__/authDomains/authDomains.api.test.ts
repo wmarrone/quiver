@@ -258,7 +258,7 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
       deleteCognitoIdp: vi.fn(),
       listDrift: vi.fn().mockResolvedValue([]),
     }
-    const { app } = makeApp(dataSource, sync)
+    const { app, auditLog } = makeApp(dataSource, sync)
     const res = await request(app)
       .post('/orgs/acme/auth-domains')
       .send({
@@ -271,6 +271,9 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
         },
       })
     expect(res.status).toBe(201)
+    expect(auditLog.some((e) => (e as { action: string }).action === 'AUTH_DOMAIN_CREATED')).toBe(
+      true,
+    )
     expect(putSecret).toHaveBeenCalled()
     expect(res.body.syncStatus).toBe('unverified')
     expect(res.body.verificationRecord?.host).toBe('_quiver-verify.mail.acme.com')
@@ -484,6 +487,70 @@ describe('auth domain HTTP handlers (Plan 07)', () => {
     expect(res.status).toBe(502)
     expect(domains[0]!.deactivatedAt).toBeNull()
     expect(domains[0]!.syncStatus).toBe('active')
+  })
+
+  it('PATCH success writes AUTH_DOMAIN_UPDATED audit', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad-patch-ok'
+    ad.orgId = 1
+    ad.domain = 'ok.com'
+    ad.providerType = 'google_workspace'
+    ad.cognitoIdpName = 'idp-ok'
+    ad.providerConfig = { client_id: 'old' }
+    ad.verificationToken = null
+    ad.verifiedAt = new Date()
+    ad.syncStatus = 'active'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn().mockResolvedValue(undefined),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app, auditLog } = makeApp(dataSource, sync)
+    const res = await request(app)
+      .patch('/auth-domains/ad-patch-ok')
+      .send({ providerConfig: { client_id: 'new', oidc_issuer: 'https://accounts.google.com' } })
+    expect(res.status).toBe(200)
+    expect(auditLog.some((e) => (e as { action: string }).action === 'AUTH_DOMAIN_UPDATED')).toBe(
+      true,
+    )
+  })
+
+  it('DELETE cognito_native soft-delete writes AUTH_DOMAIN_DELETED audit', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'ad-native-del'
+    ad.orgId = 1
+    ad.domain = 'native.com'
+    ad.providerType = 'cognito_native'
+    ad.cognitoIdpName = null
+    ad.providerConfig = {}
+    ad.verificationToken = null
+    ad.verifiedAt = new Date()
+    ad.syncStatus = 'active'
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app, auditLog } = makeApp(dataSource, sync)
+    const res = await request(app).delete('/auth-domains/ad-native-del')
+    expect(res.status).toBe(204)
+    expect(auditLog.some((e) => (e as { action: string }).action === 'AUTH_DOMAIN_DELETED')).toBe(
+      true,
+    )
   })
 
   it('GET reconcile returns drift from sync.listDrift', async () => {

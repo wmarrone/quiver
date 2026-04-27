@@ -27,7 +27,7 @@ export function DeactivateLocationDialog({
 
   async function onConfirm() {
     try {
-      await deactivateMut.mutateAsync(location.id)
+      await deactivateMut.mutateAsync(location.slug)
       toast.success('Location deactivated.')
       onOpenChange(false)
     } catch {

@@ -7,6 +7,7 @@
  *   QUIVER_SMOKE_SESSION_COOKIE — raw `Cookie` header value for a platform-admin session (optional;
  *     when unset, admin endpoint checks are skipped with a log line).
  *   SMOKE_AUTH_DOMAIN_SLUG — optional; when set with cookie, GET /api/auth-domains/:slug is checked.
+ *   SMOKE_ORG_SLUG — optional; when set with cookie, GET /api/orgs/:slug/relationships is checked.
  */
 
 function parseArgs(argv: string[]): { baseUrl: string | null } {
@@ -40,6 +41,7 @@ async function main(): Promise<void> {
 
   const cookie = process.env.QUIVER_SMOKE_SESSION_COOKIE?.trim() ?? ''
   const authDomainSlug = process.env.SMOKE_AUTH_DOMAIN_SLUG?.trim() ?? ''
+  const orgSlug = process.env.SMOKE_ORG_SLUG?.trim() ?? ''
 
   const rHealthz = await fetch(`${baseUrl}/healthz`)
   await expectStatus('GET /healthz', rHealthz, 200)
@@ -68,6 +70,22 @@ async function main(): Promise<void> {
     headers: { cookie },
   })
   await expectStatus('GET /api/orgs (platform admin)', rOrgs, 200)
+
+  const rAuthDomainsList = await fetch(`${baseUrl}/api/auth-domains`, {
+    headers: { cookie },
+  })
+  await expectStatus('GET /api/auth-domains (platform admin)', rAuthDomainsList, 200)
+
+  if (orgSlug.length > 0) {
+    const rRel = await fetch(`${baseUrl}/api/orgs/${encodeURIComponent(orgSlug)}/relationships`, {
+      headers: { cookie },
+    })
+    await expectStatus(`GET /api/orgs/${orgSlug}/relationships`, rRel, 200)
+  } else {
+    console.warn(
+      '[smoke] SMOKE_ORG_SLUG unset — skipping GET /api/orgs/:slug/relationships (set to run that check)',
+    )
+  }
 
   if (authDomainSlug.length > 0) {
     const rAd = await fetch(`${baseUrl}/api/auth-domains/${encodeURIComponent(authDomainSlug)}`, {

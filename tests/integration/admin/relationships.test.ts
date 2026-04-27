@@ -53,10 +53,26 @@ describeDb('integration: org relationships via ApiClient + audit', () => {
     })
     expect(afterCreate - before).toBe(1)
 
+    const listed = await client.orgs.listRelationships(a.slug)
+    expect(listed.some((x) => x.slug === rel.slug)).toBe(true)
+
+    const got = await client.orgRelationships.get(rel.slug)
+    expect(got.id).toBe(rel.id)
+
+    const up0 = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'RELATIONSHIP_UPDATED' as never },
+    })
+    const patched = await client.orgRelationships.patch(rel.slug, { isHipaaBa: true })
+    expect(patched.isHipaaBa).toBe(true)
+    const up1 = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'RELATIONSHIP_UPDATED' as never },
+    })
+    expect(up1 - up0).toBe(1)
+
     const beforeDel = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'RELATIONSHIP_DELETED' as never },
     })
-    await client.orgRelationships.remove(rel.id)
+    await client.orgRelationships.remove(rel.slug)
     const afterDel = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'RELATIONSHIP_DELETED' as never },
     })

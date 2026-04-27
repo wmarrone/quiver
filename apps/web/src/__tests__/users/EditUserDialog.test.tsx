@@ -46,7 +46,7 @@ const userRow: UserResponse = {
 let patchBody: unknown
 
 const server = setupServer(
-  http.patch(`${testApiBase}/api/users/5`, async ({ request }) => {
+  http.patch(`${testApiBase}/api/users/u5`, async ({ request }) => {
     patchBody = await request.json()
     return HttpResponse.json({ ...userRow, isAdmin: true, locationIds: [10] })
   }),

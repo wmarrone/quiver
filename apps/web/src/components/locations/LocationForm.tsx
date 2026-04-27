@@ -112,7 +112,7 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
     try {
       if (isEdit) {
         await updateMut.mutateAsync({
-          id: location!.id,
+          slug: location!.slug,
           body: bodyBase,
         })
         toast.success('Location updated.')

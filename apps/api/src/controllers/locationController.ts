@@ -6,6 +6,7 @@ import { Location } from '../entities/Location'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseCreateLocationBody, parsePatchLocationBody } from '../schemas/locations'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
+import { parseResourceSlugParam } from '../util/resourceSlug'
 import type { Principal } from '../types/principal'
 
 function parseBoolQuery(v: unknown): boolean {
@@ -16,25 +17,6 @@ function parseBoolQuery(v: unknown): boolean {
     return v === '1' || v.toLowerCase() === 'true'
   }
   return v === true
-}
-
-function firstParam(v: string | string[] | undefined): string | undefined {
-  if (Array.isArray(v)) {
-    return v[0]
-  }
-  return v
-}
-
-function parseLocationIdParam(raw: string | string[] | undefined): number | null | 'invalid' {
-  const s = firstParam(raw)
-  if (s == null) {
-    return null
-  }
-  const n = Number(s)
-  if (!Number.isInteger(n) || n <= 0) {
-    return 'invalid'
-  }
-  return n
 }
 
 function assertNoOrgIdInBody(req: Request, res: Response): boolean {
@@ -119,25 +101,25 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      const idParsed = parseLocationIdParam(req.params['id'])
-      if (idParsed === 'invalid') {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid') {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
-          'Invalid id',
-          'Location id must be a positive integer',
+          'Invalid slug',
+          'Location slug must be 1–24 alphanumeric characters',
         )
         return
       }
-      if (idParsed == null) {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid id', 'Location id is required')
+      if (slugParsed == null) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid slug', 'Location slug is required')
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const l = await dataSource
         .getRepository(Location)
-        .findOne({ where: { id: idParsed, orgId: p.effectiveOrgId } })
+        .findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
       if (l == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -217,14 +199,14 @@ export function createLocationController(dataSource: DataSource): {
       if (!assertNoOrgIdInBody(req, res)) {
         return
       }
-      const idParsed = parseLocationIdParam(req.params['id'])
-      if (idParsed === 'invalid' || idParsed == null) {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
-          'Invalid id',
-          'Location id must be a positive integer',
+          'Invalid slug',
+          'Location slug must be 1–24 alphanumeric characters',
         )
         return
       }
@@ -234,7 +216,7 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const repo = dataSource.getRepository(Location)
-      const l = await repo.findOne({ where: { id: idParsed, orgId: p.effectiveOrgId } })
+      const l = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
       if (l == null || l.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -299,19 +281,19 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      const idParsed = parseLocationIdParam(req.params['id'])
-      if (idParsed === 'invalid' || idParsed == null) {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
-          'Invalid id',
-          'Location id must be a positive integer',
+          'Invalid slug',
+          'Location slug must be 1–24 alphanumeric characters',
         )
         return
       }
       const repo = dataSource.getRepository(Location)
-      const l = await repo.findOne({ where: { id: idParsed, orgId: p.effectiveOrgId } })
+      const l = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
       if (l == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return

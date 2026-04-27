@@ -19,6 +19,7 @@ export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.
 export type {
   CreateOrgRelationshipRequest,
   OrgRelationshipResponse,
+  PatchOrgRelationshipRequest,
 } from './api/orgRelationships.js'
 export type {
   AuthDomainReconcileResponse,

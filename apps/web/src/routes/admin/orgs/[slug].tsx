@@ -22,7 +22,7 @@ export default function AdminOrgDetailRoute() {
   const slug = slugParam != null ? decodeURIComponent(slugParam) : undefined
   const client = useApiClient()
   const orgQuery = useOrg(slug)
-  const relQuery = useOrgRelationships(orgQuery.data?.id)
+  const relQuery = useOrgRelationships(orgQuery.data?.slug)
   const dirQuery = useQuery({
     queryKey: ['orgs', 'directory'],
     queryFn: () => client.orgs.list({ includeDeactivated: true }),

@@ -60,28 +60,30 @@ describe('users', () => {
   })
 
   it('get', async () => {
-    server.use(http.get(`${baseUrl}/api/users/3`, () => HttpResponse.json(user)))
+    server.use(http.get(`${baseUrl}/api/users/usr`, () => HttpResponse.json(user)))
     const client = new ApiClient({ baseUrl })
-    const u = await client.users.get(3)
+    const u = await client.users.get('usr')
     expect(u.id).toBe(3)
   })
 
   it('update', async () => {
     server.use(
-      http.patch(`${baseUrl}/api/users/3`, async ({ request }) => {
+      http.patch(`${baseUrl}/api/users/usr`, async ({ request }) => {
         const body = (await request.json()) as { email?: string }
         expect(body.email).toBe('new@example.com')
         return HttpResponse.json({ ...user, email: 'new@example.com' })
       }),
     )
     const client = new ApiClient({ baseUrl })
-    const u = await client.users.update(3, { email: 'new@example.com' })
+    const u = await client.users.update('usr', { email: 'new@example.com' })
     expect(u.email).toBe('new@example.com')
   })
 
   it('remove', async () => {
-    server.use(http.delete(`${baseUrl}/api/users/3`, () => new HttpResponse(null, { status: 204 })))
+    server.use(
+      http.delete(`${baseUrl}/api/users/usr`, () => new HttpResponse(null, { status: 204 })),
+    )
     const client = new ApiClient({ baseUrl })
-    await expect(client.users.remove(3)).resolves.toBeUndefined()
+    await expect(client.users.remove('usr')).resolves.toBeUndefined()
   })
 })

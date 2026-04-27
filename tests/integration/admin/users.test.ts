@@ -61,7 +61,7 @@ describeDb('integration: admin users via ApiClient + audit (X-Org-Context)', () 
       where: { action: 'USER_UPDATED' as never },
     })
     const updated = await client.users.update(
-      user.id,
+      user.slug,
       { isAdmin: true, locationIds: [loc.id] },
       practice.slug,
     )
@@ -74,7 +74,7 @@ describeDb('integration: admin users via ApiClient + audit (X-Org-Context)', () 
     const d0 = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'USER_DEACTIVATED' as never },
     })
-    await client.users.remove(user.id, practice.slug)
+    await client.users.remove(user.slug, practice.slug)
     const d1 = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'USER_DEACTIVATED' as never },
     })

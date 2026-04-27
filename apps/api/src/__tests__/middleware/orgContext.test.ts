@@ -29,18 +29,34 @@ function chainDs(orgs: Org[], rels: OrgRelationship[]): DataSource {
       }
       if (e === OrgRelationship) {
         return {
-          find: async (args: { where: { sourceOrgId: number; targetOrgId: number }[] }) => {
+          find: async (args: { where: Array<Record<string, unknown>> }) => {
             const w = args.where
             if (!Array.isArray(w)) {
               return [] as OrgRelationship[]
             }
+            const matchesCond = (rel: OrgRelationship, cond: Record<string, unknown>): boolean => {
+              const s = cond['sourceOrgId'] as number | undefined
+              const t = cond['targetOrgId'] as number | undefined
+              if (s !== undefined && t !== undefined) {
+                return (
+                  (rel.sourceOrgId === s && rel.targetOrgId === t) ||
+                  (rel.sourceOrgId === t && rel.targetOrgId === s)
+                )
+              }
+              if (s !== undefined && t === undefined) {
+                return rel.sourceOrgId === s
+              }
+              if (t !== undefined && s === undefined) {
+                return rel.targetOrgId === t
+              }
+              return false
+            }
+            const seen = new Set<number>()
             const out: OrgRelationship[] = []
             for (const rel of rels) {
               for (const cond of w) {
-                if (
-                  (cond.sourceOrgId === rel.sourceOrgId && cond.targetOrgId === rel.targetOrgId) ||
-                  (cond.sourceOrgId === rel.targetOrgId && cond.targetOrgId === rel.sourceOrgId)
-                ) {
+                if (matchesCond(rel, cond) && !seen.has(rel.id)) {
+                  seen.add(rel.id)
                   out.push(rel)
                 }
               }
@@ -182,6 +198,51 @@ describe('createOrgContextMiddleware', () => {
     expect((out.body as { type: string })?.type).toContain('cross-org-denied')
     expect((logCalls[0] as { action: string; details: { requestedOrgSlug: string } })?.action).toBe(
       'CROSS_ORG_DENIED',
+    )
+  })
+
+  it('unknown org slug: 403 + ACCESS_DENIED audit (org_context_target)', async () => {
+    const a = new Org()
+    a.id = 1
+    a.slug = 'a'
+    a.type = 2
+    a.deactivatedAt = null
+    const p = makePrincipal({ userId: 1, orgId: 1, orgSlug: 'a' })
+    p.effectiveOrgId = 1
+    p.effectiveOrgSlug = 'a'
+    p.effectiveOrgType = 2
+    const m = createOrgContextMiddleware(chainDs([a], []))
+    const logCalls: unknown[] = []
+    const audit = {
+      log: async (e: unknown) => {
+        logCalls.push(e)
+      },
+    }
+    const req = {
+      principal: p,
+      headers: { 'x-org-context': 'no-such-org' },
+      audit,
+      ip: '1.1.1.1',
+    } as any
+    const out: { status?: number; body?: unknown } = {}
+    const r = {
+      status: (n: number) => {
+        out.status = n
+        return r
+      },
+      type: () => r,
+      json: (b: unknown) => {
+        out.body = b
+        return r
+      },
+    } as any
+    await m(req, r, () => {})
+    expect(out.status).toBe(403)
+    expect((logCalls[0] as { action: string; details: { reason: string } })?.action).toBe(
+      'ACCESS_DENIED',
+    )
+    expect((logCalls[0] as { details: { reason: string } })?.details?.reason).toBe(
+      'org_context_target',
     )
   })
 

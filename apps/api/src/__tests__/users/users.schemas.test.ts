@@ -38,4 +38,18 @@ describe('users schemas', () => {
     const r = parsePatchUserBody({})
     expect(r.ok).toBe(false)
   })
+
+  it('parsePatchUserBody accepts firstName and lastName', () => {
+    const r = parsePatchUserBody({ firstName: '  Ann ', lastName: ' Lee ' })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.value.firstName).toBe('Ann')
+      expect(r.value.lastName).toBe('Lee')
+    }
+  })
+
+  it('parsePatchUserBody rejects empty firstName', () => {
+    const r = parsePatchUserBody({ firstName: '   ' })
+    expect(r.ok).toBe(false)
+  })
 })

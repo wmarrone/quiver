@@ -57,30 +57,30 @@ describe('locations', () => {
   })
 
   it('get', async () => {
-    server.use(http.get(`${baseUrl}/api/locations/4`, () => HttpResponse.json(loc)))
+    server.use(http.get(`${baseUrl}/api/locations/loc-1`, () => HttpResponse.json(loc)))
     const client = new ApiClient({ baseUrl })
-    const l = await client.locations.get(4)
+    const l = await client.locations.get('loc-1')
     expect(l.slug).toBe('loc-1')
   })
 
   it('update', async () => {
     server.use(
-      http.patch(`${baseUrl}/api/locations/4`, async ({ request }) => {
+      http.patch(`${baseUrl}/api/locations/loc-1`, async ({ request }) => {
         const body = (await request.json()) as { name: string }
         expect(body.name).toBe('HQ2')
         return HttpResponse.json({ ...loc, name: 'HQ2' })
       }),
     )
     const client = new ApiClient({ baseUrl })
-    const l = await client.locations.update(4, { name: 'HQ2' })
+    const l = await client.locations.update('loc-1', { name: 'HQ2' })
     expect(l.name).toBe('HQ2')
   })
 
   it('remove', async () => {
     server.use(
-      http.delete(`${baseUrl}/api/locations/4`, () => new HttpResponse(null, { status: 204 })),
+      http.delete(`${baseUrl}/api/locations/loc-1`, () => new HttpResponse(null, { status: 204 })),
     )
     const client = new ApiClient({ baseUrl })
-    await expect(client.locations.remove(4)).resolves.toBeUndefined()
+    await expect(client.locations.remove('loc-1')).resolves.toBeUndefined()
   })
 })

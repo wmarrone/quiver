@@ -1,5 +1,5 @@
 import { RELATIONSHIP_CONTEXT_BY_CODE } from '@quiver/types'
-import type { CreateOrgRelationshipRequest } from '@quiver/types'
+import type { CreateOrgRelationshipRequest, PatchOrgRelationshipRequest } from '@quiver/types'
 
 function isPlainObject(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === 'object' && !Array.isArray(x)
@@ -53,6 +53,34 @@ export function parseCreateOrgRelationshipBody(
   }
   if (body.metadata !== undefined) {
     out.metadata = body.metadata as Record<string, unknown> | null
+  }
+  return { ok: true, value: out }
+}
+
+export function parsePatchOrgRelationshipBody(
+  body: unknown,
+): { ok: true; value: PatchOrgRelationshipRequest } | { ok: false; message: string } {
+  if (!isPlainObject(body)) {
+    return { ok: false, message: 'Request body must be a JSON object' }
+  }
+  const out: PatchOrgRelationshipRequest = {}
+  if ('isHipaaBa' in body) {
+    if (body.isHipaaBa !== true && body.isHipaaBa !== false) {
+      return { ok: false, message: 'isHipaaBa must be a boolean' }
+    }
+    out.isHipaaBa = body.isHipaaBa
+  }
+  if ('metadata' in body) {
+    if (body.metadata === null) {
+      out.metadata = null
+    } else if (typeof body.metadata === 'object' && !Array.isArray(body.metadata)) {
+      out.metadata = body.metadata as Record<string, unknown>
+    } else {
+      return { ok: false, message: 'metadata must be a JSON object or null' }
+    }
+  }
+  if (Object.keys(out).length === 0) {
+    return { ok: false, message: 'At least one of isHipaaBa or metadata is required' }
   }
   return { ok: true, value: out }
 }

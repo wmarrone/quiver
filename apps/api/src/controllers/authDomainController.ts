@@ -173,6 +173,24 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         }
         throw e
       }
+      const reqP = (req as Request & { principal?: Principal }).principal
+      const auditCreate = (req as Request & { audit?: AuditLogWriter }).audit
+      if (auditCreate != null && reqP != null) {
+        await auditCreate.log(
+          {
+            action: 'AUTH_DOMAIN_CREATED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: {
+              slug: ad.slug,
+              domain: ad.domain,
+              orgId: ad.orgId,
+              providerType: ad.providerType,
+            },
+          },
+          reqP,
+        )
+      }
       res.status(201).json(toResponse(ad, { includeVerificationRecord: true }))
     },
 
@@ -242,6 +260,15 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
           await d.sync.updateCognitoIdp(forCognito, audit, p)
         })
         const finalRow = (await repo.findOneOrFail({ where: { id: ad.id } })) as AuthDomain
+        await audit.log(
+          {
+            action: 'AUTH_DOMAIN_UPDATED',
+            resourceType: 'auth_domain',
+            resourceId: finalRow.id,
+            details: { slug: finalRow.slug },
+          },
+          p,
+        )
         res.json(toResponse(finalRow))
       } catch {
         sendProblem(
@@ -273,6 +300,15 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
           { id: ad.id },
           { deactivatedAt: new Date(), syncStatus: 'inactive', updatedAt: new Date() },
         )
+        await audit.log(
+          {
+            action: 'AUTH_DOMAIN_DELETED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: { slug: ad.slug, domain: ad.domain },
+          },
+          p,
+        )
         res.status(204).end()
         return
       }
@@ -298,6 +334,15 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
             },
           )
         })
+        await audit.log(
+          {
+            action: 'AUTH_DOMAIN_DELETED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: { slug: ad.slug, domain: ad.domain },
+          },
+          p,
+        )
         res.status(204).end()
       } catch (e) {
         sendProblem(

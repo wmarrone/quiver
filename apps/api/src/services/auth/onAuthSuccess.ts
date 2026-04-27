@@ -2,7 +2,36 @@ import type { DataSource } from 'typeorm'
 import type { VerifiedCognitoIdToken } from '../cognito/types'
 import { User } from '../../entities/User'
 import { getAuthSystemAuditOrgId } from '../../config/env'
+import type { AuditLogWriter } from '../audit/AuditLogWriter'
+import type { AuthAuditEvent } from '../audit/writeAuthAudit'
 import { writeAuthAudit } from '../audit/writeAuthAudit'
+
+function clampName(s: string, max: number): string {
+  return s.length <= max ? s : s.slice(0, max)
+}
+
+/**
+ * Sync `firstName` / `lastName` from OIDC `given_name` / `family_name` on the ID token.
+ * Placeholder rows (`Pending` / `User`) are filled from any non-empty claims; otherwise
+ * each field updates independently when the claim differs.
+ */
+function applyNameFromIdTokenClaims(user: User, claims: Readonly<Record<string, unknown>>): void {
+  const gnRaw = typeof claims['given_name'] === 'string' ? claims['given_name'].trim() : ''
+  const fnRaw = typeof claims['family_name'] === 'string' ? claims['family_name'].trim() : ''
+  const isPlaceholder = user.firstName === 'Pending' && user.lastName === 'User'
+  if (gnRaw.length > 0) {
+    const next = clampName(gnRaw, 100)
+    if (isPlaceholder || next !== user.firstName) {
+      user.firstName = next
+    }
+  }
+  if (fnRaw.length > 0) {
+    const next = clampName(fnRaw, 100)
+    if (isPlaceholder || next !== user.lastName) {
+      user.lastName = next
+    }
+  }
+}
 
 function pickCognitoUsername(claims: Readonly<Record<string, unknown>>): string {
   const u =
@@ -17,6 +46,29 @@ function pickCognitoUsername(claims: Readonly<Record<string, unknown>>): string 
 export type OnAuthSuccessContext = {
   dataSource: DataSource
   ipAddress: string
+  /** When set (e.g. `/auth/callback`), login audit rows include request_path / method / user_agent. */
+  audit?: AuditLogWriter | null
+}
+
+async function authAudit(
+  ctx: OnAuthSuccessContext,
+  event: Omit<AuthAuditEvent, 'ipAddress'>,
+): Promise<void> {
+  if (ctx.audit != null) {
+    await ctx.audit.log(
+      {
+        action: event.action,
+        actorUserId: event.actorUserId,
+        actorOrgId: event.actorOrgId,
+        resourceType: event.resourceType,
+        resourceId: event.resourceId,
+        details: event.details,
+      },
+      null,
+    )
+    return
+  }
+  await writeAuthAudit(ctx.dataSource, { ...event, ipAddress: ctx.ipAddress })
 }
 
 export type OnAuthSuccessResult = {
@@ -57,14 +109,13 @@ export async function onAuthSuccess(
   const email =
     token.email == null || token.email.length === 0 ? null : token.email.trim().toLowerCase()
   if (email == null) {
-    await writeAuthAudit(ctx.dataSource, {
+    await authAudit(ctx, {
       action: 'LOGIN_FAILURE',
       actorUserId: null,
       actorOrgId: getAuthSystemAuditOrgId(),
       resourceType: 'user',
       resourceId: 0,
       details: { reason: 'id_token_missing_email' },
-      ipAddress: ctx.ipAddress,
     })
     throw new Error('id token missing email claim (required for user lookup)')
   }
@@ -72,40 +123,37 @@ export async function onAuthSuccess(
   const repo = ctx.dataSource.getRepository(User)
   const user = await repo.findOne({ where: { email } })
   if (user == null) {
-    await writeAuthAudit(ctx.dataSource, {
+    await authAudit(ctx, {
       action: 'LOGIN_FAILURE',
       actorUserId: null,
       actorOrgId: getAuthSystemAuditOrgId(),
       resourceType: 'user',
       resourceId: 0,
       details: { reason: 'user_not_provisioned', email },
-      ipAddress: ctx.ipAddress,
     })
     throw new UserNotProvisionedError()
   }
 
   if (user.deactivatedAt != null) {
-    await writeAuthAudit(ctx.dataSource, {
+    await authAudit(ctx, {
       action: 'LOGIN_REJECTED_DEACTIVATED',
       actorUserId: user.id,
       actorOrgId: user.orgId,
       resourceType: 'user',
       resourceId: user.id,
       details: {},
-      ipAddress: ctx.ipAddress,
     })
     throw new UserDeactivatedError()
   }
 
   if (user.cognitoSub != null && user.cognitoSub !== token.cognitoSub) {
-    await writeAuthAudit(ctx.dataSource, {
+    await authAudit(ctx, {
       action: 'LOGIN_FAILURE',
       actorUserId: user.id,
       actorOrgId: user.orgId,
       resourceType: 'user',
       resourceId: user.id,
       details: { reason: 'cognito_sub_conflict' },
-      ipAddress: ctx.ipAddress,
     })
     throw new CognitoSubConflictError()
   }
@@ -114,29 +162,29 @@ export async function onAuthSuccess(
   let linkedSub = false
   if (user.cognitoSub == null) {
     user.cognitoSub = token.cognitoSub
-    await writeAuthAudit(ctx.dataSource, {
+    await authAudit(ctx, {
       action: 'COGNITO_SUB_LINKED',
       actorUserId: user.id,
       actorOrgId: user.orgId,
       resourceType: 'user',
       resourceId: user.id,
       details: { cognitoSub: token.cognitoSub },
-      ipAddress: ctx.ipAddress,
     })
     linkedSub = true
   }
 
+  applyNameFromIdTokenClaims(user, token.claims as Readonly<Record<string, unknown>>)
+
   user.lastLoginAt = new Date()
   await repo.save(user)
 
-  await writeAuthAudit(ctx.dataSource, {
+  await authAudit(ctx, {
     action: 'LOGIN_SUCCESS',
     actorUserId: user.id,
     actorOrgId: user.orgId,
     resourceType: 'user',
     resourceId: user.id,
     details: { linkedSub },
-    ipAddress: ctx.ipAddress,
   })
 
   return { user, cognitoUsername, linkedSub }

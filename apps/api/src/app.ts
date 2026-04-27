@@ -35,12 +35,10 @@ import { createAuditContextMiddleware } from './middleware/auditContext'
 import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createPrincipalMiddleware } from './middleware/principal'
 
-const devLike = (process.env.NODE_ENV ?? 'development') !== 'production'
-
-/** Plan 04 §7.3 (also asserted in `__tests__/auth`). */
+/** Plan 04 §7.3 — `Secure` always on; local HTTP devs need a TLS proxy (see README / TRUST_PROXY). */
 export const sessionCookieConfig = {
   httpOnly: true,
-  secure: !devLike,
+  secure: true,
   sameSite: 'lax' as const,
   path: '/',
 }

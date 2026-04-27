@@ -12,13 +12,13 @@ export function useUsersList(query: UserListQuery) {
   })
 }
 
-export function useUserGet(id: number | undefined, includeDeactivated?: boolean) {
+export function useUserGet(slug: string | undefined, includeDeactivated?: boolean) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   return useQuery({
-    queryKey: ['user', id, { includeDeactivated, xOrgContext: xOrgContext ?? null }],
-    enabled: id != null && id > 0,
-    queryFn: () => client.users.get(id!, { includeDeactivated }, xOrgContext),
+    queryKey: ['user', slug, { includeDeactivated, xOrgContext: xOrgContext ?? null }],
+    enabled: slug != null && slug.length > 0,
+    queryFn: () => client.users.get(slug!, { includeDeactivated }, xOrgContext),
   })
 }
 
@@ -40,11 +40,16 @@ export function useUpdateUserMutation() {
   const qc = useQueryClient()
   const { xOrgContext } = useOrgContext()
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: Parameters<typeof client.users.update>[1] }) =>
-      client.users.update(id, body, xOrgContext),
-    onSuccess: (_data, { id }) => {
+    mutationFn: ({
+      slug,
+      body,
+    }: {
+      slug: string
+      body: Parameters<typeof client.users.update>[1]
+    }) => client.users.update(slug, body, xOrgContext),
+    onSuccess: (_data, { slug }) => {
       void qc.invalidateQueries({ queryKey: ['users'] })
-      void qc.invalidateQueries({ queryKey: ['user', id] })
+      void qc.invalidateQueries({ queryKey: ['user', slug] })
     },
   })
 }
@@ -54,7 +59,7 @@ export function useDeactivateUserMutation() {
   const qc = useQueryClient()
   const { xOrgContext } = useOrgContext()
   return useMutation({
-    mutationFn: (id: number) => client.users.remove(id, xOrgContext),
+    mutationFn: (slug: string) => client.users.remove(slug, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['users'] })
     },

@@ -1,4 +1,8 @@
-import type { CreateOrgRelationshipRequest, OrgRelationshipResponse } from '@quiver/types'
+import type {
+  CreateOrgRelationshipRequest,
+  OrgRelationshipResponse,
+  PatchOrgRelationshipRequest,
+} from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type OrgRelationshipListQuery = {
@@ -10,7 +14,13 @@ export type OrgRelationshipListQuery = {
 export type OrgRelationshipsApi = {
   list(query?: OrgRelationshipListQuery, xOrgContext?: string): Promise<OrgRelationshipResponse[]>
   create(body: CreateOrgRelationshipRequest, xOrgContext?: string): Promise<OrgRelationshipResponse>
-  remove(id: number, xOrgContext?: string): Promise<void>
+  get(slug: string, xOrgContext?: string): Promise<OrgRelationshipResponse>
+  patch(
+    slug: string,
+    body: PatchOrgRelationshipRequest,
+    xOrgContext?: string,
+  ): Promise<OrgRelationshipResponse>
+  remove(slug: string, xOrgContext?: string): Promise<void>
 }
 
 function ctx(xOrgContext?: string) {
@@ -37,10 +47,26 @@ export function createOrgRelationshipsApi(client: ApiRequester): OrgRelationship
       })
     },
 
-    remove(id, xOrgContext) {
+    get(slug, xOrgContext) {
+      return client.request<OrgRelationshipResponse>(
+        'GET',
+        `/api/org-relationships/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
+    },
+
+    patch(slug, body, xOrgContext) {
+      return client.request<OrgRelationshipResponse>(
+        'PATCH',
+        `/api/org-relationships/${encodeURIComponent(slug)}`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+
+    remove(slug, xOrgContext) {
       return client.request<undefined>(
         'DELETE',
-        `/api/org-relationships/${encodeURIComponent(String(id))}`,
+        `/api/org-relationships/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
     },

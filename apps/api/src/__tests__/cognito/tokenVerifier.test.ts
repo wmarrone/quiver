@@ -1,3 +1,5 @@
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { type JWK, type KeyLike, exportJWK, generateKeyPair, importJWK, SignJWT } from 'jose'
 import { CognitoIdTokenVerifier, verifyCognitoIdToken } from '../../services/cognito/tokenVerifier'
@@ -112,5 +114,48 @@ describe('CognitoIdTokenVerifier', () => {
       .setExpirationTime('2h')
       .sign(k)
     await expect(v.verifyCognitoIdToken(token)).rejects.toBeInstanceOf(TokenUseError)
+  })
+
+  it('remote JWKS: unknown kid triggers a second JWKS fetch (rotation)', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true })
+    const privJwk2 = (await exportJWK(privateKey)) as JWK
+    const pubJwk2 = (await exportJWK(publicKey)) as JWK
+    pubJwk2.kid = 'k2'
+    const signingKey2 = (await importJWK({ ...privJwk2, ...pubJwk2, kid: 'k2' } as JWK)) as KeyLike
+
+    let jwksHits = 0
+    const srv = http.createServer((_req, res) => {
+      jwksHits += 1
+      const body =
+        jwksHits === 1
+          ? JSON.stringify({ keys: [pubJwk] })
+          : JSON.stringify({ keys: [pubJwk, pubJwk2] })
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(body)
+    })
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const { port } = srv.address() as AddressInfo
+    try {
+      const v = CognitoIdTokenVerifier.forTestRemoteJwksUrl({
+        issuer,
+        audience,
+        jwksUrl: `http://127.0.0.1:${port}/.well-known/jwks.json`,
+        cacheMaxAge: 0,
+        cooldownDuration: 0,
+      })
+      const token = await new SignJWT({ token_use: 'id', sub: 'rot-sub' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'k2' })
+        .setIssuer(issuer)
+        .setAudience(audience)
+        .setIssuedAt()
+        .setExpirationTime('2h')
+        .sign(signingKey2)
+
+      const out = await v.verifyCognitoIdToken(token)
+      expect(out.cognitoSub).toBe('rot-sub')
+      expect(jwksHits).toBeGreaterThanOrEqual(2)
+    } finally {
+      await new Promise<void>((resolve, reject) => srv.close((e) => (e ? reject(e) : resolve())))
+    }
   })
 })

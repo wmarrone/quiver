@@ -11,6 +11,7 @@ import {
   DomainNotAllowedError,
 } from '../services/users/DomainMatchValidator'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
+import { parseResourceSlugParam } from '../util/resourceSlug'
 import type { Principal } from '../types/principal'
 
 function parseBoolQuery(v: unknown): boolean {
@@ -41,25 +42,6 @@ function parsePositiveInt(v: unknown): number | null | 'invalid' {
     return null
   }
   const n = Number(v)
-  if (!Number.isInteger(n) || n <= 0) {
-    return 'invalid'
-  }
-  return n
-}
-
-function firstParam(v: string | string[] | undefined): string | undefined {
-  if (Array.isArray(v)) {
-    return v[0]
-  }
-  return v
-}
-
-function parseUserIdParam(raw: string | string[] | undefined): number | null | 'invalid' {
-  const s = firstParam(raw)
-  if (s == null) {
-    return null
-  }
-  const n = Number(s)
   if (!Number.isInteger(n) || n <= 0) {
     return 'invalid'
   }
@@ -211,25 +193,25 @@ export function createUserController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      const idParsed = parseUserIdParam(req.params['id'])
-      if (idParsed === 'invalid') {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid') {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
-          'Invalid id',
-          'User id must be a positive integer',
+          'Invalid slug',
+          'User slug must be 1–24 alphanumeric characters',
         )
         return
       }
-      if (idParsed == null) {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid id', 'User id is required')
+      if (slugParsed == null) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid slug', 'User slug is required')
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const u = await dataSource
         .getRepository(User)
-        .findOne({ where: { id: idParsed, orgId: p.effectiveOrgId } })
+        .findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
       if (u == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return
@@ -341,14 +323,14 @@ export function createUserController(dataSource: DataSource): {
       if (!assertNoOrgIdInBody(req, res)) {
         return
       }
-      const idParsed = parseUserIdParam(req.params['id'])
-      if (idParsed === 'invalid' || idParsed == null) {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
-          'Invalid id',
-          'User id must be a positive integer',
+          'Invalid slug',
+          'User slug must be 1–24 alphanumeric characters',
         )
         return
       }
@@ -359,7 +341,7 @@ export function createUserController(dataSource: DataSource): {
       }
 
       const userRepo = dataSource.getRepository(User)
-      const u = await userRepo.findOne({ where: { id: idParsed, orgId } })
+      const u = await userRepo.findOne({ where: { slug: slugParsed, orgId } })
       if (u == null || u.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return
@@ -384,6 +366,14 @@ export function createUserController(dataSource: DataSource): {
         }
         u.email = parsed.value.email
         changed.push('email')
+      }
+      if (parsed.value.firstName != null && parsed.value.firstName !== u.firstName) {
+        u.firstName = parsed.value.firstName
+        changed.push('firstName')
+      }
+      if (parsed.value.lastName != null && parsed.value.lastName !== u.lastName) {
+        u.lastName = parsed.value.lastName
+        changed.push('lastName')
       }
       if (parsed.value.isAdmin != null && parsed.value.isAdmin !== u.isAdmin) {
         u.isAdmin = parsed.value.isAdmin
@@ -444,19 +434,19 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const orgId = p.effectiveOrgId
-      const idParsed = parseUserIdParam(req.params['id'])
-      if (idParsed === 'invalid' || idParsed == null) {
+      const slugParsed = parseResourceSlugParam(req.params['slug'])
+      if (slugParsed === 'invalid' || slugParsed == null) {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
-          'Invalid id',
-          'User id must be a positive integer',
+          'Invalid slug',
+          'User slug must be 1–24 alphanumeric characters',
         )
         return
       }
       const userRepo = dataSource.getRepository(User)
-      const u = await userRepo.findOne({ where: { id: idParsed, orgId } })
+      const u = await userRepo.findOne({ where: { slug: slugParsed, orgId } })
       if (u == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return

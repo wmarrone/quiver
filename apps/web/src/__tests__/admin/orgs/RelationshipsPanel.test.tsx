@@ -56,7 +56,7 @@ const relVendor: OrgRelationshipResponse = {
 
 const server = setupServer(
   http.delete(
-    `${testApiBase}/api/org-relationships/:id`,
+    `${testApiBase}/api/org-relationships/*`,
     () => new HttpResponse(null, { status: 204 }),
   ),
   http.post(`${testApiBase}/api/org-relationships`, () =>

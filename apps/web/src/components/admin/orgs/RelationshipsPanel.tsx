@@ -71,7 +71,7 @@ export function RelationshipsPanel({
   isLoading,
 }: RelationshipsPanelProps) {
   const [addOpen, setAddOpen] = useState(false)
-  const [removeId, setRemoveId] = useState<number | null>(null)
+  const [removeSlug, setRemoveSlug] = useState<string | null>(null)
   const client = useApiClient()
   const qc = useQueryClient()
 
@@ -93,11 +93,11 @@ export function RelationshipsPanel({
   }, [bundle?.relationships, org, byId])
 
   const removeMut = useMutation({
-    mutationFn: (id: number) => client.orgRelationships.remove(id),
+    mutationFn: (slug: string) => client.orgRelationships.remove(slug),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['org-relationships'] })
       toast.success('Relationship removed.')
-      setRemoveId(null)
+      setRemoveSlug(null)
     },
     onError: () => {
       toast.error('Could not remove relationship.')
@@ -120,7 +120,7 @@ export function RelationshipsPanel({
         description="Owner, franchise, support service, buying group."
         rows={hierarchical}
         org={org}
-        onRemove={setRemoveId}
+        onRemove={setRemoveSlug}
       />
       <Separator />
       <RelationshipSection
@@ -128,7 +128,7 @@ export function RelationshipsPanel({
         description="Vendor, partner, and similar contexts."
         rows={partnership}
         org={org}
-        onRemove={setRemoveId}
+        onRemove={setRemoveSlug}
       />
 
       <AddRelationshipDialog
@@ -138,7 +138,7 @@ export function RelationshipsPanel({
         orgDirectory={orgDirectory}
       />
 
-      <AlertDialog open={removeId != null} onOpenChange={(o) => !o && setRemoveId(null)}>
+      <AlertDialog open={removeSlug != null} onOpenChange={(o) => !o && setRemoveSlug(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove relationship?</AlertDialogTitle>
@@ -149,8 +149,8 @@ export function RelationshipsPanel({
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault()
-                if (removeId != null) {
-                  removeMut.mutate(removeId)
+                if (removeSlug != null) {
+                  removeMut.mutate(removeSlug)
                 }
               }}
             >
@@ -174,7 +174,7 @@ function RelationshipSection({
   description: string
   rows: RowModel[]
   org: OrgResponse
-  onRemove: (id: number) => void
+  onRemove: (slug: string) => void
 }) {
   return (
     <div className="space-y-2">
@@ -234,7 +234,7 @@ function RelationshipSection({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => onRemove(rel.id)}
+                        onClick={() => onRemove(rel.slug)}
                       >
                         Remove
                       </Button>
