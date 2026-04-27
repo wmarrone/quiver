@@ -2,7 +2,7 @@ import { Column, Entity, Index, PrimaryColumn } from 'typeorm'
 
 /**
  * Backing table for `express-session` (server-side store), cookie name `quiver.sid`.
- * @see Plan 04
+ * @see docs/identity-and-auth-architecture.md §5.6
  */
 @Entity('express_session')
 @Index('IX_express_session_expires', ['expiresAt'])

@@ -2,7 +2,7 @@ import 'express-session'
 
 declare module 'express-session' {
   interface SessionData {
-    /** Cognito-issued refresh token (Plan 04 logout + refresh). */
+    /** Cognito-issued refresh token (see docs/identity-and-auth-architecture.md §5.4, §5.5). */
     cognitoRefreshToken?: string
     /** `cognito:username` for `REFRESH_TOKEN_AUTH` with confidential clients. */
     cognitoUsername?: string

@@ -1,7 +1,8 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * Plan 02 §1.6 — indexed effective org + HTTP context on audit rows (expand-only).
+ * Indexed effective org + HTTP context on audit rows (expand-only).
+ * @see docs/identity-and-auth-architecture.md §2.6, §8
  */
 export class AuditLogContextColumns1745644800004 implements MigrationInterface {
   name = 'AuditLogContextColumns1745644800004'

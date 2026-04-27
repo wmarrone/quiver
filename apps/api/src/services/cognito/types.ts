@@ -1,15 +1,15 @@
-/** Shape needed to drive Cognito IdP create/update; mirrors AuthDomain (Plan 01 §1.4) without ORM. */
+/** Shape needed to drive Cognito IdP create/update; mirrors AuthDomain (see docs/identity-and-auth-architecture.md §2.5) without ORM. */
 export type AuthDomainCognitoInput = {
   readonly slug: string
   readonly domain: string
   /**
    * DB column `provider_type`: `google_workspace` | `microsoft_entra` | `cognito_native` | `saml_generic` | `oidc_generic`
-   * @see Plan 01 §1.4
+   * @see docs/identity-and-auth-architecture.md §3.4
    */
   readonly providerType: string
   /** Cognito IdP `ProviderName` when already provisioned. */
   readonly cognitoIdpName: string | null
-  /** Non-secret config; `client_secret` is loaded from Secrets Manager (Plan 01 §5.3). */
+  /** Non-secret config; `client_secret` is loaded from Secrets Manager (see docs/identity-and-auth-architecture.md §10.2). */
   readonly providerConfig: Record<string, unknown>
 }
 
@@ -63,6 +63,6 @@ export type VerifiedCognitoIdToken = {
   cognitoSub: string
   email?: string
   email_verified?: boolean
-  /** Full JWT claims for Plan 04 callback. */
+  /** Full JWT claims for the OAuth callback (see docs/identity-and-auth-architecture.md §5.2). */
   claims: Readonly<Record<string, unknown>>
 }

@@ -1,14 +1,14 @@
 import { randomInt } from 'node:crypto'
 import type { RequestHandler } from 'express'
 
-/** Plan 04 §6.2 — minimum wall time before `/auth/initiate` responds. */
+/** Minimum wall time before `/auth/initiate` responds (timing uniformity, see docs/identity-and-auth-architecture.md §5.1). */
 const MIN_INITIATE_MS = 250
-/** Plan 04 §6.2 — extra random delay upper bound (exclusive), in ms. */
+/** Extra random delay upper bound (exclusive), in ms. */
 const INITIATE_JITTER_MAX_MS = 51
 
 /**
- * Ensures a minimum wall-clock duration (+ jitter) before the response body is sent
- * (Plan 04 timing uniformity for `/auth/initiate`). Patches `res.json` once per request.
+ * Ensures a minimum wall-clock duration (+ jitter) before the response body is sent,
+ * giving `/auth/initiate` constant-time behavior. Patches `res.json` once per request.
  */
 export function withMinDuration(floorMs: number = MIN_INITIATE_MS): RequestHandler {
   return (_req, res, next) => {

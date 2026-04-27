@@ -22,7 +22,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 /**
  * Resolves TXT at `host` and checks whether the expected verification string is present
  * in any record (joined TXT chunks, case-sensitive).
- * @see Plan 07 — 5s timeout, 3 retries
+ * 5s timeout, 3 retries (see docs/identity-and-auth-architecture.md §7.2).
  */
 export async function verifyAuthDomainTxtRecord(
   host: string,

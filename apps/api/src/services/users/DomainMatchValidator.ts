@@ -18,7 +18,7 @@ export function emailDomain(email: string): string {
 
 /**
  * Ensures `email`'s domain is allowed by an active auth_domain for the org,
- * unless the org is the platform org (Plan 08).
+ * unless the org is the platform org (see docs/identity-and-auth-architecture.md §6.5).
  */
 export async function assertEmailMatchesOrgAuthDomain(
   dataSource: DataSource,

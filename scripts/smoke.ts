@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * Post-deploy smoke checks (Plan 13 §9.6).
+ * Post-deploy smoke checks.
  *
  * Env:
  *   SMOKE_BASE_URL — API origin, e.g. https://api-nonprod.example.com

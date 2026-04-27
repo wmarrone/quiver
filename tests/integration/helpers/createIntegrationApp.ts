@@ -79,7 +79,7 @@ function wireDefaultCognitoMocks(): void {
 }
 
 /**
- * Full Express app (Plan 04 wiring) against the given `DataSource`, with remote JWKS disabled and
+ * Full Express app wiring against the given `DataSource`, with remote JWKS disabled and
  * AWS SDK clients mocked via `aws-sdk-client-mock`.
  */
 export async function createIntegrationApp(dataSource: DataSource): Promise<IntegrationAppResult> {

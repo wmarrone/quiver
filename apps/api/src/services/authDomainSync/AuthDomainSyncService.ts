@@ -30,7 +30,7 @@ function providerNameFromCreate(
 /**
  * Provisions, updates, or removes Cognito IdPs in coordination with `auth_domain` rows.
  * DB mutations + Cognito: on Cognito failure, local state is reverted to a safe prior state and audited.
- * @see Plan 07
+ * @see docs/identity-and-auth-architecture.md §7.3
  */
 export class AuthDomainSyncService {
   constructor(

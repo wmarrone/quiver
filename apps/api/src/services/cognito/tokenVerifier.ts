@@ -26,8 +26,8 @@ export function buildCognitoJwksUrl(region: string, userPoolId: string): string 
 }
 
 /**
- * Verifies Cognito **ID tokens** (not access tokens) for the hosted UI / Managed Login flow.
- * @see Plan 01 §2.2, Plan 03
+ * Verifies Cognito **ID tokens** (not access tokens) for the Managed Login flow.
+ * @see docs/identity-and-auth-architecture.md §5.2
  */
 export class CognitoIdTokenVerifier {
   private readonly getKey: JWTVerifyGetKey

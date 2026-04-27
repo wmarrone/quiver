@@ -128,7 +128,7 @@ describe('createAuthRouter', () => {
     expect(res.headers.location).toMatch(/auth_error=missing_code/)
   })
 
-  it('POST /initiate: hit vs miss wall time delta stays within 150ms (100 trials, Plan 04 jitter)', async () => {
+  it('POST /initiate: hit vs miss wall time delta stays within 150ms (100 trials, with jitter)', async () => {
     const ad = makeAuthDomain({
       domain: 'acme.com',
       providerType: 'google_workspace',

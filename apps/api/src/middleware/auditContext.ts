@@ -3,7 +3,8 @@ import type { DataSource } from 'typeorm'
 import { AuditLogWriter } from '../services/audit/AuditLogWriter'
 
 /**
- * Binds `req.audit` for request-scoped, structured audit (Plan 05).
+ * Binds `req.audit` for request-scoped, structured audit
+ * (see docs/identity-and-auth-architecture.md §4.3, §8).
  * Place after `express.json()` and session / passport.
  */
 export function createAuditContextMiddleware(dataSource: DataSource): RequestHandler {

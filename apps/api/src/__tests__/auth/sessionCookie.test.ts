@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { sessionCookieConfig } from '../../app'
 
-describe('session cookies (Plan 04 §7.3)', () => {
+describe('session cookies', () => {
   it('exposes required attributes', () => {
     expect(sessionCookieConfig.httpOnly).toBe(true)
     expect(sessionCookieConfig.sameSite).toBe('lax')

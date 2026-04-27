@@ -152,7 +152,7 @@ function createRouter(ds: DataSource) {
   })
 }
 
-describe('auth flow (Plan 04): callback, session, logout, Set-Cookie', () => {
+describe('auth flow: callback, session, logout, Set-Cookie', () => {
   beforeAll(() => {
     process.env.COGNITO_OAUTH_BASE_URL = 'https://pool.auth.us-east-2.amazoncognito.com'
     process.env.COGNITO_USER_POOL_ID = 'us-east-2_xxxx'

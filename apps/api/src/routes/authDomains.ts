@@ -40,7 +40,7 @@ export function createAuthDomainsApiRouter(
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
   r.use(requirePlatformAdmin())
-  /** Smoke / health: list endpoint reserved for future pagination (Plan 13). */
+  /** Smoke / health: list endpoint reserved for future pagination. */
   r.get('/', (_req, res) => {
     res.status(200).json([])
   })

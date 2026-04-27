@@ -25,4 +25,4 @@ Requires `DB_*` env vars (see `.env.example`).
 
 ## Identity schema
 
-Tables: `org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log` — see Plan 01 §1 and `src/migrations/1745644800000-InitialSchema.ts`.
+Tables: `org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log` — see [docs/identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md) §2 and `src/migrations/1745644800000-InitialSchema.ts`.

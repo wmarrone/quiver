@@ -7,7 +7,8 @@ export type CognitoAppClientCredentials = {
 }
 
 /**
- * JSON shape in `quiver/{env}/cognito-app-client` (Plan 03).
+ * JSON shape in `quiver/{env}/cognito-app-client`
+ * (see docs/identity-and-auth-architecture.md §10.2).
  */
 export async function loadCognitoAppClientCredentials(
   secrets: SecretsLoader,

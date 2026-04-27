@@ -13,7 +13,8 @@ export type RegisterPassportOptions = {
 
 /**
  * Session user serialization / deserialization. Browser OAuth uses hand-rolled routes
- * (`routes/auth.ts`) per ADR 04 — no OIDC or password Passport strategies.
+ * in `routes/auth.ts` — there are no OIDC or password Passport strategies. See
+ * docs/identity-and-auth-architecture.md §5.7.
  */
 export async function registerPassportStrategies(opts: RegisterPassportOptions): Promise<void> {
   const { passport, dataSource, cognitoProv } = opts

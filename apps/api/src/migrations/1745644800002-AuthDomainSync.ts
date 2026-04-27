@@ -1,7 +1,8 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * Auth domain DNS verification, sync state, and Cognito IdP coordination (Plan 07).
+ * Auth domain DNS verification, sync state, and Cognito IdP coordination.
+ * @see docs/identity-and-auth-architecture.md §7
  */
 export class AuthDomainSync1745644800002 implements MigrationInterface {
   name = 'AuthDomainSync1745644800002'

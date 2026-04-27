@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 
-/** Matches org/user/location relationship slug format (Plan 01 §4). */
+/** Matches org/user/location/relationship slug format (see docs/identity-and-auth-architecture.md §2). */
 const SLUG_MAX = 24
 const SLUG_RE = /^[a-z0-9]+$/i
 

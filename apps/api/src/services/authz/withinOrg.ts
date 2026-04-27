@@ -49,7 +49,7 @@ export function requireAdmin(): RequestHandler {
 }
 
 /**
- * `is_admin` and home org type `platform` (Plan 01 §3.1).
+ * `is_admin` and home org type `platform` (see docs/identity-and-auth-architecture.md §6.2).
  */
 export function requirePlatformAdmin(): RequestHandler {
   return async (req, res, next) => {

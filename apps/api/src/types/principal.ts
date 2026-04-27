@@ -1,5 +1,6 @@
 /**
- * Request principal (Plan 05). Populated after session auth; `effective*` reflect `X-Org-Context`.
+ * Request principal. Populated after session auth; `effective*` reflect `X-Org-Context`.
+ * @see docs/identity-and-auth-architecture.md §4.1
  */
 export type Principal = {
   userId: number

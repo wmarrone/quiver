@@ -5,7 +5,8 @@ const MAX_AGE_MS = 15 * 60 * 1000
 type StatePayload = { n: string; next: string; t: number }
 
 /**
- * HMAC state for OAuth `state` to carry `next` and bind CSRF (Plan 04 callback).
+ * HMAC state for OAuth `state` to carry `next` and bind CSRF
+ * (see docs/identity-and-auth-architecture.md §5.2).
  */
 export function createSignedOAuthState(next: string, secret: string): string {
   const payload: StatePayload = {

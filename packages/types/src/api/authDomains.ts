@@ -1,4 +1,4 @@
-/** Auth domain sync states (DB `auth_domain.sync_status`). @see Plan 07 */
+/** Auth domain sync states (DB `auth_domain.sync_status`). @see docs/identity-and-auth-architecture.md §3.5 */
 export type AuthDomainSyncStatus =
   | 'unverified'
   | 'verifying'

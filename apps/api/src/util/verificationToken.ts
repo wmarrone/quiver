@@ -22,7 +22,7 @@ function bytesToBase32(buf: Buffer): string {
 
 /**
  * CSPRNG challenge value for `auth_domain.verification_token` (DNS TXT at `_quiver-verify.<domain>`).
- * @see Plan 07
+ * @see docs/identity-and-auth-architecture.md §7.2
  */
 export function newAuthDomainDnsVerificationValue(): string {
   return `quiver-verify=${bytesToBase32(randomBytes(20))}`

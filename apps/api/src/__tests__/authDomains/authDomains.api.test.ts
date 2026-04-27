@@ -236,7 +236,7 @@ function makeApp(
   return { app, auditLog }
 }
 
-describe('auth domain HTTP handlers (Plan 07)', () => {
+describe('auth domain HTTP handlers', () => {
   beforeEach(() => {
     putSecret.mockClear()
     verifyTxt.mockClear()

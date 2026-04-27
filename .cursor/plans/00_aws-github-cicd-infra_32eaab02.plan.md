@@ -25,7 +25,7 @@ isProject: false
 ## Source Context and Constraints
 - Baseline architecture and stack come from [system-architecture.md](/Users/mark/code/quiver/planning/context/system-architecture.md) (TypeScript monorepo, Express API, Aurora MySQL, Cognito, AWS Bedrock, Fargate-leaning).
 - Business/system substrate context comes from [substrates.md](/Users/mark/code/quiver/planning/context/substrates.md), especially external integrations and PHI-heavy workflows.
-- Existing auth/domain direction is in [01_principals_and_auth_plan_c6d09f92.plan.md](.cursor/plans/01_principals_and_auth_plan_c6d09f92.plan.md).
+- Existing auth/domain direction is in [identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md).
 - Prototype content under `Software/` remains out of scope.
 
 ## Deployment Strategy Decision (Locked)

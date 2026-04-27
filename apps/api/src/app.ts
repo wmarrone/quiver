@@ -35,7 +35,7 @@ import { createAuditContextMiddleware } from './middleware/auditContext'
 import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createPrincipalMiddleware } from './middleware/principal'
 
-/** Plan 04 §7.3 — `Secure` always on; local HTTP devs need a TLS proxy (see README / TRUST_PROXY). */
+/** `Secure` always on; local HTTP devs need a TLS proxy (see README / TRUST_PROXY, docs/identity-and-auth-architecture.md §5.6). */
 export const sessionCookieConfig = {
   httpOnly: true,
   secure: true,

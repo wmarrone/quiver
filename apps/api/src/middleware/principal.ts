@@ -5,7 +5,8 @@ import type { Principal } from '../types/principal'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 
 /**
- * After Passport session: reload `User` + `Org` from the DB; attach `req.principal` (Plan 05).
+ * After Passport session: reload `User` + `Org` from the DB; attach `req.principal`
+ * (see docs/identity-and-auth-architecture.md §4).
  * Responds 401 for missing session, deactivated user, or deactivated org.
  */
 export function createPrincipalMiddleware(dataSource: DataSource): RequestHandler {

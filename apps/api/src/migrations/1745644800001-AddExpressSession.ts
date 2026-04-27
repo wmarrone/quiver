@@ -2,7 +2,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
  * Add server-side `express_session` for Passport + session cookies.
- * Expand-only (Plan 01 §9.2).
+ * Expand-only.
  */
 export class AddExpressSession1745644800001 implements MigrationInterface {
   name = 'AddExpressSession1745644800001'

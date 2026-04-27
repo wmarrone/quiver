@@ -68,8 +68,9 @@ export type SyncStatusBadgeProps = {
 }
 
 /**
- * Color-coded sync-status indicator. Maps the seven Plan 07 states (plus an
- * `error` synthetic state for client-side surfaces) to consistent colors.
+ * Color-coded sync-status indicator. Maps the seven auth-domain sync states
+ * (plus an `error` synthetic state for client-side surfaces) to consistent
+ * colors. See docs/identity-and-auth-architecture.md §3.5.
  */
 export function SyncStatusBadge({ status, className }: SyncStatusBadgeProps) {
   const key = isKnownStatus(status) ? status : 'unverified'

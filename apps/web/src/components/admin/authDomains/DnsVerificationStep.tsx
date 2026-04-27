@@ -16,9 +16,10 @@ type DnsVerificationStepProps = {
 }
 
 /**
- * The ADR (Plan 07) chose synchronous DNS verification: clicking "Verify" calls
- * the API once and the response carries the new sync_status. We surface the
- * spinner during the call and emit the updated row to the parent on success.
+ * Synchronous DNS verification: clicking "Verify" calls the API once and the
+ * response carries the new sync_status. We surface the spinner during the call
+ * and emit the updated row to the parent on success. See
+ * docs/identity-and-auth-architecture.md §7.2.
  */
 export function DnsVerificationStep({
   authDomain,

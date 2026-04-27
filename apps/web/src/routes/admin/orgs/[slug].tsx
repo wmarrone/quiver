@@ -91,8 +91,7 @@ export default function AdminOrgDetailRoute() {
             <CardHeader>
               <CardTitle>Auth domains</CardTitle>
               <CardDescription>
-                Domain verification and IdP mapping are managed in the Auth Domain admin screen
-                (Plan 11).
+                Domain verification and IdP mapping are managed in the Auth Domain admin screen.
               </CardDescription>
             </CardHeader>
             <CardContent>

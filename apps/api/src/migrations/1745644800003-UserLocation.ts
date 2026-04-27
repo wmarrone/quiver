@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * Join table for user ↔ location (many-to-many). Expand-only per Plan 01 §9.2.
+ * Join table for user ↔ location (many-to-many). Expand-only.
  */
 export class UserLocation1745644800003 implements MigrationInterface {
   name = 'UserLocation1745644800003'

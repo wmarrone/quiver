@@ -12,7 +12,8 @@ export const PROBLEM_TYPES = {
 } as const
 
 /**
- * RFC 7807 Problem Details (JSON). `type` is a stable path-style URI per Plan 05.
+ * RFC 7807 Problem Details (JSON). `type` is a stable path-style URI
+ * (see docs/identity-and-auth-architecture.md §11).
  */
 export function sendProblem(
   res: Response,

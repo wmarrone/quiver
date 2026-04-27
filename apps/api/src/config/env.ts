@@ -1,6 +1,6 @@
 /**
  * Injected at container startup (ECS + Secrets Manager) — never hardcode in image.
- * @see Plan 01 §2.3, §5.1
+ * @see docs/identity-and-auth-architecture.md §10.1, §10.4
  */
 export function getAwsRegion(): string {
   return process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-2'
@@ -80,7 +80,7 @@ export function getSessionCookieDomain(): string | undefined {
   return d
 }
 
-/** SPA origin for default `next` and relative `next` paths (Plan 04). */
+/** SPA origin for default `next` and relative `next` paths. */
 export function getSpaBaseUrl(): string {
   const u = process.env.SPA_BASE_URL
   if (u == null || u.length === 0) {

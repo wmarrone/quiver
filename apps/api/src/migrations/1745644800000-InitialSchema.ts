@@ -2,7 +2,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
  * Initial identity schema: org, org_relationship, auth_domain, user, location, audit_log.
- * Expand-only: additive DDL only (N-1 contract per Plan 01 §9.2).
+ * Expand-only: additive DDL only (N-1 contract).
  */
 export class InitialSchema1745644800000 implements MigrationInterface {
   name = 'InitialSchema1745644800000'

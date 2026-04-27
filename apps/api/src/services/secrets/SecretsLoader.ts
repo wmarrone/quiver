@@ -4,7 +4,8 @@ type CacheEntry = { value: string; deadline: number }
 
 /**
  * In-memory cache with TTL (default 5m). Forced refresh bypasses TTL.
- * @see Plan 03 — rotation-safe: call with `forceRefresh: true` after secret rotation.
+ * Rotation-safe: call with `forceRefresh: true` after secret rotation.
+ * @see docs/identity-and-auth-architecture.md §10.2
  */
 export class SecretsLoader {
   private readonly cache = new Map<string, CacheEntry>()
@@ -32,7 +33,7 @@ export class SecretsLoader {
     return `quiver/${env}/cognito-app-client`
   }
 
-  /** Plan 01 §5.3 — per IdP client secret. */
+  /** Per-IdP client secret (see docs/identity-and-auth-architecture.md §10.2). */
   static secretNameAuthDomainClientSecret(env: string, authDomainSlug: string): string {
     return `quiver/${env}/auth-domain/${authDomainSlug}/client_secret`
   }

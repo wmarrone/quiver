@@ -41,6 +41,6 @@ describe('AdminOrgDetailRoute', () => {
     await user.click(screen.getByRole('tab', { name: 'Relationships' }))
     expect(screen.getByRole('button', { name: 'Add relationship' })).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'Auth domains' }))
-    expect(screen.getByText(/Plan 11/i)).toBeInTheDocument()
+    expect(screen.getByText(/Auth Domain admin screen/i)).toBeInTheDocument()
   })
 })

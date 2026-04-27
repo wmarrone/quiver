@@ -52,7 +52,7 @@ function appendQuery(u: string, p: Record<string, string>): string {
 }
 
 /**
- * /auth/* routes (Plan 04).
+ * `/auth/*` routes — see docs/identity-and-auth-architecture.md §5.
  */
 export function createAuthRouter(deps: AuthRoutesDeps): Router {
   const r = createRouter()

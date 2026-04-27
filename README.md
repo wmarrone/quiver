@@ -125,9 +125,9 @@ It showcases every UI primitive from `@quiver/core-ui` and renders the primary `
 
 The API uses **TypeORM** against a **MySQL-compatible** database. For local dev, point it at your local MySQL instance via `apps/api/.env`.
 
-Migrations live in `apps/api/src/db/migrations/` (populated by plan 01 — principals & auth). `synchronize` is always `false`; use migrations only.
+Migrations live in `apps/api/src/db/migrations/`. `synchronize` is always `false`; use migrations only.
 
-## Next steps
+## Identity & authentication
 
-- **Plan 01** — Principals, auth domains, Cognito SSO, admin API & UI
-- **Plan 00** — AWS/GitHub CI/CD infrastructure (Terraform, ECS, Aurora)
+- [docs/identity-and-auth-architecture.md](docs/identity-and-auth-architecture.md) — engineer / architect reference for the principals, auth-domain, and audit subsystems.
+- [docs/identity-and-auth-operations.md](docs/identity-and-auth-operations.md) — admin / ops guide covering customer onboarding, day-2 operations, and configuration.

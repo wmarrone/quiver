@@ -49,7 +49,7 @@ function str(env: Readonly<Record<string, unknown>>, key: string): string {
 
 /**
  * Provisions Cognito user pool IdPs. Uses default credential provider chain (ECS task role in prod).
- * @see Plan 01 §5.1, §5.3
+ * @see docs/identity-and-auth-architecture.md §7.3, §10.2
  */
 export class CognitoProvisioningService {
   constructor(

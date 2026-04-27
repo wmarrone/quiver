@@ -47,7 +47,7 @@ describe('SecretsLoader', () => {
     expect(callCount).toBe(2)
   })
 
-  it('naming helpers match Plan 01 / Plan 03', () => {
+  it('naming helpers produce the expected Secrets Manager paths', () => {
     expect(SecretsLoader.secretNameDbCredentials('prod')).toBe('quiver/prod/db-credentials')
     expect(SecretsLoader.secretNameAuthDomainClientSecret('staging', 'abc12')).toBe(
       'quiver/staging/auth-domain/abc12/client_secret',
