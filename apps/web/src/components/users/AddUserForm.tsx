@@ -1,5 +1,6 @@
 import { useCreateUserMutation } from '@/hooks/useUsers'
 import type { LocationResponse } from '@quiver/types'
+import { addUserFormSchema } from '@quiver/types'
 import { ApiError } from '@quiver/api-client'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -22,16 +23,10 @@ import {
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { z } from 'zod'
 import { useEffect, useMemo } from 'react'
+import type { z } from 'zod'
 
-const addUserSchema = z.object({
-  email: z.string().min(1, 'Email is required').email('Enter a valid email'),
-  isAdmin: z.boolean(),
-  locationIds: z.array(z.number()),
-})
-
-type AddUserFormValues = z.infer<typeof addUserSchema>
+type AddUserFormValues = z.infer<typeof addUserFormSchema>
 
 type AddUserFormProps = {
   open: boolean
@@ -55,7 +50,7 @@ export function AddUserForm({ open, onOpenChange, locationOptions }: AddUserForm
   )
 
   const form = useForm<AddUserFormValues>({
-    resolver: zodResolver(addUserSchema),
+    resolver: zodResolver(addUserFormSchema),
     defaultValues: { email: '', isAdmin: false, locationIds: [] },
   })
 

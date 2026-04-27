@@ -2,15 +2,16 @@ import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import type { Request, RequestHandler } from 'express'
 import { IsNull, type DataSource } from 'typeorm'
 import type { AuthDomainResponse, PostVerifyResponse } from '@quiver/types'
-import { generateSlug } from '@quiver/types'
+import {
+  createAuthDomainRequestSchema,
+  generateSlug,
+  patchAuthDomainRequestSchema,
+} from '@quiver/types'
 import { AuthDomain } from '../entities/AuthDomain'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import {
-  parseCreateAuthDomainBody,
-  parsePatchAuthDomainBody,
-  sanitizeProviderConfigForResponse,
-} from '../schemas/authDomains'
+import { sanitizeProviderConfigForResponse } from '../util/authDomain'
+import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { newAuthDomainDnsVerificationValue } from '../util/verificationToken'
 import type { Principal } from '../types/principal'
@@ -112,7 +113,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      const parsed = parseCreateAuthDomainBody(req.body)
+      const parsed = parseBody(req.body, createAuthDomainRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
@@ -214,7 +215,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
         return
       }
-      const parsed = parsePatchAuthDomainBody(req.body, ad.providerType)
+      const parsed = parseBody(req.body, patchAuthDomainRequestSchema(ad.providerType))
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return

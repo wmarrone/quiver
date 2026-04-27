@@ -1,21 +1,36 @@
+import { orgRelationshipListQuerySchema, patchOrgRelationshipRequestSchema } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
-import { parsePatchOrgRelationshipBody } from '../../schemas/orgRelationships'
+import { parseBody, parseQuery } from '../../util/zodBody'
 
 describe('parsePatchOrgRelationshipBody', () => {
   it('accepts isHipaaBa', () => {
-    const r = parsePatchOrgRelationshipBody({ isHipaaBa: true })
+    const r = parseBody({ isHipaaBa: true }, patchOrgRelationshipRequestSchema)
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.value).toEqual({ isHipaaBa: true })
+    if (r.ok) {
+      expect(r.value).toEqual({ isHipaaBa: true })
+    }
   })
 
   it('accepts metadata null', () => {
-    const r = parsePatchOrgRelationshipBody({ metadata: null })
+    const r = parseBody({ metadata: null }, patchOrgRelationshipRequestSchema)
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.value.metadata).toBeNull()
+    if (r.ok) {
+      expect(r.value.metadata).toBeNull()
+    }
   })
 
   it('rejects empty patch', () => {
-    const r = parsePatchOrgRelationshipBody({})
+    const r = parseBody({}, patchOrgRelationshipRequestSchema)
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('orgRelationshipListQuerySchema', () => {
+  it('coerces string source to sourceOrgId', () => {
+    const r = parseQuery({ source: '2' }, orgRelationshipListQuerySchema)
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.value).toEqual({ sourceOrgId: 2 })
+    }
   })
 })

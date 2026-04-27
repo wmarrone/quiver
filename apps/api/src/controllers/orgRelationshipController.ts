@@ -1,14 +1,15 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import type { OrgRelationshipResponse } from '@quiver/types'
+import {
+  createOrgRelationshipRequestSchema,
+  orgRelationshipListQuerySchema,
+  patchOrgRelationshipRequestSchema,
+} from '@quiver/types'
 import { Org } from '../entities/Org'
 import { OrgRelationship } from '../entities/OrgRelationship'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import {
-  parseCreateOrgRelationshipBody,
-  parseOrgRelationshipListQuery,
-  parsePatchOrgRelationshipBody,
-} from '../schemas/orgRelationships'
+import { parseBody, parseQuery } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseResourceSlugParam } from '../util/resourceSlug'
 import type { Principal } from '../types/principal'
@@ -38,7 +39,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
 } {
   return {
     list: async (req: Request, res: Response) => {
-      const parsed = parseOrgRelationshipListQuery(req.query as Record<string, unknown>)
+      const parsed = parseQuery(req.query, orgRelationshipListQuerySchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query', parsed.message)
         return
@@ -61,7 +62,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
     },
 
     create: async (req: Request, res: Response) => {
-      const parsed = parseCreateOrgRelationshipBody(req.body)
+      const parsed = parseBody(req.body, createOrgRelationshipRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
@@ -211,7 +212,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         )
         return
       }
-      const parsed = parsePatchOrgRelationshipBody(req.body)
+      const parsed = parseBody(req.body, patchOrgRelationshipRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return

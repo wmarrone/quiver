@@ -1,10 +1,15 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import type { LocationResponse } from '@quiver/types'
+import { createLocationRequestSchema, patchLocationRequestSchema } from '@quiver/types'
 import { isLocationType } from '@quiver/types'
 import { Location } from '../entities/Location'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { parseCreateLocationBody, parsePatchLocationBody } from '../schemas/locations'
+import {
+  locationCreateBodyLegacyKeys,
+  locationPatchBodyLegacyKeys,
+  parseBody,
+} from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseResourceSlugParam } from '../util/resourceSlug'
 import type { Principal } from '../types/principal'
@@ -17,24 +22,6 @@ function parseBoolQuery(v: unknown): boolean {
     return v === '1' || v.toLowerCase() === 'true'
   }
   return v === true
-}
-
-function assertNoOrgIdInBody(req: Request, res: Response): boolean {
-  const body = req.body as Record<string, unknown> | null | undefined
-  if (body == null || typeof body !== 'object' || Array.isArray(body)) {
-    return true
-  }
-  if ('orgId' in body || 'org_id' in body) {
-    sendProblem(
-      res,
-      400,
-      PROBLEM_TYPES.badRequest,
-      'Invalid request',
-      'orgId must not appear in the body; organization is taken from context.',
-    )
-    return false
-  }
-  return true
 }
 
 function locationToResponse(l: Location): LocationResponse {
@@ -136,10 +123,9 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!assertNoOrgIdInBody(req, res)) {
-        return
-      }
-      const parsed = parseCreateLocationBody(req.body)
+      const parsed = parseBody(req.body, createLocationRequestSchema, {
+        baseLegacyKeys: locationCreateBodyLegacyKeys,
+      })
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
@@ -196,9 +182,6 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!assertNoOrgIdInBody(req, res)) {
-        return
-      }
       const slugParsed = parseResourceSlugParam(req.params['slug'])
       if (slugParsed === 'invalid' || slugParsed == null) {
         sendProblem(
@@ -210,7 +193,9 @@ export function createLocationController(dataSource: DataSource): {
         )
         return
       }
-      const parsed = parsePatchLocationBody(req.body)
+      const parsed = parseBody(req.body, patchLocationRequestSchema, {
+        baseLegacyKeys: locationPatchBodyLegacyKeys,
+      })
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return

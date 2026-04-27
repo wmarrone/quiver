@@ -1,5 +1,6 @@
 import { useUpdateUserMutation } from '@/hooks/useUsers'
 import type { LocationResponse, UserResponse } from '@quiver/types'
+import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
@@ -20,15 +21,10 @@ import {
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { z } from 'zod'
 import { useEffect, useMemo } from 'react'
+import type { z } from 'zod'
 
-const editUserSchema = z.object({
-  isAdmin: z.boolean(),
-  locationIds: z.array(z.number()),
-})
-
-type EditUserFormValues = z.infer<typeof editUserSchema>
+type EditUserFormValues = z.infer<typeof editUserFormSchema>
 
 type EditUserDialogProps = {
   user: UserResponse
@@ -45,7 +41,7 @@ export function EditUserDialog({ user, open, onOpenChange, locationOptions }: Ed
   )
 
   const form = useForm<EditUserFormValues>({
-    resolver: zodResolver(editUserSchema),
+    resolver: zodResolver(editUserFormSchema),
     defaultValues: {
       isAdmin: user.isAdmin,
       locationIds: user.locationIds,

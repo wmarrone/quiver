@@ -1,17 +1,21 @@
+import { createAuthDomainRequestSchema, patchAuthDomainRequestSchema } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
-import { parseCreateAuthDomainBody, parsePatchAuthDomainBody } from '../../schemas/authDomains'
+import { parseBody } from '../../util/zodBody'
 
-describe('parseCreateAuthDomainBody', () => {
+describe('createAuthDomainRequestSchema', () => {
   it('accepts oidc with client_id, client_secret, oidc_issuer', () => {
-    const r = parseCreateAuthDomainBody({
-      domain: 'acme.com',
-      providerType: 'oidc_generic',
-      providerConfig: {
-        client_id: 'cid',
-        client_secret: 'sec',
-        oidc_issuer: 'https://idp.example.com',
+    const r = parseBody(
+      {
+        domain: 'acme.com',
+        providerType: 'oidc_generic',
+        providerConfig: {
+          client_id: 'cid',
+          client_secret: 'sec',
+          oidc_issuer: 'https://idp.example.com',
+        },
       },
-    })
+      createAuthDomainRequestSchema,
+    )
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.value.domain).toBe('acme.com')
@@ -19,34 +23,38 @@ describe('parseCreateAuthDomainBody', () => {
   })
 
   it('rejects oidc create without client_secret', () => {
-    const r = parseCreateAuthDomainBody({
-      domain: 'acme.com',
-      providerType: 'oidc_generic',
-      providerConfig: {
-        client_id: 'cid',
-        oidc_issuer: 'https://idp.example.com',
+    const r = parseBody(
+      {
+        domain: 'acme.com',
+        providerType: 'oidc_generic',
+        providerConfig: {
+          client_id: 'cid',
+          oidc_issuer: 'https://idp.example.com',
+        },
       },
-    })
+      createAuthDomainRequestSchema,
+    )
     expect(r.ok).toBe(false)
   })
 
   it('accepts cognito_native with empty providerConfig', () => {
-    const r = parseCreateAuthDomainBody({
-      domain: 'acme.com',
-      providerType: 'cognito_native',
-      providerConfig: {},
-    })
+    const r = parseBody(
+      {
+        domain: 'acme.com',
+        providerType: 'cognito_native',
+        providerConfig: {},
+      },
+      createAuthDomainRequestSchema,
+    )
     expect(r.ok).toBe(true)
   })
 })
 
-describe('parsePatchAuthDomainBody', () => {
+describe('patchAuthDomainRequestSchema', () => {
   it('merges saml with metadata_url', () => {
-    const r = parsePatchAuthDomainBody(
-      {
-        providerConfig: { metadata_url: 'https://idp/saml' },
-      },
-      'saml_generic',
+    const r = parseBody(
+      { providerConfig: { metadata_url: 'https://idp/saml' } },
+      patchAuthDomainRequestSchema('saml_generic'),
     )
     expect(r.ok).toBe(true)
   })

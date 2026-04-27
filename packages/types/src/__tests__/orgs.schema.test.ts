@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createOrgRequestSchema, orgEditFormSchema } from '../schemas/orgs.js'
 
-describe('createOrgRequestSchema', () => {
+describe('createOrgRequestSchema (API, strict)', () => {
   it('accepts minimal valid body', () => {
     const r = createOrgRequestSchema.safeParse({ name: 'Acme', type: 2 })
     expect(r.success).toBe(true)
@@ -14,6 +14,11 @@ describe('createOrgRequestSchema', () => {
 
   it('rejects invalid type', () => {
     const r = createOrgRequestSchema.safeParse({ name: 'Acme', type: 99 })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects unknown keys', () => {
+    const r = createOrgRequestSchema.safeParse({ name: 'Acme', type: 2, extra: 1 })
     expect(r.success).toBe(false)
   })
 })

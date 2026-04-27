@@ -1,10 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
 import type { OrgResponse } from '@quiver/types'
+import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { parseCreateOrgBody, parsePatchOrgBody } from '../schemas/orgs'
+import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import type { Principal } from '../types/principal'
 
@@ -101,7 +102,7 @@ export function createOrgController(dataSource: DataSource): {
     },
 
     create: async (req: Request, res: Response) => {
-      const parsed = parseCreateOrgBody(req.body)
+      const parsed = parseBody(req.body, createOrgRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
@@ -165,7 +166,7 @@ export function createOrgController(dataSource: DataSource): {
 
     update: async (req: Request, res: Response) => {
       const slug = req.params.slug as string
-      const parsed = parsePatchOrgBody(req.body)
+      const parsed = parseBody(req.body, patchOrgRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return

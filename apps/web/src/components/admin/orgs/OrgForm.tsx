@@ -1,7 +1,7 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
-import { ORG_TYPES, createOrgRequestSchema, orgEditFormSchema } from '@quiver/types'
+import { ORG_TYPES, createOrgFormSchema, orgEditFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -37,7 +37,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
   const qc = useQueryClient()
 
   const createForm = useForm({
-    resolver: zodResolver(createOrgRequestSchema),
+    resolver: zodResolver(createOrgFormSchema),
     defaultValues: {
       name: '',
       type: ORG_TYPES.find((t) => t.key === 'aud_practice')?.code ?? 2,

@@ -1,9 +1,16 @@
+import { createLocationRequestSchema, patchLocationRequestSchema } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
-import { parseCreateLocationBody, parsePatchLocationBody } from '../../schemas/locations'
+import {
+  locationCreateBodyLegacyKeys,
+  locationPatchBodyLegacyKeys,
+  parseBody,
+} from '../../util/zodBody'
 
-describe('locations schemas', () => {
-  it('parseCreateLocationBody accepts physical', () => {
-    const r = parseCreateLocationBody({ name: 'HQ', type: 'physical' })
+describe('location request schemas', () => {
+  it('createLocationRequestSchema accepts physical', () => {
+    const r = parseBody({ name: 'HQ', type: 'physical' }, createLocationRequestSchema, {
+      baseLegacyKeys: locationCreateBodyLegacyKeys,
+    })
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.value.type).toBe('physical')
@@ -11,18 +18,24 @@ describe('locations schemas', () => {
     }
   })
 
-  it('parseCreateLocationBody rejects invalid type', () => {
-    const r = parseCreateLocationBody({ name: 'HQ', type: 'warehouse' })
+  it('createLocationRequestSchema rejects invalid type', () => {
+    const r = parseBody({ name: 'HQ', type: 'warehouse' }, createLocationRequestSchema, {
+      baseLegacyKeys: locationCreateBodyLegacyKeys,
+    })
     expect(r.ok).toBe(false)
   })
 
-  it('parseCreateLocationBody rejects orgId', () => {
-    const r = parseCreateLocationBody({ name: 'HQ', type: 'virtual', orgId: 9 })
+  it('createLocationRequestSchema rejects orgId', () => {
+    const r = parseBody({ name: 'HQ', type: 'virtual', orgId: 9 }, createLocationRequestSchema, {
+      baseLegacyKeys: locationCreateBodyLegacyKeys,
+    })
     expect(r.ok).toBe(false)
   })
 
-  it('parsePatchLocationBody rejects org_id', () => {
-    const r = parsePatchLocationBody({ org_id: 1, name: 'N' })
+  it('parsePatchLocationBody rejects org_id on patch', () => {
+    const r = parseBody({ org_id: 1, name: 'N' }, patchLocationRequestSchema, {
+      baseLegacyKeys: locationPatchBodyLegacyKeys,
+    })
     expect(r.ok).toBe(false)
   })
 })

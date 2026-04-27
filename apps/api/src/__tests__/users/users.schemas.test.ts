@@ -1,9 +1,14 @@
+import { createUserRequestSchema, patchUserRequestSchema } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
-import { parseCreateUserBody, parsePatchUserBody } from '../../schemas/users'
+import { parseBody, userCreateBodyLegacyKeys, userPatchBodyLegacyKeys } from '../../util/zodBody'
 
-describe('users schemas', () => {
-  it('parseCreateUserBody normalizes email and defaults locationIds', () => {
-    const r = parseCreateUserBody({ email: '  Alice@EXAMPLE.com ', isAdmin: false })
+describe('user request schemas (Zod + parseBody)', () => {
+  it('createUserRequestSchema normalizes email and defaults locationIds', () => {
+    const r = parseBody(
+      { email: '  Alice@EXAMPLE.com ', isAdmin: false },
+      createUserRequestSchema,
+      { baseLegacyKeys: userCreateBodyLegacyKeys },
+    )
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.value.email).toBe('alice@example.com')
@@ -11,36 +16,51 @@ describe('users schemas', () => {
     }
   })
 
-  it('parseCreateUserBody rejects orgId', () => {
-    const r = parseCreateUserBody({
-      email: 'a@b.co',
-      isAdmin: false,
-      orgId: 1,
+  it('rejects orgId in create body (friendly message)', () => {
+    const r = parseBody(
+      {
+        email: 'a@b.co',
+        isAdmin: false,
+        orgId: 1,
+      },
+      createUserRequestSchema,
+      { baseLegacyKeys: userCreateBodyLegacyKeys },
+    )
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.message).toContain('orgId')
+    }
+  })
+
+  it('rejects cognitoSub in create body', () => {
+    const r = parseBody(
+      {
+        email: 'a@b.co',
+        isAdmin: false,
+        cognitoSub: 'x',
+      },
+      createUserRequestSchema,
+      { baseLegacyKeys: userCreateBodyLegacyKeys },
+    )
+    expect(r.ok).toBe(false)
+  })
+
+  it('patchUserRequestSchema rejects cognito_sub', () => {
+    const r = parseBody({ cognito_sub: 'x' }, patchUserRequestSchema, {
+      baseLegacyKeys: userPatchBodyLegacyKeys,
     })
     expect(r.ok).toBe(false)
   })
 
-  it('parseCreateUserBody rejects cognitoSub', () => {
-    const r = parseCreateUserBody({
-      email: 'a@b.co',
-      isAdmin: false,
-      cognitoSub: 'x',
+  it('patchUserRequestSchema requires at least one field', () => {
+    const r = parseBody({}, patchUserRequestSchema, { baseLegacyKeys: userPatchBodyLegacyKeys })
+    expect(r.ok).toBe(false)
+  })
+
+  it('patchUserRequestSchema accepts firstName and lastName', () => {
+    const r = parseBody({ firstName: '  Ann ', lastName: ' Lee ' }, patchUserRequestSchema, {
+      baseLegacyKeys: userPatchBodyLegacyKeys,
     })
-    expect(r.ok).toBe(false)
-  })
-
-  it('parsePatchUserBody rejects cognito_sub', () => {
-    const r = parsePatchUserBody({ cognito_sub: 'x' })
-    expect(r.ok).toBe(false)
-  })
-
-  it('parsePatchUserBody requires at least one field', () => {
-    const r = parsePatchUserBody({})
-    expect(r.ok).toBe(false)
-  })
-
-  it('parsePatchUserBody accepts firstName and lastName', () => {
-    const r = parsePatchUserBody({ firstName: '  Ann ', lastName: ' Lee ' })
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.value.firstName).toBe('Ann')
@@ -48,8 +68,10 @@ describe('users schemas', () => {
     }
   })
 
-  it('parsePatchUserBody rejects empty firstName', () => {
-    const r = parsePatchUserBody({ firstName: '   ' })
+  it('patchUserRequestSchema rejects empty firstName', () => {
+    const r = parseBody({ firstName: '   ' }, patchUserRequestSchema, {
+      baseLegacyKeys: userPatchBodyLegacyKeys,
+    })
     expect(r.ok).toBe(false)
   })
 })

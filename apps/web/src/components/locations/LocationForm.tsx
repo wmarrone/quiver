@@ -1,5 +1,6 @@
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
 import type { LocationResponse, LocationType } from '@quiver/types'
+import { locationFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -21,20 +22,8 @@ import { Label } from '@quiver/core-ui/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@quiver/core-ui/components/ui/radio-group'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { z } from 'zod'
 import { useEffect } from 'react'
-
-const locationFormSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  type: z.enum(['physical', 'virtual']),
-  addressLine1: z.string().optional(),
-  addressLine2: z.string().optional(),
-  city: z.string().optional(),
-  state: z.string().optional(),
-  postalCode: z.string().optional(),
-  country: z.string().min(2, 'Country code'),
-  phone: z.string().optional(),
-})
+import type { z } from 'zod'
 
 type LocationFormValues = z.infer<typeof locationFormSchema>
 

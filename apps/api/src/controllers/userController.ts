@@ -1,11 +1,12 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
 import type { UserResponse } from '@quiver/types'
+import { createUserRequestSchema, patchUserRequestSchema } from '@quiver/types'
 import { Location } from '../entities/Location'
 import { User } from '../entities/User'
 import { UserLocation } from '../entities/UserLocation'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { parseCreateUserBody, parsePatchUserBody } from '../schemas/users'
+import { parseBody, userCreateBodyLegacyKeys, userPatchBodyLegacyKeys } from '../util/zodBody'
 import {
   assertEmailMatchesOrgAuthDomain,
   DomainNotAllowedError,
@@ -46,24 +47,6 @@ function parsePositiveInt(v: unknown): number | null | 'invalid' {
     return 'invalid'
   }
   return n
-}
-
-function assertNoOrgIdInBody(req: Request, res: Response): boolean {
-  const body = req.body as Record<string, unknown> | null | undefined
-  if (body == null || typeof body !== 'object' || Array.isArray(body)) {
-    return true
-  }
-  if ('orgId' in body || 'org_id' in body) {
-    sendProblem(
-      res,
-      400,
-      PROBLEM_TYPES.badRequest,
-      'Invalid request',
-      'orgId must not appear in the body; organization is taken from context.',
-    )
-    return false
-  }
-  return true
 }
 
 async function loadActiveLocationIds(dataSource: DataSource, userId: number): Promise<number[]> {
@@ -230,10 +213,9 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const orgId = p.effectiveOrgId
-      if (!assertNoOrgIdInBody(req, res)) {
-        return
-      }
-      const parsed = parseCreateUserBody(req.body)
+      const parsed = parseBody(req.body, createUserRequestSchema, {
+        baseLegacyKeys: userCreateBodyLegacyKeys,
+      })
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
@@ -320,9 +302,6 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const orgId = p.effectiveOrgId
-      if (!assertNoOrgIdInBody(req, res)) {
-        return
-      }
       const slugParsed = parseResourceSlugParam(req.params['slug'])
       if (slugParsed === 'invalid' || slugParsed == null) {
         sendProblem(
@@ -334,7 +313,9 @@ export function createUserController(dataSource: DataSource): {
         )
         return
       }
-      const parsed = parsePatchUserBody(req.body)
+      const parsed = parseBody(req.body, patchUserRequestSchema, {
+        baseLegacyKeys: userPatchBodyLegacyKeys,
+      })
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return

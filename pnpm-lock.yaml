@@ -119,6 +119,9 @@ importers:
       typeorm:
         specifier: ^0.3.24
         version: 0.3.28(mysql2@3.22.2(@types/node@24.12.2))
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
     devDependencies:
       '@quiver/api-client':
         specifier: workspace:*

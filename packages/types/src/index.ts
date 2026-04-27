@@ -39,9 +39,11 @@ export type {
 } from './api/locations.js'
 export type { SessionPrincipal } from './api/session.js'
 export {
+  createOrgFormSchema,
   createOrgRequestSchema,
   orgEditFormSchema,
   patchOrgFormSchema,
+  patchOrgRequestSchema,
   type CreateOrgFormValues,
   type OrgEditFormValues,
   type PatchOrgFormValues,
@@ -51,9 +53,43 @@ export {
   AUTH_DOMAIN_SYNC_STATUSES,
   buildProviderConfig,
   createAuthDomainFormSchema,
+  createAuthDomainRequestSchema,
   editAuthDomainFormSchema,
+  patchAuthDomainRequestSchema,
   type AuthDomainProviderTypeValue,
   type AuthDomainSyncStatusValue,
   type CreateAuthDomainFormValues,
   type EditAuthDomainFormValues,
 } from './schemas/authDomains.js'
+export {
+  addUserFormSchema,
+  createUserRequestSchema,
+  editUserFormSchema,
+  patchUserRequestSchema,
+} from './schemas/users.js'
+export {
+  createLocationRequestSchema,
+  locationFormSchema,
+  patchLocationRequestSchema,
+} from './schemas/locations.js'
+export {
+  createOrgRelationshipRequestSchema,
+  orgRelationshipListQuerySchema,
+  patchOrgRelationshipRequestSchema,
+} from './schemas/orgRelationships.js'
+export {
+  EMAIL_RE,
+  SLUG_MAX,
+  addressPartField,
+  addressPartFieldWithDefaultNull,
+  countryField,
+  emailDomainField,
+  emailField,
+  nameField,
+  orgTypeField,
+  queryPositiveIntFor,
+  queryRelationshipContext,
+  recordUnknown,
+  relationshipContextField,
+  slugField,
+} from './schemas/_fields.js'

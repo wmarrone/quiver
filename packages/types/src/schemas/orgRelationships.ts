@@ -1,0 +1,75 @@
+import { z } from 'zod'
+import {
+  queryPositiveIntFor,
+  queryRelationshipContext,
+  relationshipContextField,
+} from './_fields.js'
+
+const jsonObject = z.custom<Record<string, unknown>>(
+  (val) => val !== null && typeof val === 'object' && !Array.isArray(val),
+  { message: 'metadata must be a JSON object' },
+)
+
+/**
+ * Strips other query keys; coerces `source` / `target` / `context` from string when present.
+ * Output field names match `parseOrgRelationshipListQuery` (`sourceOrgId`, `targetOrgId`, `context`).
+ */
+export const orgRelationshipListQuerySchema = z
+  .object({
+    source: queryPositiveIntFor('source').optional(),
+    target: queryPositiveIntFor('target').optional(),
+    context: queryRelationshipContext.optional(),
+  })
+  .transform((q) => {
+    const out: { sourceOrgId?: number; targetOrgId?: number; context?: number } = {}
+    if (q.source != null) {
+      out.sourceOrgId = q.source
+    }
+    if (q.target != null) {
+      out.targetOrgId = q.target
+    }
+    if (q.context != null) {
+      out.context = q.context
+    }
+    return out
+  })
+
+const metadataPatch = z.union([
+  z.custom<Record<string, unknown>>(
+    (val) => val !== null && typeof val === 'object' && !Array.isArray(val),
+    { message: 'metadata must be a JSON object or null' },
+  ),
+  z.null(),
+])
+
+/**
+ * POST /api/org-relationships — strict.
+ */
+export const createOrgRelationshipRequestSchema = z
+  .object({
+    sourceOrgId: z
+      .number()
+      .int('sourceOrgId must be a positive integer')
+      .positive('sourceOrgId must be a positive integer'),
+    targetOrgId: z
+      .number()
+      .int('targetOrgId must be a positive integer')
+      .positive('targetOrgId must be a positive integer'),
+    context: relationshipContextField,
+    isHipaaBa: z.boolean().optional(),
+    metadata: z.union([jsonObject, z.null()]).optional(),
+  })
+  .strict()
+
+/**
+ * PATCH /api/org-relationships — strict; at least one of `isHipaaBa` or `metadata`.
+ */
+export const patchOrgRelationshipRequestSchema = z
+  .object({
+    isHipaaBa: z.boolean().optional(),
+    metadata: metadataPatch.optional(),
+  })
+  .strict()
+  .refine((v) => v.isHipaaBa !== undefined || v.metadata !== undefined, {
+    message: 'At least one of isHipaaBa or metadata is required',
+  })
