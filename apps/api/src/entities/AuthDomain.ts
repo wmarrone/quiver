@@ -46,6 +46,9 @@ export class AuthDomain {
   @Column({ type: 'varchar', length: 32, name: 'sync_status', default: 'unverified' })
   syncStatus!: string
 
+  @Column({ type: 'boolean', default: false, name: 'allow_jit_provisioning' })
+  allowJitProvisioning!: boolean
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

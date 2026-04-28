@@ -62,6 +62,7 @@ function toResponse(
     syncStatus: ad.syncStatus,
     verifiedAt: ad.verifiedAt != null ? ad.verifiedAt.toISOString() : null,
     verificationRecord: ver,
+    allowJitProvisioning: ad.allowJitProvisioning,
     deactivatedAt: ad.deactivatedAt != null ? ad.deactivatedAt.toISOString() : null,
     createdAt: ad.createdAt.toISOString(),
     updatedAt: ad.updatedAt.toISOString(),
@@ -156,6 +157,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       ad.verificationToken = verification
       ad.verifiedAt = null
       ad.syncStatus = 'unverified'
+      ad.allowJitProvisioning = parsed.value.allowJitProvisioning ?? false
       ad.deactivatedAt = null
       try {
         await d.dataSource.getRepository(AuthDomain).save(ad)
@@ -260,17 +262,24 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
           const r = m.getRepository(AuthDomain)
           const current = await r.findOneOrFail({ where: { id: ad.id } })
           current.providerConfig = nextConfig
+          if (parsed.value.allowJitProvisioning != null) {
+            current.allowJitProvisioning = parsed.value.allowJitProvisioning
+          }
           await r.save(current)
           const forCognito = Object.assign(new AuthDomain(), current)
           await d.sync.updateCognitoIdp(forCognito, audit, p)
         })
         const finalRow = (await repo.findOneOrFail({ where: { id: ad.id } })) as AuthDomain
+        const changedFields: string[] = ['providerConfig']
+        if (parsed.value.allowJitProvisioning != null) {
+          changedFields.push('allowJitProvisioning')
+        }
         await audit.log(
           {
             action: 'AUTH_DOMAIN_UPDATED',
             resourceType: 'auth_domain',
             resourceId: finalRow.id,
-            details: { slug: finalRow.slug },
+            details: { slug: finalRow.slug, changed: changedFields },
           },
           p,
         )

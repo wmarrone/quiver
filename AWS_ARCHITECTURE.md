@@ -2,10 +2,10 @@
 
 ## 1. Multi-Account Structure (AWS Organizations)
 
-- **Management (1839...):** Governance, Billing, Root SCPs.
-- **Security-Audit (8280...):** Centralized logs, KMS Master Keys.
-- **AA-HIPAA-Production (3680...):** PHI Workloads (Even Regions Only).
-- **AA-Standard-Workloads (4190...):** Non-PHI apps.
+- **ArrowAudiology / Management (183992491952):** Governance, Billing, Root SCPs.
+- **AA-Security-Audit (828078129782):** Centralized logs, KMS Master Keys.
+- **AA-HIPAA-Production (419022575367):** PHI Workloads (Even Regions Only — `us-east-2` / `us-west-2`).
+- **AA-Standard-App (368003222942):** Non-PHI apps.
 
 ## 2. Governance & Guardrails (SCPs)
 

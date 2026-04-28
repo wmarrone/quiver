@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { Controller, useForm } from 'react-hook-form'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -66,10 +67,12 @@ export function AuthDomainCreateWizard({
       domain: '',
       providerType: 'cognito_native',
       slug: '',
+      allowJitProvisioning: false,
     },
   })
 
   const providerType = form.watch('providerType') ?? 'cognito_native'
+  const isNativeProvider = providerType === 'cognito_native'
 
   const createMut = useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: CreateAuthDomainRequest }) =>
@@ -99,6 +102,7 @@ export function AuthDomainCreateWizard({
       domain: values.domain,
       providerType: values.providerType,
       providerConfig: buildProviderConfig(values),
+      allowJitProvisioning: values.allowJitProvisioning ?? false,
       ...(values.slug != null && values.slug.length > 0 ? { slug: values.slug } : {}),
     }
     createMut.mutate({ slug: orgSlug, body })
@@ -173,7 +177,12 @@ export function AuthDomainCreateWizard({
                 render={({ field }) => (
                   <Select
                     value={field.value}
-                    onValueChange={(v) => field.onChange(v as AuthDomainProviderTypeValue)}
+                    onValueChange={(v) => {
+                      field.onChange(v as AuthDomainProviderTypeValue)
+                      if (v === 'cognito_native') {
+                        form.setValue('allowJitProvisioning', false)
+                      }
+                    }}
                   >
                     <SelectTrigger className="w-full" aria-label="Provider type">
                       <SelectValue />
@@ -191,6 +200,40 @@ export function AuthDomainCreateWizard({
               <FieldError
                 errors={
                   form.formState.errors.providerType ? [form.formState.errors.providerType] : []
+                }
+              />
+            </Field>
+            <Field data-invalid={form.formState.errors.allowJitProvisioning != null}>
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <FieldLabel htmlFor="auth-domain-jit">
+                    Allow just-in-time user provisioning
+                  </FieldLabel>
+                  <FieldDescription>
+                    {isNativeProvider
+                      ? 'Not available for Cognito native (invite-only).'
+                      : 'Users from this domain will get a Quiver account on their first SSO login.'}
+                  </FieldDescription>
+                </div>
+                <Controller
+                  control={form.control}
+                  name="allowJitProvisioning"
+                  render={({ field }) => (
+                    <Switch
+                      id="auth-domain-jit"
+                      checked={field.value ?? false}
+                      onCheckedChange={field.onChange}
+                      disabled={isNativeProvider}
+                      aria-label="Allow just-in-time user provisioning"
+                    />
+                  )}
+                />
+              </div>
+              <FieldError
+                errors={
+                  form.formState.errors.allowJitProvisioning
+                    ? [form.formState.errors.allowJitProvisioning]
+                    : []
                 }
               />
             </Field>

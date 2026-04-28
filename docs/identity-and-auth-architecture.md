@@ -1,6 +1,6 @@
 # Identity & Authentication — Architectural Reference
 
-> Last reviewed against code: 2026-04-26
+> Last reviewed against code: 2026-04-27
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
@@ -99,7 +99,7 @@ The root tenancy unit. Every user, location, and auth domain belongs to exactly 
 
 ### 2.2 `user` — humans
 
-Represents an authenticated identity. The local row is **provisioned by an admin before first login**; Cognito does not auto-create users in our system.
+Represents an authenticated identity. The local row is **provisioned by an admin before first login, or auto-created on first SSO login** when the matching `auth_domain` has `allow_jit_provisioning` enabled (see §5.2 and §7 for details). `cognito_native` auth domains do not support JIT — users must be invited by an admin.
 
 | Column                    | Type                          | Notes                                                                                                                          |
 | ------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -143,17 +143,18 @@ Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` 
 
 One row per email-domain → identity-provider binding. Each row owns the lifecycle (verification, sync to Cognito, drift detection) for one customer's SSO link.
 
-| Column               | Notes                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `org_id`             | Owning org                                                                                                    |
-| `domain`             | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                        |
-| `provider_type`      | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic` |
-| `cognito_idp_name`   | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                        |
-| `provider_config`    | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)               |
-| `verification_token` | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                         |
-| `verified_at`        | datetime nullable                                                                                             |
-| `sync_status`        | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                           |
-| `deactivated_at`     | datetime nullable                                                                                             |
+| Column                   | Notes                                                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org_id`                 | Owning org                                                                                                                                                      |
+| `domain`                 | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                                                                          |
+| `provider_type`          | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic`                                                   |
+| `cognito_idp_name`       | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                                                                          |
+| `provider_config`        | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)                                                                 |
+| `verification_token`     | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                                                                           |
+| `verified_at`            | datetime nullable                                                                                                                                               |
+| `sync_status`            | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                                                                             |
+| `allow_jit_provisioning` | bool (default `false`) — when `true`, users whose email matches this domain are auto-created on first SSO login. Always `false` for `cognito_native` providers. |
+| `deactivated_at`         | datetime nullable                                                                                                                                               |
 
 OIDC `client_secret` values are **never** stored in `provider_config`. They are written to AWS Secrets Manager and the row keeps only the secret ARN (key `oidc_client_secret_secret_arn`). See §7.4.
 
@@ -370,7 +371,14 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
 3. Verify the ID token with `jose` against the Cognito JWKS. Validates `iss`, `aud`, `exp`, `token_use: id`, and presence of `sub`. JWKS is cached for 10 minutes. See [apps/api/src/services/cognito/tokenVerifier.ts](../apps/api/src/services/cognito/tokenVerifier.ts).
 4. [onAuthSuccess](../apps/api/src/services/auth/onAuthSuccess.ts):
    - Finds local user by lowercased email.
-   - Rejects unknown email → audit `LOGIN_FAILURE` (reason `user_not_provisioned`).
+   - If local user is **not found** (unknown email):
+     - Looks up the `auth_domain` row for the email's domain with `syncStatus = 'active'` and `deactivatedAt IS NULL`.
+     - **JIT path** (if `auth_domain` is found AND `allow_jit_provisioning = true` AND `providerType != 'cognito_native'` AND owning org is active):
+       - Derives `firstName` / `lastName` from `given_name` / `family_name` claims (falls back to empty first name and email local-part as last name when claims are absent).
+       - Inserts a new `user` row with `is_admin = false` and no location assignments.
+       - Handles duplicate-key races: re-fetches the row if a concurrent callback already inserted it.
+       - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
+     - **Non-JIT path** (no active auth domain, JIT disabled, or `cognito_native`): audit `LOGIN_FAILURE` (reason `user_not_provisioned`), redirect with `auth_error=not_provisioned`.
    - Rejects deactivated user → audit `LOGIN_REJECTED_DEACTIVATED`.
    - Rejects `cognito_sub` mismatch (an email is bound to a different Cognito user than last time) → audit `LOGIN_FAILURE` (reason `cognito_sub_conflict`).
    - First successful login binds `cognito_sub` and emits `COGNITO_SUB_LINKED`.
@@ -616,7 +624,7 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Authorization: `AUTHZ_FORBIDDEN`, `ACCESS_DENIED`, `CROSS_ORG_DENIED`.
 - Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`.
 - Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`.
-- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`.
+- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`.
 
@@ -771,6 +779,8 @@ These are factual gaps in the current implementation, not aspirational items.
 - **Email-domain enforcement applies only at user creation.** A subsequent change to an org's auth domains does not retroactively invalidate existing users.
 - **Audit-log retention is not enforced by the application.** Retention is governed at the AWS layer (CloudTrail S3 lifecycle rules); the application does not delete or archive `audit_log` rows.
 - **Refresh-token reuse is detected only via Cognito's response.** If `refreshWithRefreshToken` fails, the session keeps its (now-stale) refresh token until the next attempt. Logout still clears it.
+- **JIT provisioning does not import group or role memberships.** JIT-created users always start with `is_admin = false` and no location assignments. Admins must manually promote a JIT user or assign locations after their first login.
+- **Existing Cognito IdPs lack `AttributeMapping` until next PATCH.** IdPs created before the `AttributeMapping` change (migration 1745644800005) will not have email/name claims mapped. Trigger a `PATCH /api/auth-domains/:slug` update to backfill, or JIT will fail with `id_token_missing_email` for those providers.
 
 ---
 

@@ -59,6 +59,23 @@ export class CognitoProvisioningService {
     private readonly env: string,
   ) {}
 
+  /** OIDC claim → Cognito user pool attribute mapping (ensures email/name reach the ID token). */
+  private static readonly OIDC_ATTRIBUTE_MAPPING: Record<string, string> = {
+    email: 'email',
+    given_name: 'given_name',
+    family_name: 'family_name',
+  }
+
+  /**
+   * SAML assertion attribute → Cognito user pool attribute mapping.
+   * These XML claim URIs are used by most enterprise IdPs (AD FS, Okta, Azure AD in SAML mode).
+   */
+  private static readonly SAML_ATTRIBUTE_MAPPING: Record<string, string> = {
+    email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+    given_name: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
+    family_name: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
+  }
+
   async createIdentityProvider(
     auth: AuthDomainCognitoInput,
   ): Promise<CreateIdentityProviderCommandOutput | { skipped: true; reason: 'cognito_native' }> {
@@ -98,6 +115,7 @@ export class CognitoProvisioningService {
             UserPoolId: this.userPoolId,
             ProviderName: auth.cognitoIdpName,
             ProviderDetails: details,
+            AttributeMapping: CognitoProvisioningService.OIDC_ATTRIBUTE_MAPPING,
           }),
         )
       } catch (e) {
@@ -113,6 +131,7 @@ export class CognitoProvisioningService {
             UserPoolId: this.userPoolId,
             ProviderName: auth.cognitoIdpName,
             ProviderDetails: details,
+            AttributeMapping: CognitoProvisioningService.SAML_ATTRIBUTE_MAPPING,
           }),
         )
       } catch (e) {
@@ -250,6 +269,7 @@ export class CognitoProvisioningService {
           ProviderName: providerName,
           ProviderType: 'OIDC',
           ProviderDetails: details,
+          AttributeMapping: CognitoProvisioningService.OIDC_ATTRIBUTE_MAPPING,
         }),
       )
     } catch (e) {
@@ -269,6 +289,7 @@ export class CognitoProvisioningService {
           ProviderName: providerName,
           ProviderType: 'SAML',
           ProviderDetails: details,
+          AttributeMapping: CognitoProvisioningService.SAML_ATTRIBUTE_MAPPING,
         }),
       )
     } catch (e) {

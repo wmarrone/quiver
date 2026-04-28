@@ -17,14 +17,15 @@ This document explains what Quiver's identity system does, how it is operated da
 3. [Roles & permissions matrix](#3-roles--permissions-matrix)
 4. [Cross-org visibility](#4-cross-org-visibility)
 5. [End-user login experience](#5-end-user-login-experience)
-6. [Operating "as" another org (X-Org-Context)](#6-operating-as-another-org-x-org-context)
-7. [Onboarding a new customer — step by step](#7-onboarding-a-new-customer--step-by-step)
-8. [Day-2 operations](#8-day-2-operations)
-9. [Audit trail](#9-audit-trail)
-10. [Configuration reference (deployment-time)](#10-configuration-reference-deployment-time)
-11. [Local development & smoke testing](#11-local-development--smoke-testing)
-12. [FAQ / troubleshooting](#12-faq--troubleshooting)
-13. [Glossary](#13-glossary)
+6. [Just-in-time user provisioning](#6-just-in-time-user-provisioning)
+7. [Operating "as" another org (X-Org-Context)](#7-operating-as-another-org-x-org-context)
+8. [Onboarding a new customer — step by step](#8-onboarding-a-new-customer--step-by-step)
+9. [Day-2 operations](#9-day-2-operations)
+10. [Audit trail](#10-audit-trail)
+11. [Configuration reference (deployment-time)](#11-configuration-reference-deployment-time)
+12. [Local development & smoke testing](#12-local-development--smoke-testing)
+13. [FAQ / troubleshooting](#13-faq--troubleshooting)
+14. [Glossary](#14-glossary)
 
 ---
 
@@ -156,7 +157,65 @@ Things the user **never** sees:
 
 ---
 
-## 6. Operating "as" another org (X-Org-Context)
+## 6. Just-in-time user provisioning
+
+### 6.1 What it is
+
+Just-in-time (JIT) provisioning lets a user from a customer's SSO domain log in to Quiver for the first time _without_ needing a platform admin to create their account in advance. On the first successful login, the API automatically creates a local `user` row for them.
+
+JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` flag on the `auth_domain` row). It is only available for federated providers (`google_workspace`, `microsoft_entra`, `oidc_generic`, `saml_generic`). Cognito-native (username/password) auth domains are always invite-only.
+
+### 6.2 What a JIT-provisioned account looks like
+
+| Field          | Value                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| `is_admin`     | `false` — always invite-only to elevate                                                           |
+| `first_name`   | From the IdP's `given_name` claim; empty string if the claim is absent                            |
+| `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent |
+| `location_ids` | Empty list — must be assigned manually by an org admin                                            |
+| `org_id`       | The org that owns the `auth_domain` row for the email's domain                                    |
+| `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                          |
+
+### 6.3 Enabling JIT for an auth domain
+
+1. In the admin UI, open the auth domain and toggle **Allow just-in-time user provisioning** to on.
+2. Via the API: `PATCH /api/auth-domains/:slug` with body `{ "providerConfig": {...}, "allowJitProvisioning": true }`.
+
+**Pre-requisite:** the Cognito IdP for that domain must have correct attribute mappings for `email`, `given_name`, and `family_name`. These are automatically included when creating or updating IdPs after migration 1745644800005. If you have an older IdP, trigger a `PATCH` with the current `providerConfig` to push the attribute mapping to Cognito.
+
+### 6.4 After a JIT user first logs in
+
+The user has a valid session and can access the application, but:
+
+- They have **no admin rights**. If they need org-admin access, a platform admin or org admin must flip `is_admin = true`.
+- They are **not assigned to any locations**. Use `PATCH /api/users/:slug` with `locationIds` to assign them.
+- Their `first_name` may be an empty string if the IdP did not send a `given_name` claim. The admin can update it.
+
+### 6.5 Audit trail for JIT provisioning
+
+Every JIT-created user emits a `USER_CREATED` audit row with:
+
+```json
+{
+  "action": "USER_CREATED",
+  "details": {
+    "email": "alice@acme.com",
+    "provisionedVia": "jit",
+    "authDomainSlug": "acme-google",
+    "providerType": "google_workspace"
+  }
+}
+```
+
+This is immediately followed by `COGNITO_SUB_LINKED` and `LOGIN_SUCCESS` audit rows in the same login flow — the same sequence as any pre-provisioned user's first login.
+
+### 6.6 Disabling JIT after it was on
+
+Turning `allowJitProvisioning` off on an auth domain does not affect users already created via JIT — they keep working until explicitly deactivated. New first-time logins from that domain will receive `auth_error=not_provisioned` and need to be invited manually.
+
+---
+
+## 7. Operating "as" another org (X-Org-Context)
 
 Quiver supports a "switch context" pattern: an admin (with appropriate permissions) can make a request that runs **as if** they were in a different org. The mechanism is a request header, `X-Org-Context: <org-slug>`, which the API consults on every authenticated request.
 
@@ -175,7 +234,7 @@ Every cross-org action is audited with `effective_org_id` set to the target org,
 
 ---
 
-## 7. Onboarding a new customer — step by step
+## 8. Onboarding a new customer — step by step
 
 This walkthrough assumes you are a platform admin and the customer is a new org with no prior data.
 
@@ -276,37 +335,37 @@ Send the customer's first user the SPA URL. They should be able to:
 3. Authenticate.
 4. Land back in Quiver.
 
-If anything fails, consult §12.
+If anything fails, consult §13.
 
 ---
 
-## 8. Day-2 operations
+## 9. Day-2 operations
 
-### 8.1 Deactivating an org
+### 9.1 Deactivating an org
 
 `DELETE /api/orgs/:slug` sets `deactivated_at`. The org is **soft-deleted**: data is preserved, the row is hidden from default queries, and any user under that org will be locked out on their next request (the principal middleware re-checks the org's active state every request). Audit: `ORG_DEACTIVATED`.
 
 To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
-### 8.2 Deactivating a user
+### 9.2 Deactivating a user
 
 `DELETE /api/users/:slug` sets `deactivated_at`. The user keeps their session cookie but the next API call rejects with `401` because principal reload sees the deactivation. Audit: `USER_DEACTIVATED`.
 
-### 8.3 Deactivating a location
+### 9.3 Deactivating a location
 
 `DELETE /api/locations/:slug` sets `deactivated_at`. The location is hidden from default lists; assignments stay in the join table but only active locations show up in the user's `locationIds`. Audit: `LOCATION_DEACTIVATED`.
 
-### 8.4 Deleting a relationship
+### 9.4 Deleting a relationship
 
 `DELETE /api/org-relationships/:slug` is a **hard delete**. There is no `deactivated_at` on relationships and no recovery API — once gone, gone. The audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the deleted edge in `details`, so an operator with database access can reconstruct the row by inserting from the audit record. Audit any deletion explicitly before performing it.
 
-### 8.5 Reconciling Cognito drift
+### 9.5 Reconciling Cognito drift
 
 If you suspect that the Cognito user pool has been edited outside Quiver (manual deletion of an identity provider, for example), call `POST /api/internal/auth-domains/reconcile`. The endpoint returns a `drift` array listing every active `auth_domain` whose `cognito_idp_name` does not appear in Cognito. There is also a one-shot best-effort check at API startup that writes a stderr line for each drift it finds — handy in development.
 
 The reconcile endpoint **only reports** drift; it does not auto-heal. Recovery is to either re-create the identity provider in Cognito (manually, with the same `ProviderName`) or delete + re-create the auth domain in Quiver (requires a fresh DNS verification).
 
-### 8.6 Rotating an OIDC client secret
+### 9.6 Rotating an OIDC client secret
 
 When a customer rotates their OIDC application's client secret, you can update Quiver without a full re-creation:
 
@@ -317,15 +376,15 @@ When a customer rotates their OIDC application's client secret, you can update Q
 
 The Secrets Manager path is `quiver/{env}/auth-domain/{slug}/client_secret`. In-process the API caches secrets for 5 minutes, so a fresh login attempt may briefly use the old secret; the cache is forcibly cleared after the rotation write.
 
-### 8.7 Rotating the API's session secret
+### 9.7 Rotating the API's session secret
 
 Update the value at `quiver/{env}/session-secret` in Secrets Manager (or the `SESSION_SECRET` env var on the API task). Restart the API task. Existing sessions are invalidated and users will need to sign in again — this is intended; the secret is what proves the session cookie hasn't been forged.
 
 ---
 
-## 9. Audit trail
+## 10. Audit trail
 
-### 9.1 What gets captured
+### 10.1 What gets captured
 
 Every authenticated mutation, every login attempt (successful or not), every cross-org access attempt (granted or denied), and every auth-domain lifecycle event writes one or more rows to the `audit_log` table. The captured shape is:
 
@@ -341,18 +400,18 @@ Every authenticated mutation, every login attempt (successful or not), every cro
 - **ip_address** — from `X-Forwarded-For` (first hop) or `req.ip`.
 - **created_at** — when the row was inserted.
 
-### 9.2 Who can read it
+### 10.2 Who can read it
 
 **Today, only people with database access.** There is no `GET /api/audit-logs` route yet. Until that ships:
 
 - Use the database directly (read-only credentials are sufficient).
 - The four indexed read patterns are: by actor user, by resource (type + id), by actor org, by effective org. Filter by `created_at` to bound the time window.
 
-### 9.3 Retention
+### 10.3 Retention
 
 Application code does not delete or archive `audit_log` rows. Database-level retention (vacuum, archival to S3, etc.) is governed at the AWS/Aurora layer per the deployment's compliance posture. CloudTrail covers AWS-side actions independently and is configured per [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) to land in a KMS-encrypted S3 bucket.
 
-### 9.4 What you should expect to see for routine activity
+### 10.4 What you should expect to see for routine activity
 
 - A single user signing in: `LOGIN_SUCCESS` (and possibly `COGNITO_SUB_LINKED` on first ever login).
 - A user signing out: `LOGOUT`.
@@ -362,11 +421,11 @@ Application code does not delete or archive `audit_log` rows. Database-level ret
 
 ---
 
-## 10. Configuration reference (deployment-time)
+## 11. Configuration reference (deployment-time)
 
 This section is for the engineer setting up a new environment (dev, staging, prod). Names and meanings come from [`apps/api/src/config/env.ts`](../apps/api/src/config/env.ts) and [`apps/api/src/services/secrets/SecretsLoader.ts`](../apps/api/src/services/secrets/SecretsLoader.ts).
 
-### 10.1 Required at startup
+### 11.1 Required at startup
 
 | Variable                 | Why                                                                                                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -375,7 +434,7 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 | `COGNITO_OAUTH_BASE_URL` | The base URL of Cognito's hosted UI domain (or your custom domain), e.g., `https://your-domain.auth.us-east-2.amazoncognito.com`. No trailing slash, no path. |
 | Database credentials     | Either via individual env (`DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`) or via the `quiver/{env}/db-credentials` secret.                    |
 
-### 10.2 Optional with sensible defaults
+### 11.2 Optional with sensible defaults
 
 | Variable                               | Default                                   | Notes                                                                                                                                      |
 | -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -392,7 +451,7 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 | `AUTH_SYSTEM_AUDIT_ORG_ID`             | `1`                                       | Used as `actor_org_id` for pre-login audit rows (e.g., login failures by unknown users). Should be the platform org's id in production.    |
 | `TRUST_PROXY`                          | unset                                     | Set to `1` (or `true`) when the API runs behind a load balancer / reverse proxy so `secure: true` cookies and IP detection work correctly. |
 
-### 10.3 Secrets Manager paths
+### 11.3 Secrets Manager paths
 
 All four are managed by the API at runtime:
 
@@ -403,7 +462,7 @@ All four are managed by the API at runtime:
 | `quiver/{env}/cognito-app-client`               | `{ clientId, clientSecret }` JSON for the central app client.                                                   |
 | `quiver/{env}/auth-domain/<slug>/client_secret` | OIDC `client_secret` for one auth domain. Created on first auth-domain create; updated on PATCH; never deleted. |
 
-### 10.4 Cognito user pool prerequisites
+### 11.4 Cognito user pool prerequisites
 
 Before the API can finish handling any login, the user pool must:
 
@@ -415,7 +474,7 @@ Before the API can finish handling any login, the user pool must:
 
 The API does **not** create the user pool or its app client; those are infrastructure-as-code concerns and are described in [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md). The API does manage **identity providers within** the pool — that is, the per-customer rows under "Sign-in experience → Federated identity provider sign-in".
 
-### 10.5 IAM permissions for the API task role
+### 11.5 IAM permissions for the API task role
 
 The role needs:
 
@@ -429,7 +488,7 @@ Per workspace policy, the API runs only via IAM Roles — there are no IAM Users
 
 ---
 
-## 11. Local development & smoke testing
+## 12. Local development & smoke testing
 
 For full local-bringup instructions, see [../README.md](../README.md) and [../apps/api/README.md](../apps/api/README.md). Brief pointers:
 
@@ -438,7 +497,7 @@ For full local-bringup instructions, see [../README.md](../README.md) and [../ap
 - **Cognito for local development:** point at a non-production user pool you control, with a non-confidential app client (or set `COGNITO_APP_CLIENT_SECRET` for confidential-client testing). DNS verification works against real public DNS — for testing, you can verify against a domain you actually control.
 - **Integration tests:** `pnpm --filter @quiver/api test:integration` runs the integration suite under [../tests/integration/](../tests/integration/), which covers the whole flow with mocked Cognito and DNS resolvers ([../tests/integration/mocks/cognitoMock.ts](../tests/integration/mocks/cognitoMock.ts), [../tests/integration/mocks/dnsMock.ts](../tests/integration/mocks/dnsMock.ts)).
 
-### 11.1 Smoke testing a deployed API
+### 12.1 Smoke testing a deployed API
 
 After a deployment, run [../scripts/smoke.ts](../scripts/smoke.ts) to validate basic health and admin reachability. Documentation: [../scripts/README.smoke.md](../scripts/README.smoke.md).
 
@@ -454,9 +513,9 @@ The script exits non-zero on the first failure with a `[smoke] FAIL:` line on st
 
 ---
 
-## 12. FAQ / troubleshooting
+## 13. FAQ / troubleshooting
 
-### 12.1 "I logged in but I see nothing."
+### 13.1 "I logged in but I see nothing."
 
 You signed in successfully, but the local user record is either deactivated, missing, or its org is deactivated. Check:
 
@@ -464,7 +523,7 @@ You signed in successfully, but the local user record is either deactivated, mis
 - Is `user.deactivated_at` set? Re-activate via PATCH or in the admin UI.
 - Is `user.org` (the joined org) active? If the org was deactivated, the principal middleware will return `401` on every request.
 
-### 12.2 "DNS verification is stuck on Verifying."
+### 13.2 "DNS verification is stuck on Verifying."
 
 There is **no** background process for verification — verification runs synchronously in response to the operator's "Verify" click. If the row appears stuck:
 
@@ -472,24 +531,24 @@ There is **no** background process for verification — verification runs synchr
 - If the row is genuinely stuck on `verifying`, that means a previous verify call set `verifying` and then crashed before completing. Click verify again — the API treats `verifying` like `unverified` and re-runs the DNS check.
 - Confirm the customer actually published the TXT record at `_quiver-verify.<their-domain>` with the exact value Quiver supplied. Use `dig +short TXT _quiver-verify.<domain>` to inspect what's live.
 
-### 12.3 "Sync status is `failed` (or stuck on `verified`)."
+### 13.3 "Sync status is `failed` (or stuck on `verified`)."
 
 This means DNS verification succeeded but Cognito provisioning could not complete. Check:
 
 - The most recent `COGNITO_SYNC_FAILED` audit row — its `details.code` and `details.message` fields name the underlying problem (missing OIDC config, bad SAML metadata, AWS permission error).
 - That the secret at `quiver/{env}/auth-domain/<slug>/client_secret` actually exists (for OIDC providers).
-- That the API task role has the Cognito IdP CRUD permissions listed in §10.5.
+- That the API task role has the Cognito IdP CRUD permissions listed in §11.5.
 
 After fixing the root cause, click **Verify** again — `provisionAfterVerify` will retry without requiring the customer to re-add DNS.
 
-### 12.4 "A platform admin needs to act on a tenant's data."
+### 13.4 "A platform admin needs to act on a tenant's data."
 
 Two ways:
 
 - Use the platform-admin endpoints that already accept an `:orgSlug` segment (org CRUD, auth-domain CRUD, listing relationships for an org).
 - Set the `X-Org-Context: <target-slug>` header on user/location requests to act inside that org. Every action will be audited with `effective_org_id` set to the target.
 
-### 12.5 "My session keeps logging me out / loop."
+### 13.5 "My session keeps logging me out / loop."
 
 Common causes, in order of frequency:
 
@@ -498,29 +557,29 @@ Common causes, in order of frequency:
 - **`TRUST_PROXY` is not set behind a load balancer** so Express thinks the request came from an internal IP and refuses to set a `secure: true` cookie over what it sees as HTTP.
 - **Refresh token has been revoked** (e.g., user rotated their Cognito password, admin force-signed-them-out in Cognito). Force a full sign-in.
 
-### 12.6 "How do I disable a customer immediately?"
+### 13.6 "How do I disable a customer immediately?"
 
 Deactivate the org (`DELETE /api/orgs/:slug`). Within one request the principal middleware will reload that org and reject any session that resolves to it; users will be `401`'d on their next call. To go further (deny **future** logins on top of that), also deactivate the auth domain (`DELETE /api/auth-domains/:slug`); the auth-domain resolver requires `sync_status = active` to issue a redirect URL.
 
-### 12.7 "Can I rename an org's slug?"
+### 13.7 "Can I rename an org's slug?"
 
 Yes — `PATCH /api/orgs/:slug` accepts a new `slug`. URLs that reference the old slug stop resolving once it's renamed; the audit log preserves the old slug in the `details.patch` field. Rename infrequently and only when no in-flight URLs depend on the old name.
 
-### 12.8 "Can I change an auth domain's email domain or provider type?"
+### 13.8 "Can I change an auth domain's email domain or provider type?"
 
 No. Both `domain` and `provider_type` are immutable on PATCH. To change either, delete the auth domain and re-create it (the customer will need to re-publish the DNS TXT record). This is intentional: changing either of those fields silently would affect every user signed in via that route.
 
-### 12.9 "What's the maximum cross-org chain length?"
+### 13.9 "What's the maximum cross-org chain length?"
 
 Three hierarchical hops. Non-hierarchical relationships (vendor, partner) only contribute the first hop. If you need access two hops away through a `partner` edge, reorganize the graph — partner edges are end-of-chain by design.
 
-### 12.10 "How do I see who deleted a relationship?"
+### 13.10 "How do I see who deleted a relationship?"
 
 The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted edge in `details`. There is no other persistent record of the edge after deletion.
 
 ---
 
-## 13. Glossary
+## 14. Glossary
 
 - **App Client** — A Cognito User Pool concept. The OAuth client identity (and optional secret) the API uses to talk to Cognito.
 - **Auth domain** — A row binding an email domain (e.g., `acme.com`) to an identity provider (e.g., Acme's Google Workspace). Has its own lifecycle from Unverified → Active.
@@ -530,6 +589,7 @@ The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` 
 - **Effective org** — The org an action runs _in_. Equals the actor's home org most of the time; differs when `X-Org-Context` switches the context for cross-org operations.
 - **HIPAA BA** — HIPAA Business Associate. A relationship marked HIPAA BA constrains cross-org access to "restricted" — enough to do the job, not enough to roam.
 - **Home org** — The org the user actually belongs to (their `User.orgId`). Immutable for the duration of a request.
+- **JIT provisioning** — Just-in-time user provisioning. When enabled on an auth domain, Quiver creates a local user row the first time a federated SSO user logs in, without requiring an admin invitation.
 - **Managed Login** — AWS Cognito's hosted login experience (the renamed Hosted UI). Quiver redirects users into it and back out via OAuth2 Authorization Code.
 - **Org graph** — The set of all orgs and their relationships, viewed as a directed graph.
 - **Org type** — The tag that describes what kind of business an org is (Audiology Practice, Franchisor, etc.). The `Platform` type is special and grants its admins platform-wide privileges.

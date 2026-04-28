@@ -18,6 +18,7 @@ const baseDomain: AuthDomainResponse = {
   syncStatus: 'unverified',
   verifiedAt: null,
   verificationRecord: { host: '_quiver-verify.acme.example', value: 'quiver-verify=token' },
+  allowJitProvisioning: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',

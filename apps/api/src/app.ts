@@ -13,6 +13,7 @@ import {
   getSpaBaseUrl,
   getSessionCookieDomain,
   getSessionCookieName,
+  getSessionCookieSecure,
 } from './config/env'
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createLocationsRouter } from './routes/locations'
@@ -35,10 +36,10 @@ import { createAuditContextMiddleware } from './middleware/auditContext'
 import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createPrincipalMiddleware } from './middleware/principal'
 
-/** `Secure` always on; local HTTP devs need a TLS proxy (see README / TRUST_PROXY, docs/identity-and-auth-architecture.md §5.6). */
+/** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
 export const sessionCookieConfig = {
   httpOnly: true,
-  secure: true,
+  secure: getSessionCookieSecure(),
   sameSite: 'lax' as const,
   path: '/',
 }

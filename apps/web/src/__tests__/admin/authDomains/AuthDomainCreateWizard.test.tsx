@@ -34,6 +34,7 @@ function makeResponse(domain: string): AuthDomainResponse {
     syncStatus: 'unverified',
     verifiedAt: null,
     verificationRecord: { host: `_quiver-verify.${domain}`, value: 'quiver-verify=abc' },
+    allowJitProvisioning: false,
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',

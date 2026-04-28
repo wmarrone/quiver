@@ -21,10 +21,14 @@ export type CreateAuthDomainRequest = {
   providerConfig: Record<string, unknown>
   /** Optional; default is generated. */
   slug?: string
+  /** When true, users from this domain get a local account on their first SSO login. Not allowed for cognito_native. */
+  allowJitProvisioning?: boolean
 }
 
 export type PatchAuthDomainRequest = {
   providerConfig: Record<string, unknown>
+  /** When present, updates the JIT provisioning flag. Not allowed for cognito_native. */
+  allowJitProvisioning?: boolean
 }
 
 export type AuthDomainVerificationRecord = {
@@ -44,6 +48,7 @@ export type AuthDomainResponse = {
   verifiedAt: string | null
   /** Present while DNS verification is still required. */
   verificationRecord: AuthDomainVerificationRecord | null
+  allowJitProvisioning: boolean
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string

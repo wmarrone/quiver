@@ -575,4 +575,167 @@ describe('auth domain HTTP handlers', () => {
     expect(res.status).toBe(200)
     expect(res.body.drift).toEqual(drift)
   })
+
+  // ---------------------------------------------------------------------------
+  // allowJitProvisioning tests
+  // ---------------------------------------------------------------------------
+
+  it('POST create persists allowJitProvisioning=true when set', async () => {
+    const { domains, dataSource } = makeStore()
+    const o = new Org()
+    o.slug = 'jitcorp'
+    o.name = 'JIT Corp'
+    o.type = 1
+    o.isHipaaCe = false
+    o.deactivatedAt = null
+    await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app)
+      .post('/orgs/jitcorp/auth-domains')
+      .send({
+        domain: 'jitcorp.com',
+        providerType: 'google_workspace',
+        providerConfig: {
+          client_id: 'cid',
+          client_secret: 'sec',
+          oidc_issuer: 'https://accounts.google.com',
+        },
+        allowJitProvisioning: true,
+      })
+    expect(res.status).toBe(201)
+    expect(res.body.allowJitProvisioning).toBe(true)
+    expect(domains[0]!.allowJitProvisioning).toBe(true)
+  })
+
+  it('POST create defaults allowJitProvisioning=false when not provided', async () => {
+    const { domains, dataSource } = makeStore()
+    const o = new Org()
+    o.slug = 'nojit'
+    o.name = 'No JIT'
+    o.type = 1
+    o.isHipaaCe = false
+    o.deactivatedAt = null
+    await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/orgs/nojit/auth-domains').send({
+      domain: 'nojit.com',
+      providerType: 'cognito_native',
+      providerConfig: {},
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.allowJitProvisioning).toBe(false)
+    expect(domains[0]!.allowJitProvisioning).toBe(false)
+  })
+
+  it('POST create returns 400 when allowJitProvisioning=true on cognito_native', async () => {
+    const { dataSource } = makeStore()
+    const o = new Org()
+    o.slug = 'nativeorg'
+    o.name = 'Native Org'
+    o.type = 1
+    o.isHipaaCe = false
+    o.deactivatedAt = null
+    await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/orgs/nativeorg/auth-domains').send({
+      domain: 'native.com',
+      providerType: 'cognito_native',
+      providerConfig: {},
+      allowJitProvisioning: true,
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('PATCH updates allowJitProvisioning and includes it in audit details', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'adpatchjit'
+    ad.orgId = 1
+    ad.domain = 'patchjit.com'
+    ad.providerType = 'google_workspace'
+    ad.cognitoIdpName = 'idp-adpatchjit'
+    ad.providerConfig = { client_id: 'cid', oidc_client_secret_secret_arn: 'arn:x' }
+    ad.verificationToken = null
+    ad.verifiedAt = new Date()
+    ad.syncStatus = 'active'
+    ad.allowJitProvisioning = false
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn().mockResolvedValue(undefined),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app, auditLog } = makeApp(dataSource, sync)
+    const res = await request(app)
+      .patch('/auth-domains/adpatchjit')
+      .send({
+        providerConfig: { client_id: 'cid', oidc_client_secret_secret_arn: 'arn:x' },
+        allowJitProvisioning: true,
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.allowJitProvisioning).toBe(true)
+    expect(domains[0]!.allowJitProvisioning).toBe(true)
+    const updated = (auditLog as Array<{ action: string; details: Record<string, unknown> }>).find(
+      (e) => e.action === 'AUTH_DOMAIN_UPDATED',
+    )
+    expect(updated?.details.changed).toContain('allowJitProvisioning')
+  })
+
+  it('allowJitProvisioning is included in GET response', async () => {
+    const { domains, dataSource } = makeStore()
+    const ad = new AuthDomain()
+    ad.id = 1
+    ad.slug = 'adgetjit'
+    ad.orgId = 1
+    ad.domain = 'getjit.com'
+    ad.providerType = 'google_workspace'
+    ad.cognitoIdpName = null
+    ad.providerConfig = {}
+    ad.verificationToken = null
+    ad.verifiedAt = null
+    ad.syncStatus = 'unverified'
+    ad.allowJitProvisioning = true
+    ad.deactivatedAt = null
+    ad.createdAt = new Date()
+    ad.updatedAt = new Date()
+    domains.push(ad)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).get('/auth-domains/adgetjit')
+    expect(res.status).toBe(200)
+    expect(res.body.allowJitProvisioning).toBe(true)
+  })
 })

@@ -175,6 +175,7 @@ export function AuthDomainList({ onCreateClick }: AuthDomainListProps) {
                 <TableHead>Provider</TableHead>
                 <TableHead>Verification</TableHead>
                 <TableHead>Sync status</TableHead>
+                <TableHead>JIT</TableHead>
                 <TableHead>Last synced</TableHead>
               </TableRow>
             </TableHeader>
@@ -236,6 +237,13 @@ function AuthDomainRow({ row, onNavigate }: { row: AuthDomainListRow; onNavigate
       </TableCell>
       <TableCell>
         <SyncStatusBadge status={row.syncStatus} />
+      </TableCell>
+      <TableCell>
+        {row.allowJitProvisioning ? (
+          <Badge variant="secondary">JIT</Badge>
+        ) : (
+          <span className="text-muted-foreground text-xs">Invite only</span>
+        )}
       </TableCell>
       <TableCell className="text-muted-foreground whitespace-nowrap text-sm">
         {lastSynced}

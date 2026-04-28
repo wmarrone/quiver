@@ -17,8 +17,9 @@ import {
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
 import { Separator } from '@quiver/core-ui/components/ui/separator'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { useEffect, useMemo } from 'react'
-import { useForm, type UseFormReturn } from 'react-hook-form'
+import { Controller, useForm, type UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 import { isOidcProvider, isSamlProvider } from '@/lib/authDomainProviders'
 import { ProviderConfigFields } from './ProviderConfigFields'
@@ -48,6 +49,7 @@ function defaultsFromDomain(d: AuthDomainResponse): EditAuthDomainFormValues {
     metadataUrl: asString(cfg.metadata_url),
     metadataXml: asString(cfg.metadata_xml),
     idpSignout: cfg.idp_signout === true,
+    allowJitProvisioning: d.allowJitProvisioning,
   }
 }
 
@@ -97,6 +99,11 @@ function diffEntries(
       after: after.idpSignout === true ? 'enabled' : 'disabled',
     })
   }
+  entries.push({
+    label: 'JIT provisioning',
+    before: before.allowJitProvisioning === true ? 'enabled' : 'disabled',
+    after: after.allowJitProvisioning === true ? 'enabled' : 'disabled',
+  })
   return entries
 }
 
@@ -127,6 +134,7 @@ export function AuthDomainEditDialog({
     mutationFn: (values: EditAuthDomainFormValues) =>
       client.authDomains.patch(authDomain.slug, {
         providerConfig: buildProviderConfig(values),
+        allowJitProvisioning: values.allowJitProvisioning ?? false,
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['auth-domains'] })
@@ -169,6 +177,31 @@ export function AuthDomainEditDialog({
             clientSecretMode="optional"
             idPrefix="edit"
           />
+          <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+            <div className="space-y-1">
+              <p className="text-sm font-medium leading-none">
+                Allow just-in-time user provisioning
+              </p>
+              <p className="text-muted-foreground text-xs">
+                {authDomain.providerType === 'cognito_native'
+                  ? 'Not available for Cognito native providers (invite-only).'
+                  : 'Users from this domain will get a Quiver account on their first SSO login.'}
+              </p>
+            </div>
+            <Controller
+              control={form.control}
+              name="allowJitProvisioning"
+              render={({ field }) => (
+                <Switch
+                  id="edit-auth-domain-jit"
+                  checked={field.value ?? false}
+                  onCheckedChange={field.onChange}
+                  disabled={authDomain.providerType === 'cognito_native'}
+                  aria-label="Allow just-in-time user provisioning"
+                />
+              )}
+            />
+          </div>
           <Separator />
           <div className="space-y-2">
             <h4 className="text-sm font-medium">Diff preview</h4>

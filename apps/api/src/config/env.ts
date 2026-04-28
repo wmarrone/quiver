@@ -71,6 +71,17 @@ export function getSessionCookieName(): string {
   return process.env.SESSION_COOKIE_NAME ?? 'quiver.sid'
 }
 
+/**
+ * Whether the session cookie should be `Secure`.
+ * Defaults to `true` in production; set `SESSION_COOKIE_SECURE=false` in local dev
+ * when running over plain HTTP (no TLS proxy).
+ */
+export function getSessionCookieSecure(): boolean {
+  const v = process.env.SESSION_COOKIE_SECURE
+  if (v != null && v.toLowerCase() === 'false') return false
+  return true
+}
+
 /** `Domain` Set-Cookie attribute; unset in dev. */
 export function getSessionCookieDomain(): string | undefined {
   const d = process.env.SESSION_COOKIE_DOMAIN

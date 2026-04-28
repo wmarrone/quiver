@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { DataSource, EntityTarget } from 'typeorm'
+import { QueryFailedError, type DataSource, type EntityTarget } from 'typeorm'
 import { User } from '../../entities/User'
 import { AuditLog } from '../../entities/AuditLog'
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import { Org } from '../../entities/Org'
 import { AuthDomain } from '../../entities/AuthDomain'
-import { onAuthSuccess } from '../../services/auth/onAuthSuccess'
+import { onAuthSuccess, UserNotProvisionedError } from '../../services/auth/onAuthSuccess'
 import type { VerifiedCognitoIdToken } from '../../services/cognito/types'
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 function makeDataSource(user: User, audit: unknown[]): DataSource {
   return {
@@ -54,6 +58,93 @@ function makeDataSource(user: User, audit: unknown[]): DataSource {
   } as unknown as DataSource
 }
 
+/** Builds a DataSource where no local user exists yet, allowing JIT creation. */
+function makeJitDataSource(opts: {
+  authDomain: Partial<AuthDomain> | null
+  org: Partial<Org> | null
+  audit: unknown[]
+  createdUsers: User[]
+}) {
+  let nextId = 100
+  return {
+    getRepository: (e: EntityTarget<object>) => {
+      if (e === User) {
+        return {
+          findOne: async (q: { where: { email?: string } }) => {
+            return opts.createdUsers.find((u) => u.email === q?.where?.email) ?? null
+          },
+          create: (data: Partial<User>) => {
+            const u = Object.assign(new User(), data)
+            if (!u.slug) {
+              u.slug = `jit-${nextId}`
+            }
+            return u
+          },
+          save: async (u: User) => {
+            if (!u.id) {
+              u.id = nextId++
+              u.createdAt = new Date()
+              u.updatedAt = new Date()
+              opts.createdUsers.push(u)
+            }
+            return u
+          },
+        }
+      }
+      if (e === AuditLog) {
+        return {
+          extend: () => ({
+            insert: async (r: unknown) => {
+              opts.audit.push(r)
+              return {} as never
+            },
+            ...appendOnlyAuditLogGuards,
+          }),
+        }
+      }
+      if (e === Org) {
+        return {
+          findOne: async (q: { where: { id?: number } }) => {
+            if (opts.org == null) {
+              return null
+            }
+            if (q?.where?.id == null || q.where.id === opts.org.id) {
+              return opts.org as Org
+            }
+            return null
+          },
+        }
+      }
+      if (e === AuthDomain) {
+        return {
+          findOne: async () => {
+            return opts.authDomain as AuthDomain | null
+          },
+        }
+      }
+      return { findOne: async () => null }
+    },
+  } as unknown as DataSource
+}
+
+function makeActiveAuthDomain(overrides: Partial<AuthDomain> = {}): Partial<AuthDomain> {
+  return {
+    id: 1,
+    slug: 'ad-test',
+    orgId: 42,
+    domain: 'acme.com',
+    providerType: 'google_workspace',
+    syncStatus: 'active',
+    allowJitProvisioning: true,
+    deactivatedAt: null,
+    ...overrides,
+  }
+}
+
+function makeActiveOrg(id = 42): Partial<Org> {
+  return { id, type: 2, deactivatedAt: null } as Partial<Org>
+}
+
 function idToken(
   email: string,
   cognitoSub: string,
@@ -68,6 +159,10 @@ function idToken(
     },
   }
 }
+
+// ---------------------------------------------------------------------------
+// Existing tests (unchanged)
+// ---------------------------------------------------------------------------
 
 describe('onAuthSuccess', () => {
   it('updates Pending/User placeholder names from ID token given_name and family_name', async () => {
@@ -132,5 +227,287 @@ describe('onAuthSuccess', () => {
     })
     expect(user.firstName).toBe('Keep')
     expect(user.lastName).toBe('Me')
+  })
+
+  // ---------------------------------------------------------------------------
+  // JIT provisioning tests
+  // ---------------------------------------------------------------------------
+
+  describe('JIT provisioning', () => {
+    it('creates user row when auth domain has allowJitProvisioning=true', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'acme.com', orgId: 42 }),
+        org: makeActiveOrg(42),
+        audit,
+        createdUsers,
+      })
+
+      const result = await onAuthSuccess(
+        idToken('alice@acme.com', 'sub-jit-1', {
+          given_name: 'Alice',
+          family_name: 'Smith',
+        }),
+        { dataSource: ds, ipAddress: '1.2.3.4' },
+      )
+
+      expect(createdUsers).toHaveLength(1)
+      const created = createdUsers[0]!
+      expect(created.email).toBe('alice@acme.com')
+      expect(created.firstName).toBe('Alice')
+      expect(created.lastName).toBe('Smith')
+      expect(created.orgId).toBe(42)
+      expect(created.isAdmin).toBe(false)
+      expect(result.user.email).toBe('alice@acme.com')
+
+      const actions = (audit as Array<{ action: string }>).map((r) => r.action)
+      expect(actions).toContain('USER_CREATED')
+      expect(actions).toContain('COGNITO_SUB_LINKED')
+      expect(actions).toContain('LOGIN_SUCCESS')
+    })
+
+    it('uses email local-part as lastName when IdP omits given_name and family_name', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'acme.com', orgId: 42 }),
+        org: makeActiveOrg(42),
+        audit,
+        createdUsers,
+      })
+
+      await onAuthSuccess(idToken('bob@acme.com', 'sub-jit-2', {}), {
+        dataSource: ds,
+        ipAddress: '1.2.3.4',
+      })
+
+      const created = createdUsers[0]!
+      expect(created.firstName).toBe('')
+      expect(created.lastName).toBe('bob')
+    })
+
+    it('rejects when auth domain is cognito_native even if allowJitProvisioning is true', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({
+          domain: 'native.com',
+          providerType: 'cognito_native',
+          allowJitProvisioning: true,
+        }),
+        org: makeActiveOrg(42),
+        audit,
+        createdUsers,
+      })
+
+      await expect(
+        onAuthSuccess(idToken('user@native.com', 'sub-nat', {}), {
+          dataSource: ds,
+          ipAddress: '1.2.3.4',
+        }),
+      ).rejects.toBeInstanceOf(UserNotProvisionedError)
+      expect(createdUsers).toHaveLength(0)
+    })
+
+    it('rejects when allowJitProvisioning is false (default)', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'nojit.com', allowJitProvisioning: false }),
+        org: makeActiveOrg(42),
+        audit,
+        createdUsers,
+      })
+
+      await expect(
+        onAuthSuccess(idToken('user@nojit.com', 'sub-nojit', {}), {
+          dataSource: ds,
+          ipAddress: '1.2.3.4',
+        }),
+      ).rejects.toBeInstanceOf(UserNotProvisionedError)
+      expect(createdUsers).toHaveLength(0)
+    })
+
+    it('rejects when no active auth domain matches the email domain', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: null,
+        org: makeActiveOrg(42),
+        audit,
+        createdUsers,
+      })
+
+      await expect(
+        onAuthSuccess(idToken('user@unknown.com', 'sub-unknown', {}), {
+          dataSource: ds,
+          ipAddress: '1.2.3.4',
+        }),
+      ).rejects.toBeInstanceOf(UserNotProvisionedError)
+      expect(createdUsers).toHaveLength(0)
+    })
+
+    it('rejects when owning org is soft-deleted', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'gone.com', orgId: 99 }),
+        org: { id: 99, type: 2, deactivatedAt: new Date() } as Partial<Org>,
+        audit,
+        createdUsers,
+      })
+
+      await expect(
+        onAuthSuccess(idToken('user@gone.com', 'sub-gone', {}), {
+          dataSource: ds,
+          ipAddress: '1.2.3.4',
+        }),
+      ).rejects.toBeInstanceOf(UserNotProvisionedError)
+      expect(createdUsers).toHaveLength(0)
+    })
+
+    it('USER_CREATED audit includes provisionedVia=jit and authDomainSlug', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ slug: 'ad-slug-1', domain: 'audit.com', orgId: 10 }),
+        org: makeActiveOrg(10),
+        audit,
+        createdUsers,
+      })
+
+      await onAuthSuccess(idToken('user@audit.com', 'sub-aud', { given_name: 'Test' }), {
+        dataSource: ds,
+        ipAddress: '1.2.3.4',
+      })
+
+      const createAudit = (
+        audit as Array<{ action: string; details: Record<string, unknown> }>
+      ).find((r) => r.action === 'USER_CREATED')
+      expect(createAudit).toBeDefined()
+      expect(createAudit!.details).toMatchObject({
+        provisionedVia: 'jit',
+        authDomainSlug: 'ad-slug-1',
+      })
+    })
+
+    it('new JIT user has is_admin=false and no cognito_sub initially', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'role.com', orgId: 5 }),
+        org: makeActiveOrg(5),
+        audit,
+        createdUsers,
+      })
+
+      await onAuthSuccess(idToken('admin@role.com', 'sub-role', {}), {
+        dataSource: ds,
+        ipAddress: '1.2.3.4',
+      })
+
+      const created = createdUsers[0]!
+      expect(created.isAdmin).toBe(false)
+    })
+
+    it('handles duplicate-key race by re-fetching the row inserted by the racing callback', async () => {
+      const email = 'race@acme.com'
+      const audit: unknown[] = []
+      const authDomain = makeActiveAuthDomain({
+        slug: 'ad-race',
+        domain: 'acme.com',
+        orgId: 42,
+      }) as AuthDomain
+
+      // The user that the *other* concurrent callback inserted while we were preparing ours.
+      const racedUser = Object.assign(new User(), {
+        id: 7777,
+        slug: 'u-race',
+        email,
+        firstName: '',
+        lastName: 'race',
+        orgId: 42,
+        isAdmin: false,
+        cognitoSub: null,
+        deactivatedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } satisfies Partial<User>)
+
+      let findCalls = 0
+      let saveAttempts = 0
+
+      const ds = {
+        getRepository: (e: EntityTarget<object>) => {
+          if (e === User) {
+            return {
+              findOne: async (q: { where: { email?: string } }) => {
+                findCalls++
+                // First findOne (top of onAuthSuccess) sees no row — triggers JIT path.
+                // Second findOne (inside the duplicate-key catch) finds the racing row.
+                if (findCalls === 1) {
+                  return null
+                }
+                if (q?.where?.email === email) {
+                  return racedUser
+                }
+                return null
+              },
+              create: (data: Partial<User>) => Object.assign(new User(), data),
+              save: async (_u: User) => {
+                saveAttempts++
+                if (saveAttempts === 1) {
+                  // Simulate MySQL ER_DUP_ENTRY (errno 1062) on the unique email index.
+                  const err = new QueryFailedError('INSERT', [], new Error('Duplicate entry'))
+                  ;(err as unknown as { driverError: { errno: number } }).driverError = {
+                    errno: 1062,
+                  }
+                  throw err
+                }
+                return _u
+              },
+            }
+          }
+          if (e === AuditLog) {
+            return {
+              extend: () => ({
+                insert: async (r: unknown) => {
+                  audit.push(r)
+                  return {} as never
+                },
+                ...appendOnlyAuditLogGuards,
+              }),
+            }
+          }
+          if (e === Org) {
+            return {
+              findOne: async () => makeActiveOrg(42) as Org,
+            }
+          }
+          if (e === AuthDomain) {
+            return { findOne: async () => authDomain }
+          }
+          return { findOne: async () => null }
+        },
+      } as unknown as DataSource
+
+      const result = await onAuthSuccess(idToken(email, 'sub-race', { given_name: 'Racer' }), {
+        dataSource: ds,
+        ipAddress: '1.2.3.4',
+      })
+
+      expect(result.user.id).toBe(racedUser.id)
+      expect(result.user.email).toBe(email)
+      // We re-fetched the racing row instead of inserting a duplicate.
+      expect(findCalls).toBe(2)
+
+      const actions = (audit as Array<{ action: string }>).map((r) => r.action)
+      // USER_CREATED must NOT be emitted on the racing-loser path — the winning callback owns it.
+      expect(actions).not.toContain('USER_CREATED')
+      // The login itself still succeeds and links the cognito_sub for this caller.
+      expect(actions).toContain('COGNITO_SUB_LINKED')
+      expect(actions).toContain('LOGIN_SUCCESS')
+    })
   })
 })

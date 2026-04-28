@@ -51,6 +51,7 @@ export const createAuthDomainFormSchema = z
     metadataUrl: z.string().optional(),
     metadataXml: z.string().optional(),
     idpSignout: z.boolean().optional(),
+    allowJitProvisioning: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const isOidc =
@@ -94,6 +95,13 @@ export const createAuthDomainFormSchema = z
         })
       }
     }
+    if (v.allowJitProvisioning === true && v.providerType === 'cognito_native') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['allowJitProvisioning'],
+        message: 'JIT provisioning is not supported for cognito_native providers',
+      })
+    }
   })
 
 export type CreateAuthDomainFormValues = z.infer<typeof createAuthDomainFormSchema>
@@ -112,6 +120,7 @@ export const editAuthDomainFormSchema = z
     metadataUrl: z.string().optional(),
     metadataXml: z.string().optional(),
     idpSignout: z.boolean().optional(),
+    allowJitProvisioning: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const isOidc =
@@ -137,6 +146,13 @@ export const editAuthDomainFormSchema = z
           message: 'SAML providers require metadata_url or metadata_xml',
         })
       }
+    }
+    if (v.allowJitProvisioning === true && v.providerType === 'cognito_native') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['allowJitProvisioning'],
+        message: 'JIT provisioning is not supported for cognito_native providers',
+      })
     }
   })
 
@@ -250,11 +266,19 @@ export const createAuthDomainRequestSchema = z
     providerType: providerTypeEnum,
     providerConfig: recordUnknown,
     slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
+    allowJitProvisioning: z.boolean().optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
     const rawPc = { ...data.providerConfig } as Record<string, unknown>
     validateProviderConfigCreate(data.providerType, rawPc, ctx)
+    if (data.allowJitProvisioning === true && data.providerType === 'cognito_native') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['allowJitProvisioning'],
+        message: 'JIT provisioning is not supported for cognito_native providers',
+      })
+    }
   })
 
 /**
@@ -264,11 +288,19 @@ export function patchAuthDomainRequestSchema(currentProviderType: string) {
   return z
     .object({
       providerConfig: recordUnknown,
+      allowJitProvisioning: z.boolean().optional(),
     })
     .strict()
     .superRefine((data, ctx) => {
       const rawPc = { ...data.providerConfig } as Record<string, unknown>
       validateProviderConfigPatch(currentProviderType, rawPc, ctx)
+      if (data.allowJitProvisioning === true && currentProviderType === 'cognito_native') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['allowJitProvisioning'],
+          message: 'JIT provisioning is not supported for cognito_native providers',
+        })
+      }
     })
 }
 
