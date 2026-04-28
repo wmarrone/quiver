@@ -8,7 +8,8 @@
   "packageManager": "pnpm@10.33.2",
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev",
+    "dev": "concurrently -c auto -n api,web,ztheme \"pnpm --filter @quiver/api dev\" \"pnpm --filter @quiver/web dev\" \"pnpm --filter @quiver/ztheme dev\"",
+    "dev:turbo": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
@@ -27,17 +28,18 @@
     "@quiver/types": "workspace:*",
     "@types/supertest": "^7.2.0",
     "aws-sdk-client-mock": "^4.0.0",
-    "jose": "^5.9.0",
-    "supertest": "^7.2.2",
-    "tsx": "^4.19.4",
-    "vitest": "^3.0.0",
+    "concurrently": "^9.2.1",
     "eslint": "^10.2.1",
+    "jose": "^5.9.0",
     "lint-staged": "^15.4.3",
     "prettier": "^3.4.0",
     "prettier-plugin-tailwindcss": "^0.6.10",
     "simple-git-hooks": "^2.11.1",
+    "supertest": "^7.2.2",
+    "tsx": "^4.19.4",
     "turbo": "latest",
-    "typescript": "~6.0.2"
+    "typescript": "~6.0.2",
+    "vitest": "^3.0.0"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm lint-staged"
