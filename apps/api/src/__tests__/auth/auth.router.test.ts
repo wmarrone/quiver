@@ -86,6 +86,7 @@ describe('createAuthRouter', () => {
     expect(typeof res.body?.redirectUrl).toBe('string')
     const u = new URL(res.body.redirectUrl as string)
     expect(u.pathname.endsWith('/oauth2/authorize')).toBe(true)
+    expect(u.searchParams.get('login_hint')).toBe('u@acme.com')
     expect(u.searchParams.get('identity_provider')).toBe('Google')
   })
 

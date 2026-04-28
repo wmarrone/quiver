@@ -54,6 +54,7 @@ export class AuthDomainResolver {
       redirectUri,
       state: options.state,
       authDomain: ad,
+      loginHint: email.trim(),
     })
     return { authDomain: ad, redirectUrl }
   }
@@ -65,6 +66,8 @@ function buildCognitoManagedLoginUrl(p: {
   redirectUri: string
   state: string
   authDomain: AuthDomain
+  /** OIDC `login_hint` — Cognito uses this to prefill the sign-in identifier on the hosted UI. */
+  loginHint: string
 }): string {
   const u = new URL(`${p.base}/oauth2/authorize`)
   u.searchParams.set('client_id', p.clientId)
@@ -72,6 +75,10 @@ function buildCognitoManagedLoginUrl(p: {
   u.searchParams.set('scope', 'openid email profile')
   u.searchParams.set('redirect_uri', p.redirectUri)
   u.searchParams.set('state', p.state)
+  const hint = p.loginHint.trim()
+  if (hint.length > 0) {
+    u.searchParams.set('login_hint', hint)
+  }
   if (p.authDomain.providerType !== 'cognito_native' && p.authDomain.cognitoIdpName) {
     u.searchParams.set('identity_provider', p.authDomain.cognitoIdpName)
   }

@@ -64,6 +64,7 @@ describeDb('integration: auth flow (initiate → callback → session)', () => {
     expect(redirectUrl).toBeTruthy()
     expect(redirectUrl).toContain('/oauth2/authorize')
     expect(redirectUrl).not.toMatch(/identity_provider=/)
+    expect(new URL(redirectUrl!).searchParams.get('login_hint')).toBe(email)
 
     const region = process.env.AWS_REGION ?? 'us-east-2'
     const pool = process.env.COGNITO_USER_POOL_ID!
