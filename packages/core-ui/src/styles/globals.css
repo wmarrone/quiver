@@ -58,6 +58,99 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Chromatic ramps from https://www.tints.dev — overrides Tailwind defaults for these hues */
+/* https://www.tints.dev/palette/v1:Y3lhbnwyM0FDQzV8NDAwfHB8MHwwfDB8MTAwfGF-ZnVjaHNpYXxGRjJFOEN8NTAwfHB8MHwwfDB8MTAwfGF-eWVsbG93fEZGRUEyRXwxMDB8cHwwfDB8MHwxMDB8YX5saW1lfDhFQzQyM3wzMDB8cHwwfDB8MHwxMDB8YX5ibHVlfDIzNzlDNHw1MDB8cHwwfDB8MHwxMDB8YX5wdXJwbGV8OUQyM0M0fDcwMHxwfDB8MHwwfDEwMHxhfmdyZWVufDIzQzQ3MXw0MDB8cHwwfDB8MHwxMDB8YX5vcmFuZ2V8QzQ2QzIzfDUwMHxwfDB8MHwwfDEwMHxh */
+@theme {
+  --color-cyan-50: oklch(0.963 0.024 219.67);
+  --color-cyan-100: oklch(0.918 0.058 218.21);
+  --color-cyan-200: oklch(0.833 0.133 214.11);
+  --color-cyan-300: oklch(0.765 0.127 213.42);
+  --color-cyan-400: oklch(0.687 0.114 213.81);
+  --color-cyan-500: oklch(0.594 0.098 213.96);
+  --color-cyan-600: oklch(0.5 0.083 214.02);
+  --color-cyan-700: oklch(0.408 0.067 213.8);
+  --color-cyan-800: oklch(0.322 0.053 214.45);
+  --color-cyan-900: oklch(0.229 0.038 215.66);
+  --color-cyan-950: oklch(0.173 0.029 216.17);
+  --color-fuchsia-50: oklch(0.968 0.017 359.4);
+  --color-fuchsia-100: oklch(0.928 0.039 0.14);
+  --color-fuchsia-200: oklch(0.864 0.079 0.93);
+  --color-fuchsia-300: oklch(0.793 0.129 0.69);
+  --color-fuchsia-400: oklch(0.73 0.181 0.46);
+  --color-fuchsia-500: oklch(0.663 0.246 0.36);
+  --color-fuchsia-600: oklch(0.565 0.229 0.57);
+  --color-fuchsia-700: oklch(0.455 0.184 0.21);
+  --color-fuchsia-800: oklch(0.355 0.144 0.52);
+  --color-fuchsia-900: oklch(0.245 0.099 0.61);
+  --color-fuchsia-950: oklch(0.198 0.08 359.99);
+  --color-yellow-50: oklch(0.965 0.072 99.09);
+  --color-yellow-100: oklch(0.926 0.185 102.39);
+  --color-yellow-200: oklch(0.841 0.177 102.74);
+  --color-yellow-300: oklch(0.747 0.157 102.92);
+  --color-yellow-400: oklch(0.661 0.139 102.78);
+  --color-yellow-500: oklch(0.576 0.121 102.64);
+  --color-yellow-600: oklch(0.49 0.103 102.5);
+  --color-yellow-700: oklch(0.404 0.085 102.37);
+  --color-yellow-800: oklch(0.309 0.065 103.33);
+  --color-yellow-900: oklch(0.224 0.047 102.01);
+  --color-yellow-950: oklch(0.176 0.037 101.88);
+  --color-lime-50: oklch(0.958 0.1 128.67);
+  --color-lime-100: oklch(0.907 0.223 127.6);
+  --color-lime-200: oklch(0.829 0.204 127.4);
+  --color-lime-300: oklch(0.755 0.186 127.56);
+  --color-lime-400: oklch(0.67 0.165 127.69);
+  --color-lime-500: oklch(0.577 0.142 127.72);
+  --color-lime-600: oklch(0.492 0.121 127.75);
+  --color-lime-700: oklch(0.397 0.098 127.46);
+  --color-lime-800: oklch(0.314 0.077 127.57);
+  --color-lime-900: oklch(0.22 0.055 127.89);
+  --color-lime-950: oklch(0.172 0.041 127.07);
+  --color-blue-50: oklch(0.957 0.019 263.03);
+  --color-blue-100: oklch(0.913 0.039 262.93);
+  --color-blue-200: oklch(0.827 0.08 259.61);
+  --color-blue-300: oklch(0.741 0.126 254.65);
+  --color-blue-400: oklch(0.656 0.163 249.51);
+  --color-blue-500: oklch(0.564 0.14 249.67);
+  --color-blue-600: oklch(0.483 0.121 249.73);
+  --color-blue-700: oklch(0.397 0.098 249.38);
+  --color-blue-800: oklch(0.31 0.077 249.23);
+  --color-blue-900: oklch(0.225 0.055 248.31);
+  --color-blue-950: oklch(0.178 0.043 249.08);
+  --color-purple-50: oklch(0.968 0.019 312.9);
+  --color-purple-100: oklch(0.934 0.04 313.25);
+  --color-purple-200: oklch(0.861 0.088 313.19);
+  --color-purple-300: oklch(0.799 0.132 313.84);
+  --color-purple-400: oklch(0.736 0.179 314.16);
+  --color-purple-500: oklch(0.668 0.236 315.13);
+  --color-purple-600: oklch(0.605 0.269 315.88);
+  --color-purple-700: oklch(0.529 0.235 315.87);
+  --color-purple-800: oklch(0.403 0.179 316.18);
+  --color-purple-900: oklch(0.275 0.122 315.28);
+  --color-purple-950: oklch(0.21 0.094 316.26);
+  --color-green-50: oklch(0.959 0.064 154.67);
+  --color-green-100: oklch(0.925 0.118 154.41);
+  --color-green-200: oklch(0.848 0.203 154.06);
+  --color-green-300: oklch(0.789 0.189 154.13);
+  --color-green-400: oklch(0.723 0.174 154.03);
+  --color-green-500: oklch(0.622 0.15 153.99);
+  --color-green-600: oklch(0.529 0.127 154.09);
+  --color-green-700: oklch(0.428 0.103 154.11);
+  --color-green-800: oklch(0.328 0.079 153.94);
+  --color-green-900: oklch(0.233 0.056 154.14);
+  --color-green-950: oklch(0.184 0.044 153.93);
+  --color-orange-50: oklch(0.958 0.02 37.09);
+  --color-orange-100: oklch(0.925 0.037 41.25);
+  --color-orange-200: oklch(0.852 0.079 45.35);
+  --color-orange-300: oklch(0.778 0.133 50.55);
+  --color-orange-400: oklch(0.703 0.156 55.43);
+  --color-orange-500: oklch(0.62 0.138 55.03);
+  --color-orange-600: oklch(0.526 0.118 54.73);
+  --color-orange-700: oklch(0.43 0.096 54.77);
+  --color-orange-800: oklch(0.334 0.075 54.38);
+  --color-orange-900: oklch(0.238 0.053 56.02);
+  --color-orange-950: oklch(0.18 0.041 55.81);
+}
+
 /* Stone theme — HSL values from shadcn stone.json, converted to oklch (culori) */
 :root {
   --background: oklch(1 0 0);

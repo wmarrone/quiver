@@ -298,3 +298,47 @@ export const TAILWIND_DEFAULT_SWATCHES: Record<string, SwatchRow[]> = {
     row(950, 'bg-rose-950'),
   ],
 }
+
+/**
+ * Same order as https://tailwindcss.com/docs/colors (chromatics, then slate → stone,
+ * then taupe / mauve / mist / olive when those ramps exist in the swatch map).
+ */
+export const TAILWIND_DOCS_COLOR_FAMILY_ORDER = [
+  'red',
+  'orange',
+  'amber',
+  'yellow',
+  'lime',
+  'green',
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'violet',
+  'purple',
+  'fuchsia',
+  'pink',
+  'rose',
+  'slate',
+  'gray',
+  'zinc',
+  'neutral',
+  'stone',
+  'taupe',
+  'mauve',
+  'mist',
+  'olive',
+] as const
+
+/** Families that exist in {@link TAILWIND_DEFAULT_SWATCHES}, in docs order; unknown keys last (sorted). */
+export const TAILWIND_SWATCH_FAMILY_ORDER: string[] = (() => {
+  const defined = new Set(Object.keys(TAILWIND_DEFAULT_SWATCHES))
+  const ordered: string[] = []
+  for (const name of TAILWIND_DOCS_COLOR_FAMILY_ORDER) {
+    if (defined.has(name)) ordered.push(name)
+  }
+  const extras = [...defined].filter((k) => !ordered.includes(k)).sort()
+  return [...ordered, ...extras]
+})()

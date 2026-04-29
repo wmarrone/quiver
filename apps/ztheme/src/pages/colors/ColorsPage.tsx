@@ -1,9 +1,17 @@
 import * as React from 'react'
-import { formatHex, formatHsl, parse, toGamut } from 'culori'
+import { formatHex, formatHsl, formatRgb, parse, toGamut } from 'culori'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
+import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@quiver/core-ui/components/ui/radio-group'
+import { cn } from '@quiver/core-ui/lib/utils'
 import { PageHeader } from '../../components/PageHeader'
-import { TAILWIND_DEFAULT_SWATCHES } from './tailwind-default-swatch-classes'
+import {
+  TAILWIND_DEFAULT_SWATCHES,
+  TAILWIND_SWATCH_FAMILY_ORDER,
+} from './tailwind-default-swatch-classes'
+import { isTailwindPaletteOverrideFamily } from './tailwind-palette-override-families'
 
 interface SectionBlockProps {
   id: string
@@ -111,7 +119,48 @@ function toHslStr(raw: string): string {
   }
 }
 
-function CopyButton({ value, label }: { value: string; label?: string }) {
+function toRgbStr(raw: string): string {
+  if (!raw) return ''
+  try {
+    const parsed = parse(raw)
+    if (!parsed) return ''
+    const gamutMapped = toGamut('rgb', 'oklch')(parsed)
+    const rgb = formatRgb(gamutMapped)
+    if (!rgb) return ''
+    return rgb.replace(/(\.\d{1})\d+/g, '$1')
+  } catch {
+    return ''
+  }
+}
+
+function readThemeChromaticVar(family: string, shade: number): string {
+  if (typeof document === 'undefined') return ''
+  return getComputedStyle(document.documentElement)
+    .getPropertyValue(`--color-${family}-${shade}`)
+    .trim()
+}
+
+type TailwindCopyFormat = 'oklch' | 'hex' | 'hsl' | 'rgb'
+
+const TAILWIND_COPY_FORMATS: TailwindCopyFormat[] = ['oklch', 'hex', 'hsl', 'rgb']
+
+function colorStringForCopy(oklchRaw: string, format: TailwindCopyFormat): string {
+  if (!oklchRaw) return ''
+  if (format === 'oklch') return oklchRaw
+  if (format === 'hex') return toHex(oklchRaw)
+  if (format === 'hsl') return toHslStr(oklchRaw)
+  return toRgbStr(oklchRaw)
+}
+
+function CopyButton({
+  value,
+  label,
+  className,
+}: {
+  value: string
+  label?: string
+  className?: string
+}) {
   const [copied, setCopied] = React.useState(false)
   const handleCopy = async () => {
     await navigator.clipboard.writeText(value)
@@ -120,8 +169,12 @@ function CopyButton({ value, label }: { value: string; label?: string }) {
   }
   return (
     <button
+      type="button"
       onClick={handleCopy}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground max-w-[120px] truncate rounded px-1 py-0.5 text-left font-mono text-[10px] transition-colors"
+      className={cn(
+        'text-muted-foreground hover:bg-muted hover:text-foreground max-w-[120px] truncate rounded px-1 py-0.5 text-left font-mono text-[10px] transition-colors',
+        className,
+      )}
       title={`Copy: ${value}`}
     >
       {copied ? '✓ copied' : (label ?? value)}
@@ -185,38 +238,106 @@ function ColorSwatch({
   )
 }
 
-function TailwindDefaultSwatch({ cls, shade }: { cls: string; shade: number }) {
+function TailwindShadeColumn({
+  family,
+  shade,
+  cls,
+  copyFormat,
+}: {
+  family: string
+  shade: number
+  cls: string
+  copyFormat: TailwindCopyFormat
+}) {
+  const oklch = readThemeChromaticVar(family, shade)
+  const toCopy = colorStringForCopy(oklch, copyFormat)
+  const [copied, setCopied] = React.useState(false)
+
+  const handleCopy = async () => {
+    if (!toCopy) return
+    await navigator.clipboard.writeText(toCopy)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1200)
+  }
+
   return (
-    <div className="flex flex-col items-center gap-1">
-      <div className={`size-10 rounded-md border shadow-inner ${cls}`} title={cls} />
-      <span className="text-muted-foreground text-[10px]">{shade}</span>
+    <div className="border-border bg-muted/15 flex w-14 shrink-0 flex-col items-center gap-0.5 rounded border px-0.5 py-1">
+      <button
+        type="button"
+        disabled={!toCopy}
+        onClick={handleCopy}
+        aria-label={`Copy ${family}-${shade} as ${copyFormat}`}
+        title={toCopy ? `Copy: ${toCopy}` : cls}
+        className={cn(
+          'focus-visible:ring-ring shrink-0 rounded border outline-none transition-shadow focus-visible:ring-2',
+          toCopy && 'hover:ring-primary/40 cursor-pointer hover:ring-2',
+          !toCopy && 'cursor-not-allowed opacity-50',
+          copied && 'ring-primary ring-2',
+        )}
+      >
+        <div className={cn('size-9 rounded-sm shadow-inner', cls)} />
+      </button>
+      <span className="text-muted-foreground text-center font-mono text-[10px] tabular-nums leading-none">
+        {shade}
+      </span>
     </div>
   )
 }
 
-function TailwindFamilyCard({ family }: { family: string }) {
+function TailwindFamilyRow({
+  family,
+  copyFormat,
+}: {
+  family: string
+  copyFormat: TailwindCopyFormat
+}) {
   const rows = TAILWIND_DEFAULT_SWATCHES[family] ?? []
+  const isOverride = isTailwindPaletteOverrideFamily(family)
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="capitalize">{family}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-wrap gap-3">
+    <div
+      className={cn(
+        'hover:bg-muted/25 flex flex-col gap-1.5 px-2 py-2 sm:flex-row sm:items-center sm:gap-3 sm:py-1.5',
+        isOverride && 'border-l-primary border-l-2',
+      )}
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:w-28">
+        <h3 className="text-foreground text-sm font-semibold capitalize leading-none">{family}</h3>
+        {isOverride ? (
+          <Badge variant="secondary" className="px-1 py-0 text-[10px] font-normal leading-none">
+            override
+          </Badge>
+        ) : null}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-row flex-nowrap gap-1 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5">
           {rows.map(({ shade, cls }) => (
-            <TailwindDefaultSwatch key={shade} cls={cls} shade={shade} />
+            <TailwindShadeColumn
+              key={shade}
+              family={family}
+              shade={shade}
+              cls={cls}
+              copyFormat={copyFormat}
+            />
           ))}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }
-
-const TAILWIND_SWATCH_FAMILY_ORDER = Object.keys(TAILWIND_DEFAULT_SWATCHES).sort()
 
 export function ColorsPage() {
   const [lightValues, setLightValues] = React.useState<Record<string, string>>({})
   const [darkValues, setDarkValues] = React.useState<Record<string, string>>({})
+  const [tailwindCopyFormat, setTailwindCopyFormat] = React.useState<TailwindCopyFormat>('oklch')
+  const [tailwindOverridesOnly, setTailwindOverridesOnly] = React.useState(false)
+
+  const visibleTailwindFamilies = React.useMemo(
+    () =>
+      tailwindOverridesOnly
+        ? TAILWIND_SWATCH_FAMILY_ORDER.filter((family) => isTailwindPaletteOverrideFamily(family))
+        : TAILWIND_SWATCH_FAMILY_ORDER,
+    [tailwindOverridesOnly],
+  )
 
   React.useEffect(() => {
     const root = document.documentElement
@@ -292,21 +413,76 @@ export function ColorsPage() {
       <SectionBlock
         id="tailwind"
         title="Tailwind palette"
-        badge="tailwind base"
+        badge="defaults + overrides"
         description={
           <>
-            Default Tailwind v4 color ramps from{' '}
+            Ramps come from Tailwind v4 (
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
-              @import "tailwindcss"
+              {'@import "tailwindcss"'}
             </code>
-            . Utilities below are spelled out so the scanner includes every swatch class.
+            ). Eight chromatic families are replaced with OKLCH from{' '}
+            <a
+              className="text-primary font-medium underline-offset-2 hover:underline"
+              href="https://www.tints.dev"
+              target="_blank"
+              rel="noreferrer"
+            >
+              tints.dev
+            </a>{' '}
+            in{' '}
+            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+              packages/core-ui/src/styles/globals.css
+            </code>{' '}
+            (see <span className="font-medium">override</span> badge on those rows). Values resolve
+            from{' '}
+            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+              {'--color-{family}-{shade}'}
+            </code>
+            . Pick a copy format, then click a swatch to copy it. Utility classes below are spelled
+            out so the scanner includes every swatch class.
           </>
         }
       >
-        <div className="flex flex-col gap-4">
-          {TAILWIND_SWATCH_FAMILY_ORDER.map((family) => (
-            <TailwindFamilyCard key={family} family={family} />
-          ))}
+        <div className="flex flex-col gap-2">
+          <div className="bg-muted/30 flex flex-col gap-2 rounded-md border px-2.5 py-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-6 lg:gap-y-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
+              <span className="text-muted-foreground shrink-0 text-xs font-medium">
+                Copy format
+              </span>
+              <RadioGroup
+                value={tailwindCopyFormat}
+                onValueChange={(v) => setTailwindCopyFormat(v as TailwindCopyFormat)}
+                className="flex flex-row flex-wrap gap-x-5 gap-y-2"
+              >
+                {TAILWIND_COPY_FORMATS.map((fmt) => (
+                  <div key={fmt} className="flex items-center gap-2">
+                    <RadioGroupItem value={fmt} id={`tailwind-copy-${fmt}`} />
+                    <Label htmlFor={`tailwind-copy-${fmt}`} className="font-normal capitalize">
+                      {fmt}
+                    </Label>
+                  </div>
+                ))}
+              </RadioGroup>
+            </div>
+            <div className="border-border flex items-center gap-2 border-t pt-2 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+              <Checkbox
+                id="tailwind-overrides-only"
+                checked={tailwindOverridesOnly}
+                onCheckedChange={(v) => setTailwindOverridesOnly(v === true)}
+              />
+              <Label
+                htmlFor="tailwind-overrides-only"
+                className="text-muted-foreground text-xs font-normal"
+              >
+                Overrides only
+              </Label>
+            </div>
+          </div>
+          <div className="divide-border divide-y rounded-md border">
+            {visibleTailwindFamilies.map((family) => (
+              <TailwindFamilyRow key={family} family={family} copyFormat={tailwindCopyFormat} />
+            ))}
+          </div>
         </div>
       </SectionBlock>
     </div>
