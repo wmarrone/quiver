@@ -3,6 +3,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// public/favicon_io and public/favicon.svg are symlinks into packages/core-ui/src/assets
+// (single source of truth). Vite resolves them into real files in dist on build.
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
