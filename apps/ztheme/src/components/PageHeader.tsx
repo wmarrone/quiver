@@ -9,7 +9,12 @@ export interface PageHeaderProps {
 
 export function PageHeader({ title, description, className }: PageHeaderProps) {
   return (
-    <div className={cn('surface-glass-shelf bg-card rounded-xl px-4 py-4 lg:px-6', className)}>
+    <div
+      className={cn(
+        'bg-card border-border rounded-xl border px-4 py-4 shadow-sm lg:px-6',
+        className,
+      )}
+    >
       <h1 className="text-2xl font-bold">{title}</h1>
       {description && <p className="text-muted-foreground mt-1 text-sm">{description}</p>}
     </div>
