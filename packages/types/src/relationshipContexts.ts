@@ -11,43 +11,40 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     code: 0,
     key: 'owner',
     name: 'Owner',
-    description: 'Ownership / primary authority over the target org.',
+    description:
+      'Equity / legal control: the source org is the parent or holding company over the target practice.',
     isHierarchical: true,
   },
   {
     code: 1,
     key: 'franchise',
     name: 'Franchise',
-    description: 'Franchise relationship (typical source: franchisor).',
+    description:
+      'Brand and franchise agreement: the franchisor does not own the clinic but has contractual oversight and may provide some bundled services.',
     isHierarchical: true,
   },
   {
     code: 2,
     key: 'support_service',
     name: 'Support Service',
-    description: 'Support service relationship (typical source: support_service org type).',
+    description:
+      'Delegated back-office (RCM, IT, billing, etc.) under contract. No equity or brand authority over the target.',
     isHierarchical: true,
   },
   {
     code: 3,
     key: 'buying_group',
     name: 'Buying Group',
-    description: 'Buying group relationship (typical source: buying_group org type).',
+    description: 'Group purchasing or contracting organization over member practices.',
     isHierarchical: true,
   },
   {
-    code: 4,
-    key: 'vendor',
-    name: 'Vendor',
-    description: 'Vendor / supplier relationship (non-hierarchical).',
-    isHierarchical: false,
-  },
-  {
-    code: 5,
-    key: 'partner',
-    name: 'Partner',
-    description: 'Partnership (non-hierarchical).',
-    isHierarchical: false,
+    code: 6,
+    key: 'stakeholder',
+    name: 'Stakeholder',
+    description:
+      'Investor or portfolio stakeholder: read-only cross-org access; PHI-bearing surfaces are hidden when this edge is on the access path.',
+    isHierarchical: true,
   },
 ] as const
 

@@ -11,7 +11,7 @@ import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgRelationshipsRouter } from '../../routes/orgRelationships'
 import { createOrgsRouter } from '../../routes/orgs'
 import type { Principal } from '../../types/principal'
-import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -43,6 +43,7 @@ function platformPrincipal(userId: number, orgId: number, orgSlug: string): Prin
     effectiveOrgSlug: orgSlug,
     effectiveOrgType: 0,
     isCrossOrg: false,
+    canAccessPhi: true,
   }
 }
 
@@ -57,6 +58,7 @@ function nonPlatformPrincipal(userId: number, orgId: number, orgSlug: string): P
     effectiveOrgSlug: orgSlug,
     effectiveOrgType: 2,
     isCrossOrg: false,
+    canAccessPhi: true,
   }
 }
 
@@ -100,6 +102,10 @@ describeOrSkip(
     let platformOrgSlug: string
     let otherAdminPrincipal: Principal
     const ownerContext = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+    const stakeholderContext = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+    const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+    const audType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
 
     beforeAll(async () => {
       if (!AppDataSource.isInitialized) {
@@ -208,8 +214,8 @@ describeOrSkip(
     it('relationship: self 400; duplicate 409; create + delete 204 with RELATIONSHIP_DELETED', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
-      const a = await makeOrg(`RA ${generateSlug()}`, 2)
-      const b = await makeOrg(`RB ${generateSlug()}`, 2)
+      const a = await makeOrg(`RA ${generateSlug()}`, networkType)
+      const b = await makeOrg(`RB ${generateSlug()}`, audType)
 
       const self = await request(app).post('/api/org-relationships').send({
         sourceOrgId: a.id,
@@ -250,6 +256,47 @@ describeOrSkip(
       })
       expect(delAudit).not.toBeNull()
       expect(delAudit?.resourceType).toBe('org_relationship')
+    })
+
+    it('POST stakeholder investor → network 201', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const inv = await makeOrg(`Inv ${generateSlug()}`, investorType)
+      const net = await makeOrg(`Net ${generateSlug()}`, networkType)
+      const r = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: inv.id,
+        targetOrgId: net.id,
+        context: stakeholderContext,
+      })
+      expect(r.status).toBe(201)
+    })
+
+    it('POST owner with invalid org-type pairing returns 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const x = await makeOrg(`X ${generateSlug()}`, audType)
+      const y = await makeOrg(`Y ${generateSlug()}`, audType)
+      const r = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: x.id,
+        targetOrgId: y.id,
+        context: ownerContext,
+      })
+      expect(r.status).toBe(400)
+      expect(String(r.body.detail ?? '')).toContain('Owner')
+    })
+
+    it('POST stakeholder with isHipaaBa true returns 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const inv = await makeOrg(`Inv2 ${generateSlug()}`, investorType)
+      const net = await makeOrg(`Net2 ${generateSlug()}`, networkType)
+      const r = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: inv.id,
+        targetOrgId: net.id,
+        context: stakeholderContext,
+        isHipaaBa: true,
+      })
+      expect(r.status).toBe(400)
     })
   },
 )

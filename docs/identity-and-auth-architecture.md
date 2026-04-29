@@ -205,32 +205,36 @@ All cross-cutting enums live in `@quiver/types` ([packages/types/src/](../packag
 
 ### 3.1 `ORG_TYPES`
 
-| Code | Key               | Name               | Description                                                     |
-| ---- | ----------------- | ------------------ | --------------------------------------------------------------- |
-| 0    | `platform`        | Platform           | The Quiver operator org (platform administrators)               |
-| 1    | `network`         | Network            | A network of orgs operating under shared governance or branding |
-| 2    | `aud_practice`    | Audiology Practice | An audiology practice                                           |
-| 3    | `ent_practice`    | ENT Practice       | An ENT practice                                                 |
-| 4    | `buying_group`    | Buying Group       | A buying group organization                                     |
-| 5    | `support_service` | Support Service    | A support services organization                                 |
-| 6    | `franchisor`      | Franchisor         | A franchisor organization                                       |
+| Code | Key               | Name               | Description                                                                |
+| ---- | ----------------- | ------------------ | -------------------------------------------------------------------------- |
+| 0    | `platform`        | Platform           | The Quiver operator org (platform administrators)                          |
+| 1    | `network`         | Network            | A network of orgs operating under shared governance or branding            |
+| 2    | `aud_practice`    | Audiology Practice | An audiology practice                                                      |
+| 3    | `ent_practice`    | ENT Practice       | An ENT practice                                                            |
+| 4    | `buying_group`    | Buying Group       | A buying group organization                                                |
+| 5    | `support_service` | Support Service    | A support services organization                                            |
+| 6    | `franchisor`      | Franchisor         | A franchisor organization                                                  |
+| 7    | `investor`        | Investor           | Stakeholder / investor org (typical source of `stakeholder` relationships) |
 
-The platform org type is special: members with `is_admin = true` in a platform-typed org are **platform admins** with implicit access to every other org (see §6.3). All other types are domain-specific; the system itself does not reason about them differently.
+The platform org type is special: members with `is_admin = true` in a platform-typed org are **platform admins** with implicit access to every other org (see §6.3). All other types are domain-specific for tenancy and UX; **relationship pairing** (`validatePairing` in §3.2) does depend on org type (e.g. only `investor` may source `stakeholder` edges).
 
 **Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/principalRoles.ts](../apps/api/src/services/authz/principalRoles.ts).
 
 ### 3.2 `RELATIONSHIP_CONTEXTS`
 
-| Code | Key               | Hierarchical | Description                                         |
-| ---- | ----------------- | ------------ | --------------------------------------------------- |
-| 0    | `owner`           | yes          | Ownership / primary authority over the target org   |
-| 1    | `franchise`       | yes          | Franchise relationship (typical source: franchisor) |
-| 2    | `support_service` | yes          | Support service relationship                        |
-| 3    | `buying_group`    | yes          | Buying group relationship                           |
-| 4    | `vendor`          | no           | Vendor / supplier (one-way, narrow)                 |
-| 5    | `partner`         | no           | Peer partnership (bidirectional)                    |
+| Code | Key               | Hierarchical | Description                                                                      |
+| ---- | ----------------- | ------------ | -------------------------------------------------------------------------------- |
+| 0    | `owner`           | yes          | Equity / legal control: parent or holding company over a practice                |
+| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → practice               |
+| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network |
+| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → member practices                            |
+| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path   |
 
-`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true. Cross-org access traversal (§6.4) uses this set to decide whether multi-hop chains are permitted.
+Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
+
+`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to three hops.
+
+**Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of an `owner` edge to a practice).
 
 **Source:** [packages/types/src/relationshipContexts.ts](../packages/types/src/relationshipContexts.ts).
 
@@ -293,6 +297,8 @@ type Principal = {
   effectiveOrgSlug: string
   effectiveOrgType: number
   isCrossOrg: boolean // true when effective != home
+  /** false when every granting path to `effectiveOrgId` includes a `stakeholder` edge (see §6.4). */
+  canAccessPhi: boolean
 }
 ```
 
@@ -306,8 +312,8 @@ When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContex
 
 1. Looking up the target org by slug (must be active).
 2. If the target equals home, no-op.
-3. Otherwise, calling [CrossOrgAccessResolver.canAccessOrg](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) — platform admins always pass; other principals must have a relationship-graph path.
-4. On success, mutating `principal.effective*` and setting `isCrossOrg = true`.
+3. Otherwise, calling [CrossOrgAccessResolver.resolveAccess](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) — platform admins always pass; other principals must have a relationship-graph path. The winning grant supplies `canAccessPhi` (see §6.4).
+4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, and setting `principal.canAccessPhi` from the grant.
 5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
 
 ### 4.3 Audit context middleware
@@ -393,6 +399,10 @@ Errors map to clean redirect-back signals (`auth_error=deactivated`, `auth_error
 
 Returns the authenticated user's `principal` (per `SessionPrincipal` in [packages/types/src/api/session.ts](../packages/types/src/api/session.ts)) or `401`. Used by the SPA to hydrate state on load.
 
+The response includes `principal.canAccessPhi`. When the client sends optional header `X-Org-Context: <org-slug>`, the handler resolves cross-org access the same way as API middleware and sets `canAccessPhi` from the resulting grant (so the SPA can hide PHI navigation before calling `/api/*`). Without the header, `canAccessPhi` is `true` for the home org.
+
+**SPA convention:** Use [`sessionCanAccessPhi`](../apps/web/src/lib/phiAccess.ts) on the hydrated `SessionPrincipal`. For PHI-heavy routes or layout regions, prefer a small boundary component (e.g. `<RequirePhiAccess>`) that reads the session and either renders children or a "not available in this org context" fallback when `canAccessPhi` is `false`, so investor sessions never flash PHI before an API `403`.
+
 ### 5.4 `POST /auth/token/refresh`
 
 Authenticated request that exchanges the session-stored Cognito refresh token for fresh tokens via `InitiateAuth(REFRESH_TOKEN_AUTH)`. The cognito username + (optional) `SECRET_HASH` is required when the app client is confidential. On success, the new refresh token replaces the old one in the session, the new ID token is verified, and `last_login_at` is bumped. Failures return `401`. See `r.post('/token/refresh', ...)` in [apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts).
@@ -444,9 +454,10 @@ Three guards live in [apps/api/src/services/authz/withinOrg.ts](../apps/api/src/
 | ------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `requireAdmin()`         | Any user with `is_admin = true` (org or platform admin) | `/api/users`, `/api/locations`                                                |
 | `requirePlatformAdmin()` | Admins whose home org is the `platform` type            | `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/*` |
+| `requirePhiAccess()`     | `principal.canAccessPhi === true`                       | Mount on PHI-bearing routes when ready (financial rollups omit this guard)    |
 | `requireOrgType(codes)`  | Admins whose home org type is in the allowed set        | (available; not currently mounted)                                            |
 
-All denials are audited (`AUTHZ_FORBIDDEN` for non-admin, `ACCESS_DENIED` for non-platform-admin) and respond with `403` and a Problem JSON of type `/problems/forbidden`.
+`requireAdmin` / `requirePlatformAdmin` denials are audited (`AUTHZ_FORBIDDEN` for non-admin, `ACCESS_DENIED` for non-platform-admin) and respond with `403` and type `/problems/forbidden`. `requirePhiAccess` denials audit `PHI_ACCESS_DENIED` and respond with `403` and type `/problems/phi-restricted-context`.
 
 ### 6.2 Two-tier admin model
 
@@ -475,25 +486,24 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 **Algorithm:** bounded BFS from `principalOrgId` to `targetOrgId`.
 
-- Maximum hierarchical chain depth: 3 edges (`MAX_HIERARCHICAL_DEPTH`).
-- Non-hierarchical edges (`vendor`, `partner`) may only be the **first** hop. After traversing one of them, no further edges are followed.
+- Maximum chain depth: 3 edges (`MAX_HIERARCHICAL_DEPTH`). All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
 - For each edge, [accessAlongEdge](../apps/api/src/services/authz/crossOrgPolicy.ts) determines the level that hop confers.
 - Multi-hop paths take the **least permissive** hop (weakest link) as the cumulative access for that path.
 - Across paths, the **most permissive** cumulative access wins.
-- Platform admins receive a synthetic `full` grant to any active org without traversal.
+- Each completed path also computes **`canAccessPhi`**: `false` if **any** edge on that path uses the `stakeholder` context; otherwise `true`. The resolver returns `canAccessPhi = true` iff **at least one** completed path avoids stakeholder edges (logical **OR** across **all** completed paths, regardless of access rank). BFS pruning is Pareto over `(rank, pathContainsStakeholder)` so a non-stakeholder alternative cannot be silently dropped by a same-rank stakeholder path that arrived earlier.
+- Platform admins receive a synthetic `full` grant with `canAccessPhi: true` to any active org without traversal.
 
-**Per-edge rules** (where principal is at the source of the edge, going forward):
+**Per-edge rules** (principal must be the **source** of the edge to traverse forward into the target; backward traversal is denied for all contexts except symmetric legacy data — there is none today):
 
-| Context                                                                | Direction        | HIPAA BA edge | Non-admin    | Admin        |
-| ---------------------------------------------------------------------- | ---------------- | ------------- | ------------ | ------------ |
-| Hierarchical (`owner`, `franchise`, `support_service`, `buying_group`) | forward          | yes           | `restricted` | `restricted` |
-| Hierarchical                                                           | forward          | no            | `read`       | `full`       |
-| Hierarchical                                                           | backward         | —             | denied       | denied       |
-| `vendor`                                                               | forward          | yes           | `restricted` | `restricted` |
-| `vendor`                                                               | forward          | no            | `read`       | `read`       |
-| `vendor`                                                               | backward         | —             | denied       | denied       |
-| `partner`                                                              | either direction | yes           | `restricted` | `restricted` |
-| `partner`                                                              | either direction | no            | `read`       | `read`       |
+| Context                                                 | Forward HIPAA BA | Non-admin    | Admin        |
+| ------------------------------------------------------- | ---------------- | ------------ | ------------ |
+| `owner`, `franchise`, `support_service`, `buying_group` | yes              | `restricted` | `restricted` |
+| `owner`, `franchise`, `support_service`, `buying_group` | no               | `read`       | `full`       |
+| `stakeholder`                                           | (disallowed)     | `read`       | `read`       |
+
+`stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
+
+**`Principal.canAccessPhi`:** After org-context resolution, set from the winning grant. Financial-only experiences should mount `requirePhiAccess()` on PHI routes; aggregate revenue endpoints intended for investors omit it.
 
 The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetime of the resolver instance (which is per-request via the org-context middleware).
 
@@ -749,16 +759,17 @@ Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-
 
 All structured error responses are RFC 7807 Problem Details JSON. The full type vocabulary is in [apps/api/src/middleware/problemJson.ts](../apps/api/src/middleware/problemJson.ts):
 
-| Type URI                       | Status range | Meaning                                                 |
-| ------------------------------ | ------------ | ------------------------------------------------------- |
-| `/problems/auth-required`      | 401          | No session, deactivated session, or missing credentials |
-| `/problems/forbidden`          | 403          | Authenticated but role check failed                     |
-| `/problems/cross-org-denied`   | 403          | `X-Org-Context` resolution failed                       |
-| `/problems/bad-request`        | 400          | Body or query failed validation                         |
-| `/problems/conflict`           | 409          | Duplicate slug / email / relationship                   |
-| `/problems/not-found`          | 404          | Resource missing or hidden                              |
-| `/problems/upstream-error`     | 502          | Cognito or other upstream failed; DB rolled back        |
-| `/problems/domain-not-allowed` | 422          | User email domain not in this org's active auth domains |
+| Type URI                           | Status range | Meaning                                                 |
+| ---------------------------------- | ------------ | ------------------------------------------------------- |
+| `/problems/auth-required`          | 401          | No session, deactivated session, or missing credentials |
+| `/problems/forbidden`              | 403          | Authenticated but role check failed                     |
+| `/problems/cross-org-denied`       | 403          | `X-Org-Context` resolution failed                       |
+| `/problems/phi-restricted-context` | 403          | PHI route blocked (`requirePhiAccess`); see §6.1        |
+| `/problems/bad-request`            | 400          | Body or query failed validation                         |
+| `/problems/conflict`               | 409          | Duplicate slug / email / relationship                   |
+| `/problems/not-found`              | 404          | Resource missing or hidden                              |
+| `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back        |
+| `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains |
 
 Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`).
 

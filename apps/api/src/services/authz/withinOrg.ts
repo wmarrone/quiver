@@ -8,6 +8,7 @@ async function logDenial(
   req: Request,
   p: Principal,
   action: string = 'AUTHZ_FORBIDDEN',
+  reason: string = 'within_org_policy',
 ): Promise<void> {
   const audit = (req as Request & { audit?: AuditLogWriter }).audit
   if (audit) {
@@ -16,7 +17,7 @@ async function logDenial(
         action,
         resourceType: 'authorization',
         resourceId: p.userId,
-        details: { reason: 'within_org_policy' },
+        details: { reason },
       },
       p,
     )
@@ -76,6 +77,32 @@ export function requirePlatformAdmin(): RequestHandler {
 /**
  * Home org's `type` must be one of the given org-type codes.
  */
+/**
+ * Deny when the principal reached the effective org via a stakeholder-only path
+ * (`canAccessPhi === false`). Use on PHI-bearing routes; financial rollup routes omit this.
+ */
+export function requirePhiAccess(): RequestHandler {
+  return async (req, res, next) => {
+    const p = req.principal
+    if (p == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+      return
+    }
+    if (p.canAccessPhi) {
+      next()
+      return
+    }
+    await logDenial(req, p, 'PHI_ACCESS_DENIED', 'phi_restricted_context')
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.phiRestrictedContext,
+      'PHI access not available in this organization context',
+      'This session cannot access protected health information while viewing this organization. Use financial or aggregate views instead.',
+    )
+  }
+}
+
 export function requireOrgType(allowed: number | readonly number[]): RequestHandler {
   const set = new Set(
     typeof allowed === 'number' ? [allowed] : (allowed as readonly number[]).slice(),

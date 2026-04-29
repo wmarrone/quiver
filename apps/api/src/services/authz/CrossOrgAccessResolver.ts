@@ -1,6 +1,6 @@
-import { HIERARCHICAL_CONTEXTS } from '@quiver/types'
 import { IsNull } from 'typeorm'
 import type { DataSource } from 'typeorm'
+import { isStakeholderContextCode } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { accessAlongEdge, leastPermissive, morePermissive, rankAccess } from './crossOrgPolicy'
@@ -12,6 +12,8 @@ export type CrossOrgAccess = {
   targetOrgSlug: string
   accessLevel: CrossOrgAccessLevel
   relationshipContext: number
+  /** False when every granting path includes at least one stakeholder edge. */
+  canAccessPhi: boolean
 }
 
 export class CrossOrgAccessResolver {
@@ -24,9 +26,15 @@ export class CrossOrgAccessResolver {
 
   /**
    * Resolves cross-org access from `principalOrgId` to `targetOrgId` (different orgs).
-   * Uses bounded BFS (depth ≤ {@link CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH}): chains of
-   * hierarchical edges; non-hierarchical edges (partner/vendor) are only allowed as the first hop.
-   * When multiple paths exist, returns the most permissive effective grant as a single entry.
+   * Uses bounded BFS (depth ≤ {@link CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH}).
+   *
+   * Returns a single grant: the best `accessLevel` found over any completed path, and
+   * `canAccessPhi = true` iff at least one completed path avoids stakeholder edges
+   * (OR across **all** completed paths, regardless of rank).
+   *
+   * BFS pruning is Pareto over `(cumulative rank, pathContainsStakeholder)`: a
+   * non-stakeholder path with rank `r` dominates any path of rank `≤ r`; a stakeholder
+   * path with rank `r` only dominates other stakeholder paths of rank `≤ r`.
    */
   async resolveAccess(
     principalOrgId: number,
@@ -59,24 +67,23 @@ export class CrossOrgAccessResolver {
       org: number
       depth: number
       acc: CrossOrgAccessLevel | null
-      /** True once the path used a non-hierarchical edge (partner/vendor); no further hops. */
-      anyNonHierarchical: boolean
+      pathContainsStakeholder: boolean
     }
 
+    /** Best rank seen for each org keyed by stakeholder-state (`sh` = path contained stakeholder). */
+    type Frontier = { sh: number; noSh: number }
+
     const queue: QueueState[] = [
-      { org: principalOrgId, depth: 0, acc: null, anyNonHierarchical: false },
+      { org: principalOrgId, depth: 0, acc: null, pathContainsStakeholder: false },
     ]
-    /** Best cumulative access seen when entering an org (most permissive wins for exploration). */
-    const bestAccByOrg = new Map<number, CrossOrgAccessLevel>()
+    const bestAccByOrg = new Map<number, Frontier>()
 
     let bestLevel: CrossOrgAccessLevel | null = null
     let bestContext = 0
+    let bestCanAccessPhi = false
 
     while (queue.length > 0) {
       const state = queue.shift()!
-      if (state.anyNonHierarchical) {
-        continue
-      }
 
       const incident = await relRepo.find({
         where: [
@@ -102,21 +109,21 @@ export class CrossOrgAccessResolver {
         }
 
         const cumulative = state.acc == null ? hop : leastPermissive(state.acc, hop)
-        const nextNonHierarchical =
-          state.anyNonHierarchical || !HIERARCHICAL_CONTEXTS.has(r.context)
+        const pathHasStakeholder =
+          state.pathContainsStakeholder || isStakeholderContextCode(r.context)
+        const cumRank = rankAccess(cumulative)
 
         if (next === targetOrgId) {
-          if (bestLevel == null || rankAccess(cumulative) > rankAccess(bestLevel)) {
+          if (bestLevel == null || cumRank > rankAccess(bestLevel)) {
             bestLevel = cumulative
             bestContext = r.context
-          } else if (bestLevel != null && rankAccess(cumulative) === rankAccess(bestLevel)) {
+          } else if (cumRank === rankAccess(bestLevel)) {
             bestLevel = morePermissive(bestLevel, cumulative)
             bestContext = r.context
           }
-          continue
-        }
-
-        if (nextNonHierarchical) {
+          if (!pathHasStakeholder) {
+            bestCanAccessPhi = true
+          }
           continue
         }
 
@@ -124,16 +131,26 @@ export class CrossOrgAccessResolver {
           continue
         }
 
-        const prev = bestAccByOrg.get(next)
-        if (prev != null && rankAccess(prev) >= rankAccess(cumulative)) {
+        const front = bestAccByOrg.get(next) ?? { sh: 0, noSh: 0 }
+        // A non-stakeholder path at rank ≥ cumRank dominates any incoming path at cumRank.
+        if (front.noSh >= cumRank) {
           continue
         }
-        bestAccByOrg.set(next, cumulative)
+        // For stakeholder incoming, a previously-seen stakeholder path at rank ≥ cumRank also dominates.
+        if (pathHasStakeholder && front.sh >= cumRank) {
+          continue
+        }
+        if (pathHasStakeholder) {
+          front.sh = cumRank
+        } else {
+          front.noSh = cumRank
+        }
+        bestAccByOrg.set(next, front)
         queue.push({
           org: next,
           depth: state.depth + 1,
           acc: cumulative,
-          anyNonHierarchical: nextNonHierarchical,
+          pathContainsStakeholder: pathHasStakeholder,
         })
       }
     }
@@ -149,6 +166,7 @@ export class CrossOrgAccessResolver {
         targetOrgSlug: targetOrg.slug,
         accessLevel: bestLevel,
         relationshipContext: bestContext,
+        canAccessPhi: bestCanAccessPhi,
       },
     ]
     this.pairCache.set(key, out)
@@ -167,6 +185,7 @@ export class CrossOrgAccessResolver {
         targetOrgSlug: o.slug,
         accessLevel: 'full',
         relationshipContext: -1,
+        canAccessPhi: true,
       },
     ]
   }

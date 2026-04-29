@@ -1,8 +1,7 @@
 import type { DataSource } from 'typeorm'
 import type { Request } from 'express'
 import type { Principal } from '../../types/principal'
-import type {
-  AuditLogWriter} from './AuditLogWriter';
+import type { AuditLogWriter } from './AuditLogWriter'
 import {
   appendAuditEvent,
   type AuditLogEvent,

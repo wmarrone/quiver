@@ -14,6 +14,15 @@ export {
   type RelationshipContextDefinition,
   type RelationshipContextKey,
 } from './relationshipContexts.js'
+export {
+  RELATIONSHIP_TYPE_RULES,
+  allowedContextCodesForOrgTypeRole,
+  allowedContextCodesForOrgTypes,
+  isStakeholderContextCode,
+  validatePairing,
+  type RelationshipTypeRule,
+  type ValidatePairingResult,
+} from './relationshipTypeRules.js'
 export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
 export { generateSlug } from './slug.js'
 export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.js'

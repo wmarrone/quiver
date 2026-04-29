@@ -19,9 +19,20 @@ const orgA: OrgResponse = {
 
 const orgB: OrgResponse = {
   id: 2,
-  slug: 'vendorco',
-  name: 'Vendor Co',
-  type: 5,
+  slug: 'holdco',
+  name: 'Holdco',
+  type: 1,
+  isHipaaCe: false,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+}
+
+const orgInv: OrgResponse = {
+  id: 3,
+  slug: 'fund',
+  name: 'Fund',
+  type: 7,
   isHipaaCe: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
@@ -41,13 +52,13 @@ const relOwner: OrgRelationshipResponse = {
   updatedAt: '2025-01-02T00:00:00.000Z',
 }
 
-const relVendor: OrgRelationshipResponse = {
+const relStakeholder: OrgRelationshipResponse = {
   id: 11,
   slug: 'r2',
-  sourceOrgId: 2,
+  sourceOrgId: 3,
   targetOrgId: 1,
-  context: 4,
-  isHipaaBa: true,
+  context: 6,
+  isHipaaBa: false,
   metadata: null,
   deactivatedAt: null,
   createdAt: '2025-01-03T00:00:00.000Z',
@@ -69,19 +80,18 @@ afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
 describe('RelationshipsPanel', () => {
-  it('groups hierarchical vs partnership rows', () => {
+  it('lists relationship contexts in one table', () => {
     renderWithProviders(
       <RelationshipsPanel
         org={orgA}
-        bundle={{ relationships: [relOwner, relVendor], hasHipaaBa: true }}
-        orgDirectory={[orgA, orgB]}
+        bundle={{ relationships: [relOwner, relStakeholder], hasHipaaBa: true }}
+        orgDirectory={[orgA, orgB, orgInv]}
         isLoading={false}
       />,
       { path: '/panel', initialEntries: ['/panel'] },
     )
-    expect(screen.getByRole('heading', { name: 'Hierarchical' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Partnership and other' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Relationships' })).toBeInTheDocument()
     expect(screen.getAllByText('Owner').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Vendor').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Stakeholder').length).toBeGreaterThan(0)
   })
 })

@@ -1,4 +1,4 @@
-import { HIERARCHICAL_CONTEXTS } from '@quiver/types'
+import { HIERARCHICAL_CONTEXTS, isStakeholderContextCode } from '@quiver/types'
 import type { CrossOrgAccessLevel } from './CrossOrgAccessResolver'
 
 const RANK: Record<CrossOrgAccessLevel, number> = {
@@ -25,9 +25,6 @@ export function leastPermissive(
 ): CrossOrgAccessLevel {
   return rankAccess(a) <= rankAccess(b) ? a : b
 }
-
-const PARTNER = 5
-const VENDOR = 4
 
 /**
  * Access for principal `principalOrg` to org `otherOrg` using one active relationship edge
@@ -56,6 +53,16 @@ export function accessAlongEdge(
   const forward = principalOrg === source && otherOrg === target
   const backward = principalOrg === target && otherOrg === source
 
+  if (isStakeholderContextCode(context)) {
+    if (isHipaaBa) {
+      return null
+    }
+    if (forward) {
+      return 'read'
+    }
+    return null
+  }
+
   if (HIERARCHICAL_CONTEXTS.has(context)) {
     if (forward) {
       if (isHipaaBa) {
@@ -65,20 +72,6 @@ export function accessAlongEdge(
     }
     if (backward) {
       return null
-    }
-    return null
-  }
-
-  if (context === VENDOR) {
-    if (forward) {
-      return isHipaaBa ? 'restricted' : 'read'
-    }
-    return null
-  }
-
-  if (context === PARTNER) {
-    if (forward || backward) {
-      return isHipaaBa ? 'restricted' : 'read'
     }
     return null
   }

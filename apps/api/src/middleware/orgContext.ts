@@ -59,11 +59,11 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     }
     const isPlatAdmin = isPlatformAdmin(p)
     const resolver = new CrossOrgAccessResolver(dataSource)
-    const allowed = await resolver.canAccessOrg(p.orgId, target.id, {
+    const grants = await resolver.resolveAccess(p.orgId, target.id, {
       isAdmin: p.isAdmin,
       isPlatformAdmin: isPlatAdmin,
     })
-    if (!allowed) {
+    if (grants.length === 0) {
       await recordAuditEvent(
         { dataSource, request: reqExt, principal: p },
         {
@@ -86,6 +86,7 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     p.effectiveOrgSlug = target.slug
     p.effectiveOrgType = target.type
     p.isCrossOrg = true
+    p.canAccessPhi = grants[0]?.canAccessPhi ?? false
     next()
   }
 }

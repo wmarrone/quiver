@@ -4,6 +4,7 @@ export const PROBLEM_TYPES = {
   authRequired: '/problems/auth-required',
   forbidden: '/problems/forbidden',
   crossOrgDenied: '/problems/cross-org-denied',
+  phiRestrictedContext: '/problems/phi-restricted-context',
   badRequest: '/problems/bad-request',
   conflict: '/problems/conflict',
   notFound: '/problems/not-found',

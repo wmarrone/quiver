@@ -59,6 +59,7 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       effectiveOrgSlug: org.slug,
       effectiveOrgType: orgType,
       isCrossOrg: false,
+      canAccessPhi: true,
     }
     ;(req as Express.Request & { principal: Principal }).principal = p
     next()

@@ -1,6 +1,12 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgResponse } from '@quiver/types'
-import { RELATIONSHIP_CONTEXTS } from '@quiver/types'
+import {
+  RELATIONSHIP_CONTEXTS,
+  RELATIONSHIP_CONTEXT_BY_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  allowedContextCodesForOrgTypeRole,
+  allowedContextCodesForOrgTypes,
+} from '@quiver/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
@@ -19,8 +25,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+
+const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 
 type AddRelationshipDialogProps = {
   open: boolean
@@ -56,6 +64,42 @@ export function AddRelationshipDialog({
       .slice(0, 50)
   }, [orgDirectory, currentOrg.id, search])
 
+  const counterpartOrg = useMemo(
+    () => orgDirectory.find((o) => o.id === counterpartId) ?? null,
+    [orgDirectory, counterpartId],
+  )
+
+  const contextOptions = useMemo(() => {
+    if (counterpartOrg == null) {
+      const role = direction === 'outgoing' ? 'source' : 'target'
+      const allowed = new Set(allowedContextCodesForOrgTypeRole(currentOrg.type, role))
+      return RELATIONSHIP_CONTEXTS.filter((c) => allowed.has(c.code))
+    }
+    const sourceType = direction === 'outgoing' ? currentOrg.type : counterpartOrg.type
+    const targetType = direction === 'outgoing' ? counterpartOrg.type : currentOrg.type
+    const allowed = new Set(allowedContextCodesForOrgTypes(sourceType, targetType))
+    return RELATIONSHIP_CONTEXTS.filter((c) => allowed.has(c.code))
+  }, [counterpartOrg, currentOrg.type, direction])
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    const n = Number(context)
+    if (contextOptions.length > 0 && !contextOptions.some((c) => c.code === n)) {
+      setContext(String(contextOptions[0]!.code))
+    }
+  }, [open, context, contextOptions])
+
+  useEffect(() => {
+    if (Number(context) === STAKEHOLDER_CODE) {
+      setIsHipaaBa(false)
+    }
+  }, [context])
+
+  const selectedContextDef = RELATIONSHIP_CONTEXT_BY_CODE.get(Number(context))
+  const isStakeholder = Number(context) === STAKEHOLDER_CODE
+
   const createMut = useMutation({
     mutationFn: () => {
       if (counterpartId == null) {
@@ -67,14 +111,14 @@ export function AddRelationshipDialog({
           sourceOrgId: currentOrg.id,
           targetOrgId: counterpartId,
           context: ctx,
-          isHipaaBa: isHipaaBa || undefined,
+          isHipaaBa: isStakeholder ? false : isHipaaBa || undefined,
         })
       }
       return client.orgRelationships.create({
         sourceOrgId: counterpartId,
         targetOrgId: currentOrg.id,
         context: ctx,
-        isHipaaBa: isHipaaBa || undefined,
+        isHipaaBa: isStakeholder ? false : isHipaaBa || undefined,
       })
     },
     onSuccess: async () => {
@@ -114,18 +158,35 @@ export function AddRelationshipDialog({
           </div>
           <div className="space-y-2">
             <Label>Context</Label>
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              <strong>Owner</strong> = equity / legal control. <strong>Franchise</strong> = brand
+              and contract oversight (not ownership), often with some bundled services.{' '}
+              <strong>Support service</strong> = delegated back-office (RCM, IT, billing).{' '}
+              <strong>Stakeholder</strong> = investor / portfolio visibility (read-only; PHI is
+              hidden when this relationship is on your path into another org).
+            </p>
             <Select value={context} onValueChange={setContext}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {RELATIONSHIP_CONTEXTS.map((c) => (
+                {contextOptions.map((c) => (
                   <SelectItem key={c.code} value={String(c.code)}>
                     {c.name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {selectedContextDef != null ? (
+              <p className="text-muted-foreground text-xs">{selectedContextDef.description}</p>
+            ) : null}
+            {contextOptions.length === 0 ? (
+              <p className="text-destructive text-xs">
+                {counterpartOrg != null
+                  ? 'No relationship type is valid for this direction and org-type pairing. Try a different counterpart or direction.'
+                  : 'No relationship type can be created in this direction for this organization type. Try the opposite direction.'}
+              </p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label htmlFor="counterpart-search">Counterpart organization</Label>
@@ -162,10 +223,11 @@ export function AddRelationshipDialog({
             <Checkbox
               id="rel-ba"
               checked={isHipaaBa}
+              disabled={isStakeholder}
               onCheckedChange={(c) => setIsHipaaBa(c === true)}
             />
             <Label htmlFor="rel-ba" className="text-sm font-normal">
-              HIPAA business associate (source toward target)
+              HIPAA business associate (source toward target). Not used for stakeholder edges.
             </Label>
           </div>
           <div className="flex justify-end gap-2">
@@ -174,7 +236,11 @@ export function AddRelationshipDialog({
             </Button>
             <Button
               type="button"
-              disabled={counterpartId == null || createMut.isPending}
+              disabled={
+                counterpartId == null ||
+                createMut.isPending ||
+                (counterpartOrg != null && contextOptions.length === 0)
+              }
               onClick={() => createMut.mutate()}
             >
               {createMut.isPending ? 'Saving…' : 'Add'}

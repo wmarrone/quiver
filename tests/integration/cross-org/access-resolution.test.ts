@@ -26,9 +26,10 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 })
 
 const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
-const partner = RELATIONSHIP_CONTEXT_BY_KEY.get('partner')!.code
-const vendor = RELATIONSHIP_CONTEXT_BY_KEY.get('vendor')!.code
+const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
+const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+
 describeDb('integration: cross-org access + X-Org-Context', () => {
   it('resolver + users API honor each relationship edge (and 403 for unrelated org)', async () => {
     applyIntegrationAuthEnv()
@@ -44,6 +45,9 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     const orgD = await seedOrg(AppDataSource, { name: 'Org D', type: 2 })
     const orgE = await seedOrg(AppDataSource, { name: 'Org E', type: 2 })
     const orgF = await seedOrg(AppDataSource, { name: 'Org F', type: 2 })
+    const orgInv = await seedOrg(AppDataSource, { name: 'Investor', type: 7 })
+    const orgRcm = await seedOrg(AppDataSource, { name: 'RCM', type: 5 })
+    const orgFr = await seedOrg(AppDataSource, { name: 'Franchisor', type: 6 })
 
     await seedRelationship(AppDataSource, {
       sourceOrgId: orgA.id,
@@ -52,19 +56,19 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
       isHipaaBa: false,
     })
     await seedRelationship(AppDataSource, {
-      sourceOrgId: orgA.id,
+      sourceOrgId: orgInv.id,
       targetOrgId: orgC.id,
-      context: partner,
+      context: stakeholder,
       isHipaaBa: false,
     })
     await seedRelationship(AppDataSource, {
-      sourceOrgId: orgA.id,
+      sourceOrgId: orgRcm.id,
       targetOrgId: orgD.id,
-      context: vendor,
+      context: supportService,
       isHipaaBa: true,
     })
     await seedRelationship(AppDataSource, {
-      sourceOrgId: orgA.id,
+      sourceOrgId: orgFr.id,
       targetOrgId: orgE.id,
       context: franchise,
       isHipaaBa: false,
@@ -82,24 +86,28 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
 
     const rOwner = await resolver.resolveAccess(orgA.id, orgB.id, baseOpts)
     expect(rOwner[0]?.accessLevel).toBe('full')
+    expect(rOwner[0]?.canAccessPhi).toBe(true)
 
-    const rPartner = await resolver.resolveAccess(orgA.id, orgC.id, baseOpts)
-    expect(rPartner[0]?.relationshipContext).toBe(partner)
-    expect(rPartner[0]?.accessLevel).toBe('read')
+    const rStake = await resolver.resolveAccess(orgInv.id, orgC.id, baseOpts)
+    expect(rStake[0]?.relationshipContext).toBe(stakeholder)
+    expect(rStake[0]?.accessLevel).toBe('read')
+    expect(rStake[0]?.canAccessPhi).toBe(false)
 
-    const rVendorBa = await resolver.resolveAccess(orgA.id, orgD.id, baseOpts)
-    expect(rVendorBa[0]?.relationshipContext).toBe(vendor)
-    expect(rVendorBa[0]?.accessLevel).toBe('restricted')
+    const rSupportBa = await resolver.resolveAccess(orgRcm.id, orgD.id, baseOpts)
+    expect(rSupportBa[0]?.relationshipContext).toBe(supportService)
+    expect(rSupportBa[0]?.accessLevel).toBe('restricted')
+    expect(rSupportBa[0]?.canAccessPhi).toBe(true)
 
-    const rFranchise = await resolver.resolveAccess(orgA.id, orgE.id, baseOpts)
+    const rFranchise = await resolver.resolveAccess(orgFr.id, orgE.id, baseOpts)
     expect(rFranchise[0]?.relationshipContext).toBe(franchise)
     expect(rFranchise[0]?.accessLevel).toBe('full')
+    expect(rFranchise[0]?.canAccessPhi).toBe(true)
 
-    const rSupportSvc = await resolver.resolveAccess(orgA.id, orgB.id, {
+    const rOwnerRead = await resolver.resolveAccess(orgA.id, orgB.id, {
       isAdmin: false,
       isPlatformAdmin: false,
     })
-    expect(rSupportSvc[0]?.accessLevel).toBe('read')
+    expect(rOwnerRead[0]?.accessLevel).toBe('read')
 
     const unrelated = await resolver.canAccessOrg(orgA.id, orgF.id, baseOpts)
     expect(unrelated).toBe(false)
@@ -157,6 +165,7 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     })
     expect(grants.length).toBe(1)
     expect(grants[0]?.accessLevel).toBe('full')
+    expect(grants[0]?.canAccessPhi).toBe(true)
 
     const { app, idTokenSigningKey } = await createIntegrationApp(AppDataSource)
     const agent = request.agent(app)

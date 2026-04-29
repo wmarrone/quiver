@@ -1,9 +1,12 @@
 import { z } from 'zod'
+import { RELATIONSHIP_CONTEXT_BY_KEY } from '../relationshipContexts.js'
 import {
   queryPositiveIntFor,
   queryRelationshipContext,
   relationshipContextField,
 } from './_fields.js'
+
+const STAKEHOLDER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 
 const jsonObject = z.custom<Record<string, unknown>>(
   (val) => val !== null && typeof val === 'object' && !Array.isArray(val),
@@ -60,6 +63,10 @@ export const createOrgRelationshipRequestSchema = z
     metadata: z.union([jsonObject, z.null()]).optional(),
   })
   .strict()
+  .refine((v) => v.context !== STAKEHOLDER_CONTEXT_CODE || v.isHipaaBa !== true, {
+    message: 'Stakeholder relationships cannot be marked as HIPAA business associate edges',
+    path: ['isHipaaBa'],
+  })
 
 /**
  * PATCH /api/org-relationships — strict; at least one of `isHipaaBa` or `metadata`.

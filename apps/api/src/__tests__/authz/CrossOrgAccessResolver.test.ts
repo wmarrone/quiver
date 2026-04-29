@@ -6,8 +6,8 @@ import type { DataSource } from 'typeorm'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
-const partner = RELATIONSHIP_CONTEXT_BY_KEY.get('partner')!.code
-const vendor = RELATIONSHIP_CONTEXT_BY_KEY.get('vendor')!.code
+const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 
 function toRel(r: {
   id: number
@@ -41,7 +41,7 @@ function makeDataSource(overrides: {
     getRepository: (e: object) => {
       if (e === Org) {
         return {
-          findOne: async (opts: { where: { id: number; deactivatedAt: unknown } }) => {
+          findOne: async (opts: { where: { id: number; deactivatedAt?: unknown } }) => {
             const id = (opts as { where: { id: number } }).where.id
             const m = overrides.orgs[id]
             if (m == null || m.deactivated) {
@@ -117,7 +117,13 @@ describe('CrossOrgAccessResolver', () => {
     const r = new CrossOrgAccessResolver(ds)
     const out = await r.resolveAccess(1, 2, { isAdmin: true, isPlatformAdmin: false })
     expect(out).toEqual([
-      { targetOrgId: 2, targetOrgSlug: 'child', accessLevel: 'full', relationshipContext: owner },
+      {
+        targetOrgId: 2,
+        targetOrgSlug: 'child',
+        accessLevel: 'full',
+        relationshipContext: owner,
+        canAccessPhi: true,
+      },
     ])
   })
 
@@ -128,36 +134,27 @@ describe('CrossOrgAccessResolver', () => {
     expect(out).toEqual([])
   })
 
-  it('partner gives read to peer org', async () => {
+  it('stakeholder gives read to target org', async () => {
     const ds = makeDataSource({
       orgs: { 2: { slug: 'peer', deactivated: false } },
       rels: [
-        { id: 1, source: 1, target: 2, context: partner, isHipaaBa: false, deactivated: false },
+        { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
-    const out = await r.resolveAccess(1, 2, { isAdmin: false, isPlatformAdmin: false })
+    const out = await r.resolveAccess(1, 2, { isAdmin: true, isPlatformAdmin: false })
     expect(out[0]?.accessLevel).toBe('read')
+    expect(out[0]?.canAccessPhi).toBe(false)
   })
 
-  it('vendor gives read from source to target only', async () => {
+  it('stakeholder not reversible from target to source', async () => {
     const ds = makeDataSource({
-      orgs: { 2: { slug: 'v', deactivated: false } },
-      rels: [
-        { id: 1, source: 1, target: 2, context: vendor, isHipaaBa: false, deactivated: false },
-      ],
-    })
-    const r = new CrossOrgAccessResolver(ds)
-    expect(
-      (await r.resolveAccess(1, 2, { isAdmin: false, isPlatformAdmin: false }))[0]?.accessLevel,
-    ).toBe('read')
-    const dsRev = makeDataSource({
       orgs: { 1: { slug: 'a', deactivated: false } },
       rels: [
-        { id: 1, source: 1, target: 2, context: vendor, isHipaaBa: false, deactivated: false },
+        { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
       ],
     })
-    const r2 = new CrossOrgAccessResolver(dsRev)
+    const r2 = new CrossOrgAccessResolver(ds)
     expect(await r2.resolveAccess(2, 1, { isAdmin: true, isPlatformAdmin: false })).toEqual([])
   })
 
@@ -177,12 +174,13 @@ describe('CrossOrgAccessResolver', () => {
       orgs: { 2: { slug: 'c', deactivated: false } },
       rels: [
         { id: 1, source: 1, target: 2, context: owner, isHipaaBa: true, deactivated: false },
-        { id: 2, source: 1, target: 2, context: partner, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 1, target: 2, context: franchise, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
     const g = (await r.resolveAccess(1, 2, { isAdmin: true, isPlatformAdmin: false }))[0]
-    expect(g?.accessLevel).toBe('read')
+    expect(g?.accessLevel).toBe('full')
+    expect(g?.canAccessPhi).toBe(true)
   })
 
   it('platform admin bypass: resolveAccess grants full', async () => {
@@ -190,6 +188,7 @@ describe('CrossOrgAccessResolver', () => {
     const r = new CrossOrgAccessResolver(ds)
     const g = (await r.resolveAccess(1, 2, { isAdmin: false, isPlatformAdmin: true }))[0]
     expect(g?.accessLevel).toBe('full')
+    expect(g?.canAccessPhi).toBe(true)
   })
 
   it('resolves hierarchical grandchild via two owner hops', async () => {
@@ -207,20 +206,81 @@ describe('CrossOrgAccessResolver', () => {
     const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
     expect(out[0]?.accessLevel).toBe('full')
     expect(out[0]?.targetOrgSlug).toBe('grand')
+    expect(out[0]?.canAccessPhi).toBe(true)
   })
 
-  it('does not walk past a partner edge to a hierarchical grandchild', async () => {
+  it('stakeholder chain yields read and canAccessPhi false', async () => {
     const ds = makeDataSource({
       orgs: {
-        2: { slug: 'peer', deactivated: false },
-        3: { slug: 'deep', deactivated: false },
+        2: { slug: 'net', deactivated: false },
+        3: { slug: 'clinic', deactivated: false },
       },
       rels: [
-        { id: 1, source: 1, target: 2, context: partner, isHipaaBa: false, deactivated: false },
+        { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
         { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
-    expect(await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })).toEqual([])
+    const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
+    expect(out[0]?.accessLevel).toBe('read')
+    expect(out[0]?.canAccessPhi).toBe(false)
+  })
+
+  it('OR canAccessPhi when tied rank: any path without stakeholder wins PHI', async () => {
+    const ds = makeDataSource({
+      orgs: {
+        2: { slug: 'via', deactivated: false },
+        3: { slug: 'goal', deactivated: false },
+      },
+      rels: [
+        { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 3, source: 1, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
+    expect(out[0]?.accessLevel).toBe('full')
+    expect(out[0]?.canAccessPhi).toBe(true)
+  })
+
+  it('OR canAccessPhi when same-rank stakeholder and non-stakeholder paths share an intermediate org', async () => {
+    // 1 -> stakeholder -> 2 (read, sh=true), 1 -> support_service (no admin) -> 2 (read, sh=false),
+    // 2 -> owner -> 3 (target).
+    // Original BFS would prune the second 1->2 because rank('read') >= rank('read').
+    // Plan: bestCanAccessPhi must OR across all completed paths => true.
+    const support = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+    const ds = makeDataSource({
+      orgs: {
+        2: { slug: 'mid', deactivated: false },
+        3: { slug: 'goal', deactivated: false },
+      },
+      rels: [
+        { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 1, target: 2, context: support, isHipaaBa: false, deactivated: false },
+        { id: 3, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    const out = await r.resolveAccess(1, 3, { isAdmin: false, isPlatformAdmin: false })
+    expect(out[0]?.accessLevel).toBe('read')
+    expect(out[0]?.canAccessPhi).toBe(true)
+  })
+
+  it('walks past first hop when all edges hierarchical', async () => {
+    const ds = makeDataSource({
+      orgs: {
+        2: { slug: 'mid', deactivated: false },
+        3: { slug: 'deep', deactivated: false },
+      },
+      rels: [
+        { id: 1, source: 1, target: 2, context: franchise, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
+    expect(out[0]?.accessLevel).toBe('full')
+    expect(out[0]?.canAccessPhi).toBe(true)
   })
 })

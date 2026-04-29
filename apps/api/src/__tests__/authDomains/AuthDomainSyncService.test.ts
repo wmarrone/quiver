@@ -34,6 +34,7 @@ describe('AuthDomainSyncService', () => {
     effectiveOrgSlug: 'p',
     effectiveOrgType: 0,
     isCrossOrg: false,
+    canAccessPhi: true,
   }
 
   it('on provision Cognito failure, sets sync_status back to verified and audits', async () => {

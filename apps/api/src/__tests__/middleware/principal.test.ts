@@ -1,3 +1,4 @@
+import type { Request, Response } from 'express'
 import { describe, expect, it } from 'vitest'
 import { createPrincipalMiddleware } from '../../middleware/principal'
 import { User } from '../../entities/User'
@@ -38,8 +39,8 @@ describe('createPrincipalMiddleware', () => {
         out.body = b
         return r
       },
-    } as any
-    await m(req as any, r, () => {})
+    } as unknown as Response
+    await m(req as unknown as Request, r, () => {})
     expect(out.status).toBe(401)
     expect((out.body as { type: string })?.type).toBe(PROBLEM_TYPES.authRequired)
   })
@@ -58,7 +59,7 @@ describe('createPrincipalMiddleware', () => {
     u.deactivatedAt = new Date()
     u.org = o
     const m = createPrincipalMiddleware(mockDataSource({ user: u }))
-    const req = { isAuthenticated: () => true, user: { id: 5 } } as any
+    const req = { isAuthenticated: () => true, user: { id: 5 } } as unknown as Request
     const out: { status?: number; body?: unknown } = {}
     const r = {
       status: (n: number) => {
@@ -70,7 +71,7 @@ describe('createPrincipalMiddleware', () => {
         out.body = b
         return r
       },
-    } as any
+    } as unknown as Response
     await m(req, r, () => {})
     expect(out.status).toBe(401)
   })
@@ -90,9 +91,9 @@ describe('createPrincipalMiddleware', () => {
     u.org = o
     const m = createPrincipalMiddleware(mockDataSource({ user: u }))
     const req: Record<string, unknown> = { isAuthenticated: () => true, user: { id: 3 } }
-    const r = { status: () => r, type: () => r, json: () => r } as any
+    const r = { status: () => r, type: () => r, json: () => r } as unknown as Response
     let nexted = false
-    await m(req as any, r, () => {
+    await m(req as unknown as Request, r, () => {
       nexted = true
     })
     expect(nexted).toBe(true)
@@ -106,6 +107,7 @@ describe('createPrincipalMiddleware', () => {
       effectiveOrgSlug: 'oslug',
       effectiveOrgType: 2,
       isCrossOrg: false,
+      canAccessPhi: true,
     })
   })
 })

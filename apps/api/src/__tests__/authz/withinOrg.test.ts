@@ -1,5 +1,7 @@
+import type { Request, Response } from 'express'
 import { describe, expect, it } from 'vitest'
 import { requireAdmin, requirePlatformAdmin } from '../../services/authz/withinOrg'
+import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 
@@ -14,6 +16,7 @@ function baseP(p: Partial<Principal>): Principal {
     effectiveOrgSlug: 'a',
     effectiveOrgType: 2,
     isCrossOrg: false,
+    canAccessPhi: true,
     ...p,
   }
 }
@@ -23,7 +26,12 @@ describe('withinOrg', () => {
     const m = requireAdmin()
     const auditCalls: unknown[] = []
     const p = baseP({ isAdmin: false })
-    const req = { principal: p, audit: { log: async (e: unknown) => auditCalls.push(e) } } as any
+    const req = {
+      principal: p,
+      audit: {
+        log: async (e: unknown) => auditCalls.push(e),
+      } as unknown as AuditLogWriter,
+    } as unknown as Request
     const out: { code?: number; body?: { type: string } } = {}
     const res = {
       status: (c: number) => {
@@ -35,7 +43,7 @@ describe('withinOrg', () => {
         out.body = b
         return res
       },
-    } as any
+    } as unknown as Response
     await m(req, res, () => {})
     expect(out.code).toBe(403)
     expect(out.body?.type).toBe(PROBLEM_TYPES.forbidden)
@@ -46,7 +54,12 @@ describe('withinOrg', () => {
     const m = requirePlatformAdmin()
     const auditCalls: unknown[] = []
     const p = baseP({ isAdmin: true, orgType: 2 })
-    const req = { principal: p, audit: { log: async (e: unknown) => auditCalls.push(e) } } as any
+    const req = {
+      principal: p,
+      audit: {
+        log: async (e: unknown) => auditCalls.push(e),
+      } as unknown as AuditLogWriter,
+    } as unknown as Request
     const out: { code?: number; body?: { type: string } } = {}
     const res = {
       status: (c: number) => {
@@ -58,7 +71,7 @@ describe('withinOrg', () => {
         out.body = b
         return res
       },
-    } as any
+    } as unknown as Response
     await m(req, res, () => {})
     expect(out.code).toBe(403)
     expect(out.body?.type).toBe(PROBLEM_TYPES.forbidden)

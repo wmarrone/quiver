@@ -19,6 +19,7 @@ const org = {
 
 const server = setupServer(
   http.get(`${testApiBase}/api/orgs/acme`, () => HttpResponse.json(org)),
+  http.get(`${testApiBase}/api/orgs/acme/relationships`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/org-relationships`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json([org])),
 )

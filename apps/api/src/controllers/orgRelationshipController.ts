@@ -3,8 +3,10 @@ import type { DataSource } from 'typeorm'
 import type { OrgRelationshipResponse } from '@quiver/types'
 import {
   createOrgRelationshipRequestSchema,
+  isStakeholderContextCode,
   orgRelationshipListQuerySchema,
   patchOrgRelationshipRequestSchema,
+  validatePairing,
 } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { OrgRelationship } from '../entities/OrgRelationship'
@@ -14,6 +16,7 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
+import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 
 function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
   return {
@@ -94,6 +97,50 @@ export function createOrgRelationshipController(dataSource: DataSource): {
           PROBLEM_TYPES.badRequest,
           'Invalid reference',
           'sourceOrgId and targetOrgId must refer to existing organizations.',
+        )
+        return
+      }
+      const pairing = validatePairing(src.type, parsed.value.context, tgt.type)
+      if (!pairing.ok) {
+        await recordAuditEvent(
+          { dataSource, request: req, principal: p },
+          {
+            action: 'ACCESS_DENIED',
+            resourceType: 'org_relationship',
+            resourceId: 0,
+            details: {
+              reason: 'relationship_type_pairing',
+              message: pairing.message,
+              sourceOrgId: parsed.value.sourceOrgId,
+              targetOrgId: parsed.value.targetOrgId,
+              context: parsed.value.context,
+            },
+          },
+        )
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid relationship', pairing.message)
+        return
+      }
+      if (pairing.forbidsHipaaBa === true && parsed.value.isHipaaBa === true) {
+        await recordAuditEvent(
+          { dataSource, request: req, principal: p },
+          {
+            action: 'ACCESS_DENIED',
+            resourceType: 'org_relationship',
+            resourceId: 0,
+            details: {
+              reason: 'stakeholder_forbids_hipaa_ba',
+              sourceOrgId: parsed.value.sourceOrgId,
+              targetOrgId: parsed.value.targetOrgId,
+              context: parsed.value.context,
+            },
+          },
+        )
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid relationship',
+          'Stakeholder relationships cannot be marked as HIPAA business associate edges.',
         )
         return
       }
@@ -196,6 +243,29 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       const r = await repo.findOne({ where: { slug: slugParsed } })
       if (r == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
+        return
+      }
+      if (parsed.value.isHipaaBa === true && isStakeholderContextCode(r.context)) {
+        await recordAuditEvent(
+          { dataSource, request: req, principal: p },
+          {
+            action: 'ACCESS_DENIED',
+            resourceType: 'org_relationship',
+            resourceId: r.id,
+            details: {
+              reason: 'stakeholder_forbids_hipaa_ba',
+              slug: r.slug,
+              context: r.context,
+            },
+          },
+        )
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'Stakeholder relationships cannot be marked as HIPAA business associate edges.',
+        )
         return
       }
       if (parsed.value.isHipaaBa != null) {

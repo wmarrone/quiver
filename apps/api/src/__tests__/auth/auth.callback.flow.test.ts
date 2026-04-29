@@ -242,6 +242,7 @@ describe('auth flow: callback, session, logout, Set-Cookie', () => {
     const res2 = await agent.get('/auth/session').expect(200)
     expect(res2.body?.principal?.email).toBe('u@acme.com')
     expect(res2.body?.principal?.orgType).toBe(0)
+    expect(res2.body?.principal?.canAccessPhi).toBe(true)
     expect(auditLog.some((a) => (a as { action: string }).action === 'COGNITO_SUB_LINKED')).toBe(
       true,
     )

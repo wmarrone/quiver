@@ -34,7 +34,7 @@ This document explains what Quiver's identity system does, how it is operated da
 Quiver's identity system delivers four capabilities:
 
 - **Customer-branded sign-in.** When a customer sends their staff to log in, those staff see their own employer's identity provider — Google Workspace, Microsoft Entra, Okta, an in-house SAML/OIDC system, or a Quiver-hosted username/password — without Quiver needing per-customer URLs or per-customer code.
-- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same graph. Relationships between them — ownership, franchise, vendor, partner, support service, buying group — are first-class data and drive who can see what.
+- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same graph. Relationships between them — ownership, franchise, support service, buying group, stakeholder (investor portfolio visibility) — are first-class data and drive who can see what.
 - **Two clear administrative tiers.** Quiver staff can administer the platform; customer staff with the admin flag can administer their own organization. They use the same tools; the system enforces the boundary.
 - **A complete audit trail.** Every authenticated action — login, login failure, role change, user creation, cross-org access denial, identity-provider provisioning — is recorded with who, what, when, where, and which request, suitable for HIPAA review.
 
@@ -42,38 +42,42 @@ Quiver's identity system delivers four capabilities:
 
 ## 2. The org graph in plain language
 
-An **organization** ("org") is the basic tenancy unit. Every user, location, and identity-provider mapping belongs to exactly one org. Orgs are tagged with a **type**, which describes what kind of business it is. The seven types currently modeled are:
+An **organization** ("org") is the basic tenancy unit. Every user, location, and identity-provider mapping belongs to exactly one org. Orgs are tagged with a **type**, which describes what kind of business it is. The eight types currently modeled are:
 
-| Org type           | What it means                                                           |
-| ------------------ | ----------------------------------------------------------------------- |
-| Platform           | Quiver itself. Members of this org can administer everything.           |
-| Network            | A network of orgs operating under shared governance or branding.        |
-| Audiology Practice | An audiology practice.                                                  |
-| ENT Practice       | An ENT practice.                                                        |
-| Buying Group       | A buying group organization.                                            |
-| Support Service    | A support-service organization (back-office, billing, IT).              |
-| Franchisor         | A franchisor that owns franchise relationships with multiple practices. |
+| Org type           | What it means                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| Platform           | Quiver itself. Members of this org can administer everything.                       |
+| Network            | A network of orgs operating under shared governance or branding.                    |
+| Audiology Practice | An audiology practice.                                                              |
+| ENT Practice       | An ENT practice.                                                                    |
+| Buying Group       | A buying group organization.                                                        |
+| Support Service    | A support-service organization (back-office, billing, IT).                          |
+| Franchisor         | A franchisor that signs franchise agreements with practices (not equity ownership). |
+| Investor           | A stakeholder or fund org used for portfolio visibility (`stakeholder` edges).      |
 
-Orgs are connected to each other through **relationships**. A relationship is a directed edge from a "source" org to a "target" org with a **context** that says what the relationship is. Some contexts are hierarchical (one party has authority over the other); others are peer:
+Orgs are connected to each other through **relationships**. A relationship is a directed edge from a "source" org to a "target" org with a **context** that says what the relationship is. All supported contexts are **hierarchical** for access (source may see into target along the edge direction; the reverse hop is denied):
 
-| Context         | Hierarchical? | Typical example                                     |
-| --------------- | ------------- | --------------------------------------------------- |
-| Owner           | yes           | Acme Holdings owns Acme Audiology.                  |
-| Franchise       | yes           | Acme Franchisor — franchise → North Hills Practice. |
-| Support Service | yes           | Acme RCM — support service → North Hills Practice.  |
-| Buying Group    | yes           | Acme Buying Group → member practices.               |
-| Vendor          | no            | Acme Practice → vendor → Acme Audio Supplies.       |
-| Partner         | no            | Practice A ↔ Practice B partner program.            |
+| Context         | Typical example                                                                   |
+| --------------- | --------------------------------------------------------------------------------- |
+| Owner           | Acme Network (holding) —owner→ Acme Audiology practice.                           |
+| Franchise       | Acme Franchisor —franchise→ North Hills Practice (brand + contract oversight).    |
+| Support Service | Acme RCM —support_service→ North Hills Practice (delegated back-office).          |
+| Buying Group    | Acme Buying Group —buying_group→ member practices.                                |
+| Stakeholder     | Acme Capital —stakeholder→ Acme Network or practice (read-only; see §4 PHI note). |
+
+**Owner vs franchise vs support service:** **Owner** means equity / legal control. **Franchise** sits in the middle — the franchisor does not own the clinic, but has brand standards and oversight (and may bundle some services). **Support service** is purely delegated operations under contract (RCM, IT, billing) without brand or equity authority.
+
+The admin UI and API enforce **which org types may use which context** (for example, only a `network` org may be the source of an `owner` edge to a practice; only an `investor` org may be the source of a `stakeholder` edge). See [relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts).
 
 ### A worked example
 
-> Acme Audiology is owned by Acme Holdings. Acme RCM provides revenue-cycle support services to Acme Audiology. Acme Audiology has a partner relationship with Beta Hearing.
+> Acme Network owns Acme Audiology. Acme RCM provides revenue-cycle support services to Acme Audiology. Acme Capital holds a financial stake and needs read-only visibility across the portfolio.
 
 In the graph, that's three edges:
 
-- `Acme Holdings —owner→ Acme Audiology` (hierarchical)
+- `Acme Network —owner→ Acme Audiology` (hierarchical)
 - `Acme RCM —support_service→ Acme Audiology` (hierarchical)
-- `Acme Audiology ↔ Beta Hearing` with context `partner` (non-hierarchical)
+- `Acme Capital —stakeholder→ Acme Network` (hierarchical; read-only cross-org; PHI hidden when viewing downstream orgs via this path)
 
 These edges are what the system uses when an admin from one org tries to see, or operate on, data in another org. See §4.
 
@@ -118,7 +122,9 @@ When an admin from one org tries to act in another org, the system computes how 
 | **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                  |
 | **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship edge is flagged as a HIPAA BA edge.                                     |
 
-The system walks the graph from your org to the target org. It only follows edges that allow forward access (an "owner" edge gives the owner access to the owned, not the other way around) and it stops after at most three hops on hierarchical edges. Vendor and partner edges only count for the very first hop. When two paths exist, the system uses the more permissive one. Platform admins always get **full** access to any active org without traversing the graph.
+The system walks the graph from your org to the target org. It only follows edges that allow forward access (an "owner" edge gives the owner access to the owned, not the other way around) and it stops after at most three hops. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without traversing the graph.
+
+**PHI vs financial / aggregate views:** If **every** granting path to the target org includes at least one **`stakeholder`** edge, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
 ### Two example scenarios
 
@@ -133,6 +139,12 @@ Result: An admin at Acme Franchisor can act in North Hills Practice's context wi
 Setup: `Acme RCM —support_service→ North Hills Practice`, edge marked HIPAA BA = true.
 
 Result: An admin at Acme RCM gets **restricted** access in North Hills Practice — enough to do their support job but no more. Acme RCM's admin cannot, e.g., delete users in North Hills via the cross-org channel.
+
+**Scenario 3 — An investor viewing a portfolio.**
+
+Setup: `Acme Capital —stakeholder→ Acme Network`, and `Acme Network —owner→ North Hills Practice`.
+
+Result: An admin at Acme Capital can open `X-Org-Context: north-hills` with **read** access, but **`canAccessPhi` is false** along that path — they should use financial / aggregate product surfaces, not PHI-heavy admin screens.
 
 ---
 
@@ -257,11 +269,27 @@ UI route: open the new org via [`/admin/orgs`](../apps/web/src/routes/admin/orgs
 
 Decide what other orgs touch this one. Common patterns:
 
-- A new audiology practice owned by an existing holding company → add `<Holding Co> —owner→ <New Practice>` (hierarchical, **not** HIPAA BA — owners aren't BAs of their own subsidiaries).
+- A new audiology practice owned by an existing **network** (holding / MSO) → add `<Network> —owner→ <New Practice>` (**not** HIPAA BA — owners aren't BAs of their own subsidiaries).
+- A new practice under a franchisor → add `<Franchisor> —franchise→ <New Practice>`.
 - A new practice that receives RCM from a support-service org → add `<RCM Org> —support_service→ <New Practice>`. Mark **HIPAA BA = true** on that edge if the support service handles PHI under a Business-Associate Agreement.
-- A practice in a peer partnership → add a `partner` edge between the two orgs.
+- A buying-group relationship → add `<Buying Group> —buying_group→ <New Practice>`.
+- An investor needs portfolio read into a network or practice → create an **Investor**-typed org if needed, then `<Investor> —stakeholder→ <Network or Practice>`. Stakeholder edges **cannot** be HIPAA BA and always imply **read-only** cross-org access with **PHI hidden** when viewing downstream orgs.
+
+| Real-world situation                         | Edge to create                                                        |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| MSO / parent owns clinics                    | `network` —owner→ `aud_practice` or `ent_practice`                    |
+| Franchise program                            | `franchisor` —franchise→ practice                                     |
+| RCM / billing vendor (operates in your data) | `support_service` —support_service→ practice or `network`             |
+| Group purchasing                             | `buying_group` —buying_group→ practice                                |
+| Fund / investor visibility                   | `investor` —stakeholder→ `network`, `aud_practice`, or `ent_practice` |
 
 Each edge is created via `POST /api/org-relationships`. Audit row: `RELATIONSHIP_CREATED`.
+
+### Onboarding an investor org
+
+1. Create an org of type **Investor** (same admin form as other customer orgs).
+2. Add **`stakeholder`** relationships from that investor org to each network or practice they should see (read-only in cross-org terms).
+3. Do **not** expect HIPAA BA toggles on stakeholder edges — the product treats investors as **non-PHI** viewers; use financial rollup UIs and APIs that omit `requirePhiAccess`.
 
 ### Step 3 — Create the auth domain
 
@@ -571,7 +599,7 @@ No. Both `domain` and `provider_type` are immutable on PATCH. To change either, 
 
 ### 13.9 "What's the maximum cross-org chain length?"
 
-Three hierarchical hops. Non-hierarchical relationships (vendor, partner) only contribute the first hop. If you need access two hops away through a `partner` edge, reorganize the graph — partner edges are end-of-chain by design.
+Three hops. All relationship contexts in use are hierarchical for traversal purposes.
 
 ### 13.10 "How do I see who deleted a relationship?"
 
@@ -585,6 +613,7 @@ The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` 
 - **Auth domain** — A row binding an email domain (e.g., `acme.com`) to an identity provider (e.g., Acme's Google Workspace). Has its own lifecycle from Unverified → Active.
 - **Cognito IdP** — An identity provider configured _inside_ a Cognito user pool. Quiver creates and removes these automatically as auth domains move through their lifecycle.
 - **Cross-org access** — Permission for an admin from org A to see or operate on data in org B because A and B are connected by relationships.
+- **`canAccessPhi`** — Session / principal flag: `false` when the user reached the effective org via a path that includes a `stakeholder` edge; PHI routes should refuse or hide content.
 - **DNS TXT record** — The text-based DNS record at `_quiver-verify.<domain>` that proves the customer controls their email domain before Quiver provisions an identity provider for it.
 - **Effective org** — The org an action runs _in_. Equals the actor's home org most of the time; differs when `X-Org-Context` switches the context for cross-org operations.
 - **HIPAA BA** — HIPAA Business Associate. A relationship marked HIPAA BA constrains cross-org access to "restricted" — enough to do the job, not enough to roam.

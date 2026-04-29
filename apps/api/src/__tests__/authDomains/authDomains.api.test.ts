@@ -193,6 +193,7 @@ const platformP: Principal = {
   effectiveOrgSlug: 'platform',
   effectiveOrgType: 0,
   isCrossOrg: false,
+  canAccessPhi: true,
 }
 
 function makeApp(

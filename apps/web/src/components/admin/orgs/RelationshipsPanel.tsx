@@ -1,7 +1,7 @@
 import type { OrgRelationshipsBundle } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgRelationshipResponse, OrgResponse } from '@quiver/types'
-import { HIERARCHICAL_CONTEXTS, RELATIONSHIP_CONTEXT_BY_CODE } from '@quiver/types'
+import { RELATIONSHIP_CONTEXT_BY_CODE } from '@quiver/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   AlertDialog,
@@ -15,7 +15,6 @@ import {
 } from '@quiver/core-ui/components/ui/alert-dialog'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Separator } from '@quiver/core-ui/components/ui/separator'
 import {
   Table,
   TableBody,
@@ -77,19 +76,9 @@ export function RelationshipsPanel({
 
   const byId = useMemo(() => new Map(orgDirectory.map((o) => [o.id, o])), [orgDirectory])
 
-  const { hierarchical, partnership } = useMemo(() => {
+  const rows = useMemo(() => {
     const rels = bundle?.relationships ?? []
-    const base = attachCounterparts(toRows(org, rels), org, byId)
-    const hier: RowModel[] = []
-    const part: RowModel[] = []
-    for (const row of base) {
-      if (HIERARCHICAL_CONTEXTS.has(row.rel.context)) {
-        hier.push(row)
-      } else {
-        part.push(row)
-      }
-    }
-    return { hierarchical: hier, partnership: part }
+    return attachCounterparts(toRows(org, rels), org, byId)
   }, [bundle?.relationships, org, byId])
 
   const removeMut = useMutation({
@@ -116,17 +105,9 @@ export function RelationshipsPanel({
         </Button>
       </div>
       <RelationshipSection
-        title="Hierarchical"
-        description="Owner, franchise, support service, buying group."
-        rows={hierarchical}
-        org={org}
-        onRemove={setRemoveSlug}
-      />
-      <Separator />
-      <RelationshipSection
-        title="Partnership and other"
-        description="Vendor, partner, and similar contexts."
-        rows={partnership}
+        title="Relationships"
+        description="Owner (equity), franchise (brand + oversight, not ownership), support service (delegated back-office), buying group, stakeholder (investor / portfolio visibility — PHI is hidden when this edge is on your access path to a child org)."
+        rows={rows}
         org={org}
         onRemove={setRemoveSlug}
       />

@@ -6,6 +6,7 @@ import {
   appendAuditEvent,
 } from '../../services/audit/AuditLogWriter'
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
+import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
 import type { Principal } from '../../types/principal'
 
@@ -63,7 +64,7 @@ describe('AuditLogWriter.log', () => {
         ip: '10.0.0.1',
         method: 'POST',
         originalUrl: '/api/test?x=1',
-      } as any
+      } as unknown as Request
     })
     const p: Principal = {
       userId: 1,
@@ -75,6 +76,7 @@ describe('AuditLogWriter.log', () => {
       effectiveOrgSlug: 'a',
       effectiveOrgType: 2,
       isCrossOrg: false,
+      canAccessPhi: true,
     }
     await w.log({ action: 'test.action', resourceType: 'res', resourceId: 3, details: { x: 1 } }, p)
     expect(cap.rows).toHaveLength(1)

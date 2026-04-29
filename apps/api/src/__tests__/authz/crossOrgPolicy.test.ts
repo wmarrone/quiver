@@ -8,8 +8,7 @@ import {
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
-const partner = RELATIONSHIP_CONTEXT_BY_KEY.get('partner')!.code
-const vendor = RELATIONSHIP_CONTEXT_BY_KEY.get('vendor')!.code
+const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const support = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
 describe('accessAlongEdge', () => {
@@ -37,18 +36,23 @@ describe('accessAlongEdge', () => {
     expect(accessAlongEdge(p, t, p, t, support, true, true)).toBe('restricted')
   })
 
-  it('vendor: read from source to target; not from target to source', () => {
+  it('stakeholder: read from source to target for admin and non-admin; never full', () => {
     const a = 1
     const b = 2
-    expect(accessAlongEdge(a, b, a, b, vendor, false, false)).toBe('read')
-    expect(accessAlongEdge(b, a, a, b, vendor, false, false)).toBe(null)
+    expect(accessAlongEdge(a, b, a, b, stakeholder, false, true)).toBe('read')
+    expect(accessAlongEdge(a, b, a, b, stakeholder, false, false)).toBe('read')
   })
 
-  it('partner: read in both directions', () => {
+  it('stakeholder: not from target to source', () => {
     const a = 1
     const b = 2
-    expect(accessAlongEdge(a, b, a, b, partner, false, true)).toBe('read')
-    expect(accessAlongEdge(b, a, a, b, partner, false, false)).toBe('read')
+    expect(accessAlongEdge(b, a, a, b, stakeholder, false, false)).toBe(null)
+  })
+
+  it('stakeholder: rejects HIPAA BA flag on edge', () => {
+    const a = 1
+    const b = 2
+    expect(accessAlongEdge(a, b, a, b, stakeholder, true, true)).toBe(null)
   })
 })
 

@@ -48,6 +48,13 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
     name: 'Franchisor',
     description: 'A franchisor organization.',
   },
+  {
+    code: 7,
+    key: 'investor',
+    name: 'Investor',
+    description:
+      'A stakeholder or investor org; typically the source of stakeholder relationships for portfolio visibility.',
+  },
 ] as const
 
 /** Types allowed when creating an org via admin UI or POST /api/orgs (platform is migration-seeded only). */

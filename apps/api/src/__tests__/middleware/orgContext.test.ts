@@ -1,3 +1,4 @@
+import type { Request, Response } from 'express'
 import { describe, expect, it } from 'vitest'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { Org } from '../../entities/Org'
@@ -8,6 +9,7 @@ import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 
 function chainDs(orgs: Org[], rels: OrgRelationship[]): DataSource {
@@ -81,6 +83,7 @@ function makePrincipal(
     effectiveOrgSlug: 'home',
     effectiveOrgType: 2,
     isCrossOrg: false,
+    canAccessPhi: true,
     ...partial,
   }
 }
@@ -96,12 +99,16 @@ describe('createOrgContextMiddleware', () => {
     p.effectiveOrgId = 1
     p.effectiveOrgSlug = 'a'
     p.effectiveOrgType = 2
-    const m = createOrgContextMiddleware(chainDs([orgA], []) as any)
-    const req = { principal: p, headers: {} } as any
+    const m = createOrgContextMiddleware(chainDs([orgA], []) as unknown as DataSource)
+    const req = { principal: p, headers: {} } as unknown as Request
     let nexted = false
-    await m(req, { status: () => req, type: () => req, json: () => req } as any, () => {
-      nexted = true
-    })
+    await m(
+      req,
+      { status: () => req, type: () => req, json: () => req } as unknown as Response,
+      () => {
+        nexted = true
+      },
+    )
     expect(nexted).toBe(true)
     expect(p.isCrossOrg).toBe(false)
   })
@@ -124,13 +131,17 @@ describe('createOrgContextMiddleware', () => {
     rel.context = owner
     rel.isHipaaBa = false
     rel.deactivatedAt = null
-    const ds = chainDs([a, b], [rel]) as any
+    const ds = chainDs([a, b], [rel]) as unknown as DataSource
     const p = makePrincipal({ userId: 9, orgId: 1, orgSlug: 'home', isAdmin: true, orgType: 2 })
     p.effectiveOrgId = 1
     p.effectiveOrgSlug = 'home'
     p.effectiveOrgType = 2
     const m = createOrgContextMiddleware(ds)
-    const req = { principal: p, headers: { 'x-org-context': 'other' }, audit: null } as any
+    const req = {
+      principal: p,
+      headers: { 'x-org-context': 'other' },
+      audit: null,
+    } as unknown as Request
     const out: { status?: number; body?: unknown } = {}
     const r = {
       status: (n: number) => {
@@ -142,7 +153,7 @@ describe('createOrgContextMiddleware', () => {
         out.body = b
         return r
       },
-    } as any
+    } as unknown as Response
     let nexted = false
     await m(req, r, () => {
       nexted = true
@@ -151,6 +162,64 @@ describe('createOrgContextMiddleware', () => {
     expect(p.effectiveOrgId).toBe(2)
     expect(p.effectiveOrgSlug).toBe('other')
     expect(p.isCrossOrg).toBe(true)
+    expect(p.canAccessPhi).toBe(true)
+  })
+
+  it('stakeholder on path sets canAccessPhi false', async () => {
+    const inv = new Org()
+    inv.id = 1
+    inv.slug = 'inv'
+    inv.type = ORG_TYPE_BY_KEY.get('investor')!.code
+    inv.deactivatedAt = null
+    const net = new Org()
+    net.id = 2
+    net.slug = 'net'
+    net.type = ORG_TYPE_BY_KEY.get('network')!.code
+    net.deactivatedAt = null
+    const prac = new Org()
+    prac.id = 3
+    prac.slug = 'clinic'
+    prac.type = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    prac.deactivatedAt = null
+    const r1 = new OrgRelationship()
+    r1.id = 1
+    r1.sourceOrgId = 1
+    r1.targetOrgId = 2
+    r1.context = stakeholder
+    r1.isHipaaBa = false
+    r1.deactivatedAt = null
+    const r2 = new OrgRelationship()
+    r2.id = 2
+    r2.sourceOrgId = 2
+    r2.targetOrgId = 3
+    r2.context = owner
+    r2.isHipaaBa = false
+    r2.deactivatedAt = null
+    const ds = chainDs([inv, net, prac], [r1, r2]) as unknown as DataSource
+    const p = makePrincipal({
+      userId: 9,
+      orgId: 1,
+      orgSlug: 'inv',
+      isAdmin: true,
+      orgType: inv.type,
+    })
+    p.effectiveOrgId = 1
+    p.effectiveOrgSlug = 'inv'
+    p.effectiveOrgType = inv.type
+    const m = createOrgContextMiddleware(ds)
+    const req = {
+      principal: p,
+      headers: { 'x-org-context': 'clinic' },
+      audit: null,
+    } as unknown as Request
+    await m(
+      req,
+      { status: () => req, type: () => req, json: () => req } as unknown as Response,
+      () => {},
+    )
+    expect(p.effectiveOrgId).toBe(3)
+    expect(p.isCrossOrg).toBe(true)
+    expect(p.canAccessPhi).toBe(false)
   })
 
   it('disallowed: 403 when no graph path', async () => {
@@ -180,7 +249,7 @@ describe('createOrgContextMiddleware', () => {
       headers: { 'x-org-context': 'b' },
       audit,
       ip: '1.1.1.1',
-    } as any
+    } as unknown as Request
     const out: { status?: number; body?: unknown } = {}
     const r = {
       status: (n: number) => {
@@ -192,7 +261,7 @@ describe('createOrgContextMiddleware', () => {
         out.body = b
         return r
       },
-    } as any
+    } as unknown as Response
     await m(req, r, () => {})
     expect(out.status).toBe(403)
     expect((out.body as { type: string })?.type).toContain('cross-org-denied')
@@ -223,7 +292,7 @@ describe('createOrgContextMiddleware', () => {
       headers: { 'x-org-context': 'no-such-org' },
       audit,
       ip: '1.1.1.1',
-    } as any
+    } as unknown as Request
     const out: { status?: number; body?: unknown } = {}
     const r = {
       status: (n: number) => {
@@ -235,7 +304,7 @@ describe('createOrgContextMiddleware', () => {
         out.body = b
         return r
       },
-    } as any
+    } as unknown as Response
     await m(req, r, () => {})
     expect(out.status).toBe(403)
     expect((logCalls[0] as { action: string; details: { reason: string } })?.action).toBe(
@@ -268,11 +337,15 @@ describe('createOrgContextMiddleware', () => {
     p.effectiveOrgSlug = 'pa'
     p.effectiveOrgType = platformType
     const m = createOrgContextMiddleware(chainDs([a, b], []))
-    const req = { principal: p, headers: { 'x-org-context': 'far' } } as any
+    const req = { principal: p, headers: { 'x-org-context': 'far' } } as unknown as Request
     let nexted = false
-    await m(req, { status: () => req, type: () => req, json: () => req } as any, () => {
-      nexted = true
-    })
+    await m(
+      req,
+      { status: () => req, type: () => req, json: () => req } as unknown as Response,
+      () => {
+        nexted = true
+      },
+    )
     expect(nexted).toBe(true)
     expect(p.effectiveOrgId).toBe(2)
   })

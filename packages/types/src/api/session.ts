@@ -10,4 +10,9 @@ export type SessionPrincipal = {
   orgType: number
   isAdmin: boolean
   cognitoSub: string | null
+  /**
+   * When false, the session reached the effective org context via a stakeholder edge;
+   * PHI-bearing API routes and UI should be hidden or return 403.
+   */
+  canAccessPhi: boolean
 }

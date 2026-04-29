@@ -80,6 +80,7 @@ describe('AuthDomainEditDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(patchedBody).not.toBeNull())
     expect(patchedBody).toEqual({
+      allowJitProvisioning: false,
       providerConfig: {
         client_id: 'new-cid',
         oidc_issuer: 'https://idp.example/',

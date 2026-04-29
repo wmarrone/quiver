@@ -40,7 +40,10 @@ function adminPrincipal(
   orgSlug: string,
   orgType: number,
   overrides?: Partial<
-    Pick<Principal, 'effectiveOrgId' | 'effectiveOrgSlug' | 'effectiveOrgType' | 'isCrossOrg'>
+    Pick<
+      Principal,
+      'effectiveOrgId' | 'effectiveOrgSlug' | 'effectiveOrgType' | 'isCrossOrg' | 'canAccessPhi'
+    >
   >,
 ): Principal {
   return {
@@ -53,6 +56,7 @@ function adminPrincipal(
     effectiveOrgSlug: overrides?.effectiveOrgSlug ?? orgSlug,
     effectiveOrgType: overrides?.effectiveOrgType ?? orgType,
     isCrossOrg: overrides?.isCrossOrg ?? false,
+    canAccessPhi: overrides?.canAccessPhi ?? true,
   }
 }
 
@@ -161,6 +165,7 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
       effectiveOrgSlug: practiceOrg.slug,
       effectiveOrgType: 2,
       isCrossOrg: false,
+      canAccessPhi: true,
     }))
     const res = await request(app).get('/api/users')
     expect(res.status).toBe(403)
