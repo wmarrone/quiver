@@ -11,9 +11,19 @@ export interface AppShellProps {
   title?: ReactNode
   theme?: 'light' | 'dark'
   onThemeToggle?: () => void
+  onSignOut?: () => void | Promise<void>
+  /** Applied to the main content region (e.g. page padding). */
+  sidebarInsetClassName?: string
 }
 
-export function AppShell({ config, title, theme, onThemeToggle }: AppShellProps) {
+export function AppShell({
+  config,
+  title,
+  theme,
+  onThemeToggle,
+  onSignOut,
+  sidebarInsetClassName,
+}: AppShellProps) {
   return (
     <TooltipProvider>
       <div className="[--header-height:--spacing(14)]">
@@ -23,10 +33,11 @@ export function AppShell({ config, title, theme, onThemeToggle }: AppShellProps)
             theme={theme}
             onThemeToggle={onThemeToggle}
             user={config.user}
+            onSignOut={onSignOut}
           />
           <div className="flex flex-1">
             <AppSidebar config={config} />
-            <SidebarInset>
+            <SidebarInset className={sidebarInsetClassName}>
               <Outlet />
             </SidebarInset>
           </div>

@@ -1,19 +1,61 @@
-import { AdminNav } from '@/components/admin/AdminNav'
 import { isPlatformAdmin } from '@/lib/platformAdmin'
 import { useSessionQuery } from '@/hooks/useSession'
-import { Button } from '@quiver/core-ui/components/ui/button'
-import { Separator } from '@quiver/core-ui/components/ui/separator'
+import { useTheme } from '@/hooks/use-theme'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
-import { Outlet } from 'react-router-dom'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { AppShell } from '@quiver/core-ui/layouts'
+import type { AppShellConfig } from '@quiver/core-ui/layouts'
 import { useQueryClient } from '@tanstack/react-query'
+import { Building2, Fingerprint } from 'lucide-react'
+import { useMemo } from 'react'
+import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
 
 export function AdminLayout() {
   const { data: principal, isLoading } = useSessionQuery()
   const client = useApiClient()
   const qc = useQueryClient()
+  const { theme, toggleTheme } = useTheme()
 
-  if (isLoading) {
+  const showAdminNav = isPlatformAdmin(principal ?? undefined)
+
+  const shellConfig: AppShellConfig | null = useMemo(() => {
+    if (principal == null) return null
+    const displayName =
+      [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
+    return {
+      teams: [
+        {
+          name: 'Platform admin',
+          logo: <Building2 className="size-4" />,
+          plan: 'Quiver',
+        },
+      ],
+      featureSetSwitcherAddLabel: null,
+      navMain: showAdminNav
+        ? [
+            {
+              title: 'Organizations',
+              url: '/admin/orgs',
+              icon: <Building2 className="size-4" />,
+            },
+            {
+              title: 'Auth Domains',
+              url: '/admin/auth-domains',
+              icon: <Fingerprint className="size-4" />,
+            },
+          ]
+        : [],
+      navProjects: [],
+      user: {
+        name: displayName,
+        email: principal.email,
+        avatar: '',
+      },
+      navMainGroupLabel: 'Platform',
+    }
+  }, [principal, showAdminNav])
+
+  if (isLoading || shellConfig == null) {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-8">
         <Skeleton className="h-10 w-64" />
@@ -22,41 +64,28 @@ export function AdminLayout() {
     )
   }
 
-  const showAdminNav = isPlatformAdmin(principal ?? undefined)
-
-  async function onLogout() {
+  async function onSignOut() {
     await client.auth.logout()
     await qc.invalidateQueries({ queryKey: ['session'] })
   }
 
+  const title = (
+    <span
+      role="img"
+      aria-label="Arrow Audiology"
+      className="inline-block text-[#02262C] dark:text-cyan-400 [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
+      dangerouslySetInnerHTML={{ __html: aaLogoWide }}
+    />
+  )
+
   return (
-    <div className="bg-background flex min-h-screen">
-      <aside className="border-border flex w-56 shrink-0 flex-col border-r">
-        <div className="flex items-center justify-between gap-2 p-4">
-          <span className="text-sm font-semibold">Platform admin</span>
-        </div>
-        <Separator />
-        {showAdminNav ? <AdminNav /> : null}
-        {!showAdminNav ? (
-          <p className="text-muted-foreground p-4 text-sm">
-            Admin navigation is available to platform administrators only.
-          </p>
-        ) : null}
-        <div className="mt-auto p-4">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="w-full"
-            onClick={() => void onLogout()}
-          >
-            Sign out
-          </Button>
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 p-6">
-        <Outlet />
-      </main>
-    </div>
+    <AppShell
+      config={shellConfig}
+      title={title}
+      theme={theme}
+      onThemeToggle={toggleTheme}
+      onSignOut={onSignOut}
+      sidebarInsetClassName="min-w-0 p-6"
+    />
   )
 }

@@ -18,14 +18,20 @@ import {
 import { ChevronRightIcon } from 'lucide-react'
 import type { NavMainItem } from './types'
 
-export function NavMain({ items }: { items: NavMainItem[] }) {
+export function NavMain({
+  items,
+  groupLabel = 'Platform',
+}: {
+  items: NavMainItem[]
+  groupLabel?: string
+}) {
   const location = useLocation()
   const { state, isMobile } = useSidebar()
   const isIconCollapsed = state === 'collapsed' && !isMobile
 
   return (
     <SidebarGroup>
-      <SidebarGroupLabel>Platform</SidebarGroupLabel>
+      <SidebarGroupLabel>{groupLabel}</SidebarGroupLabel>
       <SidebarMenu>
         {items.map((item) => {
           const hasChildren = (item.items?.length ?? 0) > 0

@@ -21,6 +21,8 @@ export default defineConfig({
       '@quiver/core-ui/lib': path.resolve(__dirname, '../../packages/core-ui/src/lib'),
       '@quiver/core-ui/hooks': path.resolve(__dirname, '../../packages/core-ui/src/hooks'),
       '@quiver/core-ui/styles': path.resolve(__dirname, '../../packages/core-ui/src/styles'),
+      '@quiver/core-ui/layouts': path.resolve(__dirname, '../../packages/core-ui/src/layouts'),
+      '@quiver/core-ui/assets': path.resolve(__dirname, '../../packages/core-ui/src/assets'),
     },
   },
   server: {

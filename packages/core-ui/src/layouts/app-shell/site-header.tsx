@@ -19,9 +19,16 @@ interface SiteHeaderProps {
   theme?: 'light' | 'dark'
   onThemeToggle?: () => void
   user?: UserItem
+  onSignOut?: () => void | Promise<void>
 }
 
-export function SiteHeader({ title, theme = 'light', onThemeToggle, user }: SiteHeaderProps) {
+export function SiteHeader({
+  title,
+  theme = 'light',
+  onThemeToggle,
+  user,
+  onSignOut,
+}: SiteHeaderProps) {
   const { toggleSidebar } = useSidebar()
   const pageLabel = title ?? 'Dashboard'
   const isPlainText = typeof pageLabel === 'string'
@@ -48,7 +55,7 @@ export function SiteHeader({ title, theme = 'light', onThemeToggle, user }: Site
         </Breadcrumb>
         <div className="ml-auto flex items-center gap-2">
           {onThemeToggle && <ThemeToggle theme={theme} onToggle={onThemeToggle} />}
-          {user && <HeaderUser user={user} />}
+          {user && <HeaderUser user={user} onSignOut={onSignOut} />}
         </div>
       </div>
     </header>
