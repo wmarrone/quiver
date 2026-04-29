@@ -54,7 +54,7 @@ export function OrgAdminLayout() {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-8">
         <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-96 w-full max-w-4xl" />
+        <Skeleton className="h-96 w-full" />
       </div>
     )
   }
@@ -80,7 +80,6 @@ export function OrgAdminLayout() {
       theme={theme}
       onThemeToggle={toggleTheme}
       onSignOut={onSignOut}
-      sidebarInsetClassName="min-w-0 p-6"
     />
   )
 }

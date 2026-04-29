@@ -10,7 +10,7 @@ export function ProtectedRoute() {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-8">
         <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-64 w-full max-w-xl" />
+        <Skeleton className="h-64 w-full" />
       </div>
     )
   }

@@ -12,7 +12,7 @@ export default function AdminOrgsListRoute() {
   const [createOpen, setCreateOpen] = useState(false)
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+    <div className="flex w-full flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Organizations</h1>
         <p className="text-muted-foreground mt-1 text-sm">

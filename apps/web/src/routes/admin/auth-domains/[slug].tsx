@@ -30,7 +30,7 @@ export default function AdminAuthDomainDetailRoute() {
 
   if (domainQuery.isLoading || slug == null) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="w-full space-y-4">
         <Skeleton className="h-10 w-64" />
         <Skeleton className="h-48 w-full" />
       </div>
@@ -39,7 +39,7 @@ export default function AdminAuthDomainDetailRoute() {
 
   if (domainQuery.isError || domainQuery.data == null) {
     return (
-      <div className="mx-auto max-w-xl space-y-4 py-8">
+      <div className="w-full space-y-4 py-8">
         <p className="text-destructive text-sm" role="alert">
           Auth domain not found or you do not have access.
         </p>
@@ -98,7 +98,7 @@ function AuthDomainDetail({
   const verified = authDomain.verifiedAt != null
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
+    <div className="flex w-full flex-col gap-6">
       <div>
         <Button type="button" variant="ghost" size="sm" className="-ml-2 mb-2" asChild>
           <Link to="/admin/auth-domains">← Auth domains</Link>

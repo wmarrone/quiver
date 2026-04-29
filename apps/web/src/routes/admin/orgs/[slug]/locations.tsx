@@ -7,7 +7,7 @@ export default function PlatformOrgLocationsRoute() {
   const slug = slugParam != null ? decodeURIComponent(slugParam) : ''
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="w-full space-y-4">
       <Button type="button" variant="ghost" size="sm" className="-ml-2" asChild>
         <Link to={`/admin/orgs/${encodeURIComponent(slug)}`}>← Organization</Link>
       </Button>
