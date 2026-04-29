@@ -111,9 +111,7 @@ function toHslStr(raw: string): string {
     const parsed = parse(raw)
     if (!parsed) return ''
     const gamutMapped = toGamut('rgb', 'oklch')(parsed)
-    const hsl = formatHsl(gamutMapped)
-    if (!hsl) return ''
-    return hsl.replace(/(\.\d{1})\d+/g, '$1')
+    return formatHsl(gamutMapped) ?? ''
   } catch {
     return ''
   }
@@ -125,9 +123,7 @@ function toRgbStr(raw: string): string {
     const parsed = parse(raw)
     if (!parsed) return ''
     const gamutMapped = toGamut('rgb', 'oklch')(parsed)
-    const rgb = formatRgb(gamutMapped)
-    if (!rgb) return ''
-    return rgb.replace(/(\.\d{1})\d+/g, '$1')
+    return formatRgb(gamutMapped) ?? ''
   } catch {
     return ''
   }
