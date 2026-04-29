@@ -1,7 +1,12 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
-import { ORG_TYPES, createOrgFormSchema, orgEditFormSchema } from '@quiver/types'
+import {
+  ORG_TYPES,
+  ORG_TYPES_CREATABLE,
+  createOrgFormSchema,
+  orgEditFormSchema,
+} from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -138,7 +143,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
                     <SelectValue placeholder="Type" />
                   </SelectTrigger>
                   <SelectContent>
-                    {ORG_TYPES.map((t) => (
+                    {ORG_TYPES_CREATABLE.map((t) => (
                       <SelectItem key={t.code} value={String(t.code)}>
                         {t.name}
                       </SelectItem>

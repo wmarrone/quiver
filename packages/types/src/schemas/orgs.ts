@@ -1,12 +1,19 @@
 import { z } from 'zod'
+import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
 import { nameField, orgTypeField, slugField } from './_fields.js'
+
+const PLATFORM_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('platform')!.code
+
+const creatableOrgTypeField = orgTypeField.refine((n) => n !== PLATFORM_ORG_TYPE_CODE, {
+  message: 'platform organization type is reserved and cannot be created this way',
+})
 
 /**
  * Create-organization form (admin UI / react-hook-form). Non-strict; optional slug is preprocessed.
  */
 export const createOrgFormSchema = z.object({
   name: z.string().trim().min(1, 'name is required').max(255, 'name is too long'),
-  type: orgTypeField,
+  type: creatableOrgTypeField,
   slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
   isHipaaCe: z.boolean().optional(),
 })
@@ -19,7 +26,7 @@ export type CreateOrgFormValues = z.infer<typeof createOrgFormSchema>
 export const createOrgRequestSchema = z
   .object({
     name: nameField(255, 'name is required'),
-    type: orgTypeField,
+    type: creatableOrgTypeField,
     slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
     isHipaaCe: z.boolean().optional(),
   })

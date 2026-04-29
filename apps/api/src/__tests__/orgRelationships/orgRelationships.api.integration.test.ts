@@ -161,6 +161,9 @@ describeOrSkip(
         .post('/api/orgs')
         .send({ name: 'Dup', type: 2, slug: r1.body.slug as string })
       expect(r2.status).toBe(409)
+
+      const r3 = await request(app).post('/api/orgs').send({ name: 'Fake platform', type: 0 })
+      expect(r3.status).toBe(400)
     })
 
     it('PATCH unknown org slug 404; partial PATCH 200 + ORG_UPDATED', async () => {

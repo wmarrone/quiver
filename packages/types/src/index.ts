@@ -1,5 +1,6 @@
 export {
   ORG_TYPES,
+  ORG_TYPES_CREATABLE,
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
   type OrgTypeDefinition,

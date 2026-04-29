@@ -17,6 +17,11 @@ describe('createOrgRequestSchema (API, strict)', () => {
     expect(r.success).toBe(false)
   })
 
+  it('rejects platform org type (reserved for migration)', () => {
+    const r = createOrgRequestSchema.safeParse({ name: 'Acme', type: 0 })
+    expect(r.success).toBe(false)
+  })
+
   it('rejects unknown keys', () => {
     const r = createOrgRequestSchema.safeParse({ name: 'Acme', type: 2, extra: 1 })
     expect(r.success).toBe(false)

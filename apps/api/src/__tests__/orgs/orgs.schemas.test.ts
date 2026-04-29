@@ -20,6 +20,11 @@ describe('org request schemas (API)', () => {
     const r = parseBody({ name: 'A', type: 2, foo: 1 } as never, createOrgRequestSchema)
     expect(r.ok).toBe(false)
   })
+
+  it('rejects platform org type on create', () => {
+    const r = parseBody({ name: 'A', type: 0 }, createOrgRequestSchema)
+    expect(r.ok).toBe(false)
+  })
 })
 
 describe('patchOrgRequestSchema', () => {

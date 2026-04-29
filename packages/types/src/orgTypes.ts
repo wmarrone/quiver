@@ -50,6 +50,9 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
   },
 ] as const
 
+/** Types allowed when creating an org via admin UI or POST /api/orgs (platform is migration-seeded only). */
+export const ORG_TYPES_CREATABLE = ORG_TYPES.filter((t) => t.key !== 'platform')
+
 export type OrgTypeKey = (typeof ORG_TYPES)[number]['key']
 
 export const ORG_TYPE_BY_CODE: ReadonlyMap<number, OrgTypeDefinition> = new Map(
