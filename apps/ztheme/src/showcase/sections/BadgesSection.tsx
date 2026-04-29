@@ -16,7 +16,7 @@ export function BadgesSection() {
           <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
           Active
         </Badge>
-        <Badge className="border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+        <Badge className="border-yellow-500/30 bg-yellow-400/10 text-yellow-700 dark:text-yellow-300">
           <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
           Pending
         </Badge>

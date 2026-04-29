@@ -25,7 +25,15 @@ import {
 } from 'lucide-react'
 import type { UserItem } from './types'
 
-function UserDropdownContent({ user }: { user: UserItem }) {
+function UserDropdownContent({
+  user,
+  onSignOut,
+}: {
+  user: UserItem
+  onSignOut?: () => void | Promise<void>
+}) {
+  const minimal = onSignOut != null
+
   return (
     <>
       <DropdownMenuLabel className="p-0 font-normal">
@@ -42,30 +50,40 @@ function UserDropdownContent({ user }: { user: UserItem }) {
           </div>
         </div>
       </DropdownMenuLabel>
-      <DropdownMenuSeparator />
-      <DropdownMenuGroup>
-        <DropdownMenuItem>
-          <SparklesIcon />
-          Upgrade to Pro
-        </DropdownMenuItem>
-      </DropdownMenuGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuGroup>
-        <DropdownMenuItem>
-          <BadgeCheckIcon />
-          Account
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <CreditCardIcon />
-          Billing
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <BellIcon />
-          Notifications
-        </DropdownMenuItem>
-      </DropdownMenuGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem>
+      {!minimal ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem>
+              <SparklesIcon />
+              Upgrade to Pro
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem>
+              <BadgeCheckIcon />
+              Account
+            </DropdownMenuItem>
+            <DropdownMenuItem>
+              <CreditCardIcon />
+              Billing
+            </DropdownMenuItem>
+            <DropdownMenuItem>
+              <BellIcon />
+              Notifications
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+        </>
+      ) : (
+        <DropdownMenuSeparator />
+      )}
+      <DropdownMenuItem
+        onSelect={() => {
+          if (onSignOut) void onSignOut()
+        }}
+      >
         <LogOutIcon />
         Log out
       </DropdownMenuItem>
@@ -73,7 +91,13 @@ function UserDropdownContent({ user }: { user: UserItem }) {
   )
 }
 
-export function NavUser({ user }: { user: UserItem }) {
+export function NavUser({
+  user,
+  onSignOut,
+}: {
+  user: UserItem
+  onSignOut?: () => void | Promise<void>
+}) {
   const { isMobile } = useSidebar()
 
   return (
@@ -104,7 +128,7 @@ export function NavUser({ user }: { user: UserItem }) {
             align="end"
             sideOffset={4}
           >
-            <UserDropdownContent user={user} />
+            <UserDropdownContent user={user} onSignOut={onSignOut} />
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -112,7 +136,13 @@ export function NavUser({ user }: { user: UserItem }) {
   )
 }
 
-export function HeaderUser({ user }: { user: UserItem }) {
+export function HeaderUser({
+  user,
+  onSignOut,
+}: {
+  user: UserItem
+  onSignOut?: () => void | Promise<void>
+}) {
   return (
     <DropdownMenu tone="sidebar">
       <DropdownMenuTrigger asChild>
@@ -131,7 +161,7 @@ export function HeaderUser({ user }: { user: UserItem }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 rounded-lg" side="bottom" align="end" sideOffset={4}>
-        <UserDropdownContent user={user} />
+        <UserDropdownContent user={user} onSignOut={onSignOut} />
       </DropdownMenuContent>
     </DropdownMenu>
   )

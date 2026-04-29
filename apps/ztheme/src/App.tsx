@@ -7,7 +7,7 @@ import { ChartsPage } from './pages/charts/ChartsPage'
 import { ColorsPage } from './pages/colors/ColorsPage'
 import { ComponentsPage } from './pages/components/ComponentsPage'
 import { useTheme } from './hooks/use-theme'
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide.svg?url'
+import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
 import {
   BarChart2Icon,
   LayoutDashboardIcon,
@@ -69,8 +69,7 @@ const navConfig: AppShellConfig = {
       items: [
         { title: 'Semantic Tokens', url: '/colors#semantic' },
         { title: 'Chart Colors', url: '/colors#chart' },
-        { title: 'Quiver Palette', url: '/colors#palette' },
-        { title: 'Tailwind Default Colors', url: '/colors#tailwind' },
+        { title: 'Tailwind palette', url: '/colors#tailwind' },
       ],
     },
     {
@@ -125,10 +124,11 @@ export default function App() {
             <AppShell
               config={navConfig}
               title={
-                <img
-                  src={aaLogoWide}
-                  alt="Arrow Audiology"
-                  className="h-9 w-auto object-contain object-left sm:h-11"
+                <span
+                  role="img"
+                  aria-label="Arrow Audiology"
+                  className="inline-block text-[#02262C] dark:text-cyan-400 [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
+                  dangerouslySetInnerHTML={{ __html: aaLogoWide }}
                 />
               }
               theme={theme}

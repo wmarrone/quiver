@@ -19,15 +19,22 @@ interface SiteHeaderProps {
   theme?: 'light' | 'dark'
   onThemeToggle?: () => void
   user?: UserItem
+  onSignOut?: () => void | Promise<void>
 }
 
-export function SiteHeader({ title, theme = 'light', onThemeToggle, user }: SiteHeaderProps) {
+export function SiteHeader({
+  title,
+  theme = 'light',
+  onThemeToggle,
+  user,
+  onSignOut,
+}: SiteHeaderProps) {
   const { toggleSidebar } = useSidebar()
   const pageLabel = title ?? 'Dashboard'
   const isPlainText = typeof pageLabel === 'string'
 
   return (
-    <header className="sticky top-0 z-50 flex w-full items-center border-b-2 border-amber-600 bg-amber-50 dark:bg-black">
+    <header className="bg-background border-border sticky top-0 z-50 flex w-full items-center border-b">
       <div className="h-(--header-height) flex w-full items-center gap-2 px-4">
         <Button className="size-8" variant="ghost" size="icon" onClick={toggleSidebar}>
           <PanelLeftIcon />
@@ -48,7 +55,7 @@ export function SiteHeader({ title, theme = 'light', onThemeToggle, user }: Site
         </Breadcrumb>
         <div className="ml-auto flex items-center gap-2">
           {onThemeToggle && <ThemeToggle theme={theme} onToggle={onThemeToggle} />}
-          {user && <HeaderUser user={user} />}
+          {user && <HeaderUser user={user} onSignOut={onSignOut} />}
         </div>
       </div>
     </header>

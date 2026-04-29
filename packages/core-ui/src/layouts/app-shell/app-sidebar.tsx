@@ -12,10 +12,14 @@ export function AppSidebar({ config, ...props }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
-        <TeamSwitcher teams={config.teams} />
+        <TeamSwitcher
+          teams={config.teams}
+          menuLabel={config.featureSetSwitcherMenuLabel}
+          addLabel={config.featureSetSwitcherAddLabel}
+        />
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={config.navMain} />
+        <NavMain items={config.navMain} groupLabel={config.navMainGroupLabel ?? 'Platform'} />
         <NavProjects projects={config.navProjects} />
       </SidebarContent>
       <SidebarRail />

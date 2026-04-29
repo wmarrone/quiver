@@ -1,8 +1,7 @@
 /**
- * Fully-spelled-out Tailwind background utility classes for the default
- * (non-Quiver-overridden) hues. Explicit literals are required so that
- * Tailwind's scanner emits the classes even though they are never used
- * in a template string or computed dynamically.
+ * Fully-spelled-out Tailwind background utility classes. Explicit literals
+ * are required so Tailwind's scanner emits the classes even when they are not
+ * used in template strings or computed dynamically.
  */
 
 export type SwatchRow = { shade: number; cls: string }
@@ -76,6 +75,136 @@ export const TAILWIND_DEFAULT_SWATCHES: Record<string, SwatchRow[]> = {
     row(800, 'bg-stone-800'),
     row(900, 'bg-stone-900'),
     row(950, 'bg-stone-950'),
+  ],
+  amber: [
+    row(50, 'bg-amber-50'),
+    row(100, 'bg-amber-100'),
+    row(200, 'bg-amber-200'),
+    row(300, 'bg-amber-300'),
+    row(400, 'bg-amber-400'),
+    row(500, 'bg-amber-500'),
+    row(600, 'bg-amber-600'),
+    row(700, 'bg-amber-700'),
+    row(800, 'bg-amber-800'),
+    row(900, 'bg-amber-900'),
+    row(950, 'bg-amber-950'),
+  ],
+  blue: [
+    row(50, 'bg-blue-50'),
+    row(100, 'bg-blue-100'),
+    row(200, 'bg-blue-200'),
+    row(300, 'bg-blue-300'),
+    row(400, 'bg-blue-400'),
+    row(500, 'bg-blue-500'),
+    row(600, 'bg-blue-600'),
+    row(700, 'bg-blue-700'),
+    row(800, 'bg-blue-800'),
+    row(900, 'bg-blue-900'),
+    row(950, 'bg-blue-950'),
+  ],
+  fuchsia: [
+    row(50, 'bg-fuchsia-50'),
+    row(100, 'bg-fuchsia-100'),
+    row(200, 'bg-fuchsia-200'),
+    row(300, 'bg-fuchsia-300'),
+    row(400, 'bg-fuchsia-400'),
+    row(500, 'bg-fuchsia-500'),
+    row(600, 'bg-fuchsia-600'),
+    row(700, 'bg-fuchsia-700'),
+    row(800, 'bg-fuchsia-800'),
+    row(900, 'bg-fuchsia-900'),
+    row(950, 'bg-fuchsia-950'),
+  ],
+  green: [
+    row(50, 'bg-green-50'),
+    row(100, 'bg-green-100'),
+    row(200, 'bg-green-200'),
+    row(300, 'bg-green-300'),
+    row(400, 'bg-green-400'),
+    row(500, 'bg-green-500'),
+    row(600, 'bg-green-600'),
+    row(700, 'bg-green-700'),
+    row(800, 'bg-green-800'),
+    row(900, 'bg-green-900'),
+    row(950, 'bg-green-950'),
+  ],
+  orange: [
+    row(50, 'bg-orange-50'),
+    row(100, 'bg-orange-100'),
+    row(200, 'bg-orange-200'),
+    row(300, 'bg-orange-300'),
+    row(400, 'bg-orange-400'),
+    row(500, 'bg-orange-500'),
+    row(600, 'bg-orange-600'),
+    row(700, 'bg-orange-700'),
+    row(800, 'bg-orange-800'),
+    row(900, 'bg-orange-900'),
+    row(950, 'bg-orange-950'),
+  ],
+  purple: [
+    row(50, 'bg-purple-50'),
+    row(100, 'bg-purple-100'),
+    row(200, 'bg-purple-200'),
+    row(300, 'bg-purple-300'),
+    row(400, 'bg-purple-400'),
+    row(500, 'bg-purple-500'),
+    row(600, 'bg-purple-600'),
+    row(700, 'bg-purple-700'),
+    row(800, 'bg-purple-800'),
+    row(900, 'bg-purple-900'),
+    row(950, 'bg-purple-950'),
+  ],
+  red: [
+    row(50, 'bg-red-50'),
+    row(100, 'bg-red-100'),
+    row(200, 'bg-red-200'),
+    row(300, 'bg-red-300'),
+    row(400, 'bg-red-400'),
+    row(500, 'bg-red-500'),
+    row(600, 'bg-red-600'),
+    row(700, 'bg-red-700'),
+    row(800, 'bg-red-800'),
+    row(900, 'bg-red-900'),
+    row(950, 'bg-red-950'),
+  ],
+  sky: [
+    row(50, 'bg-sky-50'),
+    row(100, 'bg-sky-100'),
+    row(200, 'bg-sky-200'),
+    row(300, 'bg-sky-300'),
+    row(400, 'bg-sky-400'),
+    row(500, 'bg-sky-500'),
+    row(600, 'bg-sky-600'),
+    row(700, 'bg-sky-700'),
+    row(800, 'bg-sky-800'),
+    row(900, 'bg-sky-900'),
+    row(950, 'bg-sky-950'),
+  ],
+  teal: [
+    row(50, 'bg-teal-50'),
+    row(100, 'bg-teal-100'),
+    row(200, 'bg-teal-200'),
+    row(300, 'bg-teal-300'),
+    row(400, 'bg-teal-400'),
+    row(500, 'bg-teal-500'),
+    row(600, 'bg-teal-600'),
+    row(700, 'bg-teal-700'),
+    row(800, 'bg-teal-800'),
+    row(900, 'bg-teal-900'),
+    row(950, 'bg-teal-950'),
+  ],
+  yellow: [
+    row(50, 'bg-yellow-50'),
+    row(100, 'bg-yellow-100'),
+    row(200, 'bg-yellow-200'),
+    row(300, 'bg-yellow-300'),
+    row(400, 'bg-yellow-400'),
+    row(500, 'bg-yellow-500'),
+    row(600, 'bg-yellow-600'),
+    row(700, 'bg-yellow-700'),
+    row(800, 'bg-yellow-800'),
+    row(900, 'bg-yellow-900'),
+    row(950, 'bg-yellow-950'),
   ],
   lime: [
     row(50, 'bg-lime-50'),
@@ -169,3 +298,47 @@ export const TAILWIND_DEFAULT_SWATCHES: Record<string, SwatchRow[]> = {
     row(950, 'bg-rose-950'),
   ],
 }
+
+/**
+ * Same order as https://tailwindcss.com/docs/colors (chromatics, then slate → stone,
+ * then taupe / mauve / mist / olive when those ramps exist in the swatch map).
+ */
+export const TAILWIND_DOCS_COLOR_FAMILY_ORDER = [
+  'red',
+  'orange',
+  'amber',
+  'yellow',
+  'lime',
+  'green',
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'violet',
+  'purple',
+  'fuchsia',
+  'pink',
+  'rose',
+  'slate',
+  'gray',
+  'zinc',
+  'neutral',
+  'stone',
+  'taupe',
+  'mauve',
+  'mist',
+  'olive',
+] as const
+
+/** Families that exist in {@link TAILWIND_DEFAULT_SWATCHES}, in docs order; unknown keys last (sorted). */
+export const TAILWIND_SWATCH_FAMILY_ORDER: string[] = (() => {
+  const defined = new Set(Object.keys(TAILWIND_DEFAULT_SWATCHES))
+  const ordered: string[] = []
+  for (const name of TAILWIND_DOCS_COLOR_FAMILY_ORDER) {
+    if (defined.has(name)) ordered.push(name)
+  }
+  const extras = [...defined].filter((k) => !ordered.includes(k)).sort()
+  return [...ordered, ...extras]
+})()

@@ -35,7 +35,6 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@quiver/core-ui/components/ui/chart'
-import { QUIVER_PALETTE } from '../colors/palette-data'
 import { PageHeader } from '../../components/PageHeader'
 
 // ── Shared data ───────────────────────────────────────────────────────────────
@@ -93,18 +92,30 @@ const ALL_CHART_COLORS = Array.from({ length: 10 }, (_, i) => `var(--chart-${i +
 // ── Palette-family monochromatic configs ──────────────────────────────────────
 // Each uses 5 shades of a single palette family (light → dark).
 // Keys reuse desktop/mobile/tablet/tv/watch so they share monthlyData.
-// Raw oklch values are used directly to avoid CSS-variable resolution issues.
-
 const FAMILY_SHADES = [300, 400, 500, 700, 900] as const
 
 function familyConfig(family: string): ChartConfig {
-  const p = QUIVER_PALETTE[family]
   return {
-    desktop: { label: `${family} ${FAMILY_SHADES[0]}`, color: p[FAMILY_SHADES[0]] },
-    mobile: { label: `${family} ${FAMILY_SHADES[1]}`, color: p[FAMILY_SHADES[1]] },
-    tablet: { label: `${family} ${FAMILY_SHADES[2]}`, color: p[FAMILY_SHADES[2]] },
-    tv: { label: `${family} ${FAMILY_SHADES[3]}`, color: p[FAMILY_SHADES[3]] },
-    watch: { label: `${family} ${FAMILY_SHADES[4]}`, color: p[FAMILY_SHADES[4]] },
+    desktop: {
+      label: `${family} ${FAMILY_SHADES[0]}`,
+      color: `var(--color-${family}-${FAMILY_SHADES[0]})`,
+    },
+    mobile: {
+      label: `${family} ${FAMILY_SHADES[1]}`,
+      color: `var(--color-${family}-${FAMILY_SHADES[1]})`,
+    },
+    tablet: {
+      label: `${family} ${FAMILY_SHADES[2]}`,
+      color: `var(--color-${family}-${FAMILY_SHADES[2]})`,
+    },
+    tv: {
+      label: `${family} ${FAMILY_SHADES[3]}`,
+      color: `var(--color-${family}-${FAMILY_SHADES[3]})`,
+    },
+    watch: {
+      label: `${family} ${FAMILY_SHADES[4]}`,
+      color: `var(--color-${family}-${FAMILY_SHADES[4]})`,
+    },
   }
 }
 
