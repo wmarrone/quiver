@@ -27,7 +27,7 @@ export function SiteHeader({ title, theme = 'light', onThemeToggle, user }: Site
   const isPlainText = typeof pageLabel === 'string'
 
   return (
-    <header className="sticky top-0 z-50 flex w-full items-center border-b-2 border-amber-600 bg-amber-50 dark:bg-black">
+    <header className="bg-background border-border sticky top-0 z-50 flex w-full items-center border-b">
       <div className="h-(--header-height) flex w-full items-center gap-2 px-4">
         <Button className="size-8" variant="ghost" size="icon" onClick={toggleSidebar}>
           <PanelLeftIcon />

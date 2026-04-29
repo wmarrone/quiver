@@ -3,6 +3,7 @@ import { formatHex, formatHsl, parse, toGamut } from 'culori'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { PageHeader } from '../../components/PageHeader'
+import { TAILWIND_DEFAULT_SWATCHES } from './tailwind-default-swatch-classes'
 
 interface SectionBlockProps {
   id: string
@@ -28,10 +29,8 @@ function SectionBlock({ id, title, badge, description, children }: SectionBlockP
     </Card>
   )
 }
-import { QUIVER_PALETTE, PALETTE_FAMILIES, PALETTE_SHADES } from './palette-data'
-import { TAILWIND_DEFAULT_SWATCHES } from './tailwind-default-swatch-classes'
 
-type TokenOrigin = 'shadcn-base' | 'quiver-palette' | 'override'
+type TokenOrigin = 'shadcn-base' | 'override'
 
 interface TokenEntry {
   name: string
@@ -186,42 +185,6 @@ function ColorSwatch({
   )
 }
 
-function PaletteSwatch({ family, shade }: { family: string; shade: number }) {
-  const oklch = QUIVER_PALETTE[family]?.[shade] ?? ''
-  const hex = React.useMemo(() => toHex(oklch), [oklch])
-  const hsl = React.useMemo(() => toHslStr(oklch), [oklch])
-
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <div
-        className="size-10 rounded-md border shadow-inner"
-        style={{ backgroundColor: oklch || undefined }}
-        title={`${family}-${shade}: ${hex}`}
-      />
-      <span className="text-muted-foreground text-[10px]">{shade}</span>
-      {hex && <CopyButton value={hex} />}
-      {hsl && <CopyButton value={hsl} label="hsl" />}
-    </div>
-  )
-}
-
-function PaletteCard({ family }: { family: string }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="capitalize">{family}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-wrap gap-3">
-          {PALETTE_SHADES.map((shade) => (
-            <PaletteSwatch key={shade} family={family} shade={shade} />
-          ))}
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
 function TailwindDefaultSwatch({ cls, shade }: { cls: string; shade: number }) {
   return (
     <div className="flex flex-col items-center gap-1">
@@ -248,6 +211,8 @@ function TailwindFamilyCard({ family }: { family: string }) {
     </Card>
   )
 }
+
+const TAILWIND_SWATCH_FAMILY_ORDER = Object.keys(TAILWIND_DEFAULT_SWATCHES).sort()
 
 export function ColorsPage() {
   const [lightValues, setLightValues] = React.useState<Record<string, string>>({})
@@ -299,7 +264,7 @@ export function ColorsPage() {
       <SectionBlock
         id="chart"
         title="Chart Colors"
-        badge="quiver extended"
+        badge="shadcn base"
         description={
           <>
             Ten chart tokens mapped via{' '}
@@ -325,39 +290,21 @@ export function ColorsPage() {
       </SectionBlock>
 
       <SectionBlock
-        id="palette"
-        title="Quiver Palette"
-        badge="quiver extended"
-        description={
-          <>
-            Custom color ramps defined in{' '}
-            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
-              packages/core-ui/src/styles/globals.css
-            </code>
-            . These override Tailwind's defaults for these family names.
-          </>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          {PALETTE_FAMILIES.map((family) => (
-            <PaletteCard key={family} family={family} />
-          ))}
-        </div>
-      </SectionBlock>
-
-      <SectionBlock
         id="tailwind"
-        title="Tailwind Default Colors"
+        title="Tailwind palette"
         badge="tailwind base"
         description={
           <>
-            Stock Tailwind v4 hues — unmodified by this project's{' '}
-            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">@theme</code> block.
+            Default Tailwind v4 color ramps from{' '}
+            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+              @import "tailwindcss"
+            </code>
+            . Utilities below are spelled out so the scanner includes every swatch class.
           </>
         }
       >
         <div className="flex flex-col gap-4">
-          {Object.keys(TAILWIND_DEFAULT_SWATCHES).map((family) => (
+          {TAILWIND_SWATCH_FAMILY_ORDER.map((family) => (
             <TailwindFamilyCard key={family} family={family} />
           ))}
         </div>

@@ -69,8 +69,7 @@ const navConfig: AppShellConfig = {
       items: [
         { title: 'Semantic Tokens', url: '/colors#semantic' },
         { title: 'Chart Colors', url: '/colors#chart' },
-        { title: 'Quiver Palette', url: '/colors#palette' },
-        { title: 'Tailwind Default Colors', url: '/colors#tailwind' },
+        { title: 'Tailwind palette', url: '/colors#tailwind' },
       ],
     },
     {
