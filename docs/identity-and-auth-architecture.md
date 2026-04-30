@@ -795,4 +795,4 @@ These are factual gaps in the current implementation, not aspirational items.
 
 ---
 
-_End of architectural reference. For day-to-day operations, see the [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md)._
+_End of architectural reference. For day-to-day operations and plain-language terminology for organizations and relationships, see the [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md)._

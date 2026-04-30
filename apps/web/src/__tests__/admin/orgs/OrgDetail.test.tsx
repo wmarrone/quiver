@@ -47,7 +47,10 @@ describe('AdminOrgDetailRoute', () => {
     )
     expect(screen.getByRole('button', { name: 'Add auth domain' })).toBeInTheDocument()
     expect(screen.getByText(/dedicated auth domain page/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Add user' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /open users page/i })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/users',
+    )
     expect(document.querySelector('#org-locations')).not.toBeNull()
   })
 })

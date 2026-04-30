@@ -13,9 +13,7 @@ import { generateSlug } from '@quiver/types'
 import { Org } from './Org'
 
 @Entity('org_relationship')
-@Index('UQ_org_rel_source_target_context', ['sourceOrgId', 'targetOrgId', 'context'], {
-  unique: true,
-})
+/** At most one active row per (source, target, context); enforced in DB via generated `active_flag`. */
 @Index('IX_org_rel_source_deactivated', ['sourceOrgId', 'deactivatedAt'])
 @Index('IX_org_rel_target_deactivated', ['targetOrgId', 'deactivatedAt'])
 @Index('IX_org_rel_context', ['context'])

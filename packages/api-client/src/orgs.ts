@@ -16,6 +16,10 @@ export type OrgGetQuery = {
   includeDeactivated?: boolean
 }
 
+export type OrgListRelationshipsQuery = {
+  includeDeactivated?: boolean
+}
+
 function orgOpts(xOrgContext?: string, extra?: RequestOptions): RequestOptions | undefined {
   const base: RequestOptions = { ...(extra ?? {}) }
   if (xOrgContext != null) {
@@ -28,7 +32,11 @@ export type OrgsApi = {
   list(query?: OrgListQuery, xOrgContext?: string): Promise<OrgResponse[]>
   get(slug: string, query?: OrgGetQuery, xOrgContext?: string): Promise<OrgResponse>
   /** All org_relationship rows where the org participates (source or target). */
-  listRelationships(orgSlug: string, xOrgContext?: string): Promise<OrgRelationshipResponse[]>
+  listRelationships(
+    orgSlug: string,
+    query?: OrgListRelationshipsQuery,
+    xOrgContext?: string,
+  ): Promise<OrgRelationshipResponse[]>
   create(body: CreateOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   update(slug: string, body: PatchOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   deactivate(slug: string, xOrgContext?: string): Promise<void>
@@ -58,11 +66,14 @@ export function createOrgsApi(client: ApiRequester): OrgsApi {
       })
     },
 
-    listRelationships(orgSlug, xOrgContext) {
+    listRelationships(orgSlug, query, xOrgContext) {
+      const q = query ?? {}
       return client.request<OrgRelationshipResponse[]>(
         'GET',
         `/api/orgs/${encodeURIComponent(orgSlug)}/relationships`,
-        orgOpts(xOrgContext),
+        orgOpts(xOrgContext, {
+          query: q.includeDeactivated === true ? { includeDeactivated: true } : undefined,
+        }),
       )
     },
 

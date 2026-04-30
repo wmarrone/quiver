@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { createOrgRelationshipRequestSchema } from '../schemas/orgRelationships.js'
+import {
+  createOrgRelationshipRequestSchema,
+  orgRelationshipListQuerySchema,
+} from '../schemas/orgRelationships.js'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '../relationshipContexts.js'
 
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
@@ -22,5 +25,23 @@ describe('createOrgRelationshipRequestSchema', () => {
       context: stakeholder,
     })
     expect(r.success).toBe(true)
+  })
+})
+
+describe('orgRelationshipListQuerySchema', () => {
+  it('normalizes includeDeactivated from string', () => {
+    const r = orgRelationshipListQuerySchema.safeParse({ includeDeactivated: 'true' })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.includeDeactivated).toBe(true)
+    }
+  })
+
+  it('omits includeDeactivated when absent', () => {
+    const r = orgRelationshipListQuerySchema.safeParse({ source: '1' })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.includeDeactivated).toBeUndefined()
+    }
   })
 })

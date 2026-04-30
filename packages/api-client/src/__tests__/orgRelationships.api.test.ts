@@ -24,6 +24,18 @@ const rel = {
 }
 
 describe('orgRelationships', () => {
+  it('list maps includeDeactivated when true', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/org-relationships`, ({ request }) => {
+        const u = new URL(request.url)
+        expect(u.searchParams.get('includeDeactivated')).toBe('true')
+        return HttpResponse.json([])
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    await client.orgRelationships.list({ includeDeactivated: true })
+  })
+
   it('list maps query keys source, target, context', async () => {
     server.use(
       http.get(`${baseUrl}/api/org-relationships`, ({ request }) => {
@@ -78,6 +90,30 @@ describe('orgRelationships', () => {
     const rows = await client.orgs.listRelationships('acme')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.slug).toBe('r1')
+  })
+
+  it('orgs.listRelationships sends includeDeactivated when requested', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/orgs/acme/relationships`, ({ request }) => {
+        const u = new URL(request.url)
+        expect(u.searchParams.get('includeDeactivated')).toBe('true')
+        return HttpResponse.json([rel])
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    await client.orgs.listRelationships('acme', { includeDeactivated: true })
+  })
+
+  it('get passes includeDeactivated in query when set', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/org-relationships/r1`, ({ request }) => {
+        const u = new URL(request.url)
+        expect(u.searchParams.get('includeDeactivated')).toBe('true')
+        return HttpResponse.json(rel)
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    await client.orgRelationships.get('r1', { includeDeactivated: true })
   })
 
   it('get and patch by slug', async () => {

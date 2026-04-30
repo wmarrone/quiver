@@ -34,7 +34,7 @@ export function RelationshipTypesHelp({
           size="icon-sm"
           className={cn('text-muted-foreground shrink-0', className)}
           onClick={() => setOpen(true)}
-          aria-label="Glossary: relationship types"
+          aria-label="Help: relationship types"
           title="Relationship types"
         >
           <CircleHelp className="size-4" aria-hidden />
@@ -52,12 +52,13 @@ export function RelationshipTypesHelp({
         </Button>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[min(90vh,800px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogContent className="flex max-h-[min(90vh,800px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
           <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
             <DialogTitle>Relationship types</DialogTitle>
             <DialogDescription className="text-pretty break-words">
-              Edges in the organization graph use one of these contexts. Direction matters: the
-              source org is listed first in the API and in “outgoing” rows for your org.
+              Organizations connect to each other through relationships. Each relationship has a
+              type and a direction: one organization plays the leading role, the other the receiving
+              role. The leading role is listed first when describing the relationship.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-4">
@@ -67,9 +68,15 @@ export function RelationshipTypesHelp({
                   <tr className="border-border bg-muted/40 border-b">
                     <th
                       scope="col"
-                      className="border-border text-muted-foreground w-[32%] px-3 py-2.5 text-left text-xs font-medium"
+                      className="border-border text-muted-foreground w-[22%] px-3 py-2.5 text-left text-xs font-medium"
                     >
                       Type
+                    </th>
+                    <th
+                      scope="col"
+                      className="border-border text-muted-foreground w-[28%] px-3 py-2.5 text-left text-xs font-medium"
+                    >
+                      Roles
                     </th>
                     <th
                       scope="col"
@@ -82,8 +89,17 @@ export function RelationshipTypesHelp({
                 <tbody>
                   {RELATIONSHIP_CONTEXTS.map((ctx) => (
                     <tr key={ctx.code} className="border-border border-b last:border-b-0">
-                      <td className="w-[32%] max-w-0 whitespace-normal break-words px-3 py-3 align-top font-medium">
+                      <td className="w-[22%] max-w-0 whitespace-normal break-words px-3 py-3 align-top font-medium">
                         {ctx.name}
+                      </td>
+                      <td className="text-muted-foreground w-[28%] max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
+                        <span className="text-foreground font-medium">
+                          {ctx.roles.source.label}
+                        </span>
+                        {' → '}
+                        <span className="text-foreground font-medium">
+                          {ctx.roles.target.label}
+                        </span>
                       </td>
                       <td className="text-muted-foreground max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
                         {ctx.description}

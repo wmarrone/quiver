@@ -1,6 +1,7 @@
 import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { OrgRelationshipResponse, OrgResponse } from '@quiver/types'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -91,8 +92,13 @@ describe('RelationshipsPanel', () => {
       { path: '/panel', initialEntries: ['/panel'] },
     )
     expect(screen.getByRole('heading', { name: 'Relationships' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Relationship type' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: "This org's role" })).toBeInTheDocument()
     expect(screen.getAllByText('Owner').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Stakeholder').length).toBeGreaterThan(0)
+    expect(screen.getByText('Subsidiary')).toBeInTheDocument()
+    expect(screen.getByText('Portfolio company')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Set owning network' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Link franchisor' })).toBeInTheDocument()
     expect(
@@ -100,5 +106,21 @@ describe('RelationshipsPanel', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Link buying group' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
+  })
+
+  it('owner remove dialog explains soft end of ownership', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <RelationshipsPanel
+        org={orgA}
+        bundle={{ relationships: [relOwner, relStakeholder], hasHipaaBa: true }}
+        orgDirectory={[orgA, orgB, orgInv]}
+        isLoading={false}
+      />,
+      { path: '/panel', initialEntries: ['/panel'] },
+    )
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' })
+    await user.click(removeButtons[0]!)
+    expect(await screen.findByText(/ends the active ownership link/i)).toBeInTheDocument()
   })
 })

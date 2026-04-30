@@ -211,7 +211,7 @@ describeOrSkip(
       expect(g3.status).toBe(200)
     })
 
-    it('relationship: self 400; duplicate 409; create + delete 204 with RELATIONSHIP_DELETED', async () => {
+    it('relationship: self 400; duplicate 409; owner delete soft-deletes + recreate 201', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
       const a = await makeOrg(`RA ${generateSlug()}`, networkType)
@@ -247,15 +247,77 @@ describeOrSkip(
 
       const del = await request(app).delete(`/api/org-relationships/${relSlug}`)
       expect(del.status).toBe(204)
-      const gone = await AppDataSource.getRepository(OrgRelationship).findOne({
+      const rowAfterDel = await AppDataSource.getRepository(OrgRelationship).findOne({
         where: { id: relId },
       })
-      expect(gone).toBeNull()
+      expect(rowAfterDel).not.toBeNull()
+      expect(rowAfterDel?.deactivatedAt).not.toBeNull()
       const delAudit = await AppDataSource.getRepository(AuditLog).findOne({
         where: { action: 'RELATIONSHIP_DELETED', resourceId: relId },
       })
       expect(delAudit).not.toBeNull()
       expect(delAudit?.resourceType).toBe('org_relationship')
+
+      const again = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: a.id,
+        targetOrgId: b.id,
+        context: ownerContext,
+      })
+      expect(again.status).toBe(201)
+    })
+
+    it('POST owner second network on same practice returns 409; transfer after first owner removed', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const n1 = await makeOrg(`N1 ${generateSlug()}`, networkType)
+      const n2 = await makeOrg(`N2 ${generateSlug()}`, networkType)
+      const pr = await makeOrg(`Pr ${generateSlug()}`, audType)
+
+      const own1 = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: n1.id,
+        targetOrgId: pr.id,
+        context: ownerContext,
+      })
+      expect(own1.status).toBe(201)
+      const own2 = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: n2.id,
+        targetOrgId: pr.id,
+        context: ownerContext,
+      })
+      expect(own2.status).toBe(409)
+      expect(String(own2.body.title ?? '')).toMatch(/owner/i)
+
+      const relSlug = own1.body.slug as string
+      const end = await request(app).delete(`/api/org-relationships/${relSlug}`)
+      expect(end.status).toBe(204)
+
+      const own3 = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: n2.id,
+        targetOrgId: pr.id,
+        context: ownerContext,
+      })
+      expect(own3.status).toBe(201)
+    })
+
+    it('POST /api/orgs aud_practice with isHipaaCe false returns 201 with isHipaaCe true', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs')
+        .send({ name: `CE ${generateSlug()}`, type: audType, isHipaaCe: false })
+      expect(r.status).toBe(201)
+      expect(r.body.isHipaaCe).toBe(true)
+    })
+
+    it('PATCH org type to aud_practice coerces isHipaaCe true', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+      const o = await makeOrg(`ToAud ${generateSlug()}`, supportType)
+      const r = await request(app).patch(`/api/orgs/${o.slug}`).send({ type: audType })
+      expect(r.status).toBe(200)
+      expect(r.body.type).toBe(audType)
+      expect(r.body.isHipaaCe).toBe(true)
     })
 
     it('POST stakeholder investor → network 201', async () => {

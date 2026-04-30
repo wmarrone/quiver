@@ -22,9 +22,15 @@ export const orgRelationshipListQuerySchema = z
     source: queryPositiveIntFor('source').optional(),
     target: queryPositiveIntFor('target').optional(),
     context: queryRelationshipContext.optional(),
+    includeDeactivated: z.union([z.boolean(), z.string()]).optional(),
   })
   .transform((q) => {
-    const out: { sourceOrgId?: number; targetOrgId?: number; context?: number } = {}
+    const out: {
+      sourceOrgId?: number
+      targetOrgId?: number
+      context?: number
+      includeDeactivated?: boolean
+    } = {}
     if (q.source != null) {
       out.sourceOrgId = q.source
     }
@@ -33,6 +39,16 @@ export const orgRelationshipListQuerySchema = z
     }
     if (q.context != null) {
       out.context = q.context
+    }
+    if (q.includeDeactivated !== undefined) {
+      if (typeof q.includeDeactivated === 'boolean') {
+        out.includeDeactivated = q.includeDeactivated
+      } else {
+        const s = String(q.includeDeactivated).trim().toLowerCase()
+        if (s.length > 0) {
+          out.includeDeactivated = s === '1' || s === 'true'
+        }
+      }
     }
     return out
   })

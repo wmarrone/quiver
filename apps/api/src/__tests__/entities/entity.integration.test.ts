@@ -42,7 +42,7 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     await expect(orgRepo.save(dup)).rejects.toThrow(QueryFailedError)
   })
 
-  it('org_relationship (source, target, context) is unique', async () => {
+  it('org_relationship active (source, target, context) is unique; soft-deleted allows re-add', async () => {
     const orgRepo = AppDataSource.getRepository(Org)
     const a = makeOrg('RA')
     const b = makeOrg('RB')
@@ -65,6 +65,16 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     r2.deactivatedAt = null
     r2.metadata = null
     await expect(relRepo.save(r2)).rejects.toThrow(QueryFailedError)
+    r1.deactivatedAt = new Date()
+    await relRepo.save(r1)
+    const r3 = new OrgRelationship()
+    r3.sourceOrgId = a.id
+    r3.targetOrgId = b.id
+    r3.context = 0
+    r3.isHipaaBa = false
+    r3.deactivatedAt = null
+    r3.metadata = null
+    await relRepo.save(r3)
   })
 
   it('auth_domain.domain and user.email are unique', async () => {

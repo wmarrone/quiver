@@ -33,5 +33,5 @@ export function relationshipActionTitle(
     return fromMap
   }
   const ctxName = RELATIONSHIP_CONTEXT_BY_KEY.get(contextKey)?.name ?? contextKey
-  return direction === 'outgoing' ? `Add (${ctxName})` : `Link (${ctxName})`
+  return direction === 'outgoing' ? `Add ${ctxName} relationship` : `Link ${ctxName} relationship`
 }

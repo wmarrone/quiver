@@ -8,11 +8,16 @@ export {
 } from './orgTypes.js'
 export {
   HIERARCHICAL_CONTEXTS,
-  RELATIONSHIP_CONTEXTS,
   RELATIONSHIP_CONTEXT_BY_CODE,
   RELATIONSHIP_CONTEXT_BY_KEY,
+  RELATIONSHIP_CONTEXTS,
+  relationshipOtherPartyRoleLabel,
+  relationshipRoleLabelForSide,
+  relationshipViewerRoleLabel,
   type RelationshipContextDefinition,
   type RelationshipContextKey,
+  type RelationshipPartyRole,
+  type RelationshipRoles,
 } from './relationshipContexts.js'
 export {
   RELATIONSHIP_TYPE_RULES,

@@ -1,11 +1,14 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgResponse } from '@quiver/types'
 import {
+  ORG_TYPE_BY_CODE,
+  ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_CODE,
   RELATIONSHIP_CONTEXT_BY_KEY,
+  relationshipOtherPartyRoleLabel,
   validatePairing,
 } from '@quiver/types'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
@@ -21,6 +24,13 @@ import { toast } from 'sonner'
 import type { RelationshipCreationPreset } from './relationshipCreationActions'
 
 const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+const OWNER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+
+function isPracticeOrgTypeCode(typeCode: number): boolean {
+  return typeCode === AUD_PRACTICE_CODE || typeCode === ENT_PRACTICE_CODE
+}
 
 type AddRelationshipDialogProps = {
   preset: RelationshipCreationPreset | null
@@ -38,6 +48,22 @@ export function AddRelationshipDialog({
   const open = preset != null
   const client = useApiClient()
   const qc = useQueryClient()
+  const filterOwnedPracticesForOwner =
+    open &&
+    preset != null &&
+    preset.contextCode === OWNER_CONTEXT_CODE &&
+    preset.direction === 'outgoing'
+
+  const activeOwnerTargetsQuery = useQuery({
+    queryKey: ['org-relationships', 'active-owner-targets'],
+    enabled: filterOwnedPracticesForOwner,
+    queryFn: async () => {
+      const rows = await client.orgRelationships.list({ context: OWNER_CONTEXT_CODE })
+      return new Set(rows.map((r) => r.targetOrgId))
+    },
+  })
+
+  const ownedPracticeTargetIds = activeOwnerTargetsQuery.data ?? new Set<number>()
   const [counterpartId, setCounterpartId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
   const [isHipaaBa, setIsHipaaBa] = useState(false)
@@ -59,11 +85,25 @@ export function AddRelationshipDialog({
       if (o.id === currentOrg.id || o.deactivatedAt != null) {
         return false
       }
+      if (
+        filterOwnedPracticesForOwner &&
+        isPracticeOrgTypeCode(o.type) &&
+        ownedPracticeTargetIds.has(o.id)
+      ) {
+        return false
+      }
       const sourceType = preset.direction === 'outgoing' ? currentOrg.type : o.type
       const targetType = preset.direction === 'outgoing' ? o.type : currentOrg.type
       return validatePairing(sourceType, preset.contextCode, targetType).ok
     })
-  }, [orgDirectory, currentOrg.id, currentOrg.type, preset])
+  }, [
+    orgDirectory,
+    currentOrg.id,
+    currentOrg.type,
+    preset,
+    filterOwnedPracticesForOwner,
+    ownedPracticeTargetIds,
+  ])
 
   const filteredCounterparts = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -77,15 +117,44 @@ export function AddRelationshipDialog({
       .slice(0, 50)
   }, [pairingEligible, search])
 
-  useEffect(() => {
-    if (preset != null && preset.contextCode === STAKEHOLDER_CODE) {
-      setIsHipaaBa(false)
-    }
-  }, [preset])
-
   const selectedContextDef =
     preset != null ? RELATIONSHIP_CONTEXT_BY_CODE.get(preset.contextCode) : undefined
   const isStakeholder = preset != null && preset.contextCode === STAKEHOLDER_CODE
+
+  const counterpartOrg = useMemo(() => {
+    if (counterpartId == null) {
+      return undefined
+    }
+    return pairingEligible.find((o) => o.id === counterpartId)
+  }, [counterpartId, pairingEligible])
+
+  const showHipaaBaCheckbox = !isStakeholder && counterpartOrg != null
+
+  const hipaaBaLabel = useMemo(() => {
+    if (counterpartOrg == null || preset == null) {
+      return ''
+    }
+    if (preset.direction === 'outgoing') {
+      return `${currentOrg.name} has a HIPAA Business Associate Agreement (BAA) with ${counterpartOrg.name}.`
+    }
+    return `${counterpartOrg.name} has a HIPAA Business Associate Agreement (BAA) with ${currentOrg.name}.`
+  }, [counterpartOrg, currentOrg.name, preset])
+
+  useEffect(() => {
+    if (!showHipaaBaCheckbox) {
+      setIsHipaaBa(false)
+    }
+  }, [showHipaaBaCheckbox])
+
+  const otherPartyRole = useMemo(() => {
+    if (preset == null) {
+      return ''
+    }
+    return relationshipOtherPartyRoleLabel(preset.contextCode, preset.direction === 'outgoing')
+  }, [preset])
+
+  const otherOrgFieldLabel =
+    otherPartyRole.length > 0 ? `${otherPartyRole} organization` : 'Other organization'
 
   const createMut = useMutation({
     mutationFn: () => {
@@ -123,7 +192,22 @@ export function AddRelationshipDialog({
 
   const emptyListMessage =
     pairingEligible.length === 0
-      ? 'No organizations in the directory match this relationship. Add or activate the counterpart org first.'
+      ? filterOwnedPracticesForOwner &&
+        orgDirectory.some((o) => {
+          if (o.id === currentOrg.id || o.deactivatedAt != null) {
+            return false
+          }
+          if (!isPracticeOrgTypeCode(o.type) || !ownedPracticeTargetIds.has(o.id)) {
+            return false
+          }
+          const sourceType = preset!.direction === 'outgoing' ? currentOrg.type : o.type
+          const targetType = preset!.direction === 'outgoing' ? o.type : currentOrg.type
+          return validatePairing(sourceType, preset!.contextCode, targetType).ok
+        })
+        ? 'Every eligible practice in the directory already has an active owner. Remove or end the existing owner relationship before assigning a new one.'
+        : otherPartyRole.length > 0
+          ? `No organizations in the directory match this relationship. Add or activate the ${otherPartyRole} organization first.`
+          : 'No organizations in the directory match this relationship. Add or activate the other organization first.'
       : 'No matches.'
 
   return (
@@ -140,10 +224,10 @@ export function AddRelationshipDialog({
               </p>
             ) : null}
             <div className="space-y-2">
-              <Label htmlFor="counterpart-search">Counterpart organization</Label>
+              <Label htmlFor="related-org-search">{otherOrgFieldLabel}</Label>
               <Input
-                id="counterpart-search"
-                placeholder="Filter by name or slug"
+                id="related-org-search"
+                placeholder="Search by name"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -162,7 +246,9 @@ export function AddRelationshipDialog({
                           onClick={() => setCounterpartId(o.id)}
                         >
                           <span className="font-medium">{o.name}</span>
-                          <span className="text-muted-foreground font-mono text-xs">{o.slug}</span>
+                          <span className="text-muted-foreground text-xs">
+                            {ORG_TYPE_BY_CODE.get(o.type)?.name ?? 'Organization'}
+                          </span>
                         </button>
                       </li>
                     ))}
@@ -170,17 +256,19 @@ export function AddRelationshipDialog({
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="rel-ba"
-                checked={isHipaaBa}
-                disabled={isStakeholder}
-                onCheckedChange={(c) => setIsHipaaBa(c === true)}
-              />
-              <Label htmlFor="rel-ba" className="text-sm font-normal">
-                HIPAA business associate (source toward target). Not used for stakeholder edges.
-              </Label>
-            </div>
+            {showHipaaBaCheckbox ? (
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="rel-ba"
+                  checked={isHipaaBa}
+                  onCheckedChange={(c) => setIsHipaaBa(c === true)}
+                  className="mt-0.5"
+                />
+                <Label htmlFor="rel-ba" className="text-sm font-normal leading-snug">
+                  {hipaaBaLabel}
+                </Label>
+              </div>
+            ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel

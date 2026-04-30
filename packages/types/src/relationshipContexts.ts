@@ -1,9 +1,21 @@
+export interface RelationshipPartyRole {
+  readonly label: string
+  readonly verbActive: string
+  readonly verbPassive: string
+}
+
+export interface RelationshipRoles {
+  readonly source: RelationshipPartyRole
+  readonly target: RelationshipPartyRole
+}
+
 export interface RelationshipContextDefinition {
   readonly code: number
   readonly key: string
   readonly name: string
   readonly description: string
   readonly isHierarchical: boolean
+  readonly roles: RelationshipRoles
 }
 
 export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
@@ -12,8 +24,20 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     key: 'owner',
     name: 'Owner',
     description:
-      'Equity / legal control: the source org is the parent or holding company over the target practice.',
+      'One organization legally owns or controls another (typically a holding company or network over a practice).',
     isHierarchical: true,
+    roles: {
+      source: {
+        label: 'Parent',
+        verbActive: 'owns',
+        verbPassive: 'owned by',
+      },
+      target: {
+        label: 'Subsidiary',
+        verbActive: 'owns',
+        verbPassive: 'owned by',
+      },
+    },
   },
   {
     code: 1,
@@ -22,29 +46,78 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     description:
       'Brand and franchise agreement: the franchisor does not own the clinic but has contractual oversight and may provide some bundled services.',
     isHierarchical: true,
+    roles: {
+      source: {
+        label: 'Franchisor',
+        verbActive: 'franchises',
+        verbPassive: 'operates under',
+      },
+      target: {
+        label: 'Franchisee',
+        verbActive: 'franchises',
+        verbPassive: 'operates under',
+      },
+    },
   },
   {
     code: 2,
     key: 'support_service',
     name: 'Support Service',
     description:
-      'Delegated back-office (RCM, IT, billing, etc.) under contract. No equity or brand authority over the target.',
+      'Delegated back-office (RCM, IT, billing, etc.) under contract, without equity or brand authority over the client organization.',
     isHierarchical: true,
+    roles: {
+      source: {
+        label: 'Service provider',
+        verbActive: 'provides services to',
+        verbPassive: 'receives services from',
+      },
+      target: {
+        label: 'Client',
+        verbActive: 'provides services to',
+        verbPassive: 'receives services from',
+      },
+    },
   },
   {
     code: 3,
     key: 'buying_group',
     name: 'Buying Group',
-    description: 'Group purchasing or contracting organization over member practices.',
+    description:
+      'Group purchasing or contracting organization that negotiates on behalf of member practices.',
     isHierarchical: true,
+    roles: {
+      source: {
+        label: 'Buying group',
+        verbActive: 'purchases for',
+        verbPassive: 'belongs to',
+      },
+      target: {
+        label: 'Member',
+        verbActive: 'purchases for',
+        verbPassive: 'belongs to',
+      },
+    },
   },
   {
     code: 6,
     key: 'stakeholder',
     name: 'Stakeholder',
     description:
-      'Investor or portfolio stakeholder: read-only cross-org access; PHI-bearing surfaces are hidden when this edge is on the access path.',
+      'Investor or portfolio stakeholder: read-only access across organizations; health information views are limited when access is only through this relationship.',
     isHierarchical: true,
+    roles: {
+      source: {
+        label: 'Investor',
+        verbActive: 'invests in',
+        verbPassive: 'has investment from',
+      },
+      target: {
+        label: 'Portfolio company',
+        verbActive: 'invests in',
+        verbPassive: 'has investment from',
+      },
+    },
   },
 ] as const
 
@@ -60,3 +133,28 @@ export const RELATIONSHIP_CONTEXT_BY_CODE: ReadonlyMap<number, RelationshipConte
 
 export const RELATIONSHIP_CONTEXT_BY_KEY: ReadonlyMap<string, RelationshipContextDefinition> =
   new Map(RELATIONSHIP_CONTEXTS.map((c) => [c.key, c]))
+
+/** Role label for the organization on the given side of the relationship (source = leading party). */
+export function relationshipRoleLabelForSide(
+  contextCode: number,
+  side: 'source' | 'target',
+): string {
+  const def = RELATIONSHIP_CONTEXT_BY_CODE.get(contextCode)
+  if (def == null) {
+    return ''
+  }
+  return def.roles[side].label
+}
+
+/** Role label for "this org" when viewing a relationship row (true if this org is the relationship source). */
+export function relationshipViewerRoleLabel(contextCode: number, viewerIsSource: boolean): string {
+  return relationshipRoleLabelForSide(contextCode, viewerIsSource ? 'source' : 'target')
+}
+
+/** Role label for the other organization in a create flow (viewer is source when direction is outgoing). */
+export function relationshipOtherPartyRoleLabel(
+  contextCode: number,
+  viewerIsSource: boolean,
+): string {
+  return relationshipRoleLabelForSide(contextCode, viewerIsSource ? 'target' : 'source')
+}

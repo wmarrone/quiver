@@ -1,7 +1,6 @@
 import { AuthDomainCreateWizard } from '@/components/admin/authDomains/AuthDomainCreateWizard'
 import { AuthDomainDetailPanel } from '@/components/admin/authDomains/AuthDomainDetailPanel'
 import { OrgOverviewPanel } from '@/components/admin/orgs/OrgOverviewPanel'
-import { OrgUsersSection } from '@/components/admin/orgs/OrgUsersSection'
 import { RelationshipTypesHelp } from '@/components/admin/orgs/RelationshipTypesHelp'
 import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { useAuthDomainsList } from '@/hooks/useAuthDomain'
@@ -10,6 +9,14 @@ import { useOrgRelationships } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@quiver/core-ui/components/ui/breadcrumb'
 import {
   Card,
   CardContent,
@@ -42,7 +49,6 @@ export default function AdminOrgDetailRoute() {
   const relQuery = useOrgRelationships(orgQuery.data?.slug)
   const authDomainsQuery = useAuthDomainsList({ orgSlug: orgQuery.data?.slug })
   const [createAuthDomainOpen, setCreateAuthDomainOpen] = useState(false)
-  const [addUserOpen, setAddUserOpen] = useState(false)
   const [relCreationPreset, setRelCreationPreset] = useState<RelationshipCreationPreset | null>(
     null,
   )
@@ -83,15 +89,31 @@ export default function AdminOrgDetailRoute() {
   const relationshipActions = deriveRelationshipCreationActions(org.type)
 
   return (
-    <div className="flex w-full flex-col gap-8 pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Button type="button" variant="ghost" size="sm" className="-ml-2 mb-2" asChild>
-            <Link to="/admin/orgs">← Organizations</Link>
-          </Button>
+    <div className="flex w-full min-w-0 flex-col gap-8 pb-10">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-2">
+          <Breadcrumb className="w-full min-w-0">
+            <BreadcrumbList>
+              <BreadcrumbItem>
+                <BreadcrumbLink asChild>
+                  <Link to="/admin/orgs">Organizations</Link>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{org.name}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
           <h1 className="text-2xl font-semibold tracking-tight">{org.name}</h1>
           <p className="text-muted-foreground font-mono text-sm">{org.slug}</p>
         </div>
+        <Button type="button" variant="outline" className="shrink-0" asChild>
+          <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}>
+            Open users page
+            <ExternalLink className="ml-2 size-4" />
+          </Link>
+        </Button>
       </div>
 
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} />
@@ -189,31 +211,6 @@ export default function AdminOrgDetailRoute() {
           />
         </DialogContent>
       </Dialog>
-
-      <Card id="org-users" className="scroll-mt-4">
-        <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle>Users</CardTitle>
-            <CardDescription className="max-w-3xl">
-              Members of this organization (requests use{' '}
-              <code className="text-xs">X-Org-Context</code> for this slug). Add users here; edit,
-              deactivate, and filters are on the full users page.
-            </CardDescription>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <Button type="button" onClick={() => setAddUserOpen(true)}>
-              Add user
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <OrgUsersSection
-            orgSlug={org.slug}
-            addUserOpen={addUserOpen}
-            onAddUserOpenChange={setAddUserOpen}
-          />
-        </CardContent>
-      </Card>
 
       {showLocationsCard ? (
         <Card id="org-locations" className="scroll-mt-4">

@@ -1,7 +1,11 @@
 import type { OrgRelationshipsBundle } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgRelationshipResponse, OrgResponse } from '@quiver/types'
-import { RELATIONSHIP_CONTEXT_BY_CODE } from '@quiver/types'
+import {
+  RELATIONSHIP_CONTEXT_BY_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  relationshipViewerRoleLabel,
+} from '@quiver/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   AlertDialog,
@@ -33,6 +37,8 @@ import {
   type RelationshipCreationPreset,
 } from './relationshipCreationActions'
 
+const OWNER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+
 type RelationshipsPanelProps = {
   org: OrgResponse
   bundle: OrgRelationshipsBundle | undefined
@@ -52,16 +58,16 @@ type RelationshipsPanelProps = {
 
 type RowModel = {
   rel: OrgRelationshipResponse
-  direction: 'Incoming' | 'Outgoing'
+  viewerIsSource: boolean
   counterpart: OrgResponse | undefined
 }
 
 function toRows(org: OrgResponse, rels: OrgRelationshipResponse[]): RowModel[] {
   return rels.map((rel) => {
-    const outgoing = rel.sourceOrgId === org.id
+    const viewerIsSource = rel.sourceOrgId === org.id
     return {
       rel,
-      direction: outgoing ? 'Outgoing' : 'Incoming',
+      viewerIsSource,
       counterpart: undefined,
     }
   })
@@ -101,6 +107,10 @@ export function RelationshipsPanel({
     const rels = bundle?.relationships ?? []
     return attachCounterparts(toRows(org, rels), org, byId)
   }, [bundle?.relationships, org, byId])
+
+  const removingOwner =
+    removeSlug != null &&
+    rows.some((row) => row.rel.slug === removeSlug && row.rel.context === OWNER_CONTEXT_CODE)
 
   const creationActions = useMemo(() => deriveRelationshipCreationActions(org.type), [org.type])
 
@@ -156,7 +166,11 @@ export function RelationshipsPanel({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove relationship?</AlertDialogTitle>
-            <AlertDialogDescription>This cannot be undone.</AlertDialogDescription>
+            <AlertDialogDescription>
+              {removingOwner
+                ? 'This ends the active ownership link. The record is kept for history; you can assign a new owner afterward.'
+                : 'This cannot be undone.'}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -195,18 +209,19 @@ function RelationshipSection({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Counterpart</TableHead>
-                <TableHead>Context</TableHead>
-                <TableHead>Direction</TableHead>
+                <TableHead>Organization</TableHead>
+                <TableHead>Relationship type</TableHead>
+                <TableHead>This org's role</TableHead>
                 <TableHead>HIPAA BA</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="w-24" />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ rel, direction, counterpart }) => {
-                const ctxName =
-                  RELATIONSHIP_CONTEXT_BY_CODE.get(rel.context)?.name ?? String(rel.context)
+              {rows.map(({ rel, viewerIsSource, counterpart }) => {
+                const ctxDef = RELATIONSHIP_CONTEXT_BY_CODE.get(rel.context)
+                const ctxName = ctxDef?.name ?? 'Unknown type'
+                const roleLabel = relationshipViewerRoleLabel(rel.context, viewerIsSource)
                 const slug =
                   counterpart?.slug ??
                   `id:${rel.sourceOrgId === org.id ? rel.targetOrgId : rel.sourceOrgId}`
@@ -228,7 +243,7 @@ function RelationshipSection({
                     <TableCell>
                       <Badge variant="outline">{ctxName}</Badge>
                     </TableCell>
-                    <TableCell>{direction}</TableCell>
+                    <TableCell>{roleLabel}</TableCell>
                     <TableCell>
                       {rel.isHipaaBa ? <Badge variant="secondary">Yes</Badge> : '—'}
                     </TableCell>

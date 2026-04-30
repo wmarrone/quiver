@@ -4,6 +4,7 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
 import {
   ORG_TYPE_BY_CODE,
+  ORG_TYPE_BY_KEY,
   ORG_TYPES,
   ORG_TYPES_CREATABLE,
   createOrgFormSchema,
@@ -28,9 +29,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { Controller, useForm } from 'react-hook-form'
-import { useEffect } from 'react'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
+
+const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+
+function isPracticeOrgTypeCode(typeCode: number): boolean {
+  return typeCode === AUD_PRACTICE_CODE || typeCode === ENT_PRACTICE_CODE
+}
 
 type OrgFormProps = {
   mode: 'create' | 'edit'
@@ -94,6 +102,24 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
       toast.error('Could not create organization.')
     },
   })
+
+  const createType = useWatch({ control: createForm.control, name: 'type' })
+  const editType = useWatch({ control: editForm.control, name: 'type' })
+
+  const createIsPractice = useMemo(() => isPracticeOrgTypeCode(createType), [createType])
+  const editIsPractice = useMemo(() => isPracticeOrgTypeCode(editType), [editType])
+
+  useEffect(() => {
+    if (createIsPractice) {
+      createForm.setValue('isHipaaCe', true)
+    }
+  }, [createIsPractice, createForm])
+
+  useEffect(() => {
+    if (editIsPractice) {
+      editForm.setValue('isHipaaCe', true)
+    }
+  }, [editIsPractice, editForm])
 
   const editMut = useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: PatchOrgRequest }) =>
@@ -189,11 +215,19 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
                 <Checkbox
                   id="org-ce"
                   checked={field.value === true}
+                  disabled={createIsPractice}
                   onCheckedChange={(c) => field.onChange(c === true)}
                 />
               )}
             />
-            <FieldLabel htmlFor="org-ce">HIPAA covered entity</FieldLabel>
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="org-ce">HIPAA covered entity</FieldLabel>
+              {createIsPractice ? (
+                <FieldDescription>
+                  ENT/Audiology practices are always HIPAA covered entities.
+                </FieldDescription>
+              ) : null}
+            </div>
           </Field>
         </FieldGroup>
         <div className="flex justify-end gap-2">
@@ -285,11 +319,19 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
               <Checkbox
                 id="edit-org-ce"
                 checked={field.value === true}
+                disabled={editIsPractice}
                 onCheckedChange={(c) => field.onChange(c === true)}
               />
             )}
           />
-          <FieldLabel htmlFor="edit-org-ce">HIPAA covered entity</FieldLabel>
+          <div className="flex flex-col gap-1">
+            <FieldLabel htmlFor="edit-org-ce">HIPAA covered entity</FieldLabel>
+            {editIsPractice ? (
+              <FieldDescription>
+                ENT/Audiology practices are always HIPAA covered entities.
+              </FieldDescription>
+            ) : null}
+          </div>
         </Field>
       </FieldGroup>
       <div className="flex justify-end gap-2">

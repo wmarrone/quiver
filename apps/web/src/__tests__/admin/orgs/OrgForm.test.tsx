@@ -78,7 +78,16 @@ describe('OrgForm', () => {
     expect(posted).toMatchObject({
       name: 'Gamma Practice',
       type: expect.any(Number) as number,
+      isHipaaCe: true,
     })
+  })
+
+  it('create form: audiology default locks HIPAA CE with helper text', () => {
+    renderWithProviders(<OrgForm mode="create" onSuccess={vi.fn()} />)
+    expect(screen.getByRole('checkbox', { name: /HIPAA covered entity/i })).toBeDisabled()
+    expect(
+      screen.getByText(/ENT\/Audiology practices are always HIPAA covered entities/i),
+    ).toBeInTheDocument()
   })
 
   it('edit platform org omits type from PATCH and shows type as text', async () => {

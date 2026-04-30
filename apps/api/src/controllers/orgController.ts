@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
-import type { OrgResponse } from '@quiver/types'
+import type { OrgResponse, PatchOrgRequest } from '@quiver/types'
 import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
 import { ORG_TYPE_BY_CODE, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { Org } from '../entities/Org'
@@ -12,6 +12,12 @@ import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
 
 const PLATFORM_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('platform')!.code
+const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+
+function isHipaaCePracticeType(typeCode: number): boolean {
+  return typeCode === AUD_PRACTICE_TYPE_CODE || typeCode === ENT_PRACTICE_TYPE_CODE
+}
 
 function orgToResponse(o: Org): OrgResponse {
   return {
@@ -119,10 +125,11 @@ export function createOrgController(dataSource: DataSource): {
           return
         }
       }
+      const isCe = isHipaaCePracticeType(parsed.value.type) || (parsed.value.isHipaaCe ?? false)
       const o = repo.create({
         name: parsed.value.name,
         type: parsed.value.type,
-        isHipaaCe: parsed.value.isHipaaCe ?? false,
+        isHipaaCe: isCe,
         deactivatedAt: null,
         ...(parsed.value.slug != null ? { slug: parsed.value.slug } : {}),
       })
@@ -150,7 +157,7 @@ export function createOrgController(dataSource: DataSource): {
             action: 'ORG_CREATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug, name: o.name, type: o.type },
+            details: { slug: o.slug, name: o.name, type: o.type, isHipaaCe: o.isHipaaCe },
           },
           p,
         )
@@ -195,7 +202,10 @@ export function createOrgController(dataSource: DataSource): {
       if (parsed.value.type != null) {
         o.type = parsed.value.type
       }
-      if (parsed.value.isHipaaCe != null) {
+      const effectiveType = parsed.value.type ?? o.type
+      if (isHipaaCePracticeType(effectiveType)) {
+        o.isHipaaCe = true
+      } else if (parsed.value.isHipaaCe != null) {
         o.isHipaaCe = parsed.value.isHipaaCe
       }
       if (parsed.value.deactivatedAt === null) {
@@ -236,12 +246,16 @@ export function createOrgController(dataSource: DataSource): {
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
       if (audit) {
+        const patchForAudit: PatchOrgRequest = { ...parsed.value }
+        if (isHipaaCePracticeType(o.type)) {
+          patchForAudit.isHipaaCe = o.isHipaaCe
+        }
         await audit.log(
           {
             action: 'ORG_UPDATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug, patch: parsed.value },
+            details: { slug: o.slug, patch: patchForAudit },
           },
           p,
         )

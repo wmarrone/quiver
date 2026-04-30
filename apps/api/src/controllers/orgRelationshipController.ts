@@ -1,7 +1,9 @@
 import type { Request, RequestHandler, Response } from 'express'
-import type { DataSource } from 'typeorm'
+import { IsNull, QueryFailedError, type DataSource } from 'typeorm'
 import type { OrgRelationshipResponse } from '@quiver/types'
 import {
+  ORG_TYPE_BY_KEY,
+  RELATIONSHIP_CONTEXT_BY_KEY,
   createOrgRelationshipRequestSchema,
   isStakeholderContextCode,
   orgRelationshipListQuerySchema,
@@ -17,6 +19,30 @@ import { requireSlugParam } from '../util/resourceSlug'
 import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
+import { parseBoolQuery } from '../util/requestQuery'
+
+const OWNER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+
+function isPracticeOrgType(typeCode: number): boolean {
+  return typeCode === AUD_PRACTICE_TYPE_CODE || typeCode === ENT_PRACTICE_TYPE_CODE
+}
+
+/** Which unique index MySQL reported on duplicate key (1062), when present in the message. */
+function mysqlDuplicateOrgRelIndex(err: unknown): 'owner_active_target' | 'triple_active' | null {
+  if (!(err instanceof QueryFailedError)) {
+    return null
+  }
+  const msg = err.message
+  if (msg.includes('UQ_org_rel_owner_active_target')) {
+    return 'owner_active_target'
+  }
+  if (msg.includes('UQ_org_rel_source_target_context_active')) {
+    return 'triple_active'
+  }
+  return null
+}
 
 function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
   return {
@@ -60,6 +86,9 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       }
       if (parsed.value.context != null) {
         qb.andWhere('r.context = :c', { c: parsed.value.context })
+      }
+      if (parsed.value.includeDeactivated !== true) {
+        qb.andWhere('r.deactivatedAt IS NULL')
       }
       const rows = await qb.getMany()
       res.json(rows.map(relToResponse))
@@ -145,11 +174,40 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         return
       }
       const relRepo = dataSource.getRepository(OrgRelationship)
+      if (parsed.value.context === OWNER_CONTEXT_CODE && isPracticeOrgType(tgt.type)) {
+        const activeOwner = await relRepo.findOne({
+          where: {
+            targetOrgId: parsed.value.targetOrgId,
+            context: OWNER_CONTEXT_CODE,
+            deactivatedAt: IsNull(),
+          },
+        })
+        if (activeOwner != null && activeOwner.sourceOrgId !== parsed.value.sourceOrgId) {
+          await recordAuditEvent(
+            { dataSource, request: req, principal: p },
+            {
+              action: 'ACCESS_DENIED',
+              resourceType: 'org_relationship',
+              resourceId: 0,
+              details: {
+                reason: 'practice_single_owner',
+                sourceOrgId: parsed.value.sourceOrgId,
+                targetOrgId: parsed.value.targetOrgId,
+                context: parsed.value.context,
+                existingSourceOrgId: activeOwner.sourceOrgId,
+              },
+            },
+          )
+          problems.practiceAlreadyHasOwner(res)
+          return
+        }
+      }
       const duplicate = await relRepo.findOne({
         where: {
           sourceOrgId: parsed.value.sourceOrgId,
           targetOrgId: parsed.value.targetOrgId,
           context: parsed.value.context,
+          deactivatedAt: IsNull(),
         },
       })
       if (duplicate != null) {
@@ -168,7 +226,12 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         await relRepo.save(rel)
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
-          problems.relationshipExists(res)
+          const idx = mysqlDuplicateOrgRelIndex(e)
+          if (idx === 'owner_active_target') {
+            problems.practiceAlreadyHasOwner(res)
+          } else {
+            problems.relationshipExists(res)
+          }
           return
         }
         throw e
@@ -201,12 +264,16 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         problems.orgNotFound(res)
         return
       }
-      const rows = await dataSource
+      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const qb = dataSource
         .getRepository(OrgRelationship)
         .createQueryBuilder('r')
         .where('(r.sourceOrgId = :oid OR r.targetOrgId = :oid)', { oid: o.id })
         .orderBy('r.id', 'ASC')
-        .getMany()
+      if (!includeDeactivated) {
+        qb.andWhere('r.deactivatedAt IS NULL')
+      }
+      const rows = await qb.getMany()
       res.json(rows.map(relToResponse))
     },
 
@@ -215,10 +282,15 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
+      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const r = await dataSource
         .getRepository(OrgRelationship)
         .findOne({ where: { slug: slugParsed } })
       if (r == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
+        return
+      }
+      if (r.deactivatedAt != null && !includeDeactivated) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
         return
       }
@@ -242,6 +314,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       const repo = dataSource.getRepository(OrgRelationship)
       const r = await repo.findOne({ where: { slug: slugParsed } })
       if (r == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
+        return
+      }
+      if (r.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
         return
       }
@@ -307,9 +383,18 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
         return
       }
+      if (r.deactivatedAt != null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
+        return
+      }
       const relId = r.id
       const snap = { ...relToResponse(r) }
-      await repo.remove(r)
+      if (r.context === OWNER_CONTEXT_CODE) {
+        r.deactivatedAt = new Date()
+        await repo.save(r)
+      } else {
+        await repo.remove(r)
+      }
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
