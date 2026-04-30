@@ -1,6 +1,8 @@
 import { AuthDomainCreateWizard } from '@/components/admin/authDomains/AuthDomainCreateWizard'
 import { AuthDomainDetailPanel } from '@/components/admin/authDomains/AuthDomainDetailPanel'
 import { OrgOverviewPanel } from '@/components/admin/orgs/OrgOverviewPanel'
+import { OrgUsersSection } from '@/components/admin/orgs/OrgUsersSection'
+import { RelationshipTypesHelp } from '@/components/admin/orgs/RelationshipTypesHelp'
 import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { useAuthDomainsList } from '@/hooks/useAuthDomain'
 import { useOrg } from '@/hooks/useOrg'
@@ -22,12 +24,14 @@ import {
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import {
+  deriveRelationshipCreationActions,
+  type RelationshipCreationPreset,
+} from '@/components/admin/orgs/relationshipCreationActions'
+import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-
-const RELATIONSHIPS_SECTION_DESCRIPTION =
-  'Owner (equity), franchise (brand + oversight, not ownership), support service (delegated back-office), buying group, stakeholder (investor / portfolio visibility — PHI is hidden when this edge is on your access path to a child org).'
 
 export default function AdminOrgDetailRoute() {
   const { slug: slugParam } = useParams()
@@ -38,6 +42,10 @@ export default function AdminOrgDetailRoute() {
   const relQuery = useOrgRelationships(orgQuery.data?.slug)
   const authDomainsQuery = useAuthDomainsList({ orgSlug: orgQuery.data?.slug })
   const [createAuthDomainOpen, setCreateAuthDomainOpen] = useState(false)
+  const [addUserOpen, setAddUserOpen] = useState(false)
+  const [relCreationPreset, setRelCreationPreset] = useState<RelationshipCreationPreset | null>(
+    null,
+  )
   const dirQuery = useQuery({
     queryKey: ['orgs', 'directory'],
     queryFn: () => client.orgs.list({ includeDeactivated: true }),
@@ -70,6 +78,9 @@ export default function AdminOrgDetailRoute() {
   const orgDirectory = dirQuery.data ?? []
   const showBa = relQuery.data?.hasHipaaBa === true
   const authDomainRows = authDomainsQuery.data ?? []
+  const orgTypeKey = ORG_TYPE_BY_CODE.get(org.type)?.key
+  const showLocationsCard = orgTypeKey === 'aud_practice' || orgTypeKey === 'ent_practice'
+  const relationshipActions = deriveRelationshipCreationActions(org.type)
 
   return (
     <div className="flex w-full flex-col gap-8 pb-10">
@@ -86,15 +97,26 @@ export default function AdminOrgDetailRoute() {
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} />
 
       <Card id="org-relationships" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Relationships</CardTitle>
-          <CardDescription className="max-w-3xl">
-            {RELATIONSHIPS_SECTION_DESCRIPTION}
-          </CardDescription>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <CardTitle className="leading-none">Relationships</CardTitle>
+            <RelationshipTypesHelp variant="icon" />
+          </div>
+          {relationshipActions.length > 0 ? (
+            <div className="flex max-w-full flex-wrap justify-end gap-2">
+              {relationshipActions.map((action) => (
+                <Button key={action.id} type="button" onClick={() => setRelCreationPreset(action)}>
+                  {action.title}
+                </Button>
+              ))}
+            </div>
+          ) : null}
         </CardHeader>
         <CardContent>
           <RelationshipsPanel
             embedded
+            creationPreset={relCreationPreset}
+            onCreationPresetChange={setRelCreationPreset}
             org={org}
             bundle={relQuery.data}
             orgDirectory={orgDirectory}
@@ -116,12 +138,6 @@ export default function AdminOrgDetailRoute() {
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button type="button" onClick={() => setCreateAuthDomainOpen(true)}>
               Add auth domain
-            </Button>
-            <Button type="button" variant="outline" size="sm" asChild>
-              <Link to={`/admin/auth-domains?org=${encodeURIComponent(org.slug)}`}>
-                All auth domains
-                <ExternalLink className="ml-2 size-4" />
-              </Link>
             </Button>
           </div>
         </CardHeader>
@@ -175,39 +191,48 @@ export default function AdminOrgDetailRoute() {
       </Dialog>
 
       <Card id="org-users" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Users</CardTitle>
-          <CardDescription>
-            Manage users with <code className="text-xs">X-Org-Context</code> set to this
-            organization.
-          </CardDescription>
+        <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-1.5">
+            <CardTitle>Users</CardTitle>
+            <CardDescription className="max-w-3xl">
+              Members of this organization (requests use{' '}
+              <code className="text-xs">X-Org-Context</code> for this slug). Add users here; edit,
+              deactivate, and filters are on the full users page.
+            </CardDescription>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button type="button" onClick={() => setAddUserOpen(true)}>
+              Add user
+            </Button>
+          </div>
         </CardHeader>
-        <CardContent>
-          <Button type="button" variant="outline" asChild>
-            <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}>
-              Open users for this org
-              <ExternalLink className="ml-2 size-4" />
-            </Link>
-          </Button>
+        <CardContent className="space-y-6">
+          <OrgUsersSection
+            orgSlug={org.slug}
+            addUserOpen={addUserOpen}
+            onAddUserOpenChange={setAddUserOpen}
+          />
         </CardContent>
       </Card>
 
-      <Card id="org-locations" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Locations</CardTitle>
-          <CardDescription>
-            Physical and virtual locations for assignments and access control.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button type="button" variant="outline" asChild>
-            <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/locations`}>
-              Open locations for this org
-              <ExternalLink className="ml-2 size-4" />
-            </Link>
-          </Button>
-        </CardContent>
-      </Card>
+      {showLocationsCard ? (
+        <Card id="org-locations" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Locations</CardTitle>
+            <CardDescription>
+              Physical and virtual locations for assignments and access control.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button type="button" variant="outline" asChild>
+              <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/locations`}>
+                Open locations for this org
+                <ExternalLink className="ml-2 size-4" />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   )
 }

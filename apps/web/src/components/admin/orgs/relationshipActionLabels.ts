@@ -1,0 +1,37 @@
+import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+
+const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
+  owner: {
+    outgoing: 'Add owned practice',
+    incoming: 'Set owning network',
+  },
+  franchise: {
+    outgoing: 'Add franchisee',
+    incoming: 'Link franchisor',
+  },
+  support_service: {
+    outgoing: 'Add client organization',
+    incoming: 'Link support service provider',
+  },
+  buying_group: {
+    outgoing: 'Add member practice',
+    incoming: 'Link buying group',
+  },
+  stakeholder: {
+    outgoing: 'Add portfolio organization',
+    incoming: 'Grant investor visibility',
+  },
+}
+
+export function relationshipActionTitle(
+  contextKey: string,
+  direction: 'outgoing' | 'incoming',
+): string {
+  const side = direction === 'outgoing' ? 'outgoing' : 'incoming'
+  const fromMap = LABELS[contextKey]?.[side]
+  if (fromMap != null && fromMap.length > 0) {
+    return fromMap
+  }
+  const ctxName = RELATIONSHIP_CONTEXT_BY_KEY.get(contextKey)?.name ?? contextKey
+  return direction === 'outgoing' ? `Add (${ctxName})` : `Link (${ctxName})`
+}

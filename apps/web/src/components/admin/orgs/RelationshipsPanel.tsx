@@ -27,6 +27,11 @@ import { Link } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { AddRelationshipDialog } from './AddRelationshipDialog'
+import { RelationshipTypesHelp } from './RelationshipTypesHelp'
+import {
+  deriveRelationshipCreationActions,
+  type RelationshipCreationPreset,
+} from './relationshipCreationActions'
 
 type RelationshipsPanelProps = {
   org: OrgResponse
@@ -37,6 +42,12 @@ type RelationshipsPanelProps = {
    * When true, omit the section title/description (parent supplies them in a `CardHeader`).
    */
   embedded?: boolean
+  /**
+   * When set with `onCreationPresetChange`, creation buttons live in the parent and preset state
+   * is controlled (org detail card header).
+   */
+  creationPreset?: RelationshipCreationPreset | null
+  onCreationPresetChange?: (preset: RelationshipCreationPreset | null) => void
 }
 
 type RowModel = {
@@ -73,8 +84,13 @@ export function RelationshipsPanel({
   orgDirectory,
   isLoading,
   embedded = false,
+  creationPreset: creationPresetProp,
+  onCreationPresetChange,
 }: RelationshipsPanelProps) {
-  const [addOpen, setAddOpen] = useState(false)
+  const controlled = onCreationPresetChange != null
+  const [internalPreset, setInternalPreset] = useState<RelationshipCreationPreset | null>(null)
+  const creationPreset = controlled ? (creationPresetProp ?? null) : internalPreset
+  const setCreationPreset = controlled ? onCreationPresetChange : setInternalPreset
   const [removeSlug, setRemoveSlug] = useState<string | null>(null)
   const client = useApiClient()
   const qc = useQueryClient()
@@ -85,6 +101,8 @@ export function RelationshipsPanel({
     const rels = bundle?.relationships ?? []
     return attachCounterparts(toRows(org, rels), org, byId)
   }, [bundle?.relationships, org, byId])
+
+  const creationActions = useMemo(() => deriveRelationshipCreationActions(org.type), [org.type])
 
   const removeMut = useMutation({
     mutationFn: (slug: string) => client.orgRelationships.remove(slug),
@@ -104,23 +122,32 @@ export function RelationshipsPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-end">
-        <Button type="button" onClick={() => setAddOpen(true)}>
-          Add relationship
-        </Button>
-      </div>
-      <RelationshipSection
-        showIntro={!embedded}
-        title="Relationships"
-        description="Owner (equity), franchise (brand + oversight, not ownership), support service (delegated back-office), buying group, stakeholder (investor / portfolio visibility — PHI is hidden when this edge is on your access path to a child org)."
-        rows={rows}
-        org={org}
-        onRemove={setRemoveSlug}
-      />
+      {!embedded ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-base font-medium">Relationships</h3>
+            <RelationshipTypesHelp variant="icon" />
+          </div>
+          {!controlled && creationActions.length > 0 ? (
+            <div className="flex max-w-full flex-wrap justify-end gap-2">
+              {creationActions.map((action) => (
+                <Button key={action.id} type="button" onClick={() => setCreationPreset(action)}>
+                  {action.title}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <RelationshipSection rows={rows} org={org} onRemove={setRemoveSlug} />
 
       <AddRelationshipDialog
-        open={addOpen}
-        onOpenChange={setAddOpen}
+        preset={creationPreset}
+        onOpenChange={(o) => {
+          if (!o) {
+            setCreationPreset(null)
+          }
+        }}
         currentOrg={org}
         orgDirectory={orgDirectory}
       />
@@ -151,28 +178,16 @@ export function RelationshipsPanel({
 }
 
 function RelationshipSection({
-  showIntro,
-  title,
-  description,
   rows,
   org,
   onRemove,
 }: {
-  showIntro: boolean
-  title: string
-  description: string
   rows: RowModel[]
   org: OrgResponse
   onRemove: (slug: string) => void
 }) {
   return (
     <div className="space-y-2">
-      {showIntro ? (
-        <div>
-          <h3 className="text-base font-medium">{title}</h3>
-          <p className="text-muted-foreground text-sm">{description}</p>
-        </div>
-      ) : null}
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">None yet.</p>
       ) : (

@@ -80,7 +80,7 @@ afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
 describe('RelationshipsPanel', () => {
-  it('lists relationship contexts in one table', () => {
+  it('lists relationship contexts in one table and shows practice-specific link actions', () => {
     renderWithProviders(
       <RelationshipsPanel
         org={orgA}
@@ -93,5 +93,12 @@ describe('RelationshipsPanel', () => {
     expect(screen.getByRole('heading', { name: 'Relationships' })).toBeInTheDocument()
     expect(screen.getAllByText('Owner').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Stakeholder').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Set owning network' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Link franchisor' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Link support service provider' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Link buying group' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
   })
 })

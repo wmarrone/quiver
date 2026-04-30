@@ -22,6 +22,8 @@ const server = setupServer(
   http.get(`${testApiBase}/api/orgs/acme/auth-domains`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/org-relationships`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json([org])),
+  http.get(`${testApiBase}/api/users`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -41,9 +43,11 @@ describe('AdminOrgDetailRoute', () => {
     expect(document.querySelector('#org-relationships')).not.toBeNull()
     expect(screen.getByText('Relationships')).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Add relationship' })).toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: 'Set owning network' })).toBeInTheDocument(),
     )
     expect(screen.getByRole('button', { name: 'Add auth domain' })).toBeInTheDocument()
     expect(screen.getByText(/dedicated auth domain page/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add user' })).toBeInTheDocument()
+    expect(document.querySelector('#org-locations')).not.toBeNull()
   })
 })
