@@ -124,7 +124,7 @@ export function AuthDomainDetailPanel({
       {authDomain.verificationRecord != null ? (
         <Card>
           <CardHeader>
-            <CardTitle>Verify domain ownership</CardTitle>
+            <CardTitle>Verify Domain Ownership</CardTitle>
           </CardHeader>
           <CardContent>
             <DnsVerificationStep
@@ -185,7 +185,7 @@ export function AuthDomainDetailPanel({
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <CardTitle>Provider configuration</CardTitle>
+          <CardTitle>Provider Configuration</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <ProviderConfigDisplay authDomain={authDomain} />

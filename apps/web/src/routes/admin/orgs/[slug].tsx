@@ -106,7 +106,7 @@ export default function AdminOrgDetailRoute() {
       <Card id="org-auth-domains" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1.5">
-            <CardTitle>Auth domains</CardTitle>
+            <CardTitle>Auth Domains</CardTitle>
             <CardDescription className="max-w-3xl">
               Email-domain to identity-provider mappings for this organization. Verify DNS, edit
               provider settings, or reconcile against Cognito from here — same tools as the
