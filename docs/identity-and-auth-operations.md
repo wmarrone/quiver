@@ -328,7 +328,7 @@ Send these to the customer with instructions to publish the TXT record at their 
 
 ### Step 4 — Sync to Cognito (automatic on verify)
 
-On a successful DNS verification, Quiver immediately tries to provision the matching identity provider in Cognito (or, for `cognito_native`, just marks the row active). The status visible in the admin UI follows this progression — see [SyncStatusBadge](../apps/web/src/components/admin/authDomains/SyncStatusBadge.tsx):
+On a successful DNS verification, Quiver immediately tries to provision the matching identity provider in Cognito (or, for `cognito_native`, just marks the row active). For federated providers it also **enables that IdP on the central Cognito app client** (`SupportedIdentityProviders`), so Managed Login accepts `identity_provider=<cognitoIdpName>` without a manual console step. The status visible in the admin UI follows this progression — see [SyncStatusBadge](../apps/web/src/components/admin/authDomains/SyncStatusBadge.tsx):
 
 | Status             | Meaning                                                                         |
 | ------------------ | ------------------------------------------------------------------------------- |
@@ -340,7 +340,7 @@ On a successful DNS verification, Quiver immediately tries to provision the matc
 | **Deprovisioning** | Quiver is removing the identity provider from Cognito (during deletion).        |
 | **Inactive**       | Row is soft-deleted.                                                            |
 
-If Cognito returns an error during provisioning, the row falls back to **Verified**, an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error, and the operator can re-trigger by hitting verify again. The customer's DNS record does not have to be re-added.
+If Cognito returns an error during provisioning (including failure to attach the IdP to the app client after create), the row falls back to **Verified**, an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error and `details.phase` (`provision`, `attach`, or `attach_rollback`), and the operator can re-trigger by hitting verify again. The customer's DNS record does not have to be re-added.
 
 ### Step 5 — Add users and locations
 
@@ -506,7 +506,7 @@ The API does **not** create the user pool or its app client; those are infrastru
 
 The role needs:
 
-- `cognito-idp` permissions for `Describe`, `List`, `Create`, `Update`, `Delete` on identity providers within the configured user pool, plus `InitiateAuth` for refresh-token flow.
+- `cognito-idp` permissions for `Describe`, `List`, `Create`, `Update`, `Delete` on identity providers within the configured user pool; `DescribeUserPoolClient` and `UpdateUserPoolClient` on the same user pool (to attach new federated IdPs to the central app client after DNS verify); plus `InitiateAuth` for refresh-token flow.
 - `secretsmanager` permissions for `GetSecretValue`, `CreateSecret`, `PutSecretValue`, `DescribeSecret` on the four name patterns above.
 - Standard CloudWatch Logs write.
 

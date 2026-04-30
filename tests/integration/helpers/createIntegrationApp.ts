@@ -9,7 +9,9 @@ import {
   CognitoIdentityProviderClient,
   CreateIdentityProviderCommand,
   DeleteIdentityProviderCommand,
+  DescribeUserPoolClientCommand,
   ListIdentityProvidersCommand,
+  UpdateUserPoolClientCommand,
 } from '@aws-sdk/client-cognito-identity-provider'
 import { mockClient } from 'aws-sdk-client-mock'
 import type { Express } from 'express'
@@ -76,6 +78,15 @@ function wireDefaultCognitoMocks(): void {
     },
   }))
   cognitoMock.on(DeleteIdentityProviderCommand).resolves({})
+  cognitoMock.on(DescribeUserPoolClientCommand).resolves({
+    UserPoolClient: {
+      SupportedIdentityProviders: ['COGNITO'],
+      AllowedOAuthFlowsUserPoolClient: true,
+      AllowedOAuthFlows: ['code'],
+      AllowedOAuthScopes: ['openid', 'email', 'profile'],
+    },
+  })
+  cognitoMock.on(UpdateUserPoolClientCommand).resolves({})
 }
 
 /**
@@ -91,6 +102,9 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
 
   const region = process.env.AWS_REGION ?? 'us-east-2'
   const pool = process.env.COGNITO_USER_POOL_ID!
+  // Single app client today: same id is used as the JWT `aud` (idTokenVerifier) and as the
+  // Managed Login app client (CognitoProvisioningService.attachIdpToAppClient). If a second
+  // app client is ever introduced, split this into two separate env vars.
   const clientId = process.env.COGNITO_APP_CLIENT_ID!
   const issuer = buildCognitoIssuerIdToken(region, pool)
 
@@ -117,6 +131,7 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
   const cognitoProvisioning = createCognitoProvisioningService(
     region,
     pool,
+    clientId,
     secrets,
     process.env.QUIVER_ENV ?? 'dev',
     cognitoSdk,

@@ -4,8 +4,10 @@ import {
   CreateIdentityProviderCommand,
   DeleteIdentityProviderCommand,
   DescribeIdentityProviderCommand,
+  DescribeUserPoolClientCommand,
   ListIdentityProvidersCommand,
   UpdateIdentityProviderCommand,
+  UpdateUserPoolClientCommand,
 } from '@aws-sdk/client-cognito-identity-provider'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { mockClient } from 'aws-sdk-client-mock'
@@ -19,6 +21,7 @@ const secretsAwsMock = mockClient(SecretsManagerClient)
 let secrets: SecretsLoader
 let service: CognitoProvisioningService
 const userPool = 'us-east-2_pool123'
+const appClientId = 'app-client-test'
 
 beforeEach(() => {
   cognitoMock.reset()
@@ -28,6 +31,7 @@ beforeEach(() => {
   service = new CognitoProvisioningService(
     new CognitoIdentityProviderClient({ region: 'us-east-2' }),
     userPool,
+    appClientId,
     secrets,
     'dev',
   )
@@ -171,5 +175,70 @@ describe('CognitoProvisioningService', () => {
         providerConfig: {},
       }),
     ).rejects.toBeInstanceOf(CognitoSyncError)
+  })
+
+  it('attachIdpToAppClient appends provider and echoes describe fields on update', async () => {
+    cognitoMock.on(DescribeUserPoolClientCommand).resolves({
+      UserPoolClient: {
+        ClientName: 'Test',
+        SupportedIdentityProviders: ['COGNITO'],
+        AllowedOAuthFlowsUserPoolClient: true,
+        AllowedOAuthFlows: ['code'],
+        AllowedOAuthScopes: ['openid', 'email', 'profile'],
+        CallbackURLs: ['http://localhost:3000/auth/callback'],
+      },
+    } as never)
+    cognitoMock.on(UpdateUserPoolClientCommand).resolves({} as never)
+    const r = await service.attachIdpToAppClient('idp-new')
+    expect(r).toEqual({ attached: true })
+    const updCmd = cognitoMock.commandCalls(UpdateUserPoolClientCommand)[0]!
+      .args[0] as UpdateUserPoolClientCommand
+    const upd = updCmd.input
+    expect(upd?.UserPoolId).toBe(userPool)
+    expect(upd?.ClientId).toBe(appClientId)
+    expect(upd?.SupportedIdentityProviders).toEqual(['COGNITO', 'idp-new'])
+    expect(upd?.CallbackURLs).toEqual(['http://localhost:3000/auth/callback'])
+  })
+
+  it('attachIdpToAppClient is no-op when provider already listed', async () => {
+    cognitoMock.on(DescribeUserPoolClientCommand).resolves({
+      UserPoolClient: {
+        SupportedIdentityProviders: ['COGNITO', 'idp-x'],
+      },
+    } as never)
+    const r = await service.attachIdpToAppClient('idp-x')
+    expect(r).toEqual({ attached: false })
+    expect(cognitoMock.commandCalls(UpdateUserPoolClientCommand)).toHaveLength(0)
+  })
+
+  it('detachIdpFromAppClient removes provider when present', async () => {
+    cognitoMock.on(DescribeUserPoolClientCommand).resolves({
+      UserPoolClient: {
+        SupportedIdentityProviders: ['COGNITO', 'idp-x'],
+        AllowedOAuthFlowsUserPoolClient: true,
+      },
+    } as never)
+    cognitoMock.on(UpdateUserPoolClientCommand).resolves({} as never)
+    const r = await service.detachIdpFromAppClient('idp-x')
+    expect(r).toEqual({ detached: true })
+    const updCmd = cognitoMock.commandCalls(UpdateUserPoolClientCommand)[0]!
+      .args[0] as UpdateUserPoolClientCommand
+    expect(updCmd.input?.SupportedIdentityProviders).toEqual(['COGNITO'])
+  })
+
+  it('detachIdpFromAppClient is no-op when provider absent', async () => {
+    cognitoMock.on(DescribeUserPoolClientCommand).resolves({
+      UserPoolClient: { SupportedIdentityProviders: ['COGNITO'] },
+    } as never)
+    const r = await service.detachIdpFromAppClient('idp-missing')
+    expect(r).toEqual({ detached: false })
+    expect(cognitoMock.commandCalls(UpdateUserPoolClientCommand)).toHaveLength(0)
+  })
+
+  it('attachIdpToAppClient wraps Describe failures in CognitoSyncError', async () => {
+    cognitoMock.on(DescribeUserPoolClientCommand).rejects(new Error('no-describe'))
+    await expect(service.attachIdpToAppClient('idp-x')).rejects.toMatchObject({
+      name: 'CognitoSyncError',
+    })
   })
 })

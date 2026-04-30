@@ -40,6 +40,7 @@ describe('AuthDomainSyncService', () => {
   it('on provision Cognito failure, sets sync_status back to verified and audits', async () => {
     const cognito = {
       createIdentityProvider: vi.fn().mockRejectedValue(new CognitoSyncError('no', 'SDK_ERROR')),
+      attachIdpToAppClient: vi.fn(),
     } as unknown as CognitoProvisioningService
     const row = makeAd()
     const dataSource = {
@@ -72,6 +73,209 @@ describe('AuthDomainSyncService', () => {
       principal,
     )
     expect(out.syncStatus).toBe('verified')
+    expect(cognito.attachIdpToAppClient).not.toHaveBeenCalled()
+  })
+
+  it('on provision success attaches IdP and sets active', async () => {
+    const cognito = {
+      createIdentityProvider: vi
+        .fn()
+        .mockResolvedValue({ IdentityProvider: { ProviderName: 'idp-x' } }),
+      attachIdpToAppClient: vi.fn().mockResolvedValue({ attached: true }),
+      deleteIdentityProvider: vi.fn(),
+    } as unknown as CognitoProvisioningService
+    const row = makeAd()
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async (opts: { where: { id: number; deactivatedAt?: null } }) =>
+          opts.where.id === 1 ? { ...row } : null,
+        update: async (
+          _w: { id: number },
+          v: { syncStatus?: string; cognitoIdpName?: string | null },
+        ) => {
+          if (v.syncStatus != null) {
+            row.syncStatus = v.syncStatus
+          }
+          if (v.cognitoIdpName !== undefined) {
+            row.cognitoIdpName = v.cognitoIdpName
+          }
+        },
+        findOneOrFail: async () => ({ ...row }),
+      }),
+    } as unknown as DataSource
+    const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const out = await sync.provisionAfterVerify(1, audit, principal)
+    expect(cognito.attachIdpToAppClient).toHaveBeenCalledWith('idp-x')
+    expect(out.syncStatus).toBe('active')
+    expect(out.cognitoIdpName).toBe('idp-x')
+  })
+
+  it('on attach failure deletes IdP and reverts to verified', async () => {
+    const cognito = {
+      createIdentityProvider: vi
+        .fn()
+        .mockResolvedValue({ IdentityProvider: { ProviderName: 'idp-x' } }),
+      attachIdpToAppClient: vi
+        .fn()
+        .mockRejectedValue(new CognitoSyncError('attach-fail', 'SDK_ERROR')),
+      deleteIdentityProvider: vi.fn().mockResolvedValue(undefined),
+    } as unknown as CognitoProvisioningService
+    const row = makeAd({ cognitoIdpName: null })
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async (opts: { where: { id: number; deactivatedAt?: null } }) =>
+          opts.where.id === 1 ? { ...row } : null,
+        update: async (
+          _w: { id: number },
+          v: { syncStatus?: string; cognitoIdpName?: string | null },
+        ) => {
+          if (v.syncStatus != null) {
+            row.syncStatus = v.syncStatus
+          }
+          if (v.cognitoIdpName !== undefined) {
+            row.cognitoIdpName = v.cognitoIdpName
+          }
+        },
+        findOneOrFail: async () => ({ ...row }),
+      }),
+    } as unknown as DataSource
+    const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const out = await sync.provisionAfterVerify(1, audit, principal)
+    expect(cognito.deleteIdentityProvider).toHaveBeenCalledWith('idp-x')
+    expect(out.syncStatus).toBe('verified')
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'COGNITO_SYNC_FAILED',
+        details: expect.objectContaining({ phase: 'attach' }),
+      }),
+      principal,
+    )
+    const phases = (audit.log as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => (c[0] as { details?: { phase?: string } }).details?.phase,
+    )
+    expect(phases).toEqual(['attach'])
+  })
+
+  it('on attach failure with rollback failure, audits attach then attach_rollback', async () => {
+    const cognito = {
+      createIdentityProvider: vi
+        .fn()
+        .mockResolvedValue({ IdentityProvider: { ProviderName: 'idp-x' } }),
+      attachIdpToAppClient: vi
+        .fn()
+        .mockRejectedValue(new CognitoSyncError('attach-fail', 'SDK_ERROR')),
+      deleteIdentityProvider: vi
+        .fn()
+        .mockRejectedValue(new CognitoSyncError('rollback-delete-fail', 'SDK_ERROR')),
+    } as unknown as CognitoProvisioningService
+    const row = makeAd({ cognitoIdpName: null })
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async (opts: { where: { id: number; deactivatedAt?: null } }) =>
+          opts.where.id === 1 ? { ...row } : null,
+        update: async (
+          _w: { id: number },
+          v: { syncStatus?: string; cognitoIdpName?: string | null },
+        ) => {
+          if (v.syncStatus != null) {
+            row.syncStatus = v.syncStatus
+          }
+          if (v.cognitoIdpName !== undefined) {
+            row.cognitoIdpName = v.cognitoIdpName
+          }
+        },
+        findOneOrFail: async () => ({ ...row }),
+      }),
+    } as unknown as DataSource
+    const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const out = await sync.provisionAfterVerify(1, audit, principal)
+    expect(out.syncStatus).toBe('verified')
+    const calls = (audit.log as ReturnType<typeof vi.fn>).mock.calls
+    const phases = calls.map((c) => (c[0] as { details?: { phase?: string } }).details?.phase)
+    expect(phases).toEqual(['attach', 'attach_rollback'])
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'COGNITO_SYNC_FAILED',
+        details: expect.objectContaining({
+          phase: 'attach_rollback',
+          danglingIdp: 'idp-x',
+          message: 'rollback-delete-fail',
+        }),
+      }),
+      principal,
+    )
+  })
+
+  it('on attach failure with row revert failure, audits attach + row_revert and never falls through to provision', async () => {
+    const cognito = {
+      createIdentityProvider: vi
+        .fn()
+        .mockResolvedValue({ IdentityProvider: { ProviderName: 'idp-x' } }),
+      attachIdpToAppClient: vi
+        .fn()
+        .mockRejectedValue(new CognitoSyncError('attach-fail', 'SDK_ERROR')),
+      deleteIdentityProvider: vi.fn().mockResolvedValue(undefined),
+    } as unknown as CognitoProvisioningService
+    const row = makeAd({ cognitoIdpName: null })
+    let updateCalls = 0
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async () => ({ ...row }),
+        update: async (
+          _w: { id: number },
+          v: { syncStatus?: string; cognitoIdpName?: string | null },
+        ) => {
+          updateCalls += 1
+          // First update sets `provisioning`; subsequent revert update throws.
+          if (updateCalls > 1) {
+            throw new Error('db-down')
+          }
+          if (v.syncStatus != null) {
+            row.syncStatus = v.syncStatus
+          }
+          if (v.cognitoIdpName !== undefined) {
+            row.cognitoIdpName = v.cognitoIdpName
+          }
+        },
+        findOneOrFail: async () => ({ ...row }),
+      }),
+    } as unknown as DataSource
+    const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    await sync.provisionAfterVerify(1, audit, principal)
+    const phases = (audit.log as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => (c[0] as { details?: { phase?: string } }).details?.phase,
+    )
+    // 'attach' first, then the row_revert audit; 'provision' MUST NOT appear.
+    expect(phases).toContain('attach')
+    expect(phases).not.toContain('provision')
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ phase: 'attach_rollback', stage: 'row_revert' }),
+      }),
+      principal,
+    )
+  })
+
+  it('deleteCognitoIdp detaches before deleting', async () => {
+    const detach = vi.fn().mockResolvedValue({ detached: true })
+    const del = vi.fn().mockResolvedValue(undefined)
+    const cognito = {
+      detachIdpFromAppClient: detach,
+      deleteIdentityProvider: del,
+    } as unknown as CognitoProvisioningService
+    const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
+    const sync = new AuthDomainSyncService({} as DataSource, cognito)
+    await sync.deleteCognitoIdp(
+      makeAd({ cognitoIdpName: 'idp-x', providerType: 'google_workspace' }),
+      audit,
+      principal,
+    )
+    expect(detach).toHaveBeenCalledWith('idp-x')
+    expect(del).toHaveBeenCalledWith('idp-x')
   })
 
   it('listDrift flags active rows whose cognitoIdp is missing in Cognito', async () => {
@@ -83,10 +287,28 @@ describe('AuthDomainSyncService', () => {
     } as unknown as DataSource
     const cognito = {
       listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [{ ProviderName: 'other' }] }),
+      listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue([]),
     } as unknown as CognitoProvisioningService
     const sync = new AuthDomainSyncService(dataSource, cognito)
     const drift = await sync.listDrift()
     expect(drift).toHaveLength(1)
     expect(drift[0]!.issue).toBe('cognito_idp_missing')
+  })
+
+  it('listDrift flags IdP in pool but not enabled on app client', async () => {
+    const row = makeAd({ syncStatus: 'active', cognitoIdpName: 'idp-f' })
+    const dataSource = {
+      getRepository: () => ({
+        find: async () => [row],
+      }),
+    } as unknown as DataSource
+    const cognito = {
+      listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [{ ProviderName: 'idp-f' }] }),
+      listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
+    } as unknown as CognitoProvisioningService
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const drift = await sync.listDrift()
+    expect(drift).toHaveLength(1)
+    expect(drift[0]!.issue).toBe('cognito_idp_unattached')
   })
 })

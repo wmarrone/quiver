@@ -37,6 +37,7 @@ export async function registerPassportStrategies(opts: RegisterPassportOptions):
 
   try {
     const idps = await cognitoProv.listIdentityProviders()
+    const supportedOnClient = await cognitoProv.listAppClientSupportedIdentityProviders()
     const oidcRows = await dataSource
       .getRepository(AuthDomain)
       .find({ where: { deactivatedAt: IsNull(), syncStatus: 'active' } })
@@ -46,6 +47,10 @@ export async function registerPassportStrategies(opts: RegisterPassportOptions):
         if (has === false) {
           void process.stderr.write(
             `auth: auth_domain ${ad.slug} lists cognitoIdpName=${ad.cognitoIdpName} but Cognito has no such IdP\n`,
+          )
+        } else if (!supportedOnClient.includes(ad.cognitoIdpName)) {
+          void process.stderr.write(
+            `auth: auth_domain ${ad.slug} IdP ${ad.cognitoIdpName} exists in the pool but is not enabled on the app client (SupportedIdentityProviders)\n`,
           )
         }
       }

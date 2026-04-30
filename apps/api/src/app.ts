@@ -7,6 +7,7 @@ import type { DataSource } from 'typeorm'
 import passport from 'passport'
 import {
   getApiPublicBaseUrl,
+  getCognitoAppClientId,
   getCognitoUserPoolId,
   getEnvName,
   getAwsRegion,
@@ -91,7 +92,13 @@ export async function createApp(
     })
   const prov =
     opts.cognitoTestOverrides?.cognitoProvisioning ??
-    createCognitoProvisioningService(getAwsRegion(), getCognitoUserPoolId(), secrets, envName)
+    createCognitoProvisioningService(
+      getAwsRegion(),
+      getCognitoUserPoolId(),
+      getCognitoAppClientId(),
+      secrets,
+      envName,
+    )
   await registerPassportStrategies({
     passport,
     dataSource,

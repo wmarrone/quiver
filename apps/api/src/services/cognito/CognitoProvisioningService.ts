@@ -5,9 +5,13 @@ import {
   DeleteIdentityProviderCommand,
   DescribeIdentityProviderCommand,
   type DescribeIdentityProviderCommandOutput,
+  DescribeUserPoolClientCommand,
   ListIdentityProvidersCommand,
   type ListIdentityProvidersCommandOutput,
   UpdateIdentityProviderCommand,
+  UpdateUserPoolClientCommand,
+  type UpdateUserPoolClientRequest,
+  type UserPoolClientType,
 } from '@aws-sdk/client-cognito-identity-provider'
 import { CognitoSyncError, type AuthDomainCognitoInput } from './types'
 import { SecretsLoader } from '../secrets/SecretsLoader'
@@ -55,6 +59,7 @@ export class CognitoProvisioningService {
   constructor(
     private readonly client: CognitoIdentityProviderClient,
     private readonly userPoolId: string,
+    private readonly appClientId: string,
     private readonly secrets: SecretsLoader,
     private readonly env: string,
   ) {}
@@ -198,6 +203,119 @@ export class CognitoProvisioningService {
     }
   }
 
+  /**
+   * Identity providers enabled for the central app client (Managed Login).
+   * Used for drift detection vs pool-level IdP list.
+   */
+  async listAppClientSupportedIdentityProviders(): Promise<string[]> {
+    const uc = await this.describeUserPoolClientForApp()
+    return uc.SupportedIdentityProviders ?? []
+  }
+
+  /**
+   * Adds a federated IdP name to {@link SupportedIdentityProviders} for the app client.
+   * Describe-then-update so omitted fields are not reset to Cognito defaults.
+   */
+  async attachIdpToAppClient(providerName: string): Promise<{ attached: boolean }> {
+    const uc = await this.describeUserPoolClientForApp()
+    const current = uc.SupportedIdentityProviders ?? []
+    if (current.includes(providerName)) {
+      return { attached: false }
+    }
+    const next = [...current, providerName]
+    try {
+      await this.client.send(
+        new UpdateUserPoolClientCommand({
+          ...this.appClientUpdateBaseFromDescribe(uc),
+          SupportedIdentityProviders: next,
+        }),
+      )
+    } catch (e) {
+      throw this.wrap(e, 'SDK_ERROR')
+    }
+    return { attached: true }
+  }
+
+  /**
+   * Removes an IdP name from the app client's {@link SupportedIdentityProviders} list.
+   */
+  async detachIdpFromAppClient(providerName: string): Promise<{ detached: boolean }> {
+    const uc = await this.describeUserPoolClientForApp()
+    const current = uc.SupportedIdentityProviders ?? []
+    if (!current.includes(providerName)) {
+      return { detached: false }
+    }
+    const next = current.filter((p) => p !== providerName)
+    try {
+      await this.client.send(
+        new UpdateUserPoolClientCommand({
+          ...this.appClientUpdateBaseFromDescribe(uc),
+          SupportedIdentityProviders: next,
+        }),
+      )
+    } catch (e) {
+      throw this.wrap(e, 'SDK_ERROR')
+    }
+    return { detached: true }
+  }
+
+  private async describeUserPoolClientForApp(): Promise<UserPoolClientType> {
+    try {
+      const out = await this.client.send(
+        new DescribeUserPoolClientCommand({
+          UserPoolId: this.userPoolId,
+          ClientId: this.appClientId,
+        }),
+      )
+      if (out.UserPoolClient == null) {
+        throw new CognitoSyncError('DescribeUserPoolClient returned no UserPoolClient', 'SDK_ERROR')
+      }
+      return out.UserPoolClient
+    } catch (e) {
+      if (e instanceof CognitoSyncError) {
+        throw e
+      }
+      throw this.wrap(e, 'SDK_ERROR')
+    }
+  }
+
+  /**
+   * Maps `DescribeUserPoolClient` output → `UpdateUserPoolClient` input by echoing every
+   * mutable field on the descriptor. Required because `UpdateUserPoolClient` is destructive
+   * on omitted fields — anything we don't pass back is reset to Cognito defaults.
+   *
+   * NOTE: review on every `@aws-sdk/client-cognito-identity-provider` bump. If AWS adds a
+   * new mutable field to `UpdateUserPoolClientRequest`, attach/detach will silently drop it
+   * (resetting it to default) on every auth-domain provision. Add new fields here when that
+   * happens.
+   */
+  private appClientUpdateBaseFromDescribe(uc: UserPoolClientType): UpdateUserPoolClientRequest {
+    return {
+      UserPoolId: this.userPoolId,
+      ClientId: this.appClientId,
+      ClientName: uc.ClientName,
+      RefreshTokenValidity: uc.RefreshTokenValidity,
+      AccessTokenValidity: uc.AccessTokenValidity,
+      IdTokenValidity: uc.IdTokenValidity,
+      TokenValidityUnits: uc.TokenValidityUnits,
+      ReadAttributes: uc.ReadAttributes,
+      WriteAttributes: uc.WriteAttributes,
+      ExplicitAuthFlows: uc.ExplicitAuthFlows,
+      CallbackURLs: uc.CallbackURLs,
+      LogoutURLs: uc.LogoutURLs,
+      DefaultRedirectURI: uc.DefaultRedirectURI,
+      AllowedOAuthFlows: uc.AllowedOAuthFlows,
+      AllowedOAuthScopes: uc.AllowedOAuthScopes,
+      AllowedOAuthFlowsUserPoolClient: uc.AllowedOAuthFlowsUserPoolClient,
+      AnalyticsConfiguration: uc.AnalyticsConfiguration,
+      PreventUserExistenceErrors: uc.PreventUserExistenceErrors,
+      EnableTokenRevocation: uc.EnableTokenRevocation,
+      EnablePropagateAdditionalUserContextData: uc.EnablePropagateAdditionalUserContextData,
+      AuthSessionValidity: uc.AuthSessionValidity,
+      RefreshTokenRotation: uc.RefreshTokenRotation,
+    }
+  }
+
   private async buildOidcProviderDetails(
     auth: AuthDomainCognitoInput,
   ): Promise<Record<string, string>> {
@@ -312,6 +430,7 @@ export class CognitoProvisioningService {
 export function createCognitoProvisioningService(
   region: string,
   userPoolId: string,
+  appClientId: string,
   secrets: SecretsLoader,
   env: string,
   client?: CognitoIdentityProviderClient,
@@ -319,6 +438,7 @@ export function createCognitoProvisioningService(
   return new CognitoProvisioningService(
     client ?? new CognitoIdentityProviderClient({ region }),
     userPoolId,
+    appClientId,
     secrets,
     env,
   )

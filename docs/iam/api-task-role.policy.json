@@ -6,6 +6,8 @@
       "cognito-idp:UpdateIdentityProvider",
       "cognito-idp:DeleteIdentityProvider",
       "cognito-idp:DescribeIdentityProvider",
+      "cognito-idp:DescribeUserPoolClient",
+      "cognito-idp:UpdateUserPoolClient",
       "cognito-idp:ListIdentityProviders",
       "cognito-idp:GetIdentityProviderByIdentifier",
       "cognito-idp:AdminGetUser",

@@ -64,6 +64,19 @@ export class AuthDomainSyncService {
     try {
       const out = await this.cognito.createIdentityProvider(input)
       const pName = providerNameFromCreate(out)
+      if (pName != null) {
+        const attachErr = await this.tryAttachIdp(pName)
+        if (attachErr != null) {
+          return await this.handleAttachFailure(
+            adId,
+            row.cognitoIdpName,
+            pName,
+            attachErr,
+            audit,
+            principal,
+          )
+        }
+      }
       const next: Pick<AuthDomain, 'cognitoIdpName' | 'syncStatus'> = {
         cognitoIdpName: pName,
         syncStatus: 'active',
@@ -102,6 +115,98 @@ export class AuthDomainSyncService {
         )
       }
       return (await repo.findOneOrFail({ where: { id: adId } })) as AuthDomain
+    }
+  }
+
+  /**
+   * Calls attach and returns the error (if any) without throwing.
+   * Keeps `provisionAfterVerify`'s control flow shallow.
+   */
+  private async tryAttachIdp(providerName: string): Promise<unknown | null> {
+    try {
+      await this.cognito.attachIdpToAppClient(providerName)
+      return null
+    } catch (e) {
+      return e
+    }
+  }
+
+  /**
+   * Reverts an auth-domain row after `attachIdpToAppClient` fails, in this order:
+   *
+   * 1. Audit `phase: 'attach'` immediately (chronologically the first failure observed).
+   * 2. Best-effort delete the Cognito IdP we just created; if that delete throws,
+   *    audit `phase: 'attach_rollback'` so operators see the dangling `ProviderName`.
+   * 3. Best-effort revert `sync_status` to `verified` and clear / restore `cognito_idp_name`.
+   *
+   * Every secondary failure is swallowed and audited so the caller sees a coherent
+   * `phase: 'attach'` outcome instead of leaking through to the outer
+   * `phase: 'provision'` handler.
+   */
+  private async handleAttachFailure(
+    adId: number,
+    priorCognitoIdpName: string | null,
+    newIdpName: string,
+    attachErr: unknown,
+    audit: AuditLogWriter,
+    principal: Principal,
+  ): Promise<AuthDomain> {
+    const repo = this.dataSource.getRepository(AuthDomain)
+    if (attachErr instanceof CognitoSyncError) {
+      await this.safeAuditLog(audit, principal, {
+        action: 'COGNITO_SYNC_FAILED',
+        resourceType: 'auth_domain',
+        resourceId: adId,
+        details: { code: attachErr.code, message: attachErr.message, phase: 'attach' },
+      })
+    } else {
+      const msg = attachErr instanceof Error ? attachErr.message : String(attachErr)
+      await this.safeAuditLog(audit, principal, {
+        action: 'COGNITO_SYNC_FAILED',
+        resourceType: 'auth_domain',
+        resourceId: adId,
+        details: { code: 'UNKNOWN', message: msg, phase: 'attach' },
+      })
+    }
+    try {
+      await this.cognito.deleteIdentityProvider(newIdpName)
+    } catch (rollbackErr) {
+      const rb = rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)
+      await this.safeAuditLog(audit, principal, {
+        action: 'COGNITO_SYNC_FAILED',
+        resourceType: 'auth_domain',
+        resourceId: adId,
+        details: { phase: 'attach_rollback', danglingIdp: newIdpName, message: rb },
+      })
+    }
+    try {
+      await repo.update(
+        { id: adId },
+        { syncStatus: 'verified', cognitoIdpName: priorCognitoIdpName },
+      )
+    } catch (updateErr) {
+      const um = updateErr instanceof Error ? updateErr.message : String(updateErr)
+      await this.safeAuditLog(audit, principal, {
+        action: 'COGNITO_SYNC_FAILED',
+        resourceType: 'auth_domain',
+        resourceId: adId,
+        details: { phase: 'attach_rollback', stage: 'row_revert', message: um },
+      })
+    }
+    return (await repo.findOneOrFail({ where: { id: adId } })) as AuthDomain
+  }
+
+  /** Audit log that swallows its own errors; used inside rollback paths so they never leak. */
+  private async safeAuditLog(
+    audit: AuditLogWriter,
+    principal: Principal,
+    event: Parameters<AuditLogWriter['log']>[0],
+  ): Promise<void> {
+    try {
+      await audit.log(event, principal)
+    } catch {
+      // Audit storage failed during rollback. Surfacing the error here would mask the
+      // underlying Cognito problem we are already trying to record. Best-effort only.
     }
   }
 
@@ -163,6 +268,33 @@ export class AuthDomainSyncService {
       return
     }
     try {
+      await this.cognito.detachIdpFromAppClient(ad.cognitoIdpName)
+    } catch (e) {
+      if (e instanceof CognitoSyncError) {
+        await audit.log(
+          {
+            action: 'COGNITO_SYNC_FAILED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: { code: e.code, message: e.message, phase: 'detach' },
+          },
+          principal,
+        )
+      } else {
+        const err = e instanceof Error ? e.message : String(e)
+        await audit.log(
+          {
+            action: 'COGNITO_SYNC_FAILED',
+            resourceType: 'auth_domain',
+            resourceId: ad.id,
+            details: { code: 'UNKNOWN', message: err, phase: 'detach' },
+          },
+          principal,
+        )
+      }
+      throw e
+    }
+    try {
       await this.cognito.deleteIdentityProvider(ad.cognitoIdpName)
     } catch (e) {
       if (e instanceof CognitoSyncError) {
@@ -210,6 +342,7 @@ export class AuthDomainSyncService {
         .map((p) => p.ProviderName)
         .filter((n): n is string => n != null && n.length > 0),
     )
+    const supportedOnClient = new Set(await this.cognito.listAppClientSupportedIdentityProviders())
     const rows = await repo.find({ where: { syncStatus: 'active', deactivatedAt: IsNull() } })
     const drift: Array<{
       authDomainId: number
@@ -229,6 +362,16 @@ export class AuthDomainSyncService {
           syncStatus: r.syncStatus,
           cognitoIdpName: r.cognitoIdpName,
           issue: 'cognito_idp_missing',
+        })
+        continue
+      }
+      if (!supportedOnClient.has(r.cognitoIdpName)) {
+        drift.push({
+          authDomainId: r.id,
+          slug: r.slug,
+          syncStatus: r.syncStatus,
+          cognitoIdpName: r.cognitoIdpName,
+          issue: 'cognito_idp_unattached',
         })
       }
     }
