@@ -2,7 +2,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
 import type { OrgResponse } from '@quiver/types'
 import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
-import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import { ORG_TYPE_BY_CODE, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { problems } from '../middleware/problemFactories'
@@ -10,6 +10,8 @@ import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
+
+const PLATFORM_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('platform')!.code
 
 function orgToResponse(o: Org): OrgResponse {
   return {
@@ -173,6 +175,20 @@ export function createOrgController(dataSource: DataSource): {
         problems.orgNotFound(res)
         return
       }
+      if (
+        o.type === PLATFORM_ORG_TYPE_CODE &&
+        parsed.value.type != null &&
+        parsed.value.type !== o.type
+      ) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Cannot change organization type',
+          'The platform organization type cannot be changed.',
+        )
+        return
+      }
       if (parsed.value.name != null) {
         o.name = parsed.value.name
       }
@@ -243,6 +259,16 @@ export function createOrgController(dataSource: DataSource): {
       const o = await repo.findOne({ where: { slug } })
       if (o == null) {
         problems.orgNotFound(res)
+        return
+      }
+      if (o.type === PLATFORM_ORG_TYPE_CODE) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Cannot deactivate platform organization',
+          'The platform organization cannot be deactivated.',
+        )
         return
       }
       o.deactivatedAt = new Date()

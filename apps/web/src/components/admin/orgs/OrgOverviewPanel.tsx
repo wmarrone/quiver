@@ -1,6 +1,7 @@
 import { OrgForm } from '@/components/admin/orgs/OrgForm'
 import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import type { OrgResponse } from '@quiver/types'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -65,10 +66,11 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge }: OrgOverviewPanelProp
 
   const typeName = ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)
   const deactivated = org.deactivatedAt != null
+  const isPlatformOrg = org.type === PLATFORM_ORG_TYPE_CODE
 
   return (
     <>
-      <Card>
+      <Card id="org-overview" className="scroll-mt-4">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
           <div className="space-y-1">
             <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
@@ -90,7 +92,7 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge }: OrgOverviewPanelProp
               >
                 {reactivateMut.isPending ? 'Working…' : 'Reactivate'}
               </Button>
-            ) : (
+            ) : isPlatformOrg ? null : (
               <Button
                 type="button"
                 variant="destructive"

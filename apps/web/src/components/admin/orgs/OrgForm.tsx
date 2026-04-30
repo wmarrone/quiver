@@ -1,7 +1,9 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
+import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
 import {
+  ORG_TYPE_BY_CODE,
   ORG_TYPES,
   ORG_TYPES_CREATABLE,
   createOrgFormSchema,
@@ -212,13 +214,15 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
     return null
   }
 
+  const isPlatformOrg = org.type === PLATFORM_ORG_TYPE_CODE
+
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={editForm.handleSubmit((values) => {
         const body: PatchOrgRequest = {
           name: values.name,
-          type: values.type,
+          ...(!isPlatformOrg ? { type: values.type } : {}),
           slug: values.slug,
           isHipaaCe: values.isHipaaCe,
         }
@@ -233,26 +237,35 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             errors={editForm.formState.errors.name ? [editForm.formState.errors.name] : []}
           />
         </Field>
-        <Field data-invalid={editForm.formState.errors.type != null}>
+        <Field data-invalid={!isPlatformOrg && editForm.formState.errors.type != null}>
           <FieldLabel>Type</FieldLabel>
-          <Controller
-            control={editForm.control}
-            name="type"
-            render={({ field }) => (
-              <Select value={String(field.value)} onValueChange={(v) => field.onChange(Number(v))}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {ORG_TYPES.map((t) => (
-                    <SelectItem key={t.code} value={String(t.code)}>
-                      {t.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
+          {isPlatformOrg ? (
+            <div className="text-sm font-medium">
+              {ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)}
+            </div>
+          ) : (
+            <Controller
+              control={editForm.control}
+              name="type"
+              render={({ field }) => (
+                <Select
+                  value={String(field.value)}
+                  onValueChange={(v) => field.onChange(Number(v))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ORG_TYPES.map((t) => (
+                      <SelectItem key={t.code} value={String(t.code)}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          )}
           <FieldError
             errors={editForm.formState.errors.type ? [editForm.formState.errors.type] : []}
           />

@@ -1,5 +1,6 @@
 import { OrgForm } from '@/components/admin/orgs/OrgForm'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -7,6 +8,18 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 let posted: unknown = null
+let patched: unknown = null
+
+const platformOrg = {
+  id: 1,
+  slug: 'platformseed',
+  name: 'Platform',
+  type: ORG_TYPE_BY_KEY.get('platform')!.code,
+  isHipaaCe: false,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+}
 
 const server = setupServer(
   http.post(`${testApiBase}/api/orgs`, async ({ request }) => {
@@ -25,12 +38,23 @@ const server = setupServer(
       { status: 201 },
     )
   }),
+  http.patch(`${testApiBase}/api/orgs/platformseed`, async ({ request }) => {
+    patched = await request.json()
+    const body = patched as { name?: string; type?: number }
+    return HttpResponse.json({
+      ...platformOrg,
+      name: body.name ?? platformOrg.name,
+      type: platformOrg.type,
+      updatedAt: '2025-01-02T00:00:00.000Z',
+    })
+  }),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   posted = null
+  patched = null
 })
 afterAll(() => server.close())
 
@@ -55,5 +79,25 @@ describe('OrgForm', () => {
       name: 'Gamma Practice',
       type: expect.any(Number) as number,
     })
+  })
+
+  it('edit platform org omits type from PATCH and shows type as text', async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    renderWithProviders(
+      <OrgForm mode="edit" org={platformOrg} onSuccess={onSuccess} onCancel={vi.fn()} />,
+    )
+    expect(screen.getByText('Platform')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    await user.clear(screen.getByRole('textbox', { name: /^name$/i }))
+    await user.type(screen.getByRole('textbox', { name: /^name$/i }), 'Quiver Platform')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(patched).toMatchObject({
+      name: 'Quiver Platform',
+      slug: platformOrg.slug,
+      isHipaaCe: false,
+    })
+    expect(patched as object).not.toHaveProperty('type')
   })
 })

@@ -56,4 +56,24 @@ describeDb('integration: admin orgs via ApiClient + audit', () => {
     const inactive = await client.orgs.get(slug, { includeDeactivated: true })
     expect(inactive.deactivatedAt).not.toBeNull()
   })
+
+  it('rejects deactivating the platform organization', async () => {
+    const { client } = await createLoggedInPlatformAdminClient(vi.mocked(exchangeAuthorizationCode))
+    const platformCode = ORG_TYPE_BY_KEY.get('platform')!.code
+    const platformOrgs = await client.orgs.list({ type: platformCode })
+    expect(platformOrgs.length).toBeGreaterThan(0)
+    const platformSlug = platformOrgs[0]!.slug
+    await expect(client.orgs.deactivate(platformSlug)).rejects.toMatchObject({ status: 403 })
+  })
+
+  it('rejects changing the platform organization type', async () => {
+    const { client } = await createLoggedInPlatformAdminClient(vi.mocked(exchangeAuthorizationCode))
+    const platformCode = ORG_TYPE_BY_KEY.get('platform')!.code
+    const audPractice = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    const platformOrgs = await client.orgs.list({ type: platformCode })
+    const platformSlug = platformOrgs[0]!.slug
+    await expect(client.orgs.update(platformSlug, { type: audPractice })).rejects.toMatchObject({
+      status: 403,
+    })
+  })
 })

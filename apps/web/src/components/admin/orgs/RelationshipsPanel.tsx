@@ -33,6 +33,10 @@ type RelationshipsPanelProps = {
   bundle: OrgRelationshipsBundle | undefined
   orgDirectory: OrgResponse[]
   isLoading: boolean
+  /**
+   * When true, omit the section title/description (parent supplies them in a `CardHeader`).
+   */
+  embedded?: boolean
 }
 
 type RowModel = {
@@ -68,6 +72,7 @@ export function RelationshipsPanel({
   bundle,
   orgDirectory,
   isLoading,
+  embedded = false,
 }: RelationshipsPanelProps) {
   const [addOpen, setAddOpen] = useState(false)
   const [removeSlug, setRemoveSlug] = useState<string | null>(null)
@@ -105,6 +110,7 @@ export function RelationshipsPanel({
         </Button>
       </div>
       <RelationshipSection
+        showIntro={!embedded}
         title="Relationships"
         description="Owner (equity), franchise (brand + oversight, not ownership), support service (delegated back-office), buying group, stakeholder (investor / portfolio visibility — PHI is hidden when this edge is on your access path to a child org)."
         rows={rows}
@@ -145,12 +151,14 @@ export function RelationshipsPanel({
 }
 
 function RelationshipSection({
+  showIntro,
   title,
   description,
   rows,
   org,
   onRemove,
 }: {
+  showIntro: boolean
   title: string
   description: string
   rows: RowModel[]
@@ -159,10 +167,12 @@ function RelationshipSection({
 }) {
   return (
     <div className="space-y-2">
-      <div>
-        <h3 className="text-base font-medium">{title}</h3>
-        <p className="text-muted-foreground text-sm">{description}</p>
-      </div>
+      {showIntro ? (
+        <div>
+          <h3 className="text-base font-medium">{title}</h3>
+          <p className="text-muted-foreground text-sm">{description}</p>
+        </div>
+      ) : null}
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">None yet.</p>
       ) : (
