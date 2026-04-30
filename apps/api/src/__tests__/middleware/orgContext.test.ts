@@ -8,7 +8,7 @@ import type { Principal } from '../../types/principal'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
-const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 
@@ -128,7 +128,7 @@ describe('createOrgContextMiddleware', () => {
     rel.id = 1
     rel.sourceOrgId = 1
     rel.targetOrgId = 2
-    rel.context = owner
+    rel.context = portfolio
     rel.isHipaaBa = false
     rel.deactivatedAt = null
     const ds = chainDs([a, b], [rel]) as unknown as DataSource
@@ -192,7 +192,7 @@ describe('createOrgContextMiddleware', () => {
     r2.id = 2
     r2.sourceOrgId = 2
     r2.targetOrgId = 3
-    r2.context = owner
+    r2.context = portfolio
     r2.isHipaaBa = false
     r2.deactivatedAt = null
     const ds = chainDs([inv, net, prac], [r1, r2]) as unknown as DataSource

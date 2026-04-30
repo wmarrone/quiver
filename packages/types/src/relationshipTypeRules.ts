@@ -19,7 +19,7 @@ export interface RelationshipTypeRule {
  */
 export const RELATIONSHIP_TYPE_RULES: readonly RelationshipTypeRule[] = [
   {
-    contextKey: 'owner',
+    contextKey: 'portfolio',
     sourceOrgTypeKey: 'network',
     targetOrgTypeKeys: ['aud_practice', 'ent_practice'],
   },
@@ -162,7 +162,7 @@ export function validatePairing(
   const tgtName = humanOrgType(targetOrgTypeCode)
 
   const messages: Partial<Record<string, string>> = {
-    owner: `Owner relationships must go from a Network organization to an Audiology or ENT practice (selected: ${srcName} → ${tgtName}).`,
+    portfolio: `Portfolio relationships must go from a Network organization to an Audiology or ENT practice (selected: ${srcName} → ${tgtName}).`,
     franchise: `Franchise relationships must go from a Franchisor organization to an Audiology or ENT practice (selected: ${srcName} → ${tgtName}).`,
     support_service: `Support service relationships must go from a Support Service organization to a Network, Audiology, or ENT organization (selected: ${srcName} → ${tgtName}).`,
     buying_group: `Buying group relationships must go from a Buying Group organization to an Audiology or ENT practice (selected: ${srcName} → ${tgtName}).`,

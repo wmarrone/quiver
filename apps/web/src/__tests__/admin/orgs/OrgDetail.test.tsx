@@ -43,7 +43,7 @@ describe('AdminOrgDetailRoute', () => {
     expect(document.querySelector('#org-relationships')).not.toBeNull()
     expect(screen.getByText('Relationships')).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Set owning network' })).toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument(),
     )
     expect(screen.getByRole('button', { name: 'Add auth domain' })).toBeInTheDocument()
     expect(screen.getByText(/dedicated auth domain page/i)).toBeInTheDocument()

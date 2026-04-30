@@ -7,7 +7,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { OrgResponse } from '@quiver/types'
 
-const ownerCode = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const portfolioCode = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const networkType = ORG_TYPE_BY_KEY.get('network')!.code
 const audType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 
@@ -45,23 +45,23 @@ const practiceFree: OrgResponse = {
 }
 
 const preset = {
-  id: 'out:owner',
-  title: 'Add owner',
-  contextCode: ownerCode,
+  id: 'out:portfolio',
+  title: 'Add practice to portfolio',
+  contextCode: portfolioCode,
   direction: 'outgoing' as const,
 }
 
 const server = setupServer(
   http.get(`${testApiBase}/api/org-relationships`, ({ request }) => {
     const u = new URL(request.url)
-    expect(u.searchParams.get('context')).toBe(String(ownerCode))
+    expect(u.searchParams.get('context')).toBe(String(portfolioCode))
     return HttpResponse.json([
       {
         id: 1,
         slug: 'rel1',
         sourceOrgId: 99,
         targetOrgId: practiceOwned.id,
-        context: ownerCode,
+        context: portfolioCode,
         isHipaaBa: false,
         metadata: null,
         deactivatedAt: null,
@@ -77,7 +77,7 @@ afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
 describe('AddRelationshipDialog', () => {
-  it('hides practices that already have an active owner when adding outgoing owner from network', async () => {
+  it('hides practices already in a portfolio when adding outgoing portfolio from network', async () => {
     const onOpenChange = vi.fn()
     renderWithProviders(
       <AddRelationshipDialog

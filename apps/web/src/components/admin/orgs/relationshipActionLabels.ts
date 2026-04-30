@@ -1,9 +1,9 @@
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
-  owner: {
-    outgoing: 'Add owned practice',
-    incoming: 'Set owning network',
+  portfolio: {
+    outgoing: 'Add practice to portfolio',
+    incoming: 'Set portfolio network',
   },
   franchise: {
     outgoing: 'Add franchisee',

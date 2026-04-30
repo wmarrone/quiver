@@ -25,7 +25,7 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
   }
 })
 
-const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
@@ -52,7 +52,7 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     await seedRelationship(AppDataSource, {
       sourceOrgId: orgA.id,
       targetOrgId: orgB.id,
-      context: owner,
+      context: portfolio,
       isHipaaBa: false,
     })
     await seedRelationship(AppDataSource, {
@@ -84,9 +84,9 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     const resolver = new CrossOrgAccessResolver(AppDataSource)
     const baseOpts = { isAdmin: true, isPlatformAdmin: false }
 
-    const rOwner = await resolver.resolveAccess(orgA.id, orgB.id, baseOpts)
-    expect(rOwner[0]?.accessLevel).toBe('full')
-    expect(rOwner[0]?.canAccessPhi).toBe(true)
+    const rPortfolio = await resolver.resolveAccess(orgA.id, orgB.id, baseOpts)
+    expect(rPortfolio[0]?.accessLevel).toBe('full')
+    expect(rPortfolio[0]?.canAccessPhi).toBe(true)
 
     const rStake = await resolver.resolveAccess(orgInv.id, orgC.id, baseOpts)
     expect(rStake[0]?.relationshipContext).toBe(stakeholder)
@@ -103,11 +103,11 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     expect(rFranchise[0]?.accessLevel).toBe('full')
     expect(rFranchise[0]?.canAccessPhi).toBe(true)
 
-    const rOwnerRead = await resolver.resolveAccess(orgA.id, orgB.id, {
+    const rPortfolioRead = await resolver.resolveAccess(orgA.id, orgB.id, {
       isAdmin: false,
       isPlatformAdmin: false,
     })
-    expect(rOwnerRead[0]?.accessLevel).toBe('read')
+    expect(rPortfolioRead[0]?.accessLevel).toBe('read')
 
     const unrelated = await resolver.canAccessOrg(orgA.id, orgF.id, baseOpts)
     expect(unrelated).toBe(false)
@@ -125,7 +125,7 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     await agent.get('/api/users').set('X-Org-Context', orgF.slug).expect(403)
   })
 
-  it('hierarchical multi-hop: admin in org A can X-Org-Context to grandchild org via owner chain', async () => {
+  it('hierarchical multi-hop: admin in org A can X-Org-Context to grandchild org via portfolio chain', async () => {
     applyIntegrationAuthEnv()
     const sys = await seedOrg(AppDataSource, { name: 'Sys2', type: 0 })
     process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
@@ -140,13 +140,13 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     await seedRelationship(AppDataSource, {
       sourceOrgId: orgA.id,
       targetOrgId: orgB.id,
-      context: owner,
+      context: portfolio,
       isHipaaBa: false,
     })
     await seedRelationship(AppDataSource, {
       sourceOrgId: orgB.id,
       targetOrgId: orgC.id,
-      context: owner,
+      context: portfolio,
       isHipaaBa: false,
     })
 

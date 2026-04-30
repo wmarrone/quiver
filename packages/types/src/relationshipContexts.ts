@@ -21,21 +21,21 @@ export interface RelationshipContextDefinition {
 export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
   {
     code: 0,
-    key: 'owner',
-    name: 'Owner',
+    key: 'portfolio',
+    name: 'Portfolio',
     description:
-      'One organization legally owns or controls another (typically a holding company or network over a practice).',
+      'Equity or legal control: a network organization holds a practice in its portfolio (typically an MSO or holding structure over a clinic).',
     isHierarchical: true,
     roles: {
       source: {
-        label: 'Parent',
-        verbActive: 'owns',
-        verbPassive: 'owned by',
+        label: 'Portfolio parent',
+        verbActive: 'holds in portfolio',
+        verbPassive: 'held in portfolio of',
       },
       target: {
-        label: 'Subsidiary',
-        verbActive: 'owns',
-        verbPassive: 'owned by',
+        label: 'Practice in portfolio',
+        verbActive: 'holds in portfolio',
+        verbPassive: 'held in portfolio of',
       },
     },
   },

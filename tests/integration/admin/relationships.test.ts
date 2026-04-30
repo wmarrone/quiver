@@ -37,14 +37,14 @@ describeDb('integration: org relationships via ApiClient + audit', () => {
       slug: generateSlug(),
     })
 
-    const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+    const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
     const before = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'RELATIONSHIP_CREATED' as never },
     })
     const rel = await client.orgRelationships.create({
       sourceOrgId: net.id,
       targetOrgId: practice.id,
-      context: owner,
+      context: portfolio,
       isHipaaBa: false,
     })
     expect(rel.sourceOrgId).toBe(net.id)

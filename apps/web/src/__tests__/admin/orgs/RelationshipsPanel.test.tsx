@@ -40,7 +40,7 @@ const orgInv: OrgResponse = {
   updatedAt: '2025-01-01T00:00:00.000Z',
 }
 
-const relOwner: OrgRelationshipResponse = {
+const relPortfolio: OrgRelationshipResponse = {
   id: 10,
   slug: 'r1',
   sourceOrgId: 2,
@@ -72,7 +72,7 @@ const server = setupServer(
     () => new HttpResponse(null, { status: 204 }),
   ),
   http.post(`${testApiBase}/api/org-relationships`, () =>
-    HttpResponse.json({ ...relOwner, id: 99 }, { status: 201 }),
+    HttpResponse.json({ ...relPortfolio, id: 99 }, { status: 201 }),
   ),
 )
 
@@ -85,7 +85,7 @@ describe('RelationshipsPanel', () => {
     renderWithProviders(
       <RelationshipsPanel
         org={orgA}
-        bundle={{ relationships: [relOwner, relStakeholder], hasHipaaBa: true }}
+        bundle={{ relationships: [relPortfolio, relStakeholder], hasHipaaBa: true }}
         orgDirectory={[orgA, orgB, orgInv]}
         isLoading={false}
       />,
@@ -95,11 +95,11 @@ describe('RelationshipsPanel', () => {
     expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Relationship type' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: "This org's role" })).toBeInTheDocument()
-    expect(screen.getAllByText('Owner').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Portfolio').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Stakeholder').length).toBeGreaterThan(0)
-    expect(screen.getByText('Subsidiary')).toBeInTheDocument()
+    expect(screen.getByText('Practice in portfolio')).toBeInTheDocument()
     expect(screen.getByText('Portfolio company')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Set owning network' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Link franchisor' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Link support service provider' }),
@@ -108,12 +108,12 @@ describe('RelationshipsPanel', () => {
     expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
   })
 
-  it('owner remove dialog explains soft end of ownership', async () => {
+  it('portfolio remove dialog explains soft end of portfolio link', async () => {
     const user = userEvent.setup()
     renderWithProviders(
       <RelationshipsPanel
         org={orgA}
-        bundle={{ relationships: [relOwner, relStakeholder], hasHipaaBa: true }}
+        bundle={{ relationships: [relPortfolio, relStakeholder], hasHipaaBa: true }}
         orgDirectory={[orgA, orgB, orgInv]}
         isLoading={false}
       />,
@@ -121,6 +121,6 @@ describe('RelationshipsPanel', () => {
     )
     const removeButtons = screen.getAllByRole('button', { name: 'Remove' })
     await user.click(removeButtons[0]!)
-    expect(await screen.findByText(/ends the active ownership link/i)).toBeInTheDocument()
+    expect(await screen.findByText(/ends the active portfolio link/i)).toBeInTheDocument()
   })
 })

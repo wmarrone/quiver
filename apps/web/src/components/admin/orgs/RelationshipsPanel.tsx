@@ -37,7 +37,7 @@ import {
   type RelationshipCreationPreset,
 } from './relationshipCreationActions'
 
-const OWNER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 
 type RelationshipsPanelProps = {
   org: OrgResponse
@@ -108,9 +108,9 @@ export function RelationshipsPanel({
     return attachCounterparts(toRows(org, rels), org, byId)
   }, [bundle?.relationships, org, byId])
 
-  const removingOwner =
+  const removingPortfolio =
     removeSlug != null &&
-    rows.some((row) => row.rel.slug === removeSlug && row.rel.context === OWNER_CONTEXT_CODE)
+    rows.some((row) => row.rel.slug === removeSlug && row.rel.context === PORTFOLIO_CONTEXT_CODE)
 
   const creationActions = useMemo(() => deriveRelationshipCreationActions(org.type), [org.type])
 
@@ -167,8 +167,8 @@ export function RelationshipsPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove relationship?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removingOwner
-                ? 'This ends the active ownership link. The record is kept for history; you can assign a new owner afterward.'
+              {removingPortfolio
+                ? 'This ends the active portfolio link. The record is kept for history; you can assign a new portfolio parent afterward.'
                 : 'This cannot be undone.'}
             </AlertDialogDescription>
           </AlertDialogHeader>

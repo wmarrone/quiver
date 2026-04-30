@@ -7,7 +7,7 @@ import {
 } from '../../services/authz/crossOrgPolicy'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
-const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const support = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
@@ -15,19 +15,19 @@ describe('accessAlongEdge', () => {
   it('hierarchical: source admin gets full to target', () => {
     const p = 1
     const t = 2
-    expect(accessAlongEdge(p, t, p, t, owner, false, true)).toBe('full')
+    expect(accessAlongEdge(p, t, p, t, portfolio, false, true)).toBe('full')
   })
 
   it('hierarchical: source non-admin gets read to target', () => {
     const p = 1
     const t = 2
-    expect(accessAlongEdge(p, t, p, t, owner, false, false)).toBe('read')
+    expect(accessAlongEdge(p, t, p, t, portfolio, false, false)).toBe('read')
   })
 
   it('hierarchical: target cannot read source (child up)', () => {
     const parent = 1
     const child = 2
-    expect(accessAlongEdge(child, parent, parent, child, owner, false, true)).toBe(null)
+    expect(accessAlongEdge(child, parent, parent, child, portfolio, false, true)).toBe(null)
   })
 
   it('hierarchical: HIPAA BA is restricted', () => {

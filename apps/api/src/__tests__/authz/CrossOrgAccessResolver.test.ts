@@ -5,7 +5,7 @@ import { OrgRelationship } from '../../entities/OrgRelationship'
 import type { DataSource } from 'typeorm'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
-const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 
@@ -109,10 +109,12 @@ describe('CrossOrgAccessResolver', () => {
     vi.clearAllMocks()
   })
 
-  it('returns full for parent/child owner when source is admin', async () => {
+  it('returns full for parent/child portfolio when source is admin', async () => {
     const ds = makeDataSource({
       orgs: { 2: { slug: 'child', deactivated: false } },
-      rels: [{ id: 1, source: 1, target: 2, context: owner, isHipaaBa: false, deactivated: false }],
+      rels: [
+        { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: false, deactivated: false },
+      ],
     })
     const r = new CrossOrgAccessResolver(ds)
     const out = await r.resolveAccess(1, 2, { isAdmin: true, isPlatformAdmin: false })
@@ -121,7 +123,7 @@ describe('CrossOrgAccessResolver', () => {
         targetOrgId: 2,
         targetOrgSlug: 'child',
         accessLevel: 'full',
-        relationshipContext: owner,
+        relationshipContext: portfolio,
         canAccessPhi: true,
       },
     ])
@@ -161,7 +163,9 @@ describe('CrossOrgAccessResolver', () => {
   it('HIPAA BA caps hierarchical to restricted', async () => {
     const ds = makeDataSource({
       orgs: { 2: { slug: 'c', deactivated: false } },
-      rels: [{ id: 1, source: 1, target: 2, context: owner, isHipaaBa: true, deactivated: false }],
+      rels: [
+        { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: true, deactivated: false },
+      ],
     })
     const r = new CrossOrgAccessResolver(ds)
     expect(
@@ -173,7 +177,7 @@ describe('CrossOrgAccessResolver', () => {
     const ds = makeDataSource({
       orgs: { 2: { slug: 'c', deactivated: false } },
       rels: [
-        { id: 1, source: 1, target: 2, context: owner, isHipaaBa: true, deactivated: false },
+        { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: true, deactivated: false },
         { id: 2, source: 1, target: 2, context: franchise, isHipaaBa: false, deactivated: false },
       ],
     })
@@ -191,15 +195,15 @@ describe('CrossOrgAccessResolver', () => {
     expect(g?.canAccessPhi).toBe(true)
   })
 
-  it('resolves hierarchical grandchild via two owner hops', async () => {
+  it('resolves hierarchical grandchild via two portfolio hops', async () => {
     const ds = makeDataSource({
       orgs: {
         2: { slug: 'child', deactivated: false },
         3: { slug: 'grand', deactivated: false },
       },
       rels: [
-        { id: 1, source: 1, target: 2, context: owner, isHipaaBa: false, deactivated: false },
-        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
@@ -217,7 +221,7 @@ describe('CrossOrgAccessResolver', () => {
       },
       rels: [
         { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
-        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
@@ -234,8 +238,8 @@ describe('CrossOrgAccessResolver', () => {
       },
       rels: [
         { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
-        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
-        { id: 3, source: 1, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
+        { id: 3, source: 1, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
@@ -246,7 +250,7 @@ describe('CrossOrgAccessResolver', () => {
 
   it('OR canAccessPhi when same-rank stakeholder and non-stakeholder paths share an intermediate org', async () => {
     // 1 -> stakeholder -> 2 (read, sh=true), 1 -> support_service (no admin) -> 2 (read, sh=false),
-    // 2 -> owner -> 3 (target).
+    // 2 -> portfolio -> 3 (target).
     // Original BFS would prune the second 1->2 because rank('read') >= rank('read').
     // Plan: bestCanAccessPhi must OR across all completed paths => true.
     const support = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
@@ -258,7 +262,7 @@ describe('CrossOrgAccessResolver', () => {
       rels: [
         { id: 1, source: 1, target: 2, context: stakeholder, isHipaaBa: false, deactivated: false },
         { id: 2, source: 1, target: 2, context: support, isHipaaBa: false, deactivated: false },
-        { id: 3, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 3, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
@@ -275,7 +279,7 @@ describe('CrossOrgAccessResolver', () => {
       },
       rels: [
         { id: 1, source: 1, target: 2, context: franchise, isHipaaBa: false, deactivated: false },
-        { id: 2, source: 2, target: 3, context: owner, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)

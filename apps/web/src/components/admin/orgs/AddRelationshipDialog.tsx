@@ -24,7 +24,7 @@ import { toast } from 'sonner'
 import type { RelationshipCreationPreset } from './relationshipCreationActions'
 
 const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
-const OWNER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -48,22 +48,22 @@ export function AddRelationshipDialog({
   const open = preset != null
   const client = useApiClient()
   const qc = useQueryClient()
-  const filterOwnedPracticesForOwner =
+  const filterOwnedPracticesForPortfolio =
     open &&
     preset != null &&
-    preset.contextCode === OWNER_CONTEXT_CODE &&
+    preset.contextCode === PORTFOLIO_CONTEXT_CODE &&
     preset.direction === 'outgoing'
 
-  const activeOwnerTargetsQuery = useQuery({
-    queryKey: ['org-relationships', 'active-owner-targets'],
-    enabled: filterOwnedPracticesForOwner,
+  const activePortfolioTargetsQuery = useQuery({
+    queryKey: ['org-relationships', 'active-portfolio-targets'],
+    enabled: filterOwnedPracticesForPortfolio,
     queryFn: async () => {
-      const rows = await client.orgRelationships.list({ context: OWNER_CONTEXT_CODE })
+      const rows = await client.orgRelationships.list({ context: PORTFOLIO_CONTEXT_CODE })
       return new Set(rows.map((r) => r.targetOrgId))
     },
   })
 
-  const ownedPracticeTargetIds = activeOwnerTargetsQuery.data ?? new Set<number>()
+  const practicesInActivePortfolio = activePortfolioTargetsQuery.data ?? new Set<number>()
   const [counterpartId, setCounterpartId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
   const [isHipaaBa, setIsHipaaBa] = useState(false)
@@ -86,9 +86,9 @@ export function AddRelationshipDialog({
         return false
       }
       if (
-        filterOwnedPracticesForOwner &&
+        filterOwnedPracticesForPortfolio &&
         isPracticeOrgTypeCode(o.type) &&
-        ownedPracticeTargetIds.has(o.id)
+        practicesInActivePortfolio.has(o.id)
       ) {
         return false
       }
@@ -101,8 +101,8 @@ export function AddRelationshipDialog({
     currentOrg.id,
     currentOrg.type,
     preset,
-    filterOwnedPracticesForOwner,
-    ownedPracticeTargetIds,
+    filterOwnedPracticesForPortfolio,
+    practicesInActivePortfolio,
   ])
 
   const filteredCounterparts = useMemo(() => {
@@ -192,19 +192,19 @@ export function AddRelationshipDialog({
 
   const emptyListMessage =
     pairingEligible.length === 0
-      ? filterOwnedPracticesForOwner &&
+      ? filterOwnedPracticesForPortfolio &&
         orgDirectory.some((o) => {
           if (o.id === currentOrg.id || o.deactivatedAt != null) {
             return false
           }
-          if (!isPracticeOrgTypeCode(o.type) || !ownedPracticeTargetIds.has(o.id)) {
+          if (!isPracticeOrgTypeCode(o.type) || !practicesInActivePortfolio.has(o.id)) {
             return false
           }
           const sourceType = preset!.direction === 'outgoing' ? currentOrg.type : o.type
           const targetType = preset!.direction === 'outgoing' ? o.type : currentOrg.type
           return validatePairing(sourceType, preset!.contextCode, targetType).ok
         })
-        ? 'Every eligible practice in the directory already has an active owner. Remove or end the existing owner relationship before assigning a new one.'
+        ? 'Every eligible practice in the directory is already in an active portfolio. Remove or end the existing portfolio relationship before assigning a new one.'
         : otherPartyRole.length > 0
           ? `No organizations in the directory match this relationship. Add or activate the ${otherPartyRole} organization first.`
           : 'No organizations in the directory match this relationship. Add or activate the other organization first.'

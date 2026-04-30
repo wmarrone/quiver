@@ -34,7 +34,7 @@ This document explains what Quiver's identity system does, how it is operated da
 Quiver's identity system delivers four capabilities:
 
 - **Customer-branded sign-in.** When a customer sends their staff to log in, those staff see their own employer's identity provider — Google Workspace, Microsoft Entra, Okta, an in-house SAML/OIDC system, or a Quiver-hosted username/password — without Quiver needing per-customer URLs or per-customer code.
-- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same network. Relationships between them — ownership, franchise, support service, buying group, stakeholder (investor portfolio visibility) — are first-class data and drive who can see what.
+- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same network. Relationships between them — portfolio (equity / legal control), franchise, support service, buying group, stakeholder (investor visibility) — are first-class data and drive who can see what.
 - **Two clear administrative tiers.** Quiver staff can administer the platform; customer staff with the admin flag can administer their own organization. They use the same tools; the system enforces the boundary.
 - **A complete audit trail.** Every authenticated action — login, login failure, role change, user creation, cross-organization access denial, identity-provider provisioning — is recorded with who, what, when, where, and which request, suitable for HIPAA review.
 
@@ -57,17 +57,17 @@ An **organization** ("org") is the basic tenancy unit. Every user, location, and
 
 Orgs are connected to each other through **relationships**. Each relationship has a **relationship type** and a direction: one organization is the **leading** party (listed first when describing the relationship) and the other is the **receiving** party. Access follows that direction (the leading party may see into the receiving party along that relationship; the reverse is not granted by that relationship alone):
 
-| Relationship type | Roles (leading → receiving)  | Typical example                                                                  |
-| ----------------- | ---------------------------- | -------------------------------------------------------------------------------- |
-| Owner             | Parent → Subsidiary          | Acme Network (holding) owns Acme Audiology practice.                             |
-| Franchise         | Franchisor → Franchisee      | Acme Franchisor franchises North Hills Practice (brand + contract oversight).    |
-| Support Service   | Service provider → Client    | Acme RCM provides delegated back-office to North Hills Practice.                 |
-| Buying Group      | Buying group → Member        | Acme Buying Group covers member practices.                                       |
-| Stakeholder       | Investor → Portfolio company | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note). |
+| Relationship type | Roles (leading → receiving)              | Typical example                                                                  |
+| ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (holding) holds Acme Audiology in its portfolio.                    |
+| Franchise         | Franchisor → Franchisee                  | Acme Franchisor franchises North Hills Practice (brand + contract oversight).    |
+| Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice.                 |
+| Buying Group      | Buying group → Member                    | Acme Buying Group covers member practices.                                       |
+| Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note). |
 
-**Owner vs franchise vs support service:** **Owner** means equity / legal control. **Franchise** sits in the middle — the franchisor does not own the clinic, but has brand standards and oversight (and may bundle some services). **Support service** is purely delegated operations under contract (RCM, IT, billing) without brand or equity authority.
+**Portfolio vs franchise vs support service:** **Portfolio** means equity / legal control of a practice by a network (MSO / holding). **Franchise** sits in the middle — the franchisor does not own the clinic, but has brand standards and oversight (and may bundle some services). **Support service** is purely delegated operations under contract (RCM, IT, billing) without brand or equity authority.
 
-The admin UI and API enforce **which org types may use which relationship type** (for example, only a `network` org may be the parent in an **Owner** relationship to a practice; only an `investor` org may be the investor in a **Stakeholder** relationship). See [relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts).
+The admin UI and API enforce **which org types may use which relationship type** (for example, only a `network` org may be the portfolio parent in a **Portfolio** relationship to a practice; only an `investor` org may be the investor in a **Stakeholder** relationship). See [relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts).
 
 ### A worked example
 
@@ -75,7 +75,7 @@ The admin UI and API enforce **which org types may use which relationship type**
 
 That is three relationships:
 
-- **Owner:** Acme Network (parent) → Acme Audiology (subsidiary).
+- **Portfolio:** Acme Network (portfolio parent) → Acme Audiology (practice in portfolio).
 - **Support service:** Acme RCM (service provider) → Acme Audiology (client).
 - **Stakeholder:** Acme Capital (investor) → Acme Network (portfolio company); read-only cross-organization access, with health-information views limited when access is only through this relationship.
 
@@ -122,7 +122,7 @@ When an admin from one org tries to act in another org, the system computes how 
 | **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                 |
 | **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship is flagged as a HIPAA Business Associate.                              |
 
-The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (an **Owner** relationship gives the parent access to the subsidiary, not the other way around) and it stops after at most three hops. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
+The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most three hops. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
 
 **PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
@@ -142,7 +142,7 @@ Result: An admin at Acme RCM gets **restricted** access in North Hills Practice 
 
 **Scenario 3 — An investor viewing a portfolio.**
 
-Setup: Acme Capital has a **Stakeholder** relationship to Acme Network, and Acme Network has an **Owner** relationship to North Hills Practice.
+Setup: Acme Capital has a **Stakeholder** relationship to Acme Network, and Acme Network has a **Portfolio** relationship to North Hills Practice.
 
 Result: An admin at Acme Capital can operate as North Hills Practice (e.g. request header `X-Org-Context: north-hills`) with **read** access, but **`canAccessPhi` is false** along that path — they should use financial / aggregate product surfaces, not PHI-heavy admin screens.
 
@@ -269,7 +269,7 @@ UI route: open the new org via [`/admin/orgs`](../apps/web/src/routes/admin/orgs
 
 Decide what other orgs touch this one. Common patterns:
 
-- A new audiology practice owned by an existing **network** (holding / MSO) → add an **Owner** relationship from the network (parent) to the new practice (subsidiary). (**Not** HIPAA BA — owners aren't BAs of their own subsidiaries.)
+- A new audiology practice held by an existing **network** (holding / MSO) → add a **Portfolio** relationship from the network (portfolio parent) to the new practice (practice in portfolio). (**Not** HIPAA BA — portfolio parents aren't BAs of practices in their portfolio.)
 - A new practice under a franchisor → add a **Franchise** relationship from the franchisor to the new practice.
 - A new practice that receives RCM from a support-service org → add a **Support service** relationship from the RCM org to the new practice. Mark **HIPAA BA = true** if the support service handles PHI under a Business-Associate Agreement.
 - A buying-group relationship → add a **Buying group** relationship from the buying group to the new practice.
@@ -277,7 +277,7 @@ Decide what other orgs touch this one. Common patterns:
 
 | Real-world situation                         | Relationship to create                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------------------ |
-| MSO / parent owns clinics                    | **Owner:** `network` org → `aud_practice` or `ent_practice`                    |
+| MSO / parent holds clinics in portfolio      | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                |
 | Franchise program                            | **Franchise:** `franchisor` org → practice                                     |
 | RCM / billing vendor (operates in your data) | **Support service:** `support_service` org → practice or `network`             |
 | Group purchasing                             | **Buying group:** `buying_group` org → practice                                |
@@ -620,8 +620,8 @@ The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` 
 - **Home org** — The org the user actually belongs to (their `User.orgId`). Immutable for the duration of a request.
 - **JIT provisioning** — Just-in-time user provisioning. When enabled on an auth domain, Quiver creates a local user row the first time a federated SSO user logs in, without requiring an admin invitation.
 - **Managed Login** — AWS Cognito's hosted login experience (the renamed Hosted UI). Quiver redirects users into it and back out via OAuth2 Authorization Code.
-- **Organization network** — All organizations and the directed relationships between them (ownership, franchise, support service, buying group, stakeholder).
-- **Relationship type** — The business meaning of a link between two orgs (Owner, Franchise, Support service, Buying group, Stakeholder). Each type defines a leading role and a receiving role.
+- **Organization network** — All organizations and the directed relationships between them (portfolio, franchise, support service, buying group, stakeholder).
+- **Relationship type** — The business meaning of a link between two orgs (Portfolio, Franchise, Support service, Buying group, Stakeholder). Each type defines a leading role and a receiving role.
 - **Org type** — The tag that describes what kind of business an org is (Audiology Practice, Franchisor, etc.). The `Platform` type is special and grants its admins platform-wide privileges.
 - **Platform admin** — A user in the Platform-typed org with `is_admin = true`. Can administer everything.
 - **Principal** — The server-side object the API builds from the session on each request: who you are, what org you're in (home and effective), whether you're an admin, whether you're operating cross-organization.

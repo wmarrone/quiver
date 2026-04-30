@@ -11,21 +11,21 @@ const buying = ORG_TYPE_BY_KEY.get('buying_group')!.code
 const investor = ORG_TYPE_BY_KEY.get('investor')!.code
 const platform = ORG_TYPE_BY_KEY.get('platform')!.code
 
-const owner = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 const supportCtx = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 
 describe('validatePairing', () => {
-  it('accepts owner network → practice', () => {
-    expect(validatePairing(network, owner, aud)).toEqual({ ok: true })
+  it('accepts portfolio network → practice', () => {
+    expect(validatePairing(network, portfolio, aud)).toEqual({ ok: true })
   })
 
-  it('rejects owner practice → network', () => {
-    const r = validatePairing(aud, owner, network)
+  it('rejects portfolio practice → network', () => {
+    const r = validatePairing(aud, portfolio, network)
     expect(r.ok).toBe(false)
     if (!r.ok) {
-      expect(r.message).toContain('Owner')
+      expect(r.message).toContain('Portfolio')
     }
   })
 
@@ -48,18 +48,18 @@ describe('validatePairing', () => {
   })
 
   it('rejects invalid org type codes', () => {
-    expect(validatePairing(999, owner, aud).ok).toBe(false)
+    expect(validatePairing(999, portfolio, aud).ok).toBe(false)
   })
 
-  it('rejects platform as owner source', () => {
-    const r = validatePairing(platform, owner, aud)
+  it('rejects platform as portfolio source', () => {
+    const r = validatePairing(platform, portfolio, aud)
     expect(r.ok).toBe(false)
   })
 })
 
 describe('allowedContextCodesForOrgTypes', () => {
-  it('returns owner for network→aud', () => {
-    expect(allowedContextCodesForOrgTypes(network, aud)).toContain(owner)
+  it('returns portfolio for network→aud', () => {
+    expect(allowedContextCodesForOrgTypes(network, aud)).toContain(portfolio)
   })
 
   it('returns stakeholder for investor→network', () => {

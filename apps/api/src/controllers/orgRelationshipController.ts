@@ -21,7 +21,7 @@ import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { parseBoolQuery } from '../util/requestQuery'
 
-const OWNER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -174,15 +174,18 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         return
       }
       const relRepo = dataSource.getRepository(OrgRelationship)
-      if (parsed.value.context === OWNER_CONTEXT_CODE && isPracticeOrgType(tgt.type)) {
-        const activeOwner = await relRepo.findOne({
+      if (parsed.value.context === PORTFOLIO_CONTEXT_CODE && isPracticeOrgType(tgt.type)) {
+        const activePortfolioParent = await relRepo.findOne({
           where: {
             targetOrgId: parsed.value.targetOrgId,
-            context: OWNER_CONTEXT_CODE,
+            context: PORTFOLIO_CONTEXT_CODE,
             deactivatedAt: IsNull(),
           },
         })
-        if (activeOwner != null && activeOwner.sourceOrgId !== parsed.value.sourceOrgId) {
+        if (
+          activePortfolioParent != null &&
+          activePortfolioParent.sourceOrgId !== parsed.value.sourceOrgId
+        ) {
           await recordAuditEvent(
             { dataSource, request: req, principal: p },
             {
@@ -190,15 +193,15 @@ export function createOrgRelationshipController(dataSource: DataSource): {
               resourceType: 'org_relationship',
               resourceId: 0,
               details: {
-                reason: 'practice_single_owner',
+                reason: 'practice_single_portfolio_parent',
                 sourceOrgId: parsed.value.sourceOrgId,
                 targetOrgId: parsed.value.targetOrgId,
                 context: parsed.value.context,
-                existingSourceOrgId: activeOwner.sourceOrgId,
+                existingSourceOrgId: activePortfolioParent.sourceOrgId,
               },
             },
           )
-          problems.practiceAlreadyHasOwner(res)
+          problems.practiceAlreadyHasPortfolioParent(res)
           return
         }
       }
@@ -228,7 +231,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         if (isMysqlDuplicateKeyError(e)) {
           const idx = mysqlDuplicateOrgRelIndex(e)
           if (idx === 'owner_active_target') {
-            problems.practiceAlreadyHasOwner(res)
+            problems.practiceAlreadyHasPortfolioParent(res)
           } else {
             problems.relationshipExists(res)
           }
@@ -389,7 +392,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       }
       const relId = r.id
       const snap = { ...relToResponse(r) }
-      if (r.context === OWNER_CONTEXT_CODE) {
+      if (r.context === PORTFOLIO_CONTEXT_CODE) {
         r.deactivatedAt = new Date()
         await repo.save(r)
       } else {

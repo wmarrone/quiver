@@ -101,7 +101,7 @@ describeOrSkip(
     let platformOrgId: number
     let platformOrgSlug: string
     let otherAdminPrincipal: Principal
-    const ownerContext = RELATIONSHIP_CONTEXT_BY_KEY.get('owner')!.code
+    const portfolioContext = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
     const stakeholderContext = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
     const networkType = ORG_TYPE_BY_KEY.get('network')!.code
     const audType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -211,7 +211,7 @@ describeOrSkip(
       expect(g3.status).toBe(200)
     })
 
-    it('relationship: self 400; duplicate 409; owner delete soft-deletes + recreate 201', async () => {
+    it('relationship: self 400; duplicate 409; portfolio delete soft-deletes + recreate 201', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
       const a = await makeOrg(`RA ${generateSlug()}`, networkType)
@@ -220,14 +220,14 @@ describeOrSkip(
       const self = await request(app).post('/api/org-relationships').send({
         sourceOrgId: a.id,
         targetOrgId: a.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(self.status).toBe(400)
 
       const first = await request(app).post('/api/org-relationships').send({
         sourceOrgId: a.id,
         targetOrgId: b.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(first.status).toBe(201)
       const relId = first.body.id as number
@@ -241,7 +241,7 @@ describeOrSkip(
       const dup = await request(app).post('/api/org-relationships').send({
         sourceOrgId: a.id,
         targetOrgId: b.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(dup.status).toBe(409)
 
@@ -261,12 +261,12 @@ describeOrSkip(
       const again = await request(app).post('/api/org-relationships').send({
         sourceOrgId: a.id,
         targetOrgId: b.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(again.status).toBe(201)
     })
 
-    it('POST owner second network on same practice returns 409; transfer after first owner removed', async () => {
+    it('POST portfolio second network on same practice returns 409; transfer after first portfolio removed', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
       const n1 = await makeOrg(`N1 ${generateSlug()}`, networkType)
@@ -276,16 +276,16 @@ describeOrSkip(
       const own1 = await request(app).post('/api/org-relationships').send({
         sourceOrgId: n1.id,
         targetOrgId: pr.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(own1.status).toBe(201)
       const own2 = await request(app).post('/api/org-relationships').send({
         sourceOrgId: n2.id,
         targetOrgId: pr.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(own2.status).toBe(409)
-      expect(String(own2.body.title ?? '')).toMatch(/owner/i)
+      expect(String(own2.body.title ?? '')).toMatch(/portfolio|in a portfolio/i)
 
       const relSlug = own1.body.slug as string
       const end = await request(app).delete(`/api/org-relationships/${relSlug}`)
@@ -294,7 +294,7 @@ describeOrSkip(
       const own3 = await request(app).post('/api/org-relationships').send({
         sourceOrgId: n2.id,
         targetOrgId: pr.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(own3.status).toBe(201)
     })
@@ -333,7 +333,7 @@ describeOrSkip(
       expect(r.status).toBe(201)
     })
 
-    it('POST owner with invalid org-type pairing returns 400', async () => {
+    it('POST portfolio with invalid org-type pairing returns 400', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
       const x = await makeOrg(`X ${generateSlug()}`, audType)
@@ -341,10 +341,10 @@ describeOrSkip(
       const r = await request(app).post('/api/org-relationships').send({
         sourceOrgId: x.id,
         targetOrgId: y.id,
-        context: ownerContext,
+        context: portfolioContext,
       })
       expect(r.status).toBe(400)
-      expect(String(r.body.detail ?? '')).toContain('Owner')
+      expect(String(r.body.detail ?? '')).toContain('Portfolio')
     })
 
     it('POST stakeholder with isHipaaBa true returns 400', async () => {

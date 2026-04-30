@@ -35,13 +35,13 @@ export const problems = {
       'A relationship with the same source, target, and context already exists.',
     )
   },
-  practiceAlreadyHasOwner: (res: Response): void => {
+  practiceAlreadyHasPortfolioParent: (res: Response): void => {
     sendProblem(
       res,
       409,
       PROBLEM_TYPES.conflict,
-      'Practice already has an owner',
-      'This practice already has an active owner relationship with another network. Remove or deactivate the existing owner relationship before assigning a new one.',
+      'Practice already in a portfolio',
+      'This practice already has an active portfolio relationship with another network. Remove or end the existing portfolio relationship before assigning a new one.',
     )
   },
 } as const
