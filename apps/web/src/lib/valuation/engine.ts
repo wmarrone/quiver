@@ -1,4 +1,14 @@
-import type { LocationSize, Parameter, ParameterOverrides, PnlSummaryDeltas } from '@quiver/types'
+import type { AssumptionCode, PnlSummaryState } from '@quiver/types'
+import { ASSUMPTION_META } from '@quiver/types'
+import type { LineItemCode, LineItemComputeContext } from '@quiver/types'
+import {
+  COGS_LINE_CODES,
+  LINE_ITEMS_BY_CODE,
+  OTHER_OPEX_CODES,
+  REVENUE_LINE_CODES,
+} from '@quiver/types'
+import type { Overrides, SizeProfile } from '@quiver/types'
+import type { RoleCode } from '@quiver/types'
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -8,302 +18,216 @@ export function round1(n: number): number {
   return Math.round(n * 10) / 10
 }
 
-const NO_SCALE_MULTI_IDS = new Set([42, 43, 48])
-
-function findParam(parameters: readonly Parameter[], id: number): Parameter | undefined {
-  return parameters.find((p) => p.parameter_id === id)
-}
-
-export type ValuationEngineContext = {
-  parameters: readonly Parameter[]
-  overrides: ParameterOverrides
-  locationSize: LocationSize
+export interface ValuationInput {
+  /** Base profile column: `small`, or `large` for both large and multi rollups. */
+  size: 'small' | 'large'
   locationCount: number
+  isMultiRollup: boolean
+  profile: SizeProfile
+  overrides: Overrides
 }
 
-export function createValuationEngine(ctx: ValuationEngineContext) {
-  const { parameters, overrides, locationSize, locationCount } = ctx
+export function buildEngine(input: ValuationInput) {
+  const memoLine = new Map<LineItemCode, number>()
 
-  function getValue(parameterId: number, isPercent = false): number {
-    const param = findParam(parameters, parameterId)
-    if (!param) return 0
-    if (param.type === 'Calculated') {
-      return calculateMonthlyValue(parameterId)
+  function assumption(code: AssumptionCode): number {
+    const meta = ASSUMPTION_META[code]
+    const defVal = input.profile.assumptions[code]
+    const hasOver = input.overrides.assumptions?.[code] !== undefined
+    let v = hasOver ? input.overrides.assumptions![code]! : defVal
+    if (input.isMultiRollup && meta.scalesWithLocations && !hasOver) {
+      v *= input.locationCount
     }
-
-    const defaultValue = locationSize === 'small' ? param.small || 0 : param.large || 0
-    let baseValue: number
-    let isUserEdited = false
-
-    if (param.type === 'Percentage') {
-      const customValue = overrides[parameterId]
-      if (customValue !== undefined) {
-        baseValue = customValue
-        isUserEdited = customValue !== defaultValue
-      } else {
-        baseValue = defaultValue
-      }
-    } else {
-      const monthlyCustomValue = overrides[parameterId]
-      if (monthlyCustomValue !== undefined) {
-        baseValue = monthlyCustomValue
-        isUserEdited = monthlyCustomValue !== defaultValue
-      } else {
-        baseValue = defaultValue
-      }
-    }
-
-    if (locationSize === 'multi') {
-      if (isPercent) return baseValue
-      if (NO_SCALE_MULTI_IDS.has(parameterId)) return baseValue
-      return isUserEdited ? baseValue : baseValue * locationCount
-    }
-    return baseValue
+    return v
   }
 
-  function getSalaryAnnualValue(parameterId: number): number {
-    const param = findParam(parameters, parameterId)
-    if (!param) return 0
-    const customValue = overrides[parameterId]
-    const defaultValue = locationSize === 'small' ? param.small || 0 : param.large || 0
-    let baseValue = customValue !== undefined ? customValue : defaultValue
-    if (locationSize === 'multi') {
-      const isUserEdited = customValue !== undefined && customValue !== defaultValue
-      baseValue = isUserEdited ? baseValue : baseValue * locationCount
+  function roleCommissionPct(role: RoleCode): number {
+    const has = input.overrides.roles?.[role]?.commissionPct !== undefined
+    return has
+      ? input.overrides.roles![role]!.commissionPct!
+      : input.profile.roles[role].commissionPct
+  }
+
+  function roleAnnualSalary(role: RoleCode): number {
+    const has = input.overrides.roles?.[role]?.annualSalary !== undefined
+    let v = has
+      ? input.overrides.roles![role]!.annualSalary!
+      : input.profile.roles[role].annualSalary
+    if (input.isMultiRollup && !has) {
+      v *= input.locationCount
     }
-    return baseValue
+    return v
   }
 
-  function getSalaryMonthlyValue(parameterId: number): number {
-    return getSalaryAnnualValue(parameterId) / 12
+  function roleMonthlySalary(role: RoleCode): number {
+    return roleAnnualSalary(role) / 12
   }
 
-  function getTotalRevenue(): number {
-    const patient = getValue(40)
-    const asp = getValue(42, true)
-    const binauralRate = getValue(41, true) / 100
-    const HASales = patient * asp * binauralRate * 2
-    const batterySales = (HASales * getValue(2, true)) / 100
-    const accessories = (HASales * getValue(3, true)) / 100
-    const earmolds = (HASales * getValue(4, true)) / 100
-    const repairs = (HASales * getValue(5, true)) / 100
-    const tpaPatient = getValue(46)
-    const dispenseFee = getValue(48, true)
-    const brTPA = getValue(47, true) / 100
-    const serviceCost = tpaPatient * dispenseFee * brTPA * 2
-    return HASales + serviceCost + batterySales + accessories + earmolds + repairs
+  function rate(code: LineItemCode): number {
+    if (
+      code === 'provider_commission' ||
+      code === 'tech_commission' ||
+      code === 'office_commission'
+    ) {
+      const role: RoleCode =
+        code === 'provider_commission'
+          ? 'provider'
+          : code === 'tech_commission'
+            ? 'tech'
+            : 'office_manager'
+      return roleCommissionPct(role)
+    }
+    const hasOver = input.overrides.rates?.[code] !== undefined
+    return hasOver ? input.overrides.rates![code]! : (input.profile.rates[code] ?? 0)
   }
 
-  function getTotalCogs(): number {
-    const patient = getValue(40)
-    const asp = getValue(42, true)
-    const haCogs = getValue(43, true)
-    const binauralRate = getValue(41, true) / 100
-    const HASales = patient * asp * binauralRate * 2
-    const batterySales = (HASales * getValue(2, true)) / 100
-    const accessories = (HASales * getValue(3, true)) / 100
-    const earmolds = (HASales * getValue(4, true)) / 100
-    const repairs = (HASales * getValue(5, true)) / 100
-    const HARevnue = haCogs * patient * binauralRate * 2
-    const shipping = (HARevnue * getValue(12, true)) / 100
+  function fixed(code: LineItemCode): number {
+    const def = LINE_ITEMS_BY_CODE[code]
+    const defVal = input.profile.fixed[code] ?? 0
+    const hasOver = input.overrides.fixed?.[code] !== undefined
+    let v = hasOver ? input.overrides.fixed![code]! : defVal
+    if (input.isMultiRollup && def.scalesWithLocations && !hasOver) {
+      v *= input.locationCount
+    }
+    return v
+  }
+
+  function totalMonthlySalaries(): number {
     return (
-      HARevnue +
-      (batterySales * getValue(8, true)) / 100 +
-      (accessories * getValue(9, true)) / 100 +
-      (earmolds * getValue(10, true)) / 100 +
-      (repairs * getValue(11, true)) / 100 +
-      shipping
+      roleMonthlySalary('provider') +
+      roleMonthlySalary('tech') +
+      roleMonthlySalary('office_manager')
     )
   }
 
+  function lineItem(code: LineItemCode): number {
+    if (memoLine.has(code)) return memoLine.get(code)!
+    const def = LINE_ITEMS_BY_CODE[code]
+    const ctx: LineItemComputeContext = {
+      assumption,
+      rate,
+      fixed,
+      lineItem,
+      totalMonthlyRevenue,
+      totalMonthlyCogs,
+      totalMonthlySalaries,
+      roleMonthlySalary,
+      roleCommissionPct,
+    }
+    const v = def.computeMonthly(ctx)
+    memoLine.set(code, v)
+    return v
+  }
+
+  function totalMonthlyRevenue(): number {
+    return REVENUE_LINE_CODES.reduce((s, c) => s + lineItem(c), 0)
+  }
+
+  function totalMonthlyCogs(): number {
+    return COGS_LINE_CODES.reduce((s, c) => s + lineItem(c), 0)
+  }
+
+  function monthly(code: LineItemCode): number {
+    return lineItem(code)
+  }
+
+  function annualLineItem(code: LineItemCode): number {
+    const def = LINE_ITEMS_BY_CODE[code]
+    const m = monthly(code)
+    if (
+      def.kind === 'computed' &&
+      (code === 'ha_gross_margin_pct' || code === 'gross_margin_pct')
+    ) {
+      return m
+    }
+    return m * 12
+  }
+
+  function lineItemComputeContext(): LineItemComputeContext {
+    return {
+      assumption,
+      rate,
+      fixed,
+      lineItem,
+      totalMonthlyRevenue,
+      totalMonthlyCogs,
+      totalMonthlySalaries,
+      roleMonthlySalary,
+      roleCommissionPct,
+    }
+  }
+
+  function haCogsDisplayRatePct(): number {
+    const def = LINE_ITEMS_BY_CODE['ha_cogs']
+    if (def.displayRateAs == null) return 0
+    return def.displayRateAs(lineItemComputeContext())
+  }
+
+  function getTotalRevenue(): number {
+    return totalMonthlyRevenue()
+  }
+
+  function getTotalCogs(): number {
+    return totalMonthlyCogs()
+  }
+
   function getTotalPayroll(): number {
-    const totalRevenue = getTotalRevenue()
-    const providerSalary = getSalaryMonthlyValue(51)
-    const techSalary = getSalaryMonthlyValue(53)
-    const officeSalary = getSalaryMonthlyValue(55)
-    const payrollTaxes = ((providerSalary + techSalary + officeSalary) * getValue(14, true)) / 100
-    const insurance = ((providerSalary + techSalary + officeSalary) * getValue(16, true)) / 100
-    const providerCommission = (totalRevenue * getValue(52, true)) / 100
-    const techCommission = (totalRevenue * getValue(54, true)) / 100
-    const officeCommission = (totalRevenue * getValue(56, true)) / 100
     return (
-      providerSalary +
-      techSalary +
-      officeSalary +
-      payrollTaxes +
-      insurance +
-      providerCommission +
-      techCommission +
-      officeCommission
+      roleMonthlySalary('provider') +
+      roleMonthlySalary('tech') +
+      roleMonthlySalary('office_manager') +
+      monthly('payroll_taxes') +
+      monthly('health_insurance') +
+      monthly('provider_commission') +
+      monthly('tech_commission') +
+      monthly('office_commission')
     )
   }
 
   function getTotalMarketing(): number {
-    return getValue(17) + getValue(18) + getValue(19) + getValue(20)
+    return (
+      monthly('digital_marketing') +
+      monthly('newspaper_marketing') +
+      monthly('seminars_marketing') +
+      monthly('google_reviews_marketing')
+    )
   }
 
   function getTotalRent(): number {
-    return getValue(21) + getValue(22) + getValue(23)
+    return monthly('rent_cam') + monthly('utilities') + monthly('telephone_internet')
   }
 
   function getOtherExpenses(): number {
     let sum = 0
-    for (let i = 24; i <= 39; i++) sum += getValue(i)
+    for (const c of OTHER_OPEX_CODES) sum += monthly(c)
     return sum
   }
 
-  function calculateMonthlyValue(parameterId: number): number {
-    const patient = getValue(40)
-    const asp = getValue(42, true)
-    const haCogs = getValue(43, true)
-    const binauralRate = getValue(41, true) / 100
-    const HASales = patient * asp * binauralRate * 2
-    const providerSalary = getSalaryMonthlyValue(51)
-    const techSalary = getSalaryMonthlyValue(53)
-    const officeSalary = getSalaryMonthlyValue(55)
-    const tpaPatient = getValue(46)
-    const dispenseFee = getValue(48, true)
-    const brTPA = getValue(47, true) / 100
-    const serviceCost = tpaPatient * dispenseFee * brTPA * 2
-    const batterySales = (HASales * getValue(2, true)) / 100
-    const accessories = (HASales * getValue(3, true)) / 100
-    const earmolds = (HASales * getValue(4, true)) / 100
-    const repairs = (HASales * getValue(5, true)) / 100
-    const totalRevenue = getTotalRevenue()
-    const HARevnue = haCogs * patient * binauralRate * 2
-    const shipping = (HARevnue * getValue(12, true)) / 100
-    const totalCogs = getTotalCogs()
-    const providerCommission = (totalRevenue * getValue(52, true)) / 100
-    const techCommission = (totalRevenue * getValue(54, true)) / 100
-    const officeCommission = (totalRevenue * getValue(56, true)) / 100
-    const grossProfit = totalRevenue - totalCogs
-
-    switch (parameterId) {
-      case 1:
-        return HASales
-      case 2:
-      case 3:
-      case 4:
-      case 5:
-        return (HASales * getValue(parameterId, true)) / 100
-      case 6:
-        return serviceCost
-      case 7:
-        return HARevnue
-      case 8:
-        return (batterySales * getValue(parameterId, true)) / 100
-      case 9:
-        return (accessories * getValue(parameterId, true)) / 100
-      case 10:
-        return (earmolds * getValue(parameterId, true)) / 100
-      case 11:
-        return (repairs * getValue(parameterId, true)) / 100
-      case 12:
-        return shipping
-      case 13:
-        return providerSalary + officeSalary
-      case 14:
-      case 16:
-        return ((providerSalary + techSalary + officeSalary) * getValue(parameterId, true)) / 100
-      case 15:
-        return providerCommission + techCommission + officeCommission
-      case 41:
-      case 47:
-        return getValue(parameterId, true)
-      case 44:
-        return asp === 0 ? 0 : ((asp - haCogs) / asp) * 100
-      case 45:
-        return totalRevenue === 0 ? 0 : (grossProfit / totalRevenue) * 100
-      case 51:
-        return providerSalary
-      case 52:
-        return providerCommission
-      case 53:
-        return techSalary
-      case 54:
-        return techCommission
-      case 55:
-        return officeSalary
-      case 56:
-        return officeCommission
-      default:
-        return 0
-    }
-  }
-
-  function getMonthlyValue(param: Parameter): number {
-    if (param.type === 'Amount') {
-      const customMonthlyValue = overrides[param.parameter_id]
-      if (customMonthlyValue !== undefined) {
-        return customMonthlyValue
-      }
-      const defaultValue = locationSize === 'small' ? param.small || 0 : param.large || 0
-      const customValue = overrides[param.parameter_id]
-      if (customValue !== undefined) {
-        const isUserEdited = customValue !== defaultValue
-        if (locationSize === 'multi' && !NO_SCALE_MULTI_IDS.has(param.parameter_id)) {
-          return isUserEdited ? customValue : customValue * locationCount
-        }
-        return customValue
-      }
-      const baseValue = defaultValue
-      return (
-        baseValue *
-        (locationSize === 'multi' && !NO_SCALE_MULTI_IDS.has(param.parameter_id)
-          ? locationCount
-          : 1)
-      )
-    }
-    return calculateMonthlyValue(param.parameter_id)
-  }
-
   return {
-    getValue,
-    getSalaryAnnualValue,
-    getSalaryMonthlyValue,
+    input,
+    assumption,
+    rate,
+    fixed,
+    monthly,
+    annualLineItem,
+    lineItem,
+    roleAnnualSalary,
+    roleMonthlySalary,
+    roleCommissionPct,
+    haCogsDisplayRatePct,
     getTotalRevenue,
     getTotalCogs,
     getTotalPayroll,
     getTotalMarketing,
     getTotalRent,
     getOtherExpenses,
-    getMonthlyValue,
-    calculateMonthlyValue,
+    totalMonthlyRevenue,
+    totalMonthlyCogs,
+    totalMonthlySalaries,
   }
 }
 
-export type ValuationEngine = ReturnType<typeof createValuationEngine>
-
-/** Initial P&L Summary deltas when nothing is in localStorage (matches legacy acquisitionSummary defaults). */
-export function defaultPnlSummaryDeltas(ctx: ValuationEngineContext): PnlSummaryDeltas {
-  const e = createValuationEngine(ctx)
-  const annualRev = e.getTotalRevenue() * 12
-  if (annualRev <= 0) {
-    return { 1: 0, 2: 0, 4: 0, 5: 0, 6: 0, 7: 0, 10: 0, 12: 0 }
-  }
-  const revenueImprovePercent = e.getValue(49, true)
-  const cogsImprovePercent = e.getValue(50, true)
-  const improveRev = (annualRev * revenueImprovePercent) / 100
-  return {
-    1: improveRev,
-    2: round2((cogsImprovePercent * (annualRev + improveRev)) / 100),
-    4: 0,
-    5: 0,
-    6: 0,
-    7: 0,
-    10: revenueImprovePercent,
-    12: cogsImprovePercent,
-  }
-}
-
-export function isPnlSummaryTriggerParameter(param: Parameter): boolean {
-  return (
-    param.category === 'Revenue' ||
-    param.category === 'Cost Of Goods' ||
-    param.parameter_id === 49 ||
-    param.parameter_id === 50
-  )
-}
+export type ValuationEngine = ReturnType<typeof buildEngine>
 
 export type AcquisitionSummaryRow = {
   id: string
@@ -316,7 +240,7 @@ export type AcquisitionSummaryRow = {
 
 export function computeAcquisitionSummaryRows(
   e: ValuationEngine,
-  pnl: PnlSummaryDeltas,
+  pnl: PnlSummaryState,
 ): AcquisitionSummaryRow[] {
   const annualRevenue = e.getTotalRevenue() * 12
   if (annualRevenue === 0) return []
@@ -329,8 +253,8 @@ export function computeAcquisitionSummaryRows(
     e.getOtherExpenses() * 12
 
   const EBITDA = annualRevenue - annualCogs - opexAnnual
-  const improveRevenue = pnl[1] || 0
-  const pfCogs = pnl[2] || 0
+  const improveRevenue = pnl.improvement.revenueDelta || 0
+  const pfCogs = pnl.proForma.cogs || 0
   const pfEBITDA = annualRevenue + improveRevenue - pfCogs - opexAnnual
 
   return [

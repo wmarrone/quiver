@@ -1,6 +1,7 @@
-import { round2, type ValuationEngine } from '@/lib/valuation/engine'
 import { formatCellAmount } from '@/components/valuation/formatValuation'
-import type { PnlSummaryDeltas } from '@quiver/types'
+import { applyPnlSummaryEdit, type PnlSummaryEditableKind } from '@/lib/valuation/pnlSummary'
+import type { ValuationEngine } from '@/lib/valuation/engine'
+import type { PnlSummaryState } from '@quiver/types'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import {
   Table,
@@ -14,33 +15,69 @@ import { useCallback, useMemo, useState } from 'react'
 
 type Props = {
   engine: ValuationEngine
-  pnl: PnlSummaryDeltas
-  onPnlChange: (next: PnlSummaryDeltas) => void
+  pnl: PnlSummaryState
+  onPnlChange: (next: PnlSummaryState) => void
 }
+
+type RowKind =
+  | 'revenue'
+  | 'cogs'
+  | 'gross_profit'
+  | 'payroll'
+  | 'marketing'
+  | 'rent'
+  | 'other_opex'
+  | 'ebitda'
+  | 'margin'
+  | 'revenue_improvement_pct'
+  | 'pct_section_header'
+  | 'cogs_pct'
+  | 'payroll_pct'
+  | 'marketing_pct'
+  | 'rent_pct'
+  | 'other_opex_pct'
+
+type Row = {
+  kind: RowKind
+  metric: string
+  preacq: number | string
+  improve: number | string
+  proForma: number | string
+}
+
+/** Rows whose Improvement cell is an editable dollar delta. */
+const IMPROVE_EDITABLE: Partial<Record<RowKind, PnlSummaryEditableKind>> = {
+  revenue: 'revenue_delta',
+  payroll: 'payroll_savings',
+  marketing: 'marketing_savings',
+  rent: 'rent_savings',
+  other_opex: 'other_opex_savings',
+}
+
+/** Rows whose Pro Forma cell is editable (dollar for cogs, percent for pct rows). */
+const PROFORMA_EDITABLE: Partial<Record<RowKind, PnlSummaryEditableKind>> = {
+  cogs: 'pro_forma_cogs',
+  revenue_improvement_pct: 'revenue_improvement_pct',
+  cogs_pct: 'cogs_pct',
+}
+
+/** Rows that format their Pro Forma / Pre-Acquisition cells as percent (with 1 decimal). */
+const PCT_ROW_KINDS = new Set<RowKind>([
+  'margin',
+  'revenue_improvement_pct',
+  'cogs_pct',
+  'payroll_pct',
+  'marketing_pct',
+  'rent_pct',
+  'other_opex_pct',
+])
 
 function roundPct1(n: number): string {
   return `${Math.round(n * 10) / 10}%`
 }
 
-function applyPnlEdit(
-  prev: PnlSummaryDeltas,
-  rowId: number,
-  newValue: number,
-  annualRevenue: number,
-): PnlSummaryDeltas {
-  const next: PnlSummaryDeltas = { ...prev, [rowId]: newValue }
-  if (rowId === 2) {
-    next[12] = round2((newValue / (annualRevenue + next[1])) * 100)
-  } else if (rowId === 1) {
-    next[10] = round2((newValue / annualRevenue) * 100)
-  } else if (rowId === 10) {
-    const new1 = round2((newValue * annualRevenue) / 100)
-    next[1] = new1
-    next[2] = round2((next[12] * (annualRevenue + new1)) / 100)
-  } else if (rowId === 12) {
-    next[2] = round2((newValue * (annualRevenue + next[1])) / 100)
-  }
-  return next
+function formatNumericCell(kind: RowKind, v: number): string {
+  return PCT_ROW_KINDS.has(kind) ? roundPct1(v) : formatCellAmount(v)
 }
 
 export function PnlSummaryTable({ engine, pnl, onPnlChange }: Props) {
@@ -51,133 +88,134 @@ export function PnlSummaryTable({ engine, pnl, onPnlChange }: Props) {
   const annualRent = engine.getTotalRent() * 12
   const annualOtherExpenses = engine.getOtherExpenses() * 12
 
-  const [editingRowId, setEditingRowId] = useState<number | null>(null)
+  const [editingKind, setEditingKind] = useState<RowKind | null>(null)
+  const [editingField, setEditingField] = useState<'improve' | 'proForma' | null>(null)
   const [tempValue, setTempValue] = useState('')
 
-  const rows = useMemo(() => {
+  const rows: Row[] = useMemo(() => {
     if (annualRevenue === 0) return []
-    const pfRevenue = annualRevenue + pnl[1]
-    const improveCogs = pnl[2] - annualCogs
+    const revDelta = pnl.improvement.revenueDelta || 0
+    const pfRevenue = annualRevenue + revDelta
+    const pfCogs = pnl.proForma.cogs || 0
+    const improveCogs = pfCogs - annualCogs
     const EBITDA =
       annualRevenue -
       annualCogs -
       (annualPayroll + annualMarketing + annualRent + annualOtherExpenses)
     const pfEBITDA =
-      pfRevenue - pnl[2] - (annualPayroll + annualMarketing + annualRent + annualOtherExpenses)
+      pfRevenue - pfCogs - (annualPayroll + annualMarketing + annualRent + annualOtherExpenses)
+
+    const pPay = pnl.improvement.payrollSavings || 0
+    const pMkt = pnl.improvement.marketingSavings || 0
+    const pRent = pnl.improvement.rentSavings || 0
+    const pOther = pnl.improvement.otherOpexSavings || 0
 
     return [
       {
-        id: 1,
+        kind: 'revenue',
         metric: 'Revenue',
         preacq: annualRevenue,
-        improve: pnl[1] || 0,
-        proForma: annualRevenue + pnl[1],
+        improve: revDelta,
+        proForma: annualRevenue + revDelta,
       },
       {
-        id: 2,
+        kind: 'cogs',
         metric: 'Cost of Goods Sold',
         preacq: annualCogs,
         improve: improveCogs,
-        proForma: pnl[2] || 0,
+        proForma: pfCogs,
       },
       {
-        id: 3,
+        kind: 'gross_profit',
         metric: 'Gross Profit',
         preacq: annualRevenue - annualCogs,
-        improve: (pnl[1] || 0) - improveCogs,
-        proForma: pfRevenue - pnl[2],
+        improve: revDelta - improveCogs,
+        proForma: pfRevenue - pfCogs,
       },
       {
-        id: 4,
+        kind: 'payroll',
         metric: 'Payroll',
         preacq: annualPayroll,
-        improve: pnl[4] || 0,
-        proForma: annualPayroll + (pnl[4] || 0),
+        improve: pPay,
+        proForma: annualPayroll + pPay,
       },
       {
-        id: 5,
+        kind: 'marketing',
         metric: 'Marketing',
         preacq: annualMarketing,
-        improve: pnl[5] || 0,
-        proForma: annualMarketing + (pnl[5] || 0),
+        improve: pMkt,
+        proForma: annualMarketing + pMkt,
       },
       {
-        id: 6,
+        kind: 'rent',
         metric: 'Rent',
         preacq: annualRent,
-        improve: pnl[6] || 0,
-        proForma: annualRent + (pnl[6] || 0),
+        improve: pRent,
+        proForma: annualRent + pRent,
       },
       {
-        id: 7,
+        kind: 'other_opex',
         metric: 'Other',
         preacq: annualOtherExpenses,
-        improve: pnl[7] || 0,
-        proForma: annualOtherExpenses + (pnl[7] || 0),
+        improve: pOther,
+        proForma: annualOtherExpenses + pOther,
       },
       {
-        id: 8,
+        kind: 'ebitda',
         metric: 'EBITDA',
         preacq: EBITDA,
-        improve:
-          (pnl[1] || 0) -
-          improveCogs -
-          (pnl[4] || 0) -
-          (pnl[5] || 0) -
-          (pnl[6] || 0) -
-          (pnl[7] || 0),
-        proForma:
-          EBITDA +
-          (pnl[1] || 0) -
-          improveCogs -
-          (pnl[4] || 0) -
-          (pnl[5] || 0) -
-          (pnl[6] || 0) -
-          (pnl[7] || 0),
+        improve: revDelta - improveCogs - pPay - pMkt - pRent - pOther,
+        proForma: EBITDA + revDelta - improveCogs - pPay - pMkt - pRent - pOther,
       },
       {
-        id: 9,
+        kind: 'margin',
         metric: 'Margin',
-        preacq: roundPct1((EBITDA / annualRevenue) * 100),
+        preacq: (EBITDA / annualRevenue) * 100,
         improve: '',
-        proForma: roundPct1((pfEBITDA / pfRevenue) * 100),
+        proForma: (pfEBITDA / pfRevenue) * 100,
       },
-      { id: 10, metric: 'Revenue improvement', preacq: '', improve: '', proForma: pnl[10] },
-      { id: 11, metric: 'Revenue (%):', preacq: '', improve: '', proForma: '' },
       {
-        id: 12,
+        kind: 'revenue_improvement_pct',
+        metric: 'Revenue improvement',
+        preacq: '',
+        improve: '',
+        proForma: pnl.improvement.revenueImprovementPct,
+      },
+      { kind: 'pct_section_header', metric: 'Revenue (%):', preacq: '', improve: '', proForma: '' },
+      {
+        kind: 'cogs_pct',
         metric: 'Cost of Goods Sold',
-        preacq: roundPct1((annualCogs / annualRevenue) * 100),
+        preacq: (annualCogs / annualRevenue) * 100,
         improve: '',
-        proForma: pnl[12],
+        proForma: pnl.proForma.cogsPct,
       },
       {
-        id: 13,
+        kind: 'payroll_pct',
         metric: 'Payroll',
-        preacq: roundPct1((annualPayroll / annualRevenue) * 100),
+        preacq: (annualPayroll / annualRevenue) * 100,
         improve: '',
-        proForma: roundPct1((annualPayroll / pfRevenue) * 100),
+        proForma: (annualPayroll / pfRevenue) * 100,
       },
       {
-        id: 14,
+        kind: 'marketing_pct',
         metric: 'Marketing',
-        preacq: roundPct1((annualMarketing / annualRevenue) * 100),
+        preacq: (annualMarketing / annualRevenue) * 100,
         improve: '',
-        proForma: roundPct1((annualMarketing / pfRevenue) * 100),
+        proForma: (annualMarketing / pfRevenue) * 100,
       },
       {
-        id: 15,
+        kind: 'rent_pct',
         metric: 'Rent',
-        preacq: roundPct1((annualRent / annualRevenue) * 100),
+        preacq: (annualRent / annualRevenue) * 100,
         improve: '',
-        proForma: roundPct1((annualRent / pfRevenue) * 100),
+        proForma: (annualRent / pfRevenue) * 100,
       },
       {
-        id: 16,
+        kind: 'other_opex_pct',
         metric: 'Other',
-        preacq: roundPct1((annualOtherExpenses / annualRevenue) * 100),
+        preacq: (annualOtherExpenses / annualRevenue) * 100,
         improve: '',
-        proForma: roundPct1((annualOtherExpenses / pfRevenue) * 100),
+        proForma: (annualOtherExpenses / pfRevenue) * 100,
       },
     ]
   }, [
@@ -190,36 +228,44 @@ export function PnlSummaryTable({ engine, pnl, onPnlChange }: Props) {
     pnl,
   ])
 
-  const startEdit = useCallback((rowId: number, current: number | string) => {
-    setEditingRowId(rowId)
-    setTempValue(String(current))
-  }, [])
-
-  const saveEdit = useCallback(
-    (rowId: number) => {
-      const newValue = Number.parseFloat(tempValue)
-      if (!Number.isNaN(newValue)) {
-        onPnlChange(applyPnlEdit(pnl, rowId, newValue, annualRevenue))
-      }
-      setEditingRowId(null)
-      setTempValue('')
+  const startEdit = useCallback(
+    (kind: RowKind, field: 'improve' | 'proForma', current: number | string) => {
+      setEditingKind(kind)
+      setEditingField(field)
+      setTempValue(String(current))
     },
-    [annualRevenue, onPnlChange, pnl, tempValue],
+    [],
   )
 
-  const cancelEdit = useCallback(() => {
-    if (editingRowId != null && tempValue.trim() !== '') {
-      const newValue = Number.parseFloat(tempValue)
-      if (!Number.isNaN(newValue)) {
-        onPnlChange(applyPnlEdit(pnl, editingRowId, newValue, annualRevenue))
+  const saveEdit = useCallback(() => {
+    if (editingKind != null) {
+      const editable =
+        editingField === 'improve'
+          ? IMPROVE_EDITABLE[editingKind]
+          : editingField === 'proForma'
+            ? PROFORMA_EDITABLE[editingKind]
+            : undefined
+      if (editable != null) {
+        const n = Number.parseFloat(tempValue)
+        if (!Number.isNaN(n)) {
+          onPnlChange(applyPnlSummaryEdit(pnl, editable, n, annualRevenue))
+        }
       }
     }
-    setEditingRowId(null)
+    setEditingKind(null)
+    setEditingField(null)
     setTempValue('')
-  }, [annualRevenue, editingRowId, onPnlChange, pnl, tempValue])
+  }, [annualRevenue, editingField, editingKind, onPnlChange, pnl, tempValue])
 
-  const isImproveEditable = (id: number) => [1, 4, 5, 6, 7].includes(id)
-  const isProformaEditable = (id: number) => [2, 10, 12].includes(id)
+  const cancelEdit = useCallback(() => {
+    if (editingKind != null && tempValue.trim() !== '') {
+      saveEdit()
+      return
+    }
+    setEditingKind(null)
+    setEditingField(null)
+    setTempValue('')
+  }, [editingKind, saveEdit, tempValue])
 
   if (annualRevenue === 0) {
     return <p className="text-muted-foreground text-sm">No revenue to summarize.</p>
@@ -237,78 +283,79 @@ export function PnlSummaryTable({ engine, pnl, onPnlChange }: Props) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell className="font-medium">{r.metric}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {typeof r.preacq === 'number' ? formatCellAmount(r.preacq) : r.preacq}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {isImproveEditable(r.id) ? (
-                  editingRowId === r.id ? (
-                    <Input
-                      className="ml-auto h-8 w-32 text-right"
-                      value={tempValue}
-                      autoFocus
-                      onChange={(e) => setTempValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') saveEdit(r.id)
-                        if (e.key === 'Escape') cancelEdit()
-                      }}
-                      onBlur={() => cancelEdit()}
-                    />
+          {rows.map((r) => {
+            const improveEditable = IMPROVE_EDITABLE[r.kind] != null
+            const proformaEditable = PROFORMA_EDITABLE[r.kind] != null
+            const isEditingImprove = editingKind === r.kind && editingField === 'improve'
+            const isEditingProforma = editingKind === r.kind && editingField === 'proForma'
+
+            return (
+              <TableRow key={r.kind}>
+                <TableCell className="font-medium">{r.metric}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {typeof r.preacq === 'number' ? formatNumericCell(r.kind, r.preacq) : r.preacq}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {improveEditable ? (
+                    isEditingImprove ? (
+                      <Input
+                        className="ml-auto h-8 w-32 text-right"
+                        value={tempValue}
+                        autoFocus
+                        onChange={(e) => setTempValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveEdit()
+                          if (e.key === 'Escape') cancelEdit()
+                        }}
+                        onBlur={() => cancelEdit()}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="hover:bg-muted w-full rounded px-2 py-1 text-right"
+                        onClick={() => startEdit(r.kind, 'improve', r.improve as number)}
+                      >
+                        {formatCellAmount(r.improve as number)}
+                      </button>
+                    )
+                  ) : typeof r.improve === 'number' ? (
+                    formatNumericCell(r.kind, r.improve)
                   ) : (
-                    <button
-                      type="button"
-                      className="hover:bg-muted w-full rounded px-2 py-1 text-right"
-                      onClick={() => startEdit(r.id, r.improve as number)}
-                    >
-                      {formatCellAmount(r.improve as number)}
-                    </button>
-                  )
-                ) : typeof r.improve === 'number' ? (
-                  formatCellAmount(r.improve)
-                ) : (
-                  r.improve
-                )}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {isProformaEditable(r.id) ? (
-                  editingRowId === r.id ? (
-                    <Input
-                      className="ml-auto h-8 w-32 text-right"
-                      value={tempValue}
-                      autoFocus
-                      onChange={(e) => setTempValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') saveEdit(r.id)
-                        if (e.key === 'Escape') cancelEdit()
-                      }}
-                      onBlur={() => cancelEdit()}
-                    />
+                    r.improve
+                  )}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {proformaEditable ? (
+                    isEditingProforma ? (
+                      <Input
+                        className="ml-auto h-8 w-32 text-right"
+                        value={tempValue}
+                        autoFocus
+                        onChange={(e) => setTempValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveEdit()
+                          if (e.key === 'Escape') cancelEdit()
+                        }}
+                        onBlur={() => cancelEdit()}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="hover:bg-muted w-full rounded px-2 py-1 text-right"
+                        onClick={() => startEdit(r.kind, 'proForma', r.proForma as number)}
+                      >
+                        {formatNumericCell(r.kind, r.proForma as number)}
+                      </button>
+                    )
+                  ) : typeof r.proForma === 'number' ? (
+                    formatNumericCell(r.kind, r.proForma)
                   ) : (
-                    <button
-                      type="button"
-                      className="hover:bg-muted w-full rounded px-2 py-1 text-right"
-                      onClick={() => startEdit(r.id, r.proForma as number)}
-                    >
-                      {r.id === 10 || r.id === 12
-                        ? roundPct1(r.proForma as number)
-                        : formatCellAmount(r.proForma as number)}
-                    </button>
-                  )
-                ) : typeof r.proForma === 'number' ? (
-                  r.id === 10 || r.id === 12 ? (
-                    roundPct1(r.proForma)
-                  ) : (
-                    formatCellAmount(r.proForma)
-                  )
-                ) : (
-                  r.proForma
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
+                    r.proForma
+                  )}
+                </TableCell>
+              </TableRow>
+            )
+          })}
         </TableBody>
       </Table>
     </div>

@@ -5,7 +5,7 @@ import {
   type ValuationEngine,
 } from '@/lib/valuation/engine'
 import { formatCellAmount } from '@/components/valuation/formatValuation'
-import type { PnlSummaryDeltas } from '@quiver/types'
+import type { PnlSummaryState } from '@quiver/types'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import {
   Table,
@@ -19,7 +19,7 @@ import { useCallback, useMemo, useState } from 'react'
 
 type Props = {
   engine: ValuationEngine
-  pnl: PnlSummaryDeltas
+  pnl: PnlSummaryState
   epaMultipliers: number[]
   onEpaMultipliersChange: (next: number[]) => void
 }
@@ -38,8 +38,8 @@ export function AcquisitionSummaryTables({
     engine.getTotalRent() * 12 +
     engine.getOtherExpenses() * 12
   const EBITDA = annualRevenue - annualCogs - opexAnnual
-  const improveRevenue = pnl[1] || 0
-  const pfCogs = pnl[2] || 0
+  const improveRevenue = pnl.improvement.revenueDelta || 0
+  const pfCogs = pnl.proForma.cogs || 0
   const pfEBITDA = annualRevenue + improveRevenue - pfCogs - opexAnnual
 
   const summaryRows = useMemo(() => computeAcquisitionSummaryRows(engine, pnl), [engine, pnl])

@@ -16,3 +16,9 @@ export function formatCellAmount(n: number | string): string {
 export function formatCount(n: number): string {
   return String(Math.round(n))
 }
+
+/** Display-only rounding for modeled percentages (margins, rates in tables). */
+export function formatPercentDisplay(n: number, fractionDigits = 2): string {
+  if (!Number.isFinite(n)) return (0).toFixed(fractionDigits)
+  return n.toFixed(fractionDigits)
+}

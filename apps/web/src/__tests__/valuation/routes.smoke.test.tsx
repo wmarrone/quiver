@@ -63,9 +63,9 @@ describe('valuation routes smoke', () => {
     expect(screen.getByText(/^EBITDA$/i)).toBeInTheDocument()
   })
 
-  it('renders parameters page', () => {
+  it('renders P&L detail page', () => {
     renderAppAt('/valuation/parameters')
-    expect(screen.getByRole('heading', { name: /^parameters$/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /P&L detail/i })).toBeInTheDocument()
     expect(screen.getByText(/^Patients$/i)).toBeInTheDocument()
   })
 })

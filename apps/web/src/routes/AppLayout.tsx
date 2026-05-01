@@ -74,7 +74,7 @@ export function AppLayout() {
           icon: <Table2 className="size-4" />,
         },
         {
-          title: 'Parameters',
+          title: 'P&L detail',
           url: '/valuation/parameters',
           icon: <LayoutGrid className="size-4" />,
         },

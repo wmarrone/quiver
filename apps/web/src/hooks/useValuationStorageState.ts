@@ -1,57 +1,80 @@
 import {
   getValuationStorageVersion,
   loadEpaMultipliers,
-  loadParameterOverrides,
-  loadPnlSummaryDeltas,
+  loadOverrides,
+  loadPnlSummaryState,
   saveEpaMultipliers,
-  saveParameterOverrides,
-  savePnlSummaryDeltas,
+  saveOverrides,
+  savePnlSummaryState,
   subscribeValuationStorage,
 } from '@/lib/valuation/storage'
-import type { LocationSize, ParameterOverrides, PnlSummaryDeltas } from '@quiver/types'
+import type { LocationSize, Overrides, PnlSummaryState } from '@quiver/types'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 
-export function useValuationParameterOverrides(locationSize: LocationSize) {
+function overridesStorageKey(locationSize: LocationSize): string {
+  return `valuation_overrides_${locationSize}`
+}
+
+function pnlStorageKey(locationSize: LocationSize): string {
+  return `valuation_pnl_${locationSize}`
+}
+
+export function useValuationOverrides(locationSize: LocationSize) {
   const subscribe = useCallback((cb: () => void) => subscribeValuationStorage(cb), [])
-  const version = useSyncExternalStore(subscribe, getValuationStorageVersion, () => 0)
-  const overrides = useMemo(() => {
-    void version
-    return loadParameterOverrides(locationSize)
-  }, [locationSize, version])
+  const getSnapshot = useCallback(() => {
+    if (typeof window === 'undefined') return ''
+    void getValuationStorageVersion()
+    return window.localStorage.getItem(overridesStorageKey(locationSize)) ?? ''
+  }, [locationSize])
+
+  const raw = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const overrides = useMemo(() => loadOverrides(locationSize), [locationSize, raw])
+
   const setOverrides = useCallback(
-    (next: ParameterOverrides) => {
-      saveParameterOverrides(locationSize, next)
+    (next: Overrides) => {
+      saveOverrides(locationSize, next)
     },
     [locationSize],
   )
-  return { overrides, setOverrides, version }
+
+  return { overrides, setOverrides }
 }
 
 export function useValuationPnlSummary(locationSize: LocationSize) {
   const subscribe = useCallback((cb: () => void) => subscribeValuationStorage(cb), [])
-  const version = useSyncExternalStore(subscribe, getValuationStorageVersion, () => 0)
-  const stored = useMemo(() => {
-    void version
-    return loadPnlSummaryDeltas(locationSize)
-  }, [locationSize, version])
+  const getSnapshot = useCallback(() => {
+    if (typeof window === 'undefined') return ''
+    void getValuationStorageVersion()
+    return window.localStorage.getItem(pnlStorageKey(locationSize)) ?? ''
+  }, [locationSize])
+
+  const raw = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const stored = useMemo(() => loadPnlSummaryState(locationSize), [locationSize, raw])
+
   const setPnl = useCallback(
-    (next: PnlSummaryDeltas) => {
-      savePnlSummaryDeltas(locationSize, next)
+    (next: PnlSummaryState) => {
+      savePnlSummaryState(locationSize, next)
     },
     [locationSize],
   )
-  return { stored, setPnl, version }
+
+  return { stored, setPnl }
 }
 
 export function useValuationEpaMultipliers() {
   const subscribe = useCallback((cb: () => void) => subscribeValuationStorage(cb), [])
-  const version = useSyncExternalStore(subscribe, getValuationStorageVersion, () => 0)
-  const multipliers = useMemo(() => {
-    void version
-    return loadEpaMultipliers()
-  }, [version])
+  const getSnapshot = useCallback(() => {
+    if (typeof window === 'undefined') return ''
+    void getValuationStorageVersion()
+    return window.localStorage.getItem('valuation_epa_multipliers') ?? ''
+  }, [])
+
+  const raw = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const multipliers = useMemo(() => loadEpaMultipliers(), [raw])
+
   const setMultipliers = useCallback((next: number[]) => {
     saveEpaMultipliers(next)
   }, [])
-  return { multipliers, setMultipliers, version }
+
+  return { multipliers, setMultipliers }
 }

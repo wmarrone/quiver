@@ -1,8 +1,8 @@
 import type {
   LocationSize,
-  ParameterOverrides,
-  PnlSummaryDeltas,
-  ValuationStorageSnapshot,
+  Overrides,
+  PnlSummaryState,
+  ValuationStorageSnapshotV2,
 } from '@quiver/types'
 
 export const VALUATION_STORAGE_EVENT = 'valuation:storage' as const
@@ -11,15 +11,15 @@ export type ValuationStorageEventDetail = { key: string }
 
 export const DEFAULT_EPA_MULTIPLIERS: readonly number[] = [5, 6, 7, 8, 9, 10]
 
-function parameterKey(locationSize: LocationSize): string {
-  return `parameter_${locationSize}`
+const EPA_KEY = 'valuation_epa_multipliers'
+
+function overridesKey(locationSize: LocationSize): string {
+  return `valuation_overrides_${locationSize}`
 }
 
 function pnlKey(locationSize: LocationSize): string {
-  return `pnlsummary_${locationSize}`
+  return `valuation_pnl_${locationSize}`
 }
-
-const EPA_KEY = 'epaMultipliers'
 
 let version = 0
 
@@ -35,84 +35,53 @@ export function broadcastValuationStorage(key: string): void {
   )
 }
 
-function loadParameterOverridesFromStorageKey(key: string): ParameterOverrides | null {
-  if (typeof window === 'undefined') return null
-  const raw = window.localStorage.getItem(key)
-  if (raw == null || raw === '') return null
-  return parseNumericRecord(raw)
-}
-
-function parseNumericRecord(raw: string | null): ParameterOverrides {
+function parseOverrides(raw: string | null): Overrides {
   if (raw == null || raw === '') return {}
   try {
-    const o = JSON.parse(raw) as Record<string, unknown>
-    const out: ParameterOverrides = {}
-    for (const [k, v] of Object.entries(o)) {
-      if (typeof v === 'number' && Number.isFinite(v)) {
-        out[Number(k)] = v
-      }
-    }
-    return out
+    return JSON.parse(raw) as Overrides
   } catch {
     return {}
   }
 }
 
-function stringifyNumericRecord(o: ParameterOverrides): string {
-  return JSON.stringify(o)
-}
-
-export function loadParameterOverrides(locationSize: LocationSize): ParameterOverrides {
+export function loadOverrides(locationSize: LocationSize): Overrides {
   if (typeof window === 'undefined') return {}
-  return parseNumericRecord(window.localStorage.getItem(parameterKey(locationSize)))
+  return parseOverrides(window.localStorage.getItem(overridesKey(locationSize)))
 }
 
-export function saveParameterOverrides(
-  locationSize: LocationSize,
-  overrides: ParameterOverrides,
-): void {
+export function saveOverrides(locationSize: LocationSize, overrides: Overrides): void {
   if (typeof window === 'undefined') return
-  window.localStorage.setItem(parameterKey(locationSize), stringifyNumericRecord(overrides))
-  broadcastValuationStorage(parameterKey(locationSize))
+  window.localStorage.setItem(overridesKey(locationSize), JSON.stringify(overrides))
+  broadcastValuationStorage(overridesKey(locationSize))
 }
 
-export function clearParameterOverrides(locationSize: LocationSize): void {
+export function clearOverrides(locationSize: LocationSize): void {
   if (typeof window === 'undefined') return
-  window.localStorage.removeItem(parameterKey(locationSize))
-  broadcastValuationStorage(parameterKey(locationSize))
+  window.localStorage.removeItem(overridesKey(locationSize))
+  broadcastValuationStorage(overridesKey(locationSize))
 }
 
-function parsePnl(raw: string | null): PnlSummaryDeltas | null {
+function parsePnl(raw: string | null): PnlSummaryState | null {
   if (raw == null || raw === '') return null
   try {
     const o = JSON.parse(raw) as Record<string, unknown>
-    const nums = (k: keyof PnlSummaryDeltas): number => {
-      const v = o[String(k)]
-      return typeof v === 'number' && Number.isFinite(v) ? v : 0
+    if (o.improvement != null && o.proForma != null) {
+      return o as PnlSummaryState
     }
-    return {
-      1: nums(1),
-      2: nums(2),
-      4: nums(4),
-      5: nums(5),
-      6: nums(6),
-      7: nums(7),
-      10: nums(10),
-      12: nums(12),
-    }
+    return null
   } catch {
     return null
   }
 }
 
-export function loadPnlSummaryDeltas(locationSize: LocationSize): PnlSummaryDeltas | null {
+export function loadPnlSummaryState(locationSize: LocationSize): PnlSummaryState | null {
   if (typeof window === 'undefined') return null
   return parsePnl(window.localStorage.getItem(pnlKey(locationSize)))
 }
 
-export function savePnlSummaryDeltas(locationSize: LocationSize, deltas: PnlSummaryDeltas): void {
+export function savePnlSummaryState(locationSize: LocationSize, state: PnlSummaryState): void {
   if (typeof window === 'undefined') return
-  window.localStorage.setItem(pnlKey(locationSize), JSON.stringify(deltas))
+  window.localStorage.setItem(pnlKey(locationSize), JSON.stringify(state))
   broadcastValuationStorage(pnlKey(locationSize))
 }
 
@@ -138,25 +107,34 @@ export function saveEpaMultipliers(multipliers: number[]): void {
   broadcastValuationStorage(EPA_KEY)
 }
 
-export function loadFullSnapshot(): ValuationStorageSnapshot {
-  const nullSnap: ValuationStorageSnapshot = {
-    parameter_small: null,
-    parameter_large: null,
-    parameter_multi: null,
-    pnlsummary_small: null,
-    pnlsummary_large: null,
-    pnlsummary_multi: null,
-    epaMultipliers: null,
+export function loadFullSnapshot(): ValuationStorageSnapshotV2 {
+  const nullSnap: ValuationStorageSnapshotV2 = {
+    valuation_overrides_small: null,
+    valuation_overrides_large: null,
+    valuation_overrides_multi: null,
+    valuation_pnl_small: null,
+    valuation_pnl_large: null,
+    valuation_pnl_multi: null,
+    valuation_epa_multipliers: null,
   }
   if (typeof window === 'undefined') return nullSnap
+  const readOverrides = (sz: LocationSize) => {
+    const raw = window.localStorage.getItem(overridesKey(sz))
+    if (raw == null) return null
+    try {
+      return JSON.parse(raw) as Overrides
+    } catch {
+      return null
+    }
+  }
   return {
-    parameter_small: loadParameterOverridesFromStorageKey('parameter_small'),
-    parameter_large: loadParameterOverridesFromStorageKey('parameter_large'),
-    parameter_multi: loadParameterOverridesFromStorageKey('parameter_multi'),
-    pnlsummary_small: parsePnl(window.localStorage.getItem('pnlsummary_small')),
-    pnlsummary_large: parsePnl(window.localStorage.getItem('pnlsummary_large')),
-    pnlsummary_multi: parsePnl(window.localStorage.getItem('pnlsummary_multi')),
-    epaMultipliers: (() => {
+    valuation_overrides_small: readOverrides('small'),
+    valuation_overrides_large: readOverrides('large'),
+    valuation_overrides_multi: readOverrides('multi'),
+    valuation_pnl_small: parsePnl(window.localStorage.getItem(pnlKey('small'))),
+    valuation_pnl_large: parsePnl(window.localStorage.getItem(pnlKey('large'))),
+    valuation_pnl_multi: parsePnl(window.localStorage.getItem(pnlKey('multi'))),
+    valuation_epa_multipliers: (() => {
       const raw = window.localStorage.getItem(EPA_KEY)
       if (raw == null) return null
       try {
@@ -187,7 +165,6 @@ export function openValuationStorageInspector(): void {
   w.document.close()
 }
 
-/** For tests / useSyncExternalStore: monotonic version bump on any valuation storage write. */
 export function getValuationStorageVersion(): number {
   return version
 }
@@ -198,7 +175,9 @@ export function subscribeValuationStorage(cb: () => void): () => void {
   const onStorage = (ev: StorageEvent) => {
     if (
       ev.key != null &&
-      (ev.key.startsWith('parameter_') || ev.key.startsWith('pnlsummary_') || ev.key === EPA_KEY)
+      (ev.key.startsWith('valuation_overrides_') ||
+        ev.key.startsWith('valuation_pnl_') ||
+        ev.key === EPA_KEY)
     ) {
       bumpVersion()
       cb()
