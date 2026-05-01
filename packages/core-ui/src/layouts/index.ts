@@ -3,8 +3,7 @@ export type { AppShellProps } from './app-shell/AppShell'
 export type {
   AppShellConfig,
   NavMainItem,
-  NavProjectItem,
-  TeamItem,
+  AppSwitcherItem,
   UserItem,
   NavSubItem,
 } from './app-shell/types'

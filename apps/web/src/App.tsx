@@ -1,5 +1,4 @@
-import { AdminLayout } from '@/components/admin/AdminLayout'
-import { OrgAdminLayout } from '@/components/orgAdmin/OrgAdminLayout'
+import { AppLayout } from '@/routes/AppLayout'
 import { getApiBaseUrl } from '@/lib/env'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { AppQueryClientProvider } from '@/providers/AppQueryClientProvider'
@@ -16,23 +15,12 @@ import OrgLocationsRoute from '@/routes/locations/index'
 import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
-import { Button } from '@quiver/core-ui/components/ui/button'
+import { ValuationOutlet } from '@/routes/valuation/ValuationOutlet'
+import ValuationParametersRoute from '@/routes/valuation/parameters'
+import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
+import ValuationSummaryRoute from '@/routes/valuation/summary'
 import { Toaster } from 'sonner'
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
-
-function HomeRoute() {
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <h1 className="text-foreground text-3xl font-bold tracking-tight">Quiver</h1>
-        <p className="text-muted-foreground text-sm">Platform administration and operator tools.</p>
-      </div>
-      <Button asChild>
-        <Link to="/admin/orgs">Platform admin</Link>
-      </Button>
-    </div>
-  )
-}
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 export default function App() {
   const baseUrl = getApiBaseUrl()
@@ -43,16 +31,19 @@ export default function App() {
         <AppQueryClientProvider>
           <Routes>
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
-            <Route path="/" element={<HomeRoute />} />
+            <Route path="/" element={<Navigate to="/valuation" replace />} />
             <Route element={<ProtectedRoute />}>
-              <Route element={<OrgAdminGate />}>
-                <Route element={<OrgAdminLayout />}>
+              <Route element={<AppLayout />}>
+                <Route path="/valuation" element={<ValuationOutlet />}>
+                  <Route index element={<ValuationSummaryRoute />} />
+                  <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
+                  <Route path="parameters" element={<ValuationParametersRoute />} />
+                </Route>
+                <Route element={<OrgAdminGate />}>
                   <Route path="/users" element={<OrgUsersRoute />} />
                   <Route path="/locations" element={<OrgLocationsRoute />} />
                 </Route>
-              </Route>
-              <Route path="/admin" element={<AdminLayout />}>
-                <Route element={<AdminGate />}>
+                <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />
                   <Route path="orgs" element={<AdminOrgsListRoute />} />
                   <Route path="orgs/new" element={<AdminOrgNewRoute />} />
@@ -64,7 +55,7 @@ export default function App() {
                 </Route>
               </Route>
             </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/valuation" replace />} />
           </Routes>
           <Toaster richColors closeButton />
         </AppQueryClientProvider>

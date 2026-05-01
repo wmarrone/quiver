@@ -13,18 +13,14 @@ export interface NavMainItem {
   items?: NavSubItem[]
 }
 
-export interface NavProjectItem {
-  name: string
-  url: string
-  icon: ReactNode
-}
-
-/** One entry in the top-of-sidebar switcher (app / product area). */
-export interface TeamItem {
+/** One app (major feature / tool set) in the sidebar header app switcher. */
+export interface AppSwitcherItem {
   name: string
   logo: ReactNode
   /** Secondary line (e.g. environment or short description). */
   plan: string
+  /** When set with other apps that also have `route`, the switcher drives navigation (react-router). */
+  route?: string
 }
 
 export interface UserItem {
@@ -34,14 +30,13 @@ export interface UserItem {
 }
 
 export interface AppShellConfig {
-  /** Entries for the top switcher between apps (sidebar header). */
-  teams: TeamItem[]
-  /** Label above the switcher list in the dropdown (default: Apps). */
-  featureSetSwitcherMenuLabel?: string
-  /** Trailing row in the switcher menu: custom label, default "Add app", or `null` to hide. */
-  featureSetSwitcherAddLabel?: string | null
+  /** Apps shown in the top-of-sidebar app switcher (sidebar header). */
+  apps: AppSwitcherItem[]
+  /** Label above the app list in the dropdown (default: Apps). */
+  appSwitcherMenuLabel?: string
+  /** Trailing row in the app menu: custom label, default "Add app", or `null` to hide. */
+  appSwitcherAddLabel?: string | null
   navMain: NavMainItem[]
-  navProjects: NavProjectItem[]
   user: UserItem
   /** Sidebar group label above main nav (default: Platform). */
   navMainGroupLabel?: string
