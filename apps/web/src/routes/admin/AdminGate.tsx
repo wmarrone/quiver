@@ -1,6 +1,7 @@
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { canAccessApp } from '@/lib/featureAccess'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { PLATFORM_ADMIN_APP_KEY } from '@quiver/types'
 import { Outlet } from 'react-router-dom'
 
 export function AdminGate() {
@@ -13,7 +14,7 @@ export function AdminGate() {
       </div>
     )
   }
-  if (q.isError || !canAccessApp(q.data, 'platform-admin')) {
+  if (q.isError || !canAccessApp(q.data, PLATFORM_ADMIN_APP_KEY)) {
     return (
       <div className="w-full space-y-2 py-12">
         <h1 className="text-xl font-semibold">Access denied</h1>

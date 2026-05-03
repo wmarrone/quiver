@@ -2,8 +2,15 @@
  * Product apps (top-level UI) and features (capabilities within an app).
  * Keys are stable API identifiers; labels are for admin UI and docs.
  */
-export const APP_KEYS = ['acquisitions', 'org-admin', 'platform-admin'] as const
+
+/** Canonical app key for Platform admin operator tools (API + UI). */
+export const PLATFORM_ADMIN_APP_KEY = 'platform-admin' as const
+
+export const APP_KEYS = ['acquisitions', 'org-admin', PLATFORM_ADMIN_APP_KEY] as const
 export type AppKey = (typeof APP_KEYS)[number]
+
+/** Prefix for feature keys that belong to {@link PLATFORM_ADMIN_APP_KEY}. */
+export const PLATFORM_ADMIN_FEATURE_KEY_PREFIX = `${PLATFORM_ADMIN_APP_KEY}.` as const
 
 export const FEATURE_KEYS = [
   'acquisitions.summary',
@@ -11,12 +18,16 @@ export const FEATURE_KEYS = [
   'acquisitions.parameters',
   'org-admin.users.manage',
   'org-admin.locations.manage',
-  'platform-admin.orgs.manage',
-  'platform-admin.auth-domains.manage',
-  'platform-admin.relationships.manage',
-  'platform-admin.feature-access.manage',
+  `${PLATFORM_ADMIN_APP_KEY}.orgs.manage`,
+  `${PLATFORM_ADMIN_APP_KEY}.auth-domains.manage`,
+  `${PLATFORM_ADMIN_APP_KEY}.relationships.manage`,
+  `${PLATFORM_ADMIN_APP_KEY}.feature-access.manage`,
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
+
+export function isPlatformAdminFeatureKey(featureKey: FeatureKey): boolean {
+  return (featureKey as string).startsWith(PLATFORM_ADMIN_FEATURE_KEY_PREFIX)
+}
 
 export type AppDefinition = {
   readonly key: AppKey
@@ -43,7 +54,7 @@ export const APPS: readonly AppDefinition[] = [
     description: 'Manage users and locations for the current organization.',
   },
   {
-    key: 'platform-admin',
+    key: PLATFORM_ADMIN_APP_KEY,
     label: 'Platform admin',
     description: 'Operator tools: orgs, auth domains, relationships, feature access.',
   },
@@ -81,26 +92,26 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description: 'Manage clinic locations (practices by default).',
   },
   {
-    key: 'platform-admin.orgs.manage',
-    appKey: 'platform-admin',
+    key: `${PLATFORM_ADMIN_APP_KEY}.orgs.manage`,
+    appKey: PLATFORM_ADMIN_APP_KEY,
     label: 'Manage organizations',
     description: 'Create and edit customer organizations.',
   },
   {
-    key: 'platform-admin.auth-domains.manage',
-    appKey: 'platform-admin',
+    key: `${PLATFORM_ADMIN_APP_KEY}.auth-domains.manage`,
+    appKey: PLATFORM_ADMIN_APP_KEY,
     label: 'Manage auth domains',
     description: 'Configure SSO / auth domains.',
   },
   {
-    key: 'platform-admin.relationships.manage',
-    appKey: 'platform-admin',
+    key: `${PLATFORM_ADMIN_APP_KEY}.relationships.manage`,
+    appKey: PLATFORM_ADMIN_APP_KEY,
     label: 'Manage org relationships',
     description: 'Portfolio, franchise, stakeholder, and other org graph edges.',
   },
   {
-    key: 'platform-admin.feature-access.manage',
-    appKey: 'platform-admin',
+    key: `${PLATFORM_ADMIN_APP_KEY}.feature-access.manage`,
+    appKey: PLATFORM_ADMIN_APP_KEY,
     label: 'Manage feature access',
     description: 'Edit default and per-organization app/feature access.',
   },

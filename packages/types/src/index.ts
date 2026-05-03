@@ -3,6 +3,8 @@ export {
   ORG_TYPES_CREATABLE,
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+  isPlatformOrgTypeCode,
   type OrgTypeDefinition,
   type OrgTypeKey,
 } from './orgTypes.js'
@@ -29,14 +31,24 @@ export {
   type ValidatePairingResult,
 } from './relationshipTypeRules.js'
 export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
-export { ROLE_KEYS, isPracticeOrgTypeCode, roleKeysForUser, type RoleKey } from './userRoles.js'
+export {
+  PLATFORM_ADMIN_ROLE_KEY,
+  ROLE_KEYS,
+  isPracticeOrgTypeCode,
+  roleKeyDisplayLabel,
+  roleKeysForUser,
+  type RoleKey,
+} from './userRoles.js'
 export {
   APP_KEYS,
   APPS,
   FEATURES,
   FEATURES_BY_APP,
   FEATURE_KEYS,
+  PLATFORM_ADMIN_APP_KEY,
+  PLATFORM_ADMIN_FEATURE_KEY_PREFIX,
   appKeyForFeature,
+  isPlatformAdminFeatureKey,
   type AppDefinition,
   type AppKey,
   type FeatureDefinition,

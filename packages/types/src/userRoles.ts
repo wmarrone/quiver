@@ -13,6 +13,24 @@ export const ROLE_KEYS = [
 
 export type RoleKey = (typeof ROLE_KEYS)[number]
 
+/** Role key for Quiver staff with the platform admin flag (home org Platform). */
+export const PLATFORM_ADMIN_ROLE_KEY = 'platform_admin' satisfies RoleKey
+
+/** Short labels for admin UI (Feature Access grids, etc.). Title case. */
+const ROLE_KEY_DISPLAY_LABELS: Record<RoleKey, string> = {
+  platform_admin: 'Platform Admin',
+  platform_user: 'Platform User',
+  practice_manager: 'Manager',
+  practice_provider: 'Provider',
+  practice_pcc: 'PCC',
+  org_admin: 'Admin',
+  org_user: 'User',
+}
+
+export function roleKeyDisplayLabel(role: RoleKey): string {
+  return ROLE_KEY_DISPLAY_LABELS[role]
+}
+
 const AUD_PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 const PLATFORM = ORG_TYPE_BY_KEY.get('platform')!.code

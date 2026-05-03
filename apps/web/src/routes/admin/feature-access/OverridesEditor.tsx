@@ -8,15 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
-import { APPS, FEATURES_BY_APP, type AppKey, type FeatureKey } from '@quiver/types'
+import { roleKeyDisplayLabel, type AppKey, type FeatureKey } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -28,7 +20,7 @@ import {
   type OverrideRoleColumn,
   type OverridesMatrix,
 } from './buildOverridesState'
-import { ThreeStateToggle } from './ThreeStateToggle'
+import { AppFeatureAccessAccordion } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
 
 function setOverrideAppCell(
@@ -39,9 +31,18 @@ function setOverrideAppCell(
 ): OverridesMatrix {
   const apps = { ...matrix.apps }
   const row = { ...(apps[appKey] ?? {}) }
-  row[role] = next
-  apps[appKey] = row
-  return { ...matrix, apps }
+  if (next === 'inherit') {
+    delete row[role]
+  } else {
+    row[role] = next
+  }
+  const nextApps = { ...apps }
+  if (Object.keys(row).length === 0) {
+    delete nextApps[appKey]
+  } else {
+    nextApps[appKey] = row
+  }
+  return { ...matrix, apps: nextApps }
 }
 
 function setOverrideFeatureCell(
@@ -52,13 +53,25 @@ function setOverrideFeatureCell(
 ): OverridesMatrix {
   const features = { ...matrix.features }
   const row = { ...(features[featureKey] ?? {}) }
-  row[role] = next
-  features[featureKey] = row
-  return { ...matrix, features }
+  if (next === 'inherit') {
+    delete row[role]
+  } else {
+    row[role] = next
+  }
+  const nextFeatures = { ...features }
+  if (Object.keys(row).length === 0) {
+    delete nextFeatures[featureKey]
+  } else {
+    nextFeatures[featureKey] = row
+  }
+  return { ...matrix, features: nextFeatures }
 }
 
 function roleColumnLabel(role: OverrideRoleColumn): string {
-  return role === '*' ? 'All roles (*)' : role
+  if (role === '*') {
+    return 'All Roles'
+  }
+  return roleKeyDisplayLabel(role)
 }
 
 export function OverridesEditor() {
@@ -82,9 +95,15 @@ export function OverridesEditor() {
     }
   }, [overridesQuery.data])
 
+  const selectedOrg = orgsQuery.data?.find((o) => o.slug === orgSlug)
+  const selectedOrgType = selectedOrg?.type
+
   const putOverrides = useMutation({
     mutationFn: async () => {
-      const body = matrixToOverridesPayload(matrix)
+      if (selectedOrgType === undefined) {
+        throw new Error('Organization type is unknown; cannot save overrides.')
+      }
+      const body = matrixToOverridesPayload(matrix, selectedOrgType)
       await client.orgs.putFeatureAccessOverrides(orgSlug, body)
     },
     onSuccess: async () => {
@@ -109,8 +128,9 @@ export function OverridesEditor() {
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground text-sm">
-        Per-organization rows override global defaults. <strong>All roles (*)</strong> applies
-        org-wide before role-specific rows are considered.
+        Per-organization rows override global defaults. <strong>On</strong> writes an explicit allow
+        row; <strong>off</strong> means inherit (no row for that cell). <strong>All Roles</strong>{' '}
+        applies org-wide before role-specific columns are considered.
       </p>
       <div className="flex max-w-md flex-col gap-2">
         <Label htmlFor="org-select">Organization</Label>
@@ -155,7 +175,12 @@ export function OverridesEditor() {
         </Button>
         <Button
           type="button"
-          disabled={putOverrides.isPending || orgSlug.length === 0 || overridesQuery.isLoading}
+          disabled={
+            putOverrides.isPending ||
+            orgSlug.length === 0 ||
+            overridesQuery.isLoading ||
+            selectedOrg == null
+          }
           onClick={() => putOverrides.mutate()}
         >
           Save overrides
@@ -169,99 +194,25 @@ export function OverridesEditor() {
       ) : overridesQuery.isLoading ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : (
-        <div className="space-y-6">
-          <div className="space-y-2">
-            <Label className="text-base">Apps</Label>
-            <div className="overflow-x-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="bg-background sticky left-0 z-10 min-w-[140px]">
-                      App
-                    </TableHead>
-                    {OVERRIDE_ROLE_COLUMNS.map((role) => (
-                      <TableHead key={role} className="min-w-[100px] text-center text-xs">
-                        {roleColumnLabel(role)}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {APPS.map((app) => (
-                    <TableRow key={app.key}>
-                      <TableCell className="bg-background sticky left-0 z-10 font-medium">
-                        {app.label}
-                      </TableCell>
-                      {OVERRIDE_ROLE_COLUMNS.map((role) => {
-                        const v = matrix.apps[app.key]?.[role] ?? 'inherit'
-                        return (
-                          <TableCell key={role} className="p-1">
-                            <ThreeStateToggle
-                              value={v}
-                              onChange={(next) =>
-                                setMatrix((m) => setOverrideAppCell(m, app.key, role, next))
-                              }
-                            />
-                          </TableCell>
-                        )
-                      })}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
-
-          {APPS.map((app) => {
-            const feats = FEATURES_BY_APP.get(app.key) ?? []
-            if (feats.length === 0) {
-              return null
-            }
-            return (
-              <div key={app.key} className="space-y-2">
-                <Label className="text-base">Features — {app.label}</Label>
-                <div className="overflow-x-auto rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="bg-background sticky left-0 z-10 min-w-[180px]">
-                          Feature
-                        </TableHead>
-                        {OVERRIDE_ROLE_COLUMNS.map((role) => (
-                          <TableHead key={role} className="min-w-[100px] text-center text-xs">
-                            {roleColumnLabel(role)}
-                          </TableHead>
-                        ))}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {feats.map((f) => (
-                        <TableRow key={f.key}>
-                          <TableCell className="bg-background sticky left-0 z-10 text-sm">
-                            {f.label}
-                          </TableCell>
-                          {OVERRIDE_ROLE_COLUMNS.map((role) => {
-                            const v = matrix.features[f.key]?.[role] ?? 'inherit'
-                            return (
-                              <TableCell key={role} className="p-1">
-                                <ThreeStateToggle
-                                  value={v}
-                                  onChange={(next) =>
-                                    setMatrix((m) => setOverrideFeatureCell(m, f.key, role, next))
-                                  }
-                                />
-                              </TableCell>
-                            )
-                          })}
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
+        <AppFeatureAccessAccordion
+          homeOrgTypeCode={selectedOrgType}
+          roles={OVERRIDE_ROLE_COLUMNS}
+          roleLabel={roleColumnLabel}
+          getAppAccess={(appKey, role) =>
+            matrix.apps[appKey]?.[role as OverrideRoleColumn] ?? 'inherit'
+          }
+          onAppAccessChange={(appKey, role, next) =>
+            setMatrix((m) => setOverrideAppCell(m, appKey, role as OverrideRoleColumn, next))
+          }
+          getFeatureAccess={(featureKey, role) =>
+            matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'inherit'
+          }
+          onFeatureAccessChange={(featureKey, role, next) =>
+            setMatrix((m) =>
+              setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
             )
-          })}
-        </div>
+          }
+        />
       )}
     </div>
   )

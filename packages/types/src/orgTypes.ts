@@ -60,6 +60,13 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
 /** Types allowed when creating an org via admin UI or POST /api/orgs (platform is migration-seeded only). */
 export const ORG_TYPES_CREATABLE = ORG_TYPES.filter((t) => t.key !== 'platform')
 
+/** Numeric code for the Platform organization type (`key: 'platform'`). */
+export const PLATFORM_ORG_TYPE_CODE: number = ORG_TYPES.find((t) => t.key === 'platform')!.code
+
+export function isPlatformOrgTypeCode(orgTypeCode: number): boolean {
+  return orgTypeCode === PLATFORM_ORG_TYPE_CODE
+}
+
 export type OrgTypeKey = (typeof ORG_TYPES)[number]['key']
 
 export const ORG_TYPE_BY_CODE: ReadonlyMap<number, OrgTypeDefinition> = new Map(

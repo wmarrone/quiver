@@ -1,5 +1,15 @@
 import type { OrgFeatureAccessOverridesPayload } from '@quiver/types'
-import { APP_KEYS, FEATURE_KEYS, ROLE_KEYS, type AppKey, type FeatureKey } from '@quiver/types'
+import {
+  APP_KEYS,
+  FEATURE_KEYS,
+  ROLE_KEYS,
+  PLATFORM_ADMIN_APP_KEY,
+  PLATFORM_ADMIN_ROLE_KEY,
+  isPlatformAdminFeatureKey,
+  isPlatformOrgTypeCode,
+  type AppKey,
+  type FeatureKey,
+} from '@quiver/types'
 
 import type { AccessTriState } from './buildDefaultsState'
 
@@ -37,33 +47,58 @@ export function overridesPayloadToMatrix(
 
 export function matrixToOverridesPayload(
   matrix: OverridesMatrix,
+  homeOrgTypeCode: number,
 ): OrgFeatureAccessOverridesPayload {
   const appOverrides: Array<{ roleKey: string; appKey: string; enabled: boolean }> = []
   const featureOverrides: Array<{ roleKey: string; featureKey: string; enabled: boolean }> = []
   for (const app of APP_KEYS) {
+    if (app === PLATFORM_ADMIN_APP_KEY && !isPlatformOrgTypeCode(homeOrgTypeCode)) {
+      continue
+    }
     for (const role of OVERRIDE_ROLE_COLUMNS) {
+      if (
+        app === PLATFORM_ADMIN_APP_KEY &&
+        isPlatformOrgTypeCode(homeOrgTypeCode) &&
+        role === PLATFORM_ADMIN_ROLE_KEY
+      ) {
+        appOverrides.push({
+          roleKey: PLATFORM_ADMIN_ROLE_KEY,
+          appKey: app,
+          enabled: true,
+        })
+        continue
+      }
       const s = matrix.apps[app]?.[role] ?? 'inherit'
       if (s === 'enabled') {
         appOverrides.push({ roleKey: role === '*' ? '*' : role, appKey: app, enabled: true })
-      } else if (s === 'disabled') {
-        appOverrides.push({ roleKey: role === '*' ? '*' : role, appKey: app, enabled: false })
       }
     }
   }
   for (const feature of FEATURE_KEYS) {
+    if (isPlatformAdminFeatureKey(feature) && !isPlatformOrgTypeCode(homeOrgTypeCode)) {
+      continue
+    }
     for (const role of OVERRIDE_ROLE_COLUMNS) {
+      if (isPlatformAdminFeatureKey(feature) && isPlatformOrgTypeCode(homeOrgTypeCode)) {
+        const appOn =
+          role === PLATFORM_ADMIN_ROLE_KEY
+            ? true
+            : matrix.apps[PLATFORM_ADMIN_APP_KEY]?.[role] === 'enabled'
+        if (appOn) {
+          featureOverrides.push({
+            roleKey: role === '*' ? '*' : role,
+            featureKey: feature,
+            enabled: true,
+          })
+        }
+        continue
+      }
       const s = matrix.features[feature]?.[role] ?? 'inherit'
       if (s === 'enabled') {
         featureOverrides.push({
           roleKey: role === '*' ? '*' : role,
           featureKey: feature,
           enabled: true,
-        })
-      } else if (s === 'disabled') {
-        featureOverrides.push({
-          roleKey: role === '*' ? '*' : role,
-          featureKey: feature,
-          enabled: false,
         })
       }
     }

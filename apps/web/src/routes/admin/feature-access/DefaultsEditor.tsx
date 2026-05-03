@@ -1,19 +1,9 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Label } from '@quiver/core-ui/components/ui/label'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quiver/core-ui/components/ui/tabs'
 import {
-  APPS,
-  FEATURES_BY_APP,
   ORG_TYPES,
+  roleKeyDisplayLabel,
   roleKeysForOrgType,
   type AppKey,
   type FeatureKey,
@@ -28,7 +18,7 @@ import {
   seedDefaultsMatrixPayload,
   type DefaultsMatrix,
 } from './buildDefaultsState'
-import { ThreeStateToggle } from './ThreeStateToggle'
+import { AppFeatureAccessAccordion } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
 
 function setAppCell(
@@ -41,10 +31,24 @@ function setAppCell(
   const apps = { ...matrix.apps }
   const ot = { ...(apps[orgType] ?? {}) }
   const row = { ...(ot[appKey] ?? {}) }
-  row[role] = next
-  ot[appKey] = row
-  apps[orgType] = ot
-  return { ...matrix, apps }
+  if (next === 'inherit') {
+    delete row[role]
+  } else {
+    row[role] = next
+  }
+  const nextOt = { ...ot }
+  if (Object.keys(row).length === 0) {
+    delete nextOt[appKey]
+  } else {
+    nextOt[appKey] = row
+  }
+  const nextApps = { ...apps }
+  if (Object.keys(nextOt).length === 0) {
+    delete nextApps[orgType]
+  } else {
+    nextApps[orgType] = nextOt
+  }
+  return { ...matrix, apps: nextApps }
 }
 
 function setFeatureCell(
@@ -59,10 +63,24 @@ function setFeatureCell(
     ...(features[orgType] ?? {}),
   }
   const row: Partial<Record<RoleKey, AccessTriState>> = { ...(ot[featureKey] ?? {}) }
-  row[role] = next
-  ot[featureKey] = row
-  features[orgType] = ot
-  return { ...matrix, features }
+  if (next === 'inherit') {
+    delete row[role]
+  } else {
+    row[role] = next
+  }
+  const nextOt = { ...ot }
+  if (Object.keys(row).length === 0) {
+    delete nextOt[featureKey]
+  } else {
+    nextOt[featureKey] = row
+  }
+  const nextFeatures = { ...features }
+  if (Object.keys(nextOt).length === 0) {
+    delete nextFeatures[orgType]
+  } else {
+    nextFeatures[orgType] = nextOt
+  }
+  return { ...matrix, features: nextFeatures }
 }
 
 export function DefaultsEditor() {
@@ -124,10 +142,10 @@ export function DefaultsEditor() {
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground text-sm">
-        Each cell is <strong>Inherit</strong> (no row, resolves off), <strong>Off</strong> (
-        <code className="text-xs">enabled: false</code>), or <strong>On</strong> (
-        <code className="text-xs">enabled: true</code>). Saving replaces all rows in{' '}
-        <code className="text-xs">app_default</code> and{' '}
+        <strong>On</strong> writes an explicit allow row (
+        <code className="text-xs">enabled: true</code>
+        ). <strong>Off</strong> means inherit (no row for that cell—access follows lower layers
+        only). Saving replaces all rows in <code className="text-xs">app_default</code> and{' '}
         <code className="text-xs">feature_default</code>.
       </p>
       <div className="flex flex-wrap gap-2">
@@ -170,100 +188,24 @@ export function DefaultsEditor() {
         {ORG_TYPES.map((ot) => {
           const roles = roleKeysForOrgType(ot.code)
           return (
-            <TabsContent key={ot.code} value={String(ot.code)} className="space-y-6 pt-4">
-              <div className="space-y-2">
-                <Label className="text-base">Apps</Label>
-                <div className="overflow-x-auto rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="bg-background sticky left-0 z-10 min-w-[140px]">
-                          App
-                        </TableHead>
-                        {roles.map((role) => (
-                          <TableHead key={role} className="min-w-[120px] text-center text-xs">
-                            {role}
-                          </TableHead>
-                        ))}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {APPS.map((app) => (
-                        <TableRow key={app.key}>
-                          <TableCell className="bg-background sticky left-0 z-10 font-medium">
-                            {app.label}
-                          </TableCell>
-                          {roles.map((role) => {
-                            const v = matrix.apps[ot.code]?.[app.key]?.[role] ?? 'inherit'
-                            return (
-                              <TableCell key={role} className="p-1">
-                                <ThreeStateToggle
-                                  value={v}
-                                  onChange={(next) =>
-                                    setMatrix((m) => setAppCell(m, ot.code, app.key, role, next))
-                                  }
-                                />
-                              </TableCell>
-                            )
-                          })}
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
-
-              {APPS.map((app) => {
-                const feats = FEATURES_BY_APP.get(app.key) ?? []
-                if (feats.length === 0) {
-                  return null
+            <TabsContent key={ot.code} value={String(ot.code)} className="pt-4">
+              <AppFeatureAccessAccordion
+                homeOrgTypeCode={ot.code}
+                roles={roles}
+                roleLabel={(role) => roleKeyDisplayLabel(role as RoleKey)}
+                getAppAccess={(appKey, role) =>
+                  matrix.apps[ot.code]?.[appKey]?.[role as RoleKey] ?? 'inherit'
                 }
-                return (
-                  <div key={app.key} className="space-y-2">
-                    <Label className="text-base">Features — {app.label}</Label>
-                    <div className="overflow-x-auto rounded-md border">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="bg-background sticky left-0 z-10 min-w-[180px]">
-                              Feature
-                            </TableHead>
-                            {roles.map((role) => (
-                              <TableHead key={role} className="min-w-[120px] text-center text-xs">
-                                {role}
-                              </TableHead>
-                            ))}
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {feats.map((f) => (
-                            <TableRow key={f.key}>
-                              <TableCell className="bg-background sticky left-0 z-10 text-sm">
-                                {f.label}
-                              </TableCell>
-                              {roles.map((role) => {
-                                const v = matrix.features[ot.code]?.[f.key]?.[role] ?? 'inherit'
-                                return (
-                                  <TableCell key={role} className="p-1">
-                                    <ThreeStateToggle
-                                      value={v}
-                                      onChange={(next) =>
-                                        setMatrix((m) =>
-                                          setFeatureCell(m, ot.code, f.key, role, next),
-                                        )
-                                      }
-                                    />
-                                  </TableCell>
-                                )
-                              })}
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-                )
-              })}
+                onAppAccessChange={(appKey, role, next) =>
+                  setMatrix((m) => setAppCell(m, ot.code, appKey, role as RoleKey, next))
+                }
+                getFeatureAccess={(featureKey, role) =>
+                  matrix.features[ot.code]?.[featureKey]?.[role as RoleKey] ?? 'inherit'
+                }
+                onFeatureAccessChange={(featureKey, role, next) =>
+                  setMatrix((m) => setFeatureCell(m, ot.code, featureKey, role as RoleKey, next))
+                }
+              />
             </TabsContent>
           )
         })}

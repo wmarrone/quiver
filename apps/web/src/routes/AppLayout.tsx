@@ -21,6 +21,7 @@ import {
 import { useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
 import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
+import { PLATFORM_ADMIN_APP_KEY } from '@quiver/types'
 
 /** Single app shell: org user nav + optional platform admin entry in the app switcher. */
 export function AppLayout() {
@@ -37,7 +38,8 @@ export function AppLayout() {
     const displayName =
       [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
 
-    const showPlatformSwitcher = isPlatformAdmin(principal) && canAccessApp(ac, 'platform-admin')
+    const showPlatformSwitcher =
+      isPlatformAdmin(principal) && canAccessApp(ac, PLATFORM_ADMIN_APP_KEY)
 
     const apps: AppShellConfig['apps'] = [
       ...(canAccessApp(ac, 'acquisitions')
