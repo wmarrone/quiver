@@ -17,6 +17,7 @@
     "@quiver/core-ui": "workspace:*",
     "@quiver/types": "workspace:*",
     "@tanstack/react-query": "^5.90.2",
+    "@tanstack/react-table": "^8.21.3",
     "lucide-react": "^1.11.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",

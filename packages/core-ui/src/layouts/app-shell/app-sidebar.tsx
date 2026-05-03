@@ -1,7 +1,6 @@
 import { Sidebar, SidebarContent, SidebarHeader, SidebarRail } from '../../components/ui/sidebar'
 import { NavMain } from './nav-main'
-import { NavProjects } from './nav-projects'
-import { TeamSwitcher } from './team-switcher'
+import { AppSwitcher } from './app-switcher'
 import type { AppShellConfig } from './types'
 
 interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
@@ -12,15 +11,14 @@ export function AppSidebar({ config, ...props }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
-        <TeamSwitcher
-          teams={config.teams}
-          menuLabel={config.featureSetSwitcherMenuLabel}
-          addLabel={config.featureSetSwitcherAddLabel}
+        <AppSwitcher
+          apps={config.apps}
+          menuLabel={config.appSwitcherMenuLabel}
+          addLabel={config.appSwitcherAddLabel}
         />
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={config.navMain} groupLabel={config.navMainGroupLabel ?? 'Platform'} />
-        <NavProjects projects={config.navProjects} />
       </SidebarContent>
       <SidebarRail />
     </Sidebar>

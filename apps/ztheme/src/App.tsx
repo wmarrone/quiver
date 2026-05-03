@@ -13,7 +13,6 @@ import {
   LayoutDashboardIcon,
   PaletteIcon,
   ComponentIcon,
-  FolderIcon,
   GalleryVerticalEndIcon,
   AudioWaveformIcon,
   CommandIcon,
@@ -21,7 +20,7 @@ import {
 } from 'lucide-react'
 
 const navConfig: AppShellConfig = {
-  teams: [
+  apps: [
     {
       name: 'Quiver',
       logo: <GalleryVerticalEndIcon />,
@@ -91,18 +90,6 @@ const navConfig: AppShellConfig = {
       url: '/login',
       icon: <LogInIcon />,
       items: [],
-    },
-  ],
-  navProjects: [
-    {
-      name: 'API',
-      url: '#',
-      icon: <FolderIcon />,
-    },
-    {
-      name: 'Web App',
-      url: '#',
-      icon: <FolderIcon />,
     },
   ],
   user: {
