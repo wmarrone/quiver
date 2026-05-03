@@ -36,6 +36,7 @@ const userRow: UserResponse = {
   lastName: 'User',
   orgId: 1,
   isAdmin: false,
+  isProvider: false,
   cognitoSub: 'sub-1',
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
@@ -79,6 +80,7 @@ describe('EditUserDialog', () => {
                     open
                     onOpenChange={onOpenChange}
                     locationOptions={[loc]}
+                    showPracticeProvider={false}
                   />
                 }
               />
@@ -94,6 +96,6 @@ describe('EditUserDialog', () => {
     await user.click(screen.getByRole('checkbox', { name: /hq/i }))
     await user.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(patchBody).toEqual({ isAdmin: true, locationIds: [10] })
+    expect(patchBody).toEqual({ isAdmin: true, isProvider: false, locationIds: [10] })
   })
 })

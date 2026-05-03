@@ -1,6 +1,6 @@
 import { UserList } from '@/components/users/UserList'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
-import type { LocationResponse, UserResponse } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, type LocationResponse, type UserResponse } from '@quiver/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -33,6 +33,7 @@ const activeUser: UserResponse = {
   lastName: 'Admin',
   orgId: 1,
   isAdmin: true,
+  isProvider: false,
   cognitoSub: null,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
@@ -48,6 +49,7 @@ const memberUser: UserResponse = {
   firstName: 'Bob',
   lastName: 'Member',
   isAdmin: false,
+  isProvider: false,
   deactivatedAt: null,
 }
 
@@ -63,7 +65,22 @@ const deactivatedUser: UserResponse = {
 
 const userRequests: string[] = []
 
+const sessionPrincipal = {
+  id: 99,
+  slug: 'sess',
+  email: 'admin@clinic.example',
+  firstName: 'S',
+  lastName: 'Admin',
+  orgId: 1,
+  orgType: ORG_TYPE_BY_KEY.get('aud_practice')!.code,
+  isAdmin: true,
+  isProvider: false,
+  cognitoSub: null,
+  canAccessPhi: true,
+}
+
 const server = setupServer(
+  http.get(`${testApiBase}/auth/session`, () => HttpResponse.json({ principal: sessionPrincipal })),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([loc])),
   http.get(`${testApiBase}/api/users`, ({ request }) => {
     userRequests.push(request.url)

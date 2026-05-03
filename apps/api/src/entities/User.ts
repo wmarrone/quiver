@@ -39,6 +39,10 @@ export class User {
   @Column({ type: 'boolean', default: false, name: 'is_admin' })
   isAdmin!: boolean
 
+  /** Clinical provider (Audiology / ENT practice only). */
+  @Column({ type: 'boolean', default: false, name: 'is_provider' })
+  isProvider!: boolean
+
   @Column({ type: 'varchar', length: 255, unique: true, nullable: true, name: 'cognito_sub' })
   cognitoSub!: string | null
 

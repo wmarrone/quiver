@@ -4,7 +4,7 @@
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
-> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Apps, features & roles (support)](apps-features-and-roles.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document describes the identity and authentication subsystem **as it exists in the repository**. Everything below points at concrete files; if the code disagrees with the prose, the code wins.
 
@@ -292,6 +292,10 @@ type Principal = {
   orgId: number // home org (immutable for the request)
   orgSlug: string
   isAdmin: boolean
+  /** Clinical provider flag (Audiology / ENT practice home orgs only; always false elsewhere). */
+  isProvider: boolean
+  /** Canonical role keys derived from `(effectiveOrgType, isAdmin, isProvider)` for feature resolution. */
+  roleKeys: string[] // `RoleKey` union from @quiver/types
   orgType: number
   effectiveOrgId: number // == orgId unless X-Org-Context is set
   effectiveOrgSlug: string
@@ -448,16 +452,15 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 ### 6.1 Route guards
 
-Three guards live in [apps/api/src/services/authz/withinOrg.ts](../apps/api/src/services/authz/withinOrg.ts):
+**Feature gates** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) instantiates a per-request [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) and consults DB-backed defaults and per-org overrides (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`.
 
-| Guard                    | Allows                                                  | Used by                                                                       |
-| ------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `requireAdmin()`         | Any user with `is_admin = true` (org or platform admin) | `/api/users`, `/api/locations`                                                |
-| `requirePlatformAdmin()` | Admins whose home org is the `platform` type            | `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/*` |
-| `requirePhiAccess()`     | `principal.canAccessPhi === true`                       | Mount on PHI-bearing routes when ready (financial rollups omit this guard)    |
-| `requireOrgType(codes)`  | Admins whose home org type is in the allowed set        | (available; not currently mounted)                                            |
+| Guard                             | Allows                                                            | Mounted on (representative)                                                                                         |
+| --------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `requireFeature(dataSource, key)` | Resolved feature enabled for `principal` in effective org context | `/api/users`, `/api/locations`, `/api/orgs/*`, `/api/auth-domains/*`, `/api/org-relationships`, `/api/internal/...` |
+| `requirePhiAccess()`              | `principal.canAccessPhi === true`                                 | PHI-bearing routes when mounted (financial rollups omit this guard)                                                 |
+| `requireOrgType(codes)`           | Home org type in allowed set                                      | (available; not currently mounted)                                                                                  |
 
-`requireAdmin` / `requirePlatformAdmin` denials are audited (`AUTHZ_FORBIDDEN` for non-admin, `ACCESS_DENIED` for non-platform-admin) and respond with `403` and type `/problems/forbidden`. `requirePhiAccess` denials audit `PHI_ACCESS_DENIED` and respond with `403` and type `/problems/phi-restricted-context`.
+**Legacy org-role guards** — [requireAdmin / requirePlatformAdmin](../apps/api/src/services/authz/withinOrg.ts) still exist for tests and future use. `requireAdmin` / `requirePlatformAdmin` denials audit `AUTHZ_FORBIDDEN` / `ACCESS_DENIED` respectively and return `403` `/problems/forbidden`. `requireAdmin` is not mounted on the current feature-gated routers. **`requirePlatformAdmin` runs before `requireFeature`** on platform-admin routes (`/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...`) as defense-in-depth; `/api/users` and `/api/locations` use `requireFeature` only.
 
 ### 6.2 Two-tier admin model
 
@@ -507,7 +510,18 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetime of the resolver instance (which is per-request via the org-context middleware).
 
-### 6.5 Email-domain enforcement on user creation
+### 6.5 Feature access (apps & capabilities)
+
+Product **apps** and **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)); **defaults** and **per-organization overrides** live in `app_default`, `feature_default`, `org_app_override`, and `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **effective** org type and **role keys** (derived from home-org type plus `is_admin` / `is_provider` on the user row):
+
+1. Per-org override rows scoped to a matching `role_key`, if any.
+2. Org-wide override rows (wildcard role key `*` in the API layer).
+3. Global default rows for `(org_type, role_key, key)`.
+4. Otherwise **disabled**.
+
+A **feature** is enabled only if its **parent app** is also enabled. The SPA calls `GET /api/me/feature-access` (see §9) to drive navigation. Platform admins mutate defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides`, each guarded by `platform-admin.feature-access.manage`. Business-oriented documentation: [apps-features-and-roles.md](apps-features-and-roles.md).
+
+### 6.6 Email-domain enforcement on user creation
 
 When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain has an **active** `auth_domain` row owned by that org. The check is **skipped** when the org is the platform org, so platform admins can be invited by email regardless of registered auth domains. Failures return `422` with type `/problems/domain-not-allowed`.
 
@@ -638,6 +652,7 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`.
+- Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 
 ### 8.5 Reads
 
@@ -669,7 +684,13 @@ All `/api/*` routes are mounted behind the principal + org-context middleware st
 | POST   | `/auth/token/refresh` | Rotate Cognito tokens    |
 | POST   | `/auth/logout`        | Revoke + destroy session |
 
-### 9.3 Org admin or platform admin (`requireAdmin`)
+All `/api/me/*` routes sit behind the same `/api` principal + org-context stack as other authenticated APIs.
+
+| Method | Path                     | Purpose                                                                  |
+| ------ | ------------------------ | ------------------------------------------------------------------------ |
+| GET    | `/api/me/feature-access` | Resolved `{ apps, features }` string lists for the effective org context |
+
+### 9.3 Org administration (`requireFeature` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
 | Method               | Path                   | Purpose                                   |
 | -------------------- | ---------------------- | ----------------------------------------- |
@@ -678,21 +699,32 @@ All `/api/*` routes are mounted behind the principal + org-context middleware st
 | GET / POST           | `/api/locations`       | List / create locations in `effectiveOrg` |
 | GET / PATCH / DELETE | `/api/locations/:slug` | Read / update / soft-delete a location    |
 
-### 9.4 Platform admin only (`requirePlatformAdmin`)
+### 9.4 Platform operator routes (`requireFeature` — `platform-admin.*`)
 
-| Method               | Path                                   | Purpose                               |
-| -------------------- | -------------------------------------- | ------------------------------------- |
-| GET / POST           | `/api/orgs`                            | List / create orgs                    |
-| GET / PATCH / DELETE | `/api/orgs/:slug`                      | Read / update / soft-delete           |
-| GET                  | `/api/orgs/:slug/relationships`        | Edges incident to this org            |
-| GET / POST           | `/api/orgs/:orgSlug/auth-domains`      | List / create auth domains for an org |
-| GET / PATCH / DELETE | `/api/auth-domains/:slug`              | Read / update / soft-delete           |
-| POST                 | `/api/auth-domains/:slug/verify`       | DNS-verify and provision              |
-| GET / POST           | `/api/org-relationships`               | List / create relationships           |
-| GET / PATCH / DELETE | `/api/org-relationships/:slug`         | Read / update / **hard delete**       |
-| POST                 | `/api/internal/auth-domains/reconcile` | List rows that drifted from Cognito   |
+Each router composes the appropriate `platform-admin.<area>.manage` feature. A user must be a platform org **admin** (see §6.2) **and** have the feature enabled by defaults/overrides.
+
+| Method               | Path                              | Feature key                           | Purpose                               |
+| -------------------- | --------------------------------- | ------------------------------------- | ------------------------------------- |
+| GET / POST           | `/api/orgs`                       | `platform-admin.orgs.manage`          | List / create orgs                    |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                 | `platform-admin.orgs.manage`          | Read / update / soft-delete           |
+| GET                  | `/api/orgs/:slug/relationships`   | `platform-admin.relationships.manage` | Edges incident to this org            |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains` | `platform-admin.auth-domains.manage`  | List / create auth domains for an org |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`         | `platform-admin.auth-domains.manage`  | Read / update / soft-delete           |
+| POST                 | `/api/auth-domains/:slug/verify`  | `platform-admin.auth-domains.manage`  | DNS-verify and provision              |
+| GET / POST           | `/api/org-relationships`          | `platform-admin.relationships.manage` | List / create relationships           |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`    | `platform-admin.relationships.manage` | Read / update / **hard delete**       |
 
 `GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
+
+### 9.5 Internal maintenance (`requireFeature`)
+
+| Method | Path                                       | Feature key                            | Purpose                             |
+| ------ | ------------------------------------------ | -------------------------------------- | ----------------------------------- |
+| POST   | `/api/internal/auth-domains/reconcile`     | `platform-admin.auth-domains.manage`   | List rows that drifted from Cognito |
+| GET    | `/api/internal/feature-access/defaults`    | `platform-admin.feature-access.manage` | Read merged app/feature defaults    |
+| PUT    | `/api/internal/feature-access/defaults`    | `platform-admin.feature-access.manage` | Upsert defaults                     |
+| GET    | `/api/orgs/:slug/feature-access/overrides` | `platform-admin.feature-access.manage` | Read per-org overrides              |
+| PUT    | `/api/orgs/:slug/feature-access/overrides` | `platform-admin.feature-access.manage` | Upsert per-org overrides            |
 
 **Source:** [apps/api/src/routes/](../apps/api/src/routes/), [apps/api/src/controllers/](../apps/api/src/controllers/).
 
@@ -760,19 +792,20 @@ Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-
 
 All structured error responses are RFC 7807 Problem Details JSON. The full type vocabulary is in [apps/api/src/middleware/problemJson.ts](../apps/api/src/middleware/problemJson.ts):
 
-| Type URI                           | Status range | Meaning                                                 |
-| ---------------------------------- | ------------ | ------------------------------------------------------- |
-| `/problems/auth-required`          | 401          | No session, deactivated session, or missing credentials |
-| `/problems/forbidden`              | 403          | Authenticated but role check failed                     |
-| `/problems/cross-org-denied`       | 403          | `X-Org-Context` resolution failed                       |
-| `/problems/phi-restricted-context` | 403          | PHI route blocked (`requirePhiAccess`); see §6.1        |
-| `/problems/bad-request`            | 400          | Body or query failed validation                         |
-| `/problems/conflict`               | 409          | Duplicate slug / email / relationship                   |
-| `/problems/not-found`              | 404          | Resource missing or hidden                              |
-| `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back        |
-| `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains |
+| Type URI                           | Status range | Meaning                                                                 |
+| ---------------------------------- | ------------ | ----------------------------------------------------------------------- |
+| `/problems/auth-required`          | 401          | No session, deactivated session, or missing credentials                 |
+| `/problems/forbidden`              | 403          | Authenticated but role check failed                                     |
+| `/problems/cross-org-denied`       | 403          | `X-Org-Context` resolution failed                                       |
+| `/problems/phi-restricted-context` | 403          | PHI route blocked (`requirePhiAccess`); see §6.1                        |
+| `/problems/bad-request`            | 400          | Body or query failed validation                                         |
+| `/problems/conflict`               | 409          | Duplicate slug / email / relationship                                   |
+| `/problems/not-found`              | 404          | Resource missing or hidden                                              |
+| `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back                        |
+| `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains                 |
+| `/problems/invalid-role`           | 422          | e.g. `is_provider` set for a non-practice home org on user create/patch |
 
-Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`).
+Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`).
 
 The `Content-Type` of every problem response is `application/problem+json`.
 

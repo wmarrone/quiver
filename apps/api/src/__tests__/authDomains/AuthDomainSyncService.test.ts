@@ -5,6 +5,8 @@ import { AuthDomainSyncService } from '../../services/authDomainSync/AuthDomainS
 import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
 import { CognitoSyncError } from '../../services/cognito/types'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
+import type { Principal } from '../../types/principal'
+import { roleKeysForUser } from '@quiver/types'
 
 function makeAd(overrides: Partial<AuthDomain> = {}): AuthDomain {
   const ad = new AuthDomain()
@@ -24,11 +26,13 @@ function makeAd(overrides: Partial<AuthDomain> = {}): AuthDomain {
 }
 
 describe('AuthDomainSyncService', () => {
-  const principal = {
+  const principal: Principal = {
     userId: 1,
     orgId: 1,
     orgSlug: 'p',
     isAdmin: true,
+    isProvider: false,
+    roleKeys: roleKeysForUser(0, true, false),
     orgType: 0,
     effectiveOrgId: 1,
     effectiveOrgSlug: 'p',

@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
 import { User } from '../entities/User'
+import { roleKeysForUser } from '@quiver/types'
 import type { Principal } from '../types/principal'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 
@@ -49,11 +50,14 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       return
     }
     const orgType = org.type
+    const roleKeys = roleKeysForUser(orgType, u.isAdmin, u.isProvider)
     const p: Principal = {
       userId: u.id,
       orgId: u.orgId,
       orgSlug: org.slug,
       isAdmin: u.isAdmin,
+      isProvider: u.isProvider,
+      roleKeys,
       orgType,
       effectiveOrgId: u.orgId,
       effectiveOrgSlug: org.slug,

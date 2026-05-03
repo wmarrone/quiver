@@ -1,5 +1,6 @@
 import type {
   CreateOrgRequest,
+  OrgFeatureAccessOverridesPayload,
   OrgRelationshipResponse,
   OrgResponse,
   PatchOrgRequest,
@@ -40,6 +41,16 @@ export type OrgsApi = {
   create(body: CreateOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   update(slug: string, body: PatchOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   deactivate(slug: string, xOrgContext?: string): Promise<void>
+  getFeatureAccessOverrides(
+    orgSlug: string,
+    xOrgContext?: string,
+  ): Promise<OrgFeatureAccessOverridesPayload>
+  putFeatureAccessOverrides(
+    orgSlug: string,
+    body: OrgFeatureAccessOverridesPayload,
+    xOrgContext?: string,
+  ): Promise<void>
+  deleteFeatureAccessOverrides(orgSlug: string, xOrgContext?: string): Promise<void>
 }
 
 export function createOrgsApi(client: ApiRequester): OrgsApi {
@@ -92,6 +103,30 @@ export function createOrgsApi(client: ApiRequester): OrgsApi {
       return client.request<undefined>(
         'DELETE',
         `/api/orgs/${encodeURIComponent(slug)}`,
+        orgOpts(xOrgContext),
+      )
+    },
+
+    getFeatureAccessOverrides(orgSlug, xOrgContext) {
+      return client.request<OrgFeatureAccessOverridesPayload>(
+        'GET',
+        `/api/orgs/${encodeURIComponent(orgSlug)}/feature-access/overrides`,
+        orgOpts(xOrgContext),
+      )
+    },
+
+    putFeatureAccessOverrides(orgSlug, body, xOrgContext) {
+      return client.request<undefined>(
+        'PUT',
+        `/api/orgs/${encodeURIComponent(orgSlug)}/feature-access/overrides`,
+        { ...orgOpts(xOrgContext), body },
+      )
+    },
+
+    deleteFeatureAccessOverrides(orgSlug, xOrgContext) {
+      return client.request<undefined>(
+        'DELETE',
+        `/api/orgs/${encodeURIComponent(orgSlug)}/feature-access/overrides`,
         orgOpts(xOrgContext),
       )
     },

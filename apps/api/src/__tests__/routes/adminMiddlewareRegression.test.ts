@@ -1,7 +1,6 @@
 /**
- * Regression: admin route modules must mount `requireAdmin()` / `requirePlatformAdmin()`
- * (the handler), not the factory reference — otherwise Express never calls `next()` and
- * requests hang (Plan remediation P0).
+ * Regression: admin route modules must mount middleware **instances** (e.g. `requireFeature(ds, key)`),
+ * not bare factory references — otherwise Express never calls `next()` and requests hang (Plan remediation P0).
  */
 import express from 'express'
 import request from 'supertest'

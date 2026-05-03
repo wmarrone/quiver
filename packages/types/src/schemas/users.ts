@@ -18,6 +18,7 @@ export const createUserRequestSchema = z
   .object({
     email: emailField,
     isAdmin: z.boolean({ invalid_type_error: 'isAdmin must be a boolean' }).default(false),
+    isProvider: z.boolean({ invalid_type_error: 'isProvider must be a boolean' }).default(false),
     locationIds: z.array(z.number().int().positive()).default([]),
   })
   .strict()
@@ -28,6 +29,7 @@ const patchUserFields = z
     firstName: firstOrLastNameField('firstName').optional(),
     lastName: firstOrLastNameField('lastName').optional(),
     isAdmin: z.boolean().optional(),
+    isProvider: z.boolean().optional(),
     locationIds: locationIdsField.optional(),
   })
   .strict()
@@ -36,7 +38,8 @@ const patchUserFields = z
  * PATCH /api/users — at least one field required.
  */
 export const patchUserRequestSchema = patchUserFields.refine((v) => Object.keys(v).length > 0, {
-  message: 'At least one of email, firstName, lastName, isAdmin, or locationIds is required',
+  message:
+    'At least one of email, firstName, lastName, isAdmin, isProvider, or locationIds is required',
 })
 
 /**
@@ -45,6 +48,7 @@ export const patchUserRequestSchema = patchUserFields.refine((v) => Object.keys(
 export const addUserFormSchema = z.object({
   email: z.string().min(1, 'Email is required').email('Enter a valid email'),
   isAdmin: z.boolean(),
+  isProvider: z.boolean(),
   locationIds: z.array(z.number()),
 })
 
@@ -53,5 +57,6 @@ export const addUserFormSchema = z.object({
  */
 export const editUserFormSchema = z.object({
   isAdmin: z.boolean(),
+  isProvider: z.boolean(),
   locationIds: z.array(z.number()),
 })

@@ -7,6 +7,8 @@ export type UserResponse = {
   lastName: string
   orgId: number
   isAdmin: boolean
+  /** Clinical provider (Audiology / ENT practice only). */
+  isProvider: boolean
   cognitoSub: string | null
   deactivatedAt: string | null
   createdAt: string
@@ -17,6 +19,8 @@ export type UserResponse = {
 export type CreateUserRequest = {
   email: string
   isAdmin: boolean
+  /** Only meaningful for practice orgs; ignored or rejected elsewhere. */
+  isProvider?: boolean
   locationIds: number[]
   /** Rejected with 400 if present and not equal to effective org (use header context instead). */
   orgId?: number
@@ -27,6 +31,7 @@ export type PatchUserRequest = {
   firstName?: string
   lastName?: string
   isAdmin?: boolean
+  isProvider?: boolean
   locationIds?: number[]
   cognitoSub?: never
   orgId?: never

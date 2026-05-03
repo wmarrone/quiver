@@ -1,8 +1,13 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
 import type { UserResponse } from '@quiver/types'
-import { createUserRequestSchema, patchUserRequestSchema } from '@quiver/types'
+import {
+  createUserRequestSchema,
+  isPracticeOrgTypeCode,
+  patchUserRequestSchema,
+} from '@quiver/types'
 import { Location } from '../entities/Location'
+import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserLocation } from '../entities/UserLocation'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -90,6 +95,7 @@ function userToResponse(u: User, locationIds: number[]): UserResponse {
     lastName: u.lastName,
     orgId: u.orgId,
     isAdmin: u.isAdmin,
+    isProvider: u.isProvider,
     cognitoSub: u.cognitoSub,
     deactivatedAt: u.deactivatedAt != null ? u.deactivatedAt.toISOString() : null,
     createdAt: u.createdAt.toISOString(),
@@ -222,6 +228,16 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
+      const owningOrg = await dataSource.getRepository(Org).findOne({ where: { id: orgId } })
+      if (owningOrg == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (parsed.value.isProvider && !isPracticeOrgTypeCode(owningOrg.type)) {
+        problems.invalidRole(res)
+        return
+      }
+
       const userRepo = dataSource.getRepository(User)
       const u = userRepo.create({
         email: parsed.value.email,
@@ -229,6 +245,7 @@ export function createUserController(dataSource: DataSource): {
         lastName: 'User',
         orgId,
         isAdmin: parsed.value.isAdmin,
+        isProvider: parsed.value.isProvider,
         cognitoSub: null,
         deactivatedAt: null,
         lastLoginAt: null,
@@ -257,7 +274,12 @@ export function createUserController(dataSource: DataSource): {
             action: 'USER_CREATED',
             resourceType: 'user',
             resourceId: u.id,
-            details: { email: u.email, isAdmin: u.isAdmin, locationIds: parsed.value.locationIds },
+            details: {
+              email: u.email,
+              isAdmin: u.isAdmin,
+              isProvider: u.isProvider,
+              locationIds: parsed.value.locationIds,
+            },
           },
           p,
         )
@@ -291,6 +313,16 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
+      const owningOrg = await dataSource.getRepository(Org).findOne({ where: { id: orgId } })
+      if (owningOrg == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (parsed.value.isProvider === true && !isPracticeOrgTypeCode(owningOrg.type)) {
+        problems.invalidRole(res)
+        return
+      }
+
       const changed: string[] = []
       if (parsed.value.email != null && parsed.value.email !== u.email) {
         try {
@@ -308,7 +340,7 @@ export function createUserController(dataSource: DataSource): {
       applyPatchFields(
         u,
         parsed.value,
-        ['firstName', 'lastName', 'isAdmin'],
+        ['firstName', 'lastName', 'isAdmin', 'isProvider'],
         'ifValueChanged',
         changed,
       )

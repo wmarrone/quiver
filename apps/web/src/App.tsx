@@ -10,7 +10,8 @@ import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminOrgUsersRoute from '@/routes/admin/orgs/[slug]/users'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
-import { OrgAdminGate } from '@/routes/OrgAdminGate'
+import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
+import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
@@ -39,8 +40,10 @@ export default function App() {
                   <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
                   <Route path="parameters" element={<ValuationParametersRoute />} />
                 </Route>
-                <Route element={<OrgAdminGate />}>
+                <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="org-admin.locations.manage" />}>
                   <Route path="/locations" element={<OrgLocationsRoute />} />
                 </Route>
                 <Route path="/admin" element={<AdminGate />}>
@@ -52,6 +55,7 @@ export default function App() {
                   <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
+                  <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                 </Route>
               </Route>
             </Route>

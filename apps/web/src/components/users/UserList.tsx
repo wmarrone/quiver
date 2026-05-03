@@ -3,8 +3,10 @@ import { AddUserForm } from '@/components/users/AddUserForm'
 import { DeactivateUserDialog } from '@/components/users/DeactivateUserDialog'
 import { EditUserDialog } from '@/components/users/EditUserDialog'
 import { useLocationsList } from '@/hooks/useLocations'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useUsersList } from '@/hooks/useUsers'
 import type { UserResponse } from '@quiver/types'
+import { isPracticeOrgTypeCode } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -36,9 +38,31 @@ const ROLE_MEMBER = 'member'
 type UserListProps = {
   /** Shown next to the page title for platform-admin org context. */
   contextLabel?: string
+  /**
+   * Organization type code for the org whose users are being managed (see `ORG_TYPES`).
+   * When set (e.g. platform admin under `/admin/orgs/:slug/users`), drives practice-only UI.
+   * When omitted, the signed-in user's home org type from session is used.
+   */
+  effectiveOrgTypeForUsers?: number
 }
 
-export function UserList({ contextLabel }: UserListProps) {
+function roleLabel(u: UserResponse, practiceOrg: boolean): string {
+  if (!practiceOrg) {
+    return u.isAdmin ? 'Admin' : 'Member'
+  }
+  if (u.isAdmin && u.isProvider) {
+    return 'Manager / Provider'
+  }
+  if (u.isAdmin) {
+    return 'Manager'
+  }
+  if (u.isProvider) {
+    return 'Provider'
+  }
+  return 'PCC'
+}
+
+export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListProps) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [roleFilter, setRoleFilter] = useState<string>(ALL)
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
@@ -46,6 +70,10 @@ export function UserList({ contextLabel }: UserListProps) {
   const [addOpen, setAddOpen] = useState(false)
   const [editUser, setEditUser] = useState<UserResponse | null>(null)
   const [deactivateUser, setDeactivateUser] = useState<UserResponse | null>(null)
+
+  const { data: sessionPrincipal } = useSessionQuery()
+  const effectiveOrgType = effectiveOrgTypeForUsers ?? sessionPrincipal?.orgType ?? undefined
+  const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
 
   const listQuery = useUsersList({
     includeDeactivated: showDeactivated,
@@ -185,11 +213,9 @@ export function UserList({ contextLabel }: UserListProps) {
                     {u.email}
                   </TableCell>
                   <TableCell>
-                    {u.isAdmin ? (
-                      <Badge variant="secondary">Admin</Badge>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">Member</span>
-                    )}
+                    <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
+                      {roleLabel(u, practiceOrg)}
+                    </Badge>
                   </TableCell>
                   <TableCell className="max-w-[220px] text-sm">
                     {u.locationIds.length === 0 ? (
@@ -240,6 +266,7 @@ export function UserList({ contextLabel }: UserListProps) {
         open={addOpen}
         onOpenChange={setAddOpen}
         locationOptions={locationsQuery.data ?? []}
+        showPracticeProvider={practiceOrg}
       />
       {editUser != null ? (
         <EditUserDialog
@@ -251,6 +278,7 @@ export function UserList({ contextLabel }: UserListProps) {
             }
           }}
           locationOptions={locationsQuery.data ?? []}
+          showPracticeProvider={practiceOrg}
         />
       ) : null}
       {deactivateUser != null ? (

@@ -3,10 +3,15 @@ import { createAuthApi, type AuthApi } from './auth.js'
 import { createOrgsApi, type OrgsApi } from './orgs.js'
 import { createOrgRelationshipsApi, type OrgRelationshipsApi } from './orgRelationships.js'
 import { createAuthDomainsApi, type AuthDomainsApi } from './authDomains.js'
+import {
+  createInternalFeatureAccessApi,
+  type InternalFeatureAccessApi,
+} from './internalFeatureAccess.js'
+import { createMeApi, type MeApi } from './me.js'
 import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export type ApiClientConfig = {
   baseUrl: string
@@ -74,6 +79,8 @@ export class ApiClient implements ApiRequester {
   private readonly defaultHeaders: Record<string, string>
 
   readonly auth: AuthApi
+  readonly me: MeApi
+  readonly internalFeatureAccess: InternalFeatureAccessApi
   readonly orgs: OrgsApi
   readonly orgRelationships: OrgRelationshipsApi
   readonly authDomains: AuthDomainsApi
@@ -85,6 +92,8 @@ export class ApiClient implements ApiRequester {
     this.fetchImpl = config.fetch ?? globalThis.fetch.bind(globalThis)
     this.defaultHeaders = { ...config.defaultHeaders }
     this.auth = createAuthApi(this)
+    this.me = createMeApi(this)
+    this.internalFeatureAccess = createInternalFeatureAccessApi(this)
     this.orgs = createOrgsApi(this)
     this.orgRelationships = createOrgRelationshipsApi(this)
     this.authDomains = createAuthDomainsApi(this)

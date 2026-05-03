@@ -3,21 +3,27 @@ import { describe, expect, it } from 'vitest'
 import { requireAdmin, requirePlatformAdmin } from '../../services/authz/withinOrg'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
+import { roleKeysForUser } from '@quiver/types'
 import type { Principal } from '../../types/principal'
 
 function baseP(p: Partial<Principal>): Principal {
+  const orgType = p.orgType ?? 2
+  const isAdmin = p.isAdmin ?? false
+  const isProvider = p.isProvider ?? false
+  const roleKeys = p.roleKeys ?? roleKeysForUser(orgType, isAdmin, isProvider)
   return {
-    userId: 1,
-    orgId: 1,
-    orgSlug: 'a',
-    isAdmin: false,
-    orgType: 2,
-    effectiveOrgId: 1,
-    effectiveOrgSlug: 'a',
-    effectiveOrgType: 2,
-    isCrossOrg: false,
-    canAccessPhi: true,
-    ...p,
+    userId: p.userId ?? 1,
+    orgId: p.orgId ?? 1,
+    orgSlug: p.orgSlug ?? 'a',
+    isAdmin,
+    isProvider,
+    roleKeys,
+    orgType,
+    effectiveOrgId: p.effectiveOrgId ?? 1,
+    effectiveOrgSlug: p.effectiveOrgSlug ?? 'a',
+    effectiveOrgType: p.effectiveOrgType ?? orgType,
+    isCrossOrg: p.isCrossOrg ?? false,
+    canAccessPhi: p.canAccessPhi ?? true,
   }
 }
 

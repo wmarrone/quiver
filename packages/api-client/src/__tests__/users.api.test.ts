@@ -18,6 +18,7 @@ const user = {
   lastName: 'R',
   orgId: 1,
   isAdmin: false,
+  isProvider: false,
   cognitoSub: null,
   deactivatedAt: null,
   createdAt: '2020-01-01T00:00:00.000Z',

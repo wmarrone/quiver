@@ -18,6 +18,7 @@ const userRow: UserResponse = {
   lastName: 'User',
   orgId: 1,
   isAdmin: false,
+  isProvider: false,
   cognitoSub: 'sub-1',
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',

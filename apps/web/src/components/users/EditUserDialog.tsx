@@ -31,9 +31,16 @@ type EditUserDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   locationOptions: LocationResponse[]
+  showPracticeProvider: boolean
 }
 
-export function EditUserDialog({ user, open, onOpenChange, locationOptions }: EditUserDialogProps) {
+export function EditUserDialog({
+  user,
+  open,
+  onOpenChange,
+  locationOptions,
+  showPracticeProvider,
+}: EditUserDialogProps) {
   const updateMut = useUpdateUserMutation()
   const assignableLocations = useMemo(
     () => locationOptions.filter((l) => l.deactivatedAt == null),
@@ -44,6 +51,7 @@ export function EditUserDialog({ user, open, onOpenChange, locationOptions }: Ed
     resolver: zodResolver(editUserFormSchema),
     defaultValues: {
       isAdmin: user.isAdmin,
+      isProvider: user.isProvider,
       locationIds: user.locationIds,
     },
   })
@@ -52,6 +60,7 @@ export function EditUserDialog({ user, open, onOpenChange, locationOptions }: Ed
     if (open) {
       form.reset({
         isAdmin: user.isAdmin,
+        isProvider: user.isProvider,
         locationIds: user.locationIds,
       })
     }
@@ -61,7 +70,11 @@ export function EditUserDialog({ user, open, onOpenChange, locationOptions }: Ed
     try {
       await updateMut.mutateAsync({
         slug: user.slug,
-        body: { isAdmin: values.isAdmin, locationIds: values.locationIds },
+        body: {
+          isAdmin: values.isAdmin,
+          isProvider: showPracticeProvider ? values.isProvider : user.isProvider,
+          locationIds: values.locationIds,
+        },
       })
       toast.success('User updated.')
       onOpenChange(false)
@@ -109,11 +122,29 @@ export function EditUserDialog({ user, open, onOpenChange, locationOptions }: Ed
                     onCheckedChange={(v) => field.onChange(v === true)}
                   />
                   <FieldLabel htmlFor="edit-user-admin" className="font-normal">
-                    Organization admin
+                    {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
                   </FieldLabel>
                 </Field>
               )}
             />
+            {showPracticeProvider ? (
+              <Controller
+                name="isProvider"
+                control={form.control}
+                render={({ field }) => (
+                  <Field orientation="horizontal" className="items-center gap-2">
+                    <Checkbox
+                      id="edit-user-provider"
+                      checked={field.value}
+                      onCheckedChange={(v) => field.onChange(v === true)}
+                    />
+                    <FieldLabel htmlFor="edit-user-provider" className="font-normal">
+                      Clinical provider
+                    </FieldLabel>
+                  </Field>
+                )}
+              />
+            ) : null}
             <Controller
               name="locationIds"
               control={form.control}

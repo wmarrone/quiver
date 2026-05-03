@@ -298,6 +298,7 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         orgId: u.orgId,
         orgType: org?.type ?? 0,
         isAdmin: u.isAdmin,
+        isProvider: u.isProvider,
         cognitoSub: u.cognitoSub,
         canAccessPhi,
       },

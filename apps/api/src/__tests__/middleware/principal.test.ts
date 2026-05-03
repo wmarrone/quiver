@@ -5,7 +5,7 @@ import { User } from '../../entities/User'
 import { Org } from '../../entities/Org'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
-import { ORG_TYPE_BY_KEY } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
 
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 
@@ -56,6 +56,7 @@ describe('createPrincipalMiddleware', () => {
     u.orgId = 1
     u.slug = 'u'
     u.isAdmin = false
+    u.isProvider = false
     u.deactivatedAt = new Date()
     u.org = o
     const m = createPrincipalMiddleware(mockDataSource({ user: u }))
@@ -87,6 +88,7 @@ describe('createPrincipalMiddleware', () => {
     u.orgId = 7
     u.slug = 'u'
     u.isAdmin = true
+    u.isProvider = false
     u.deactivatedAt = null
     u.org = o
     const m = createPrincipalMiddleware(mockDataSource({ user: u }))
@@ -102,6 +104,8 @@ describe('createPrincipalMiddleware', () => {
       orgId: 7,
       orgSlug: 'oslug',
       isAdmin: true,
+      isProvider: false,
+      roleKeys: roleKeysForUser(2, true, false),
       orgType: 2,
       effectiveOrgId: 7,
       effectiveOrgSlug: 'oslug',

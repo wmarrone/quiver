@@ -29,6 +29,26 @@ export {
   type ValidatePairingResult,
 } from './relationshipTypeRules.js'
 export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
+export { ROLE_KEYS, isPracticeOrgTypeCode, roleKeysForUser, type RoleKey } from './userRoles.js'
+export {
+  APP_KEYS,
+  APPS,
+  FEATURES,
+  FEATURES_BY_APP,
+  FEATURE_KEYS,
+  appKeyForFeature,
+  type AppDefinition,
+  type AppKey,
+  type FeatureDefinition,
+  type FeatureKey,
+} from './featureCatalog.js'
+export {
+  buildAppDefaultRows,
+  buildFeatureDefaultRows,
+  roleKeysForOrgType,
+  type AppDefaultRow,
+  type FeatureDefaultRow,
+} from './featureAccessDefaults.js'
 export { generateSlug } from './slug.js'
 export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.js'
 export type {
@@ -53,6 +73,13 @@ export type {
   PatchLocationRequest,
 } from './api/locations.js'
 export type { SessionPrincipal } from './api/session.js'
+export type {
+  FeatureAccessDefaultsPayload,
+  FeatureAccessResponse,
+  OrgFeatureAccessOverridesPayload,
+  PutFeatureAccessDefaultsRequest,
+  PutOrgFeatureAccessOverridesRequest,
+} from './api/featureAccess.js'
 export {
   createOrgFormSchema,
   createOrgRequestSchema,
@@ -92,6 +119,12 @@ export {
   orgRelationshipListQuerySchema,
   patchOrgRelationshipRequestSchema,
 } from './schemas/orgRelationships.js'
+export {
+  putFeatureAccessDefaultsRequestSchema,
+  putOrgFeatureAccessOverridesRequestSchema,
+  roleKeyOrWildcardSchema,
+  roleKeySchema,
+} from './schemas/featureAccess.js'
 export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,

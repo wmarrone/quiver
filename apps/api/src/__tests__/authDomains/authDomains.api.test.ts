@@ -188,6 +188,8 @@ const platformP: Principal = {
   orgId: 1,
   orgSlug: 'platform',
   isAdmin: true,
+  isProvider: false,
+  roleKeys: ['platform_admin'],
   orgType: 0,
   effectiveOrgId: 1,
   effectiveOrgSlug: 'platform',

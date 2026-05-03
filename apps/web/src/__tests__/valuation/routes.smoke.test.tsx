@@ -24,6 +24,23 @@ vi.mock('@/hooks/useSession', () => ({
   }),
 }))
 
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({
+    data: {
+      apps: ['acquisitions', 'org-admin'],
+      features: [
+        'acquisitions.summary',
+        'acquisitions.pnl-summary',
+        'acquisitions.parameters',
+        'org-admin.users.manage',
+        'org-admin.locations.manage',
+      ],
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 function renderAppAt(initialEntry: string) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

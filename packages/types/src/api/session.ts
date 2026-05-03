@@ -9,6 +9,8 @@ export type SessionPrincipal = {
   /** Organization type code (see `ORG_TYPES` in `@quiver/types`). */
   orgType: number
   isAdmin: boolean
+  /** Clinical provider (practice orgs only). */
+  isProvider: boolean
   cognitoSub: string | null
   /**
    * When false, the session reached the effective org context via a stakeholder edge;

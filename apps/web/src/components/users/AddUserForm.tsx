@@ -32,6 +32,8 @@ type AddUserFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   locationOptions: LocationResponse[]
+  /** When true, show clinical provider checkbox (Audiology / ENT practice orgs). */
+  showPracticeProvider: boolean
 }
 
 function isDomainNotAllowed(err: unknown): boolean {
@@ -42,7 +44,12 @@ function isDomainNotAllowed(err: unknown): boolean {
   )
 }
 
-export function AddUserForm({ open, onOpenChange, locationOptions }: AddUserFormProps) {
+export function AddUserForm({
+  open,
+  onOpenChange,
+  locationOptions,
+  showPracticeProvider,
+}: AddUserFormProps) {
   const createMut = useCreateUserMutation()
   const assignableLocations = useMemo(
     () => locationOptions.filter((l) => l.deactivatedAt == null),
@@ -51,12 +58,12 @@ export function AddUserForm({ open, onOpenChange, locationOptions }: AddUserForm
 
   const form = useForm<AddUserFormValues>({
     resolver: zodResolver(addUserFormSchema),
-    defaultValues: { email: '', isAdmin: false, locationIds: [] },
+    defaultValues: { email: '', isAdmin: false, isProvider: false, locationIds: [] },
   })
 
   useEffect(() => {
     if (open) {
-      form.reset({ email: '', isAdmin: false, locationIds: [] })
+      form.reset({ email: '', isAdmin: false, isProvider: false, locationIds: [] })
     }
   }, [open, form])
 
@@ -65,6 +72,7 @@ export function AddUserForm({ open, onOpenChange, locationOptions }: AddUserForm
       await createMut.mutateAsync({
         email: values.email.trim().toLowerCase(),
         isAdmin: values.isAdmin,
+        isProvider: showPracticeProvider ? values.isProvider : false,
         locationIds: values.locationIds,
       })
       toast.success(
@@ -128,15 +136,41 @@ export function AddUserForm({ open, onOpenChange, locationOptions }: AddUserForm
                   />
                   <div className="flex flex-col gap-1">
                     <FieldLabel htmlFor="add-user-admin" className="font-normal">
-                      Organization admin
+                      {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
                     </FieldLabel>
                     <FieldDescription>
-                      Admins can manage users and locations for this organization.
+                      {showPracticeProvider
+                        ? 'Managers can invite users and manage locations for this practice.'
+                        : 'Admins can manage users and locations for this organization.'}
                     </FieldDescription>
                   </div>
                 </Field>
               )}
             />
+            {showPracticeProvider ? (
+              <Controller
+                name="isProvider"
+                control={form.control}
+                render={({ field }) => (
+                  <Field orientation="horizontal" className="items-center gap-2">
+                    <Checkbox
+                      id="add-user-provider"
+                      checked={field.value}
+                      onCheckedChange={(v) => field.onChange(v === true)}
+                    />
+                    <div className="flex flex-col gap-1">
+                      <FieldLabel htmlFor="add-user-provider" className="font-normal">
+                        Clinical provider
+                      </FieldLabel>
+                      <FieldDescription>
+                        Licensed staff who perform clinical services. Can be combined with practice
+                        manager.
+                      </FieldDescription>
+                    </div>
+                  </Field>
+                )}
+              />
+            ) : null}
             <Controller
               name="locationIds"
               control={form.control}

@@ -11,7 +11,7 @@ import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgRelationshipsRouter } from '../../routes/orgRelationships'
 import { createOrgsRouter } from '../../routes/orgs'
 import type { Principal } from '../../types/principal'
-import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -38,6 +38,8 @@ function platformPrincipal(userId: number, orgId: number, orgSlug: string): Prin
     orgId,
     orgSlug,
     isAdmin: true,
+    isProvider: false,
+    roleKeys: roleKeysForUser(0, true, false),
     orgType: 0,
     effectiveOrgId: orgId,
     effectiveOrgSlug: orgSlug,
@@ -53,6 +55,8 @@ function nonPlatformPrincipal(userId: number, orgId: number, orgSlug: string): P
     orgId,
     orgSlug,
     isAdmin: true,
+    isProvider: false,
+    roleKeys: roleKeysForUser(2, true, false),
     orgType: 2,
     effectiveOrgId: orgId,
     effectiveOrgSlug: orgSlug,
@@ -89,6 +93,7 @@ async function makeUser(
   u.lastName = 'U'
   u.orgId = orgId
   u.isAdmin = isAdmin
+  u.isProvider = false
   u.cognitoSub = null
   u.deactivatedAt = null
   return AppDataSource.getRepository(User).save(u)

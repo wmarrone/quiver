@@ -4,7 +4,7 @@
 >
 > Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
 >
-> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Apps, features & roles — access control for support](apps-features-and-roles.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document explains what Quiver's identity system does, how it is operated day-to-day, and what to do when something looks wrong. If you need byte-level detail (table columns, middleware order, exact env variable list), follow the link to the architectural reference above. Everything below describes the system as it is built today.
 
@@ -109,6 +109,8 @@ What each can do:
 | Read another org's users/locations via cross-organization access | yes                  | yes (depending on relationship — see §4)     | depends           |
 
 Regular users today have a session, can refresh and log out, and can read their own session info. There are no end-user-facing read APIs in this system yet — what regular users see is determined by the application surfaces built on top of Quiver, not by this subsystem.
+
+**Practice providers and product surfacing.** Audiology and ENT practices can mark users as **clinical providers** (separate from the admin flag). That persona participates in **feature defaults** for practices. **Locations** navigation is driven by **feature access** and is on by default for **practice managers** (not necessarily for every “org admin” in non-practice org types). For the full apps/features model, defaults vs overrides, and the Feature Access admin UI, see **[Apps, features & roles — access control for support](apps-features-and-roles.md)**.
 
 ---
 

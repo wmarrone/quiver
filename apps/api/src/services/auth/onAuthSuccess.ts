@@ -181,6 +181,7 @@ export async function onAuthSuccess(
       lastName,
       orgId: authDomain.orgId,
       isAdmin: false,
+      isProvider: false,
       cognitoSub: null,
       deactivatedAt: null,
       lastLoginAt: null,

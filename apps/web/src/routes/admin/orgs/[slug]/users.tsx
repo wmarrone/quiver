@@ -38,7 +38,7 @@ export default function PlatformOrgUsersRoute() {
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <UserList />
+      <UserList effectiveOrgTypeForUsers={orgQuery.data?.type} />
     </div>
   )
 }

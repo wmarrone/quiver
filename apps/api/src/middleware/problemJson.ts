@@ -10,6 +10,7 @@ export const PROBLEM_TYPES = {
   notFound: '/problems/not-found',
   upstreamError: '/problems/upstream-error',
   domainNotAllowed: '/problems/domain-not-allowed',
+  invalidRole: '/problems/invalid-role',
 } as const
 
 /**

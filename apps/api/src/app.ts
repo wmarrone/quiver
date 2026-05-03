@@ -20,6 +20,7 @@ import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createLocationsRouter } from './routes/locations'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
+import { createMeRouter } from './routes/me'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import healthRouter from './routes/health'
@@ -142,6 +143,7 @@ export async function createApp(
     cognito: prov,
   }
   app.use('/api', ...apiPrincipalStack)
+  app.use('/api/me', createMeRouter(dataSource))
   app.use('/api/orgs', createOrgsRouter(authDomainRouteDeps))
   app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
   app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))

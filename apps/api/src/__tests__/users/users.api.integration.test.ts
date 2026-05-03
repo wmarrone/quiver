@@ -1,7 +1,7 @@
 import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { generateSlug } from '@quiver/types'
+import { generateSlug, roleKeysForUser } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { AuthDomain } from '../../entities/AuthDomain'
@@ -42,15 +42,23 @@ function adminPrincipal(
   overrides?: Partial<
     Pick<
       Principal,
-      'effectiveOrgId' | 'effectiveOrgSlug' | 'effectiveOrgType' | 'isCrossOrg' | 'canAccessPhi'
+      | 'effectiveOrgId'
+      | 'effectiveOrgSlug'
+      | 'effectiveOrgType'
+      | 'isCrossOrg'
+      | 'canAccessPhi'
+      | 'isProvider'
     >
   >,
 ): Principal {
+  const isProvider = overrides?.isProvider ?? false
   return {
     userId,
     orgId,
     orgSlug,
     isAdmin: true,
+    isProvider,
+    roleKeys: roleKeysForUser(orgType, true, isProvider),
     orgType,
     effectiveOrgId: overrides?.effectiveOrgId ?? orgId,
     effectiveOrgSlug: overrides?.effectiveOrgSlug ?? orgSlug,
@@ -76,6 +84,7 @@ async function makeUser(orgId: number, isAdmin: boolean, email?: string): Promis
   u.lastName = 'U'
   u.orgId = orgId
   u.isAdmin = isAdmin
+  u.isProvider = false
   u.cognitoSub = null
   u.deactivatedAt = null
   return AppDataSource.getRepository(User).save(u)
@@ -160,6 +169,8 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
       orgId: practiceOrg.id,
       orgSlug: practiceOrg.slug,
       isAdmin: false,
+      isProvider: false,
+      roleKeys: roleKeysForUser(2, false, false),
       orgType: 2,
       effectiveOrgId: practiceOrg.id,
       effectiveOrgSlug: practiceOrg.slug,
@@ -294,6 +305,32 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
       type: 'warehouse',
     })
     expect(res.status).toBe(400)
+  })
+
+  it('POST user 422 when isProvider on non-practice org', async () => {
+    const app = makeTestApp(() => platformPrincipal)
+    const email = `prov-${generateSlug()}@no-auth-domain-here.example`
+    const res = await request(app).post('/api/users').send({
+      email,
+      isAdmin: false,
+      isProvider: true,
+      locationIds: [],
+    })
+    expect(res.status).toBe(422)
+    expect(res.body.type).toContain('invalid-role')
+  })
+
+  it('POST user 201 with isProvider on practice org', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const email = `prov-${generateSlug()}@${allowedDomain}`
+    const res = await request(app).post('/api/users').send({
+      email,
+      isAdmin: false,
+      isProvider: true,
+      locationIds: [],
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.isProvider).toBe(true)
   })
 
   it('POST location 201 + LOCATION_CREATED audit', async () => {

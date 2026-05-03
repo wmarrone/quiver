@@ -1,15 +1,25 @@
-import { isPlatformAdmin } from '@/lib/platformAdmin'
-import { useSessionQuery } from '@/hooks/useSession'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { canAccessApp } from '@/lib/featureAccess'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Outlet } from 'react-router-dom'
 
 export function AdminGate() {
-  const { data: principal } = useSessionQuery()
-  if (!isPlatformAdmin(principal ?? undefined)) {
+  const q = useFeatureAccessQuery()
+  if (q.isLoading || q.data == null) {
+    return (
+      <div className="flex min-h-[40vh] flex-col gap-4 p-8">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    )
+  }
+  if (q.isError || !canAccessApp(q.data, 'platform-admin')) {
     return (
       <div className="w-full space-y-2 py-12">
         <h1 className="text-xl font-semibold">Access denied</h1>
         <p className="text-muted-foreground text-sm">
-          Platform administration requires an administrator account in the platform organization.
+          Platform administration requires access to the Platform admin application for your
+          account.
         </p>
       </div>
     )

@@ -35,6 +35,15 @@ export const problems = {
       'A relationship with the same source, target, and context already exists.',
     )
   },
+  invalidRole: (res: Response): void => {
+    sendProblem(
+      res,
+      422,
+      PROBLEM_TYPES.invalidRole,
+      'Invalid role',
+      'The provider flag is only valid for Audiology and ENT practice organizations.',
+    )
+  },
   practiceAlreadyHasPortfolioParent: (res: Response): void => {
     sendProblem(
       res,

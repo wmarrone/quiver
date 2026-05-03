@@ -1,3 +1,5 @@
+import type { RoleKey } from '@quiver/types'
+
 /**
  * Request principal. Populated after session auth; `effective*` reflect `X-Org-Context`.
  * @see docs/identity-and-auth-architecture.md §4.1
@@ -7,6 +9,10 @@ export type Principal = {
   orgId: number
   orgSlug: string
   isAdmin: boolean
+  /** Home org only; see `roleKeys` (derived from home org type + flags). */
+  isProvider: boolean
+  /** Derived from home org type + `isAdmin` / `isProvider`; used with `effectiveOrgType` for feature access. */
+  roleKeys: readonly RoleKey[]
   orgType: number
   effectiveOrgId: number
   effectiveOrgSlug: string

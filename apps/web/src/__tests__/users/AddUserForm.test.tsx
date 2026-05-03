@@ -87,7 +87,14 @@ function renderForm(
           <Routes>
             <Route
               path={routePath}
-              element={<AddUserForm open onOpenChange={onOpenChange} locationOptions={[loc]} />}
+              element={
+                <AddUserForm
+                  open
+                  onOpenChange={onOpenChange}
+                  locationOptions={[loc]}
+                  showPracticeProvider={false}
+                />
+              }
             />
           </Routes>
         </MemoryRouter>

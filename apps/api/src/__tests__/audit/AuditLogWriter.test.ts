@@ -8,6 +8,7 @@ import {
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
+import { roleKeysForUser } from '@quiver/types'
 import type { Principal } from '../../types/principal'
 
 describe('redactDetails', () => {
@@ -71,6 +72,8 @@ describe('AuditLogWriter.log', () => {
       orgId: 2,
       orgSlug: 'a',
       isAdmin: false,
+      isProvider: false,
+      roleKeys: roleKeysForUser(2, false, false),
       orgType: 2,
       effectiveOrgId: 2,
       effectiveOrgSlug: 'a',
