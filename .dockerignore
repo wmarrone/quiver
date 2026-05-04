@@ -1,0 +1,26 @@
+# Repo root context for: docker build -f apps/api/Dockerfile .
+#
+# IMPORTANT: do NOT exclude workspace package directories (apps/*, packages/*).
+# The pruner stage runs `pnpm install --frozen-lockfile` against the full
+# workspace before `turbo prune`. If a workspace dir is missing on disk while
+# pnpm-lock.yaml still references it, pnpm aborts with a lockfile-mismatch
+# error and the image fails to build. turbo prune does the actual scope
+# reduction in the next stage.
+
+.git
+.github
+.cursor
+node_modules
+**/node_modules
+**/.turbo
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+out
+planning
+docs
+tests
+*.md
+!README.md

@@ -15,6 +15,7 @@
     "test": "turbo run test",
     "test:integration": "turbo run test:integration --filter=@quiver/api",
     "test:smoke": "tsx scripts/smoke.ts",
+    "migration:lint": "tsx scripts/migration-lint.ts",
     "clean": "turbo run clean && rm -rf node_modules",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

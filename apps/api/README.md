@@ -11,6 +11,8 @@ pnpm migration:run
 
 Requires `DB_*` env vars (see `.env.example`).
 
+**ECS / container:** after `pnpm build`, run compiled migrations with `pnpm migrate:run:dist` (same as `node dist/db/migrate.js`). The Docker image includes `dist/db/migrate.js` for one-off Fargate tasks.
+
 ## Tests
 
 - **Unit / default:** `pnpm test` — no database required (integration block is skipped).

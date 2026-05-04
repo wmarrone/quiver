@@ -12,7 +12,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "migration:run": "tsc && typeorm -d dist/db/data-source.js migration:run",
-    "migration:revert": "tsc && typeorm -d dist/db/data-source.js migration:revert"
+    "migration:revert": "tsc && typeorm -d dist/db/data-source.js migration:revert",
+    "migrate:run:dist": "node dist/db/migrate.js"
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.750.0",

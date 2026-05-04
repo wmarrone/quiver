@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { roleKeyDisplayLabel, type AppKey, type FeatureKey } from '@quiver/types'
+import { roleKeyDisplayLabel, type AppKey, type FeatureKey, type RoleKey } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -67,11 +67,11 @@ function setOverrideFeatureCell(
   return { ...matrix, features: nextFeatures }
 }
 
-function roleColumnLabel(role: OverrideRoleColumn): string {
+function roleColumnLabel(role: string): string {
   if (role === '*') {
     return 'All Roles'
   }
-  return roleKeyDisplayLabel(role)
+  return roleKeyDisplayLabel(role as RoleKey)
 }
 
 export function OverridesEditor() {

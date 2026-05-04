@@ -4,13 +4,13 @@ overview: HIPAA-aware AWS + GitHub Actions deployment plan for the Quiver monore
 todos:
   - id: write-api-dockerfile
     content: Add apps/api/Dockerfile (multi-stage Node 24 + pnpm 10, non-root, /healthz HEALTHCHECK), .dockerignore, and apps/api/src/db/migrate.ts standalone migration entrypoint.
-    status: pending
+    status: completed
   - id: add-migration-lint
     content: Add scripts/migration-lint.ts that scans apps/api/src/migrations/*.ts for N-1 contract patterns and gates PRs.
-    status: pending
+    status: completed
   - id: ci-pr-workflow
-    content: Promote .github/workflows/api-integration.yml into ci-pr.yml covering lint/typecheck/build/unit/integration plus migration-lint plus terraform fmt/validate/plan.
-    status: pending
+    content: Promote api-integration workflow into ci-pr.yml covering lint/typecheck/build/unit/integration plus migration-lint plus terraform fmt/validate/plan.
+    status: completed
   - id: bootstrap-tf-state
     content: Create infra/bootstrap/ Terraform that provisions the S3 state bucket (KMS-encrypted, versioned, native locking) in Management us-east-2 and apply once with SSO.
     status: pending
@@ -178,7 +178,7 @@ Per-env components (test and prod):
 Jobs, all on `ubuntu-latest`, Node 24, pnpm 10:
 
 1. **`validate`**: checkout → setup-node 24 → setup-pnpm 10 → `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm typecheck` → `pnpm build` → `pnpm test`.
-2. **`integration`**: same setup with a MySQL 8.4 service, `QUIVER_INTEGRATION_DB=1`, `pnpm test:integration` (this is what [.github/workflows/api-integration.yml](/Users/mark/code/quiver/.github/workflows/api-integration.yml) does today; merge into here).
+2. **`integration`**: same setup with a MySQL 8.4 service, `QUIVER_INTEGRATION_DB=1`, `pnpm test:integration` (see job `integration` in [.github/workflows/ci-pr.yml](/Users/mark/code/quiver/.github/workflows/ci-pr.yml)).
 3. **`migration-lint`**: `pnpm tsx scripts/migration-lint.ts` — fails on `DROP COLUMN`, `DROP TABLE`, `RENAME COLUMN`, `RENAME TABLE`, or `NOT NULL` adds without a `DEFAULT`, unless the migration carries a top-of-file `@migration-contract:` annotation (see §7).
 4. **`terraform-check`**: `terraform -chdir=infra/envs/test fmt -check`, `terraform validate`, then assume `github-actions-pr-plan`, `terraform init -backend-config=backend.hcl`, `terraform plan -lock=false -out=tfplan` (no apply). Plan output published as a job artifact.
 
@@ -653,7 +653,7 @@ This is the sequence to execute when running this plan. Each step is a small rev
 1. **Repo prep — no AWS yet**
    1. `apps/api/Dockerfile` + `.dockerignore` + `apps/api/src/db/migrate.ts` standalone migration entrypoint.
    2. `scripts/migration-lint.ts` + `scripts/cd/run-migration-task.sh` + `scripts/cd/migrate-taskdef.template.json`.
-   3. Promote [.github/workflows/api-integration.yml](/Users/mark/code/quiver/.github/workflows/api-integration.yml) into a unified `.github/workflows/ci-pr.yml` (lint/typecheck/build/unit + integration + migration-lint + terraform fmt/validate).
+   3. `.github/workflows/ci-pr.yml` (lint/typecheck/build/unit + integration + migration-lint + terraform fmt/validate) — **done** (replaced `api-integration.yml`).
 2. **Bootstrap state (one-shot, manual SSO)**
    1. `infra/bootstrap/` Terraform (local state) — creates `quiver-tfstate-mgmt-us-east-2` (KMS-encrypted, versioned, public-access-blocked) in the Management account.
    2. Apply once with `quiver-hipaa-dev` SSO (or a Management-account SSO profile if the bucket lives there). Commit the bootstrap code with state local.
