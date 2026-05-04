@@ -1,470 +1,709 @@
 ---
 name: aws-github-cicd-infra
-overview: Design a HIPAA-aware AWS and GitHub deployment architecture for API, React client, Bedrock/integration workloads, and a trunk-based CI/CD pipeline with rolling zero-downtime deployments and N-1 database compatibility.
+overview: HIPAA-aware AWS + GitHub Actions deployment plan for the Quiver monorepo (Express API on ECS Fargate, Vite SPA on CloudFront/S3, Aurora MySQL via Terraform), trunk-based with rolling zero-downtime deploys and N-1 migration discipline. Targets a real first deploy to a `test` environment, then promotes via release tags to `prod`. Reviewed and rewritten 2026-05-03 against the current codebase.
 todos:
-  - id: decide-aws-topology
-    content: Finalize day-1 AWS topology for web, API, DB, Cognito, integration services, and Bedrock boundaries.
+  - id: write-api-dockerfile
+    content: Add apps/api/Dockerfile (multi-stage Node 24 + pnpm 10, non-root, /healthz HEALTHCHECK), .dockerignore, and apps/api/src/db/migrate.ts standalone migration entrypoint.
     status: pending
-  - id: define-terraform-layout
-    content: Define Terraform module boundaries, environment overlays, and state/locking model.
+  - id: add-migration-lint
+    content: Add scripts/migration-lint.ts that scans apps/api/src/migrations/*.ts for N-1 contract patterns and gates PRs.
     status: pending
-  - id: design-github-pipelines
-    content: Design PR, master, and release-tag GitHub Actions with OIDC auth and deployment gates.
+  - id: ci-pr-workflow
+    content: Promote .github/workflows/api-integration.yml into ci-pr.yml covering lint/typecheck/build/unit/integration plus migration-lint plus terraform fmt/validate/plan.
     status: pending
-  - id: enforce-n-minus-1
-    content: Define and document N-1 database compatibility checks and migration rollout rules.
+  - id: bootstrap-tf-state
+    content: Create infra/bootstrap/ Terraform that provisions the S3 state bucket (KMS-encrypted, versioned, native locking) in Management us-east-2 and apply once with SSO.
     status: pending
-  - id: document-hipaa-controls
-    content: Map HIPAA/HITRUST-relevant controls to AWS services, logging, IAM, and operational runbooks.
+  - id: tf-foundational-modules
+    content: Implement infra/modules/{network,iam_oidc_github,ecr,secrets,observability,security_baseline,cognito,aurora,ecs_alb,ecs_service,cloudfront_web} per the layout in §8.
+    status: pending
+  - id: tf-test-env
+    content: Compose infra/envs/test/ (Aurora Serverless v2, ECS Fargate API, CloudFront/S3 web, fresh Cognito pool, ACM, Route53 records).
+    status: pending
+  - id: github-deploy-test-workflow
+    content: Add .github/workflows/deploy-test.yml using OIDC, including ECS one-off migration task before service update and pnpm test:smoke at the end.
+    status: pending
+  - id: first-test-deploy
+    content: Apply test env Terraform with SSO, populate Secrets Manager values out-of-band, run deploy-test.yml from master, verify pnpm test:smoke passes against api.arwaud.com.
+    status: pending
+  - id: tf-prod-env
+    content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers.
+    status: pending
+  - id: release-prod-workflow
+    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut v0.1.0.
+    status: pending
+  - id: runbooks
+    content: Author docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md.
     status: pending
 isProject: false
 ---
 
-# AWS/GitHub Infrastructure + CI/CD Plan (HIPAA, Trunk-Based)
+# AWS / GitHub CI/CD Plan (HIPAA, Trunk-Based)
 
-## Source Context and Constraints
-- Baseline architecture and stack come from [system-architecture.md](/Users/mark/code/quiver/planning/context/system-architecture.md) (TypeScript monorepo, Express API, Aurora MySQL, Cognito, AWS Bedrock, Fargate-leaning).
-- Business/system substrate context comes from [substrates.md](/Users/mark/code/quiver/planning/context/substrates.md), especially external integrations and PHI-heavy workflows.
-- Existing auth/domain direction is in [identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md).
-- Prototype content under `Software/` remains out of scope.
+## 0. Decisions log (locked)
 
-## Deployment Strategy Decision (Locked)
-- **Day-1 production strategy:** rolling ECS/Fargate deployment with strict health gates and no-downtime settings.
-- **Branch/release model:** trunk-based on `master` with release tags for production promotion.
-- **Blue/green path:** not required on day 1; design infra/pipeline so blue/green can be introduced later with minimal refactor (CodeDeploy + dual target groups).
-- **Compute platform default:** ECS on Fargate for the main app/runtime path to align with inherited HITRUST-oriented managed controls.
-- **Compute exception path:** Elastic Beanstalk is allowed for dedicated high-volume import/export workloads when a design review shows a clear performance or cost advantage.
+These decisions came out of the 2026-05-03 plan review and govern the rest of this document:
 
-## Target AWS Runtime Architecture
+| # | Decision | Source |
+|---|---|---|
+| 1 | The deployed `test` environment lives in **AA-HIPAA-Production** (`419022575367`) `us-east-2`. **Synthetic data only**: no PHI, no `is_hipaa_ce` orgs in test seeds. | constraint |
+| 2 | Build **fresh per-env Cognito pools** (`quiver-test`, `quiver-prod`). The existing `us-east-2_d4BDhcxWp` pool stays as the laptop-`dev` pool. | constraint |
+| 3 | `test` Aurora is **Aurora Serverless v2** with a 0.5-ACU floor; `prod` is **Multi-AZ provisioned**. | constraint |
+| 4 | Env names are **`dev` / `test` / `prod`**. Secret prefixes are `quiver/test/...` and `quiver/prod/...`. The laptop uses `quiver/dev/...` (or `.env`). | constraint |
+| 5 | **Bedrock is out of scope for day 1.** No Bedrock IAM, no diagram entry. Will return when a feature actually calls it. | constraint |
+| 6 | GitHub OIDC trust is scoped to **`repo:arrow-audiology/quiver`** with per-env ref conditions. | constraint |
+| 7 | Region lock: HIPAA workloads use **`us-east-2`** (primary). `us-west-2` is the documented DR posture but not built day-1. | [AWS_ARCHITECTURE.md](/Users/mark/code/quiver/AWS_ARCHITECTURE.md) §2 |
+| 8 | All workload S3 buckets and Aurora storage are encrypted with the central CMK `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b`. Never SSE-S3. | workspace rule |
+| 9 | All AWS access is via **IAM Identity Center** for humans and **IAM Roles + GitHub OIDC** for CI. Zero IAM users, zero static keys. | workspace rule |
+| 10 | **Terraform state lives in Management (`183992491952`) `us-east-2`** in S3 bucket `quiver-tfstate-mgmt-us-east-2` with `use_lockfile = true` (Terraform ≥ 1.10 native locking, no DynamoDB), KMS-encrypted with the central CMK, versioned, public-access-blocked. | constraint |
+| 11 | **Per-env separate domains, not subdomains.** Test owns `arwaud.com` (`app.arwaud.com`, `api.arwaud.com`); prod owns `arrowaud.io` (`app.arrowaud.io`, `api.arrowaud.io`). Both hosted zones live in Management. This makes the test/prod boundary unambiguous at the DNS, cookie, and CORS layers. | constraint |
+
+### Notes on the locked decisions
+
+- The Terraform state bucket has cross-account read for the `github-actions-pr-plan` role and read/write for `github-actions-deploy-test` / `github-actions-deploy-prod`, scoped by `s3:prefix` to each env's state key. The KMS key policy on the central CMK already supports cross-account use; the bucket policy mirrors that.
+- DNS validation for ACM certs uses Route53 `aws_route53_record` resources via cross-account `aws_route53_zone` data lookups. The Management account holds both hosted zones; the env's deploy role gets `route53:ChangeResourceRecordSets` on only its own zone.
+- The example placeholder URL `api-nonprod.example.com` in [scripts/README.smoke.md](/Users/mark/code/quiver/scripts/README.smoke.md) and [scripts/smoke.ts](/Users/mark/code/quiver/scripts/smoke.ts) can be tidied to `api.arwaud.com` (test) when we ship.
+
+---
+
+## 1. Source context and constraints
+
+- Code lives in `arrow-audiology/quiver`. Node 24, pnpm 10, Turborepo. The API ([apps/api](/Users/mark/code/quiver/apps/api)) is Express + TypeORM against MySQL/Aurora; the SPA ([apps/web](/Users/mark/code/quiver/apps/web)) is Vite + React.
+- The runtime contract is enforced in code today:
+  - `/health` and `/healthz` ([apps/api/src/routes/health.ts](/Users/mark/code/quiver/apps/api/src/routes/health.ts)).
+  - Graceful SIGTERM ([apps/api/src/index.ts](/Users/mark/code/quiver/apps/api/src/index.ts)).
+  - `TRUST_PROXY`, `SESSION_COOKIE_SECURE`, `SESSION_COOKIE_DOMAIN` env switches ([apps/api/src/config/env.ts](/Users/mark/code/quiver/apps/api/src/config/env.ts)).
+  - Secrets Manager paths: `quiver/{env}/db-credentials`, `quiver/{env}/session-secret`, `quiver/{env}/cognito-app-client`, `quiver/{env}/auth-domain/<slug>/client_secret` ([apps/api/src/services/secrets/SecretsLoader.ts](/Users/mark/code/quiver/apps/api/src/services/secrets/SecretsLoader.ts)).
+  - Reference task-role policy: [docs/iam/api-task-role.policy.json](/Users/mark/code/quiver/docs/iam/api-task-role.policy.json) (Terraform consumes this; do not duplicate).
+  - 5 TypeORM migrations registered explicitly in [apps/api/src/db/data-source.ts](/Users/mark/code/quiver/apps/api/src/db/data-source.ts).
+  - Smoke runner already in place: [scripts/smoke.ts](/Users/mark/code/quiver/scripts/smoke.ts) with `pnpm test:smoke`.
+- AWS ground truth from [AWS_ARCHITECTURE.md](/Users/mark/code/quiver/AWS_ARCHITECTURE.md):
+  - Org SCPs lock all accounts to four regions; the HIPAA account is further locked to `us-east-2` / `us-west-2`.
+  - Org-wide CloudTrail to `aa-central-audit-logs-2026` (Security-Audit account).
+  - Central KMS CMK lives in Security-Audit; cross-account key policy already exists.
+- Auth/identity ops doc ([docs/identity-and-auth-operations.md](/Users/mark/code/quiver/docs/identity-and-auth-operations.md)) is the canonical reference for env-specific Cognito setup; this plan's Cognito work conforms to §11.4 and §11.5.
+
+## 2. Deployment strategy (locked)
+
+| Aspect | Choice |
+|---|---|
+| Branch model | Trunk-based on `master`; release tags `vX.Y.Z` for prod. |
+| Day-1 strategy | Rolling ECS/Fargate (`minimumHealthyPercent=100`, `maximumPercent=200`, `healthCheckGracePeriodSeconds=60`). |
+| Health check | ALB target group hits `/healthz`; ECS uses HTTP `/healthz` for container health. |
+| Migrations | Run as a **separate one-off Fargate task** (same image, command override) **before** the ECS service is updated to the new task definition. Never on container boot. |
+| Default compute | ECS on Fargate. |
+| Compute exception | Elastic Beanstalk only for dedicated high-volume import/export workloads with a dedicated ADR. None planned day-1. |
+| Day-2 path | Blue/green via CodeDeploy + dual ALB target groups. Adopt when traffic warrants it. |
+| Rollback | ECS auto-rollback on health-check failure; Aurora restore via PITR snapshots; web bucket via S3 versioning + CloudFront invalidation. |
+| Image promotion | Prod releases promote a **digest** from the test ECR repo into the prod repo. No rebuilds for releases. |
+
+## 3. Account, region, and environment matrix
+
+```
+                   ┌──────────────────────────────────────────────┐
+                   │ Management (183992491952) us-east-2          │
+                   │  - Terraform state S3 (use_lockfile=true)    │
+                   │  - Route53 zones: arwaud.com, arrowaud.io    │
+                   │  - GitHub OIDC provider (one)                │
+                   └──────────────┬───────────────────────────────┘
+                                  │ assume-role (cross-account)
+            ┌─────────────────────┼─────────────────────┐
+            ▼                     ▼                     ▼
+┌─────────────────────┐ ┌─────────────────────┐ ┌─────────────────────┐
+│ AA-HIPAA-Production │ │ AA-HIPAA-Production │ │ AA-Security-Audit   │
+│ (419022575367)      │ │ (419022575367)      │ │ (828078129782)      │
+│ us-east-2 — TEST    │ │ us-east-2 — PROD    │ │ us-east-2           │
+│  Cognito quiver-test│ │  Cognito quiver-prod│ │  Central CMK        │
+│  Aurora SLSv2       │ │  Aurora MAZ prov.   │ │  CloudTrail S3      │
+│  ECS Fargate        │ │  ECS Fargate        │ │                     │
+│  CloudFront+S3 (web)│ │  CloudFront+S3 (web)│ │                     │
+│  ECR (test repo)    │ │  ECR (prod repo)    │ │                     │
+└─────────────────────┘ └─────────────────────┘ └─────────────────────┘
+```
+
+`test` and `prod` share an account but have **fully separate IAM, VPCs, Aurora clusters, Cognito pools, ECR repos, and Secrets Manager prefixes**. The only shared infra is the central CMK and the org-wide CloudTrail.
+
+`dev` (laptop) keeps using the existing `us-east-2_d4BDhcxWp` pool and `quiver/dev/...` secrets only when a developer chooses to test against AWS. Day-to-day local work uses MySQL via [apps/api/docker-compose.test.yml](/Users/mark/code/quiver/apps/api/docker-compose.test.yml) and the local `.env`.
+
+## 4. Target AWS runtime architecture
 
 ```mermaid
 flowchart LR
-  user[EndUsers] --> cf[CloudFront]
-  cf --> s3[S3StaticWeb]
+  user[End users] --> cf[CloudFront]
+  cf --> s3web[S3 web bucket]
   cf --> alb[ALB]
-  alb --> ecs[ECSFargateAPIService]
-  ecs --> aurora[AuroraMySQLMultiAZ]
-  ecs --> cognito[CognitoUserPoolAndIdPs]
-  ecs --> bedrock[AWSBedrock]
-  ecs --> s3data[S3IntegrationData]
-  ecs --> sqs[SQSQueues]
-  sqs --> workers[ECSWorkersOrLambdaJobs]
-  ecs --> cw[CloudWatchXRay]
+  alb --> ecs[ECS Fargate API service]
+  ecs --> aurora[Aurora MySQL]
+  ecs --> cognito[Cognito pool]
+  ecs --> secrets[Secrets Manager]
+  ecs --> cw[CloudWatch + X-Ray]
+  cognito -.federation.-> idp[Customer IdPs]
 ```
 
-### Core components
-- **Client app:** Vite React build served via S3 + CloudFront, TLS via ACM, optional WAF on CloudFront.
-- **API:** Express container on ECS Fargate in private subnets; ALB in public subnets; minimum 2 tasks across AZs.
-- **Dedicated data-heavy jobs (optional):** Elastic Beanstalk worker/web tiers may be used for targeted import/export workloads where machine profile, throughput tuning, or transfer economics are better than Fargate.
-- **DB:** Aurora MySQL cluster (Multi-AZ, encrypted with KMS, automated backups + PITR).
-- **Identity:** Cognito user pool + federated IdPs (Google Workspace + Microsoft Entra) integrated with API onboarding flow.
-- **Secrets/config:** AWS Secrets Manager + SSM Parameter Store; no plaintext secrets in GitHub.
-- **Integrations:** S3 + SQS + EventBridge for ingestion/sync orchestration; DLQs mandatory for external sync failures.
-- **AI:** Bedrock access via least-privilege IAM role per workload; PHI handling policy gates per feature.
-- **Observability/security baseline:** CloudWatch Logs/Metrics/Alarms, X-Ray, CloudTrail, GuardDuty, Security Hub, AWS Config.
+Per-env components (test and prod):
 
-## HIPAA + 24/7 Operational Controls
-- Execute under AWS BAA with HIPAA-eligible services only for PHI paths.
-- Encrypt in transit and at rest (ACM TLS, KMS for Aurora/S3/Secrets).
-- Enforce private networking for internal services, least-privilege IAM, and environment-scoped roles.
-- Define audit event stream for security-sensitive actions (auth domain changes, org/user admin changes, PHI-sensitive data access events).
-- Deploy multi-AZ for ALB/ECS/Aurora; add health-check based auto-healing and alarm-driven paging.
-- Backup + restore runbooks: Aurora PITR drills, S3 versioning/lifecycle/replication policy as required.
+- **Web**: Vite build → S3 (CMK-encrypted, versioned) → CloudFront with ACM cert in `us-east-1` (CloudFront is global; that exception is allowed by SCPs). Origin is the S3 bucket via OAC.
+- **API**: ECS Fargate service in private subnets, ALB in public subnets across 2 AZs, ACM cert in `us-east-2`, target group health check `/healthz`. Minimum 2 tasks (test) / 3 tasks (prod).
+- **Aurora**: Subnet group across 2 AZs, KMS-encrypted with the central CMK, automated backups (test 7d / prod 35d), PITR. Test = Serverless v2 (0.5–4 ACU). Prod = `db.r6g.large` writer + reader (Multi-AZ).
+- **Cognito**: One user pool per env, Managed Login enabled, central app client, hosted-login domain on the AWS-issued URL (custom domain post-launch).
+- **Secrets Manager**: Four secrets per env (`db-credentials`, `session-secret`, `cognito-app-client`, plus `auth-domain/<slug>/client_secret` created on demand by the API). All with the central CMK.
+- **ECR**: One repo per env (`quiver-api-test`, `quiver-api-prod`), immutable tags, image scan on push.
+- **Observability**: CloudWatch log groups with 90d (test) / 365d (prod) retention; X-Ray opt-in; baseline alarms (ALB 5xx, ECS task crash, Aurora CPU/connections/storage) → SNS (`oncall-test`, `oncall-prod`).
+- **Network egress**: VPC endpoints for Secrets Manager, ECR, CloudWatch Logs, STS, KMS to keep app→AWS traffic off the public internet and reduce NAT data costs. NAT only for Cognito JWKS and other public dependencies.
 
-## CI/CD Design (GitHub + Terraform + AWS)
+## 5. HIPAA + 24/7 operational controls
 
-### Workflow model
-- **PR pipeline (required checks):** lint, typecheck, unit/integration tests, build, dependency/SAST scans, Terraform fmt/validate/plan (non-prod).
-- **`master` pipeline (auto):**
-  - Build + scan artifacts.
-  - Push API image to ECR (`sha` + `branch` tags).
-  - Publish web artifact to S3 (versioned path) and invalidate CloudFront.
-  - Deploy non-prod runtime automatically via Terraform + ECS rolling update.
-- **Release tag pipeline (e.g. `v*`):**
-  - Promote exact immutable artifacts to prod.
-  - Run DB migration compatibility checks.
-  - Apply Terraform prod changes behind protected GitHub Environment approvals.
-  - Deploy ECS with rolling policy (`minimumHealthyPercent=100`, `maximumPercent=200`).
+- AWS BAA covers the account; only HIPAA-eligible services touch PHI paths.
+- All in-transit (ACM TLS) + at-rest (KMS) encryption. Central CMK from Security-Audit is the only KMS key for workload S3, Aurora, Secrets Manager, and ALB access logs.
+- Private subnets for ECS + Aurora; only the ALB has public ingress.
+- IAM is least-privilege per role (deploy roles, task roles); see §8.5 for the role inventory.
+- Audit-event stream covered by `audit_log` (app) + CloudTrail (AWS).
+- Multi-AZ for ALB/ECS/Aurora; alarms drive on-call at the SNS topic.
+- Backup/restore runbook (see §11) covers Aurora PITR drills and S3 versioning rollback.
 
-### Deployment safety gates
-- Container/image scanning must pass before deploy.
-- Migration guard must verify **expand-first** compatibility before app rollout.
-- Post-deploy smoke checks + synthetic probes required for pipeline success.
-- Automatic rollback on ECS health check failures and alarm breach.
+## 6. CI/CD design
 
-## N-1 Database Compatibility Plan (Required)
-- Adopt **expand → migrate/backfill → contract** migration discipline.
-- Every release must be compatible with previous app version (N-1) during rolling deployment.
-- Prohibit destructive schema changes in same release as code that still reads old schema.
-- Use feature flags for read/write path cutovers when schema evolves.
-- Add CI rule: migration linter/checklist enforces backward compatibility patterns.
+### 6.1 Workflow inventory
 
-## Terraform Planning Approach (sample embedded scripts)
-- Structure by reusable modules plus environment overlays:
-  - `modules/network`, `modules/ecs_service`, `modules/aurora`, `modules/cloudfront_web`, `modules/cognito`, `modules/observability`, `modules/security_baseline`.
-  - `envs/nonprod` and `envs/prod` with minimal drift.
+| Workflow | Trigger | Purpose | OIDC role |
+|---|---|---|---|
+| `ci-pr.yml` | `pull_request` to `master` | Lint, typecheck, unit tests, integration tests (MySQL service), build, migration-lint, terraform fmt/validate/plan (read-only against test) | `github-actions-pr-plan` (read-only on test, no apply, no ECR push) |
+| `deploy-test.yml` | `push` to `master` | Build + push API image, sync web bundle, run migration task, ECS rolling update, smoke | `github-actions-deploy-test` |
+| `release-prod.yml` | `push` of tag `v*` | Promote already-built image digest to prod, run prod migrations, ECS prod rolling update, smoke | `github-actions-deploy-prod` (requires reviewer approval via `production` GitHub environment) |
 
-## Implementation Scaffolding (plan-only, do not create yet)
+`migration-lint` is a job inside `ci-pr.yml` (no AWS access needed).
 
-This section intentionally embeds the initial file scaffold and starter content so implementation can begin quickly later without re-planning.
+### 6.2 PR pipeline (`ci-pr.yml`) — required checks
 
-### Proposed repository scaffold
-```text
+Jobs, all on `ubuntu-latest`, Node 24, pnpm 10:
+
+1. **`validate`**: checkout → setup-node 24 → setup-pnpm 10 → `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm typecheck` → `pnpm build` → `pnpm test`.
+2. **`integration`**: same setup with a MySQL 8.4 service, `QUIVER_INTEGRATION_DB=1`, `pnpm test:integration` (this is what [.github/workflows/api-integration.yml](/Users/mark/code/quiver/.github/workflows/api-integration.yml) does today; merge into here).
+3. **`migration-lint`**: `pnpm tsx scripts/migration-lint.ts` — fails on `DROP COLUMN`, `DROP TABLE`, `RENAME COLUMN`, `RENAME TABLE`, or `NOT NULL` adds without a `DEFAULT`, unless the migration carries a top-of-file `@migration-contract:` annotation (see §7).
+4. **`terraform-check`**: `terraform -chdir=infra/envs/test fmt -check`, `terraform validate`, then assume `github-actions-pr-plan`, `terraform init -backend-config=backend.hcl`, `terraform plan -lock=false -out=tfplan` (no apply). Plan output published as a job artifact.
+
+### 6.3 Test deploy (`deploy-test.yml`) — high-level
+
+Skeleton; the actual file lives in `.github/workflows/deploy-test.yml` once built.
+
+```yaml
+name: deploy-test
+on:
+  push:
+    branches: [master]
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: test
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: us-east-2
+      ECR_REPOSITORY: quiver-api-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: 'pnpm' }
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      # 1. Build and push API image; capture immutable digest
+      - name: Build & push API image
+        env:
+          IMAGE_URI: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            -t $IMAGE_URI:sha-$GITHUB_SHA \
+            -t $IMAGE_URI:branch-master \
+            -f apps/api/Dockerfile \
+            --push .
+          DIGEST=$(docker buildx imagetools inspect \
+            $IMAGE_URI:sha-$GITHUB_SHA --format '{{.Manifest.Digest}}')
+          echo "IMAGE_DIGEST=$DIGEST" >> $GITHUB_ENV
+
+      # 2. Build SPA pinned to the test API origin
+      - name: Build SPA
+        env:
+          VITE_API_BASE_URL: https://api.arwaud.com
+        run: pnpm --filter @quiver/web build
+
+      # 3. Sync web bundle + invalidate CloudFront
+      - name: Deploy web
+        run: |
+          aws s3 sync apps/web/dist/ s3://${{ vars.WEB_BUCKET_TEST }}/ \
+            --delete --cache-control "public, max-age=300, s-maxage=86400"
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ vars.CLOUDFRONT_TEST }} --paths '/*'
+
+      # 4. Register a fresh migration task definition revision pinned to the new digest,
+      #    run it, and gate on a clean exit code BEFORE touching the live service.
+      - name: Run migrations (one-off ECS task)
+        run: scripts/cd/run-migration-task.sh test "$IMAGE_DIGEST"
+
+      # 5. Apply Terraform with the new digest — re-registers the API service task def
+      #    and triggers the rolling deploy.
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/envs/test init -backend-config=backend.hcl
+      - run: terraform -chdir=infra/envs/test apply -auto-approve \
+          -var "api_image_digest=${IMAGE_DIGEST}"
+
+      - name: Wait for service stability
+        run: aws ecs wait services-stable \
+          --cluster quiver-test --services quiver-api
+
+      # 6. Smoke against the public endpoint
+      - name: Smoke
+        env:
+          SMOKE_BASE_URL: https://api.arwaud.com
+        run: pnpm test:smoke
+```
+
+`scripts/cd/run-migration-task.sh` (added with the build) renders a task-def JSON template with the new image digest, calls `aws ecs register-task-definition`, then `aws ecs run-task --launch-type FARGATE` against that revision, then `aws ecs wait tasks-stopped` and asserts `containers[0].exitCode == 0`. Keeping this in a script (not inline YAML) makes it testable locally.
+
+### 6.4 Prod release (`release-prod.yml`)
+
+Triggered on tags `v*`. Same shape as test except:
+
+- Uses `github-actions-deploy-prod` role (assumed only when ref matches `refs/tags/v*`).
+- The `production` GitHub environment has **required reviewers** and a 5-minute wait timer.
+- The image is **promoted by digest** from the test ECR repo's `sha-<sha>` tag (re-tagged in the prod ECR repo); the workflow does not rebuild from source. This eliminates master-vs-tag drift.
+- Migrations run against the prod cluster.
+- SPA build uses `VITE_API_BASE_URL=https://api.arrowaud.io`.
+- Smoke runs against `https://api.arrowaud.io`.
+
+### 6.5 Deployment safety gates
+
+- ECR `scanOnPush = true`; the workflow fails if findings of severity HIGH or CRITICAL are present.
+- Migration-lint blocks any contract-phase DDL without an explicit annotation.
+- Migration task's exit code blocks the ECS service update.
+- Smoke job is required and gates the workflow's success.
+- `concurrency: deploy-test` (and `deploy-prod`) prevents racing deploys.
+
+## 7. N-1 database compatibility (executable, not just policy)
+
+- **Discipline**: every migration is `expand`, `migrate/backfill`, or `contract` — declared in a top-of-file annotation. Default is `expand` if absent.
+- **Allowed by default**: `CREATE TABLE`, `ADD COLUMN` (NULL or with `DEFAULT`), `CREATE INDEX` (online), additive enum widening.
+- **Disallowed without an annotation**: `DROP COLUMN`, `DROP TABLE`, `RENAME COLUMN/TABLE`, `ADD COLUMN ... NOT NULL` without `DEFAULT`, `MODIFY COLUMN` that narrows type or removes nullability without backfill.
+- **Annotation format** (in the migration file's leading JSDoc):
+  ```ts
+  /**
+   * @migration-contract: drop_legacy_org_metadata_column_after_v1.4.0
+   * @migration-phase: contract
+   * @released-with: v1.5.0  (assumes v1.4.x is no longer running)
+   */
+  ```
+- `scripts/migration-lint.ts` parses each `apps/api/src/migrations/*.ts` and:
+  1. Extracts the annotation block.
+  2. Greps the SQL strings for the disallowed patterns.
+  3. Fails the job unless every disallowed pattern in that file is paired with an annotation.
+- The migration release contract is documented at `docs/runbooks/migration-release-contract.md` (added with the runbook batch).
+
+## 8. Terraform planning approach
+
+### 8.1 Repository scaffold
+
+```
 infra/
   README.md
+  bootstrap/                    # one-time, local state, applied with SSO
+    main.tf
+    variables.tf
+    versions.tf
   modules/
-    network/
-      main.tf
-      variables.tf
-      outputs.tf
-    ecs_service/
-      main.tf
-      variables.tf
-      outputs.tf
-    aurora/
-      main.tf
-      variables.tf
-      outputs.tf
-    cloudfront_web/
-      main.tf
-      variables.tf
-      outputs.tf
-    cognito/
-      main.tf
-      variables.tf
-      outputs.tf
-    security_baseline/
-      main.tf
-      variables.tf
-      outputs.tf
-    observability/
-      main.tf
-      variables.tf
-      outputs.tf
+    network/                    # VPC, subnets (2 AZ), NAT, VPC endpoints
+    iam_oidc_github/            # GitHub OIDC provider + per-env deploy roles
+    ecr/                        # immutable repo + scan-on-push
+    ecs_alb/                    # ALB, listeners, ACM cert wiring
+    ecs_service/                # cluster, service, task def(s), target group attach
+    aurora/                     # cluster, subnet group, parameter groups, master secret rotation
+    cognito/                    # user pool + central app client (no IdPs; created at runtime by API)
+    cloudfront_web/             # S3 web bucket + OAC + distribution + ACM (us-east-1)
+    secrets/                    # 4 named secrets (no values), KMS = central CMK
+    observability/              # log groups, alarms, SNS topic
+    security_baseline/          # asserts CloudTrail/GuardDuty/SecurityHub/Config are on at the org
   envs/
-    nonprod/
+    test/
       main.tf
-      versions.tf
       providers.tf
-      backend.hcl
+      versions.tf
+      backend.hcl               # S3 state bucket + key + use_lockfile
       variables.tf
-      terraform.tfvars.example
+      terraform.tfvars
     prod/
       main.tf
-      versions.tf
       providers.tf
+      versions.tf
       backend.hcl
       variables.tf
-      terraform.tfvars.example
+      terraform.tfvars
 .github/
   workflows/
     ci-pr.yml
-    deploy-nonprod.yml
+    deploy-test.yml
     release-prod.yml
-    db-compatibility-check.yml
+apps/
+  api/
+    Dockerfile
+    .dockerignore
+    src/db/migrate.ts           # standalone entrypoint that runs AppDataSource migrations and exits
 docs/
   runbooks/
     deployment-rollforward-rollback.md
     aurora-restore.md
     incident-response-oncall.md
+    migration-release-contract.md
+scripts/
+  migration-lint.ts
+  cd/
+    run-migration-task.sh
+    migrate-taskdef.template.json
 ```
 
-### Terraform starter files (templates)
+### 8.2 Versions and providers
 
-`infra/envs/nonprod/versions.tf`
 ```hcl
+# infra/envs/test/versions.tf
 terraform {
-  required_version = ">= 1.7.0"
-
+  required_version = ">= 1.10.0"
   required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
+    aws = { source = "hashicorp/aws", version = "~> 5.70" }
   }
 }
 ```
 
-`infra/envs/nonprod/providers.tf`
 ```hcl
+# infra/envs/test/providers.tf
 provider "aws" {
-  region = var.aws_region
-
+  region = var.aws_region   # "us-east-2"
   default_tags {
     tags = {
       project     = "quiver"
-      environment = "nonprod"
+      environment = "test"
+      managed_by  = "terraform"
+      owner       = "platform"
+    }
+  }
+}
+
+# us-east-1 alias for CloudFront ACM certs only
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+  default_tags {
+    tags = {
+      project     = "quiver"
+      environment = "test"
       managed_by  = "terraform"
     }
   }
 }
 ```
 
-`infra/envs/nonprod/main.tf` (composition sketch)
+### 8.3 Backend (native locking, no DynamoDB)
+
 ```hcl
+# infra/envs/test/backend.hcl
+bucket       = "quiver-tfstate-mgmt-us-east-2"
+key          = "envs/test/terraform.tfstate"
+region       = "us-east-2"
+use_lockfile = true
+encrypt      = true
+kms_key_id   = "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
+```
+
+`terraform init -backend-config=backend.hcl` is what every env uses. The bucket itself is built by `infra/bootstrap/`, which uses local state and is applied once by hand with SSO.
+
+### 8.4 Composition sketch (test env)
+
+```hcl
+# infra/envs/test/main.tf
+locals {
+  name_prefix = "quiver-test"
+  app_domain  = "app.arwaud.com"
+  api_domain  = "api.arwaud.com"
+  zone_name   = "arwaud.com"
+  central_cmk = "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
+}
+
 module "network" {
-  source               = "../../modules/network"
-  name_prefix          = "quiver-nonprod"
-  vpc_cidr             = var.vpc_cidr
-  availability_zones   = var.availability_zones
-  private_subnet_cidrs = var.private_subnet_cidrs
-  public_subnet_cidrs  = var.public_subnet_cidrs
+  source             = "../../modules/network"
+  name_prefix        = local.name_prefix
+  vpc_cidr           = "10.20.0.0/16"
+  availability_zones = ["us-east-2a", "us-east-2b"]
+}
+
+module "ecr" {
+  source         = "../../modules/ecr"
+  repository     = "quiver-api-test"
+  scan_on_push   = true
+  immutable_tags = true
+}
+
+module "iam_oidc_github" {
+  source         = "../../modules/iam_oidc_github"
+  github_org     = "arrow-audiology"
+  github_repo    = "quiver"
+  test_role_name = "github-actions-deploy-test"
+  pr_role_name   = "github-actions-pr-plan"
+  ecr_repo_arns  = [module.ecr.repository_arn]
+  state_bucket   = "quiver-tfstate-mgmt-us-east-2"
+  state_key      = "envs/test/terraform.tfstate"
+}
+
+module "secrets" {
+  source      = "../../modules/secrets"
+  env         = "test"
+  kms_key_arn = local.central_cmk
+  # Creates secrets without values; populated out-of-band by an operator.
+}
+
+module "cognito" {
+  source        = "../../modules/cognito"
+  name_prefix   = local.name_prefix
+  callback_urls = ["https://${local.api_domain}/auth/callback"]
+  logout_urls   = ["https://${local.app_domain}/logged-out"]
 }
 
 module "aurora" {
-  source              = "../../modules/aurora"
-  name_prefix         = "quiver-nonprod"
-  vpc_id              = module.network.vpc_id
-  private_subnet_ids  = module.network.private_subnet_ids
-  db_name             = var.db_name
-  master_username     = var.db_master_username
-  master_password_arn = var.db_master_password_secret_arn
+  source             = "../../modules/aurora"
+  name_prefix        = local.name_prefix
+  vpc_id             = module.network.vpc_id
+  private_subnet_ids = module.network.private_subnet_ids
+  engine_mode        = "serverless_v2"
+  min_capacity       = 0.5
+  max_capacity       = 4
+  backup_retention   = 7
+  kms_key_arn        = local.central_cmk
+  master_secret_name = module.secrets.db_credentials_name
+}
+
+module "ecs_alb" {
+  source            = "../../modules/ecs_alb"
+  name_prefix       = local.name_prefix
+  vpc_id            = module.network.vpc_id
+  public_subnet_ids = module.network.public_subnet_ids
+  api_domain        = local.api_domain
+  zone_name         = local.zone_name
 }
 
 module "ecs_service" {
-  source                = "../../modules/ecs_service"
-  name_prefix           = "quiver-nonprod"
-  vpc_id                = module.network.vpc_id
-  private_subnet_ids    = module.network.private_subnet_ids
-  public_subnet_ids     = module.network.public_subnet_ids
-  image_uri             = var.api_image_uri
-  container_port        = 3000
-  desired_count         = 2
+  source                 = "../../modules/ecs_service"
+  name_prefix            = local.name_prefix
+  vpc_id                 = module.network.vpc_id
+  private_subnet_ids     = module.network.private_subnet_ids
+  target_group_arn       = module.ecs_alb.api_target_group_arn
+  image_repo_url         = module.ecr.repository_url
+  image_digest           = var.api_image_digest # set by the workflow
+  container_port         = 3000
+  desired_count          = 2
   deployment_min_healthy = 100
   deployment_max_percent = 200
+  health_check_path      = "/healthz"
+  task_role_policy_json  = file("${path.module}/../../../docs/iam/api-task-role.policy.json")
+  environment = {
+    NODE_ENV                     = "production"
+    QUIVER_ENV                   = "test"
+    AWS_REGION                   = "us-east-2"
+    COGNITO_USER_POOL_ID         = module.cognito.user_pool_id
+    COGNITO_APP_CLIENT_ID        = module.cognito.app_client_id
+    COGNITO_OAUTH_BASE_URL       = module.cognito.oauth_base_url
+    API_PUBLIC_BASE_URL          = "https://${local.api_domain}"
+    SPA_BASE_URL                 = "https://${local.app_domain}"
+    SESSION_COOKIE_SECURE        = "true"
+    TRUST_PROXY                  = "1"
+    AUTH_REDIRECT_HOST_ALLOWLIST = local.app_domain
+  }
 }
 
 module "cloudfront_web" {
-  source              = "../../modules/cloudfront_web"
-  name_prefix         = "quiver-nonprod"
-  web_bucket_name     = var.web_bucket_name
-  acm_certificate_arn = var.acm_certificate_arn
+  source      = "../../modules/cloudfront_web"
+  providers   = { aws = aws, aws.us_east_1 = aws.us_east_1 }
+  name_prefix = local.name_prefix
+  app_domain  = local.app_domain
+  zone_name   = local.zone_name
+  kms_key_arn = local.central_cmk
+}
+
+module "observability" {
+  source         = "../../modules/observability"
+  name_prefix    = local.name_prefix
+  env            = "test"
+  retention_days = 90
+  ecs_cluster    = module.ecs_service.cluster_name
+  ecs_service    = module.ecs_service.service_name
+  alb_arn        = module.ecs_alb.alb_arn
+  aurora_id      = module.aurora.cluster_id
 }
 ```
 
-### GitHub Actions scaffolds (templates)
+### 8.5 IAM role inventory
 
-`/.github/workflows/ci-pr.yml`
-```yaml
-name: ci-pr
-on:
-  pull_request:
-    branches: [master]
+| Role | Purpose | Trust |
+|---|---|---|
+| `github-actions-pr-plan` (test only) | `terraform plan` against test, no apply | OIDC, `repo:arrow-audiology/quiver:pull_request` |
+| `github-actions-deploy-test` | full test deploy + ECR push + state writes | OIDC, `repo:arrow-audiology/quiver:ref:refs/heads/master` |
+| `github-actions-deploy-prod` (prod only) | full prod deploy + ECR pull/promote + state writes | OIDC, `repo:arrow-audiology/quiver:ref:refs/tags/v*`, gated by `production` GitHub env |
+| `quiver-api-task` | API runtime task role | ECS task assume; permissions = [docs/iam/api-task-role.policy.json](/Users/mark/code/quiver/docs/iam/api-task-role.policy.json) |
+| `quiver-api-execution` | ECS task execution role | ECS task execution; ECR pull + Secrets Manager `GetSecretValue` for the four env secrets + CloudWatch Logs write |
+| `quiver-api-migrate-task` | Migration runner task role | Same as api-task minus Cognito IdP CRUD; can be the same role to start |
 
-jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run test
-      - run: npm run build
+Trust statement skeleton (for the deploy-test role):
 
-  terraform-check:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: infra/envs/nonprod
-    steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform init -backend=false
-      - run: terraform fmt -check
-      - run: terraform validate
-```
-
-`/.github/workflows/deploy-nonprod.yml`
-```yaml
-name: deploy-nonprod
-on:
-  push:
-    branches: [master]
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment: nonprod
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
-          aws-region: us-east-1
-      - run: npm ci && npm run test && npm run build
-      - run: echo "build and push api image to ECR"
-      - run: echo "sync web bundle to S3 and invalidate CloudFront"
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform -chdir=infra/envs/nonprod init
-      - run: terraform -chdir=infra/envs/nonprod apply -auto-approve
-```
-
-`/.github/workflows/release-prod.yml`
-```yaml
-name: release-prod
-on:
-  push:
-    tags:
-      - "v*"
-
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
-          aws-region: us-east-1
-      - run: echo "verify immutable artifact digest from tagged release"
-      - run: echo "run DB compatibility gates before deploy"
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform -chdir=infra/envs/prod init
-      - run: terraform -chdir=infra/envs/prod apply -auto-approve
-      - run: echo "run post-deploy smoke checks"
-```
-
-`/.github/workflows/db-compatibility-check.yml`
-```yaml
-name: db-compatibility-check
-on:
-  pull_request:
-    branches: [master]
-
-jobs:
-  nminus1-check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: echo "validate migration scripts follow expand/migrate/contract"
-      - run: echo "reject destructive contract-phase operations in same release"
-```
-
-### GitHub environment and protection checklist
-- Create GitHub environments: `nonprod`, `production`.
-- Require reviewers for `production` environment deployments.
-- Enforce branch protections on `master`: required checks from `ci-pr`, linear history, no direct force pushes.
-- Restrict release tags to trusted maintainers and signed tags (if feasible).
-- Use AWS OIDC federation (no long-lived AWS keys in GitHub secrets).
-
-### Release checklist (copy-ready)
-- Tag release (`vX.Y.Z`) from audited `master` commit.
-- Verify CI is green and vulnerability threshold policy passes.
-- Confirm migration category is `expand` or `migrate/backfill` for this release.
-- Deploy application and monitor health (ALB, ECS, DB metrics).
-- Run smoke tests on critical auth and API workflows.
-- Record deploy metadata (tag, image digest, migration IDs, approver) in release notes.
-
-### Sample Terraform sketch: ECS service rolling/no-downtime
-```hcl
-resource "aws_ecs_service" "api" {
-  name            = "quiver-api"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.api.arn
-  desired_count   = 2
-  launch_type     = "FARGATE"
-
-  deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 200
-  health_check_grace_period_seconds  = 60
-
-  network_configuration {
-    subnets          = var.private_subnet_ids
-    security_groups  = [aws_security_group.api.id]
-    assign_public_ip = false
-  }
-
-  load_balancer {
-    target_group_arn = aws_lb_target_group.api.arn
-    container_name   = "api"
-    container_port   = 3000
-  }
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::419022575367:oidc-provider/token.actions.githubusercontent.com" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+        "token.actions.githubusercontent.com:sub": "repo:arrow-audiology/quiver:ref:refs/heads/master"
+      }
+    }
+  }]
 }
 ```
 
-### Sample Terraform sketch: secure web hosting
-```hcl
-resource "aws_s3_bucket" "web" {
-  bucket = var.web_bucket_name
-}
+## 9. Dockerfile spec
 
-resource "aws_cloudfront_distribution" "web" {
-  enabled             = true
-  default_root_object = "index.html"
+`apps/api/Dockerfile` (multi-stage, Node 24, pnpm 10, non-root):
 
-  origin {
-    domain_name = aws_s3_bucket.web.bucket_regional_domain_name
-    origin_id   = "web-s3-origin"
-  }
+```dockerfile
+# syntax=docker/dockerfile:1.7
+FROM node:24-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
+RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
 
-  default_cache_behavior {
-    target_origin_id       = "web-s3-origin"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-  }
-}
+FROM base AS build
+WORKDIR /app
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY apps/api/package.json apps/api/
+COPY packages/types/package.json packages/types/
+COPY packages/api-client/package.json packages/api-client/
+COPY packages/eslint-config/package.json packages/eslint-config/
+COPY packages/tsconfig/package.json packages/tsconfig/
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm fetch
+COPY . .
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --offline
+RUN pnpm --filter @quiver/types... build && pnpm --filter @quiver/api build
+RUN pnpm --filter @quiver/api deploy --prod /out
+
+FROM node:24-bookworm-slim AS runtime
+RUN groupadd -g 10001 nodeapp && useradd -r -u 10001 -g nodeapp nodeapp
+WORKDIR /app
+COPY --from=build --chown=nodeapp:nodeapp /out /app
+USER nodeapp
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "dist/index.js"]
 ```
 
-### Sample GitHub Actions skeleton (conceptual)
-```yaml
-name: deploy-nonprod
-on:
-  push:
-    branches: [master]
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
-          aws-region: us-east-1
-      - run: npm ci && npm run test && npm run build
-      - run: docker build -t $ECR_IMAGE:$GITHUB_SHA .
-      - run: terraform -chdir=infra/envs/nonprod init && terraform -chdir=infra/envs/nonprod apply -auto-approve
-```
+`apps/api/.dockerignore` includes `node_modules`, `dist`, `**/.env*`, `**/*.test.ts`, `coverage`, `.git`, `.turbo`, etc.
 
-## Repository/Doc Updates to Plan Next
-- Add an ADR or architecture addendum for:
-  - trunk-based `master` + release tags model,
-  - day-1 rolling strategy and day-2 blue/green migration path,
-  - N-1 database compatibility policy and migration release contract,
-  - Fargate-as-default and Beanstalk-exception criteria for dedicated data transfer workloads.
-- Update [system-architecture.md](/Users/mark/code/quiver/planning/context/system-architecture.md) with deployment/cicd policy references so future feature plans inherit these defaults.
+`apps/api/src/db/migrate.ts` is a small standalone entrypoint that imports `AppDataSource`, calls `initialize()` then `runMigrations({ transaction: 'each' })`, logs each applied migration, and `process.exit(0|1)`. The migration ECS task overrides `command` to `["node", "dist/db/migrate.js"]`.
 
-## Implementation Sequence (when coding starts)
-1. Create `infra/` Terraform skeleton and remote state strategy (S3 + DynamoDB lock table).
-2. Implement foundational AWS modules (network, IAM/OIDC, ECR, ECS, Aurora, CloudFront/S3, observability).
-3. Wire GitHub Actions OIDC trust and env-specific deploy workflows.
-4. Add migration compatibility guardrails in CI and release checklist.
-5. Add non-prod auto-deploy on `master`; validate health-based rollback.
-6. Add release-tag prod deployment with approvals and smoke tests.
-7. Finalize runbooks: incident response, rollback, restore, and key rotation.
+## 10. GitHub environment and protection
 
-## Notes for Build Day
-- Treat all templates above as initial scaffolds and keep naming consistent with monorepo conventions.
-- Prefer minimal first implementation: nonprod first, then prod once smoke tests and rollback are validated.
-- Do not merge destructive migration contracts until at least one stable release has run on expanded schema.
+- Branch protection on `master`: require `ci-pr.yml` jobs, linear history, no force pushes, signed commits.
+- GitHub environments:
+  - **`test`**: no required reviewers, used by `deploy-test.yml`.
+  - **`production`**: required reviewers (`@arrow-audiology/maintainers`), 5-minute wait timer, used by `release-prod.yml`. Tags must be GPG-signed; the workflow rejects unsigned tags.
+- Repository **vars** (not secrets) hold non-sensitive per-env values: `AWS_DEPLOY_TEST_ROLE_ARN`, `AWS_DEPLOY_PROD_ROLE_ARN`, `WEB_BUCKET_TEST`, `WEB_BUCKET_PROD`, `CLOUDFRONT_TEST`, `CLOUDFRONT_PROD`.
+- No long-lived AWS keys in GitHub.
 
-## Risks and Mitigations
-- **Rolling deploy + incompatible migrations:** mitigate with enforced expand/contract policy and migration checks.
-- **PHI leakage in logs/prompts:** mitigate with logging redaction policy + Bedrock prompt governance.
-- **Cost drift from integration throughput:** mitigate with explicit data-path design and CloudWatch cost alarms.
-- **Future blue/green adoption friction:** mitigate by standardizing ALB target groups and immutable artifact promotion now.
+## 11. Runbooks (to author with the build)
+
+`docs/runbooks/`:
+
+- `deployment-rollforward-rollback.md` — how to roll forward (re-run the workflow against the previous good SHA), how to roll back ECS (deploy previous task definition revision), what to do when a contract migration is involved (don't roll back the DB; roll forward with a corrective expand migration).
+- `aurora-restore.md` — PITR procedure, snapshot-based clone for incident triage, switchover steps.
+- `incident-response-oncall.md` — alarm → SNS → on-call playbook, severity rubric, comm channels.
+- `migration-release-contract.md` — what `expand`, `migrate/backfill`, `contract` mean here, the annotation format, and the worked example for a column rename across two releases.
+
+## 12. Implementation sequence (build-day order)
+
+This is the sequence to execute when running this plan. Each step is a small reviewable commit unless noted.
+
+1. **Repo prep — no AWS yet**
+   1. `apps/api/Dockerfile` + `.dockerignore` + `apps/api/src/db/migrate.ts` standalone migration entrypoint.
+   2. `scripts/migration-lint.ts` + `scripts/cd/run-migration-task.sh` + `scripts/cd/migrate-taskdef.template.json`.
+   3. Promote [.github/workflows/api-integration.yml](/Users/mark/code/quiver/.github/workflows/api-integration.yml) into a unified `.github/workflows/ci-pr.yml` (lint/typecheck/build/unit + integration + migration-lint + terraform fmt/validate).
+2. **Bootstrap state (one-shot, manual SSO)**
+   1. `infra/bootstrap/` Terraform (local state) — creates `quiver-tfstate-mgmt-us-east-2` (KMS-encrypted, versioned, public-access-blocked) in the Management account.
+   2. Apply once with `quiver-hipaa-dev` SSO (or a Management-account SSO profile if the bucket lives there). Commit the bootstrap code with state local.
+3. **Foundational modules**
+   1. `modules/network`, `modules/ecr`, `modules/iam_oidc_github`, `modules/secrets`, `modules/observability`, `modules/security_baseline`.
+4. **Test env**
+   1. `infra/envs/test/` composition (network + ecr + secrets + cognito + aurora + ecs_alb + ecs_service + cloudfront_web + observability + iam_oidc_github with the test/PR roles).
+   2. `terraform init -backend-config=backend.hcl` + first `apply` from a developer SSO session (CI cannot create CI's own role).
+   3. Populate test secrets out-of-band (`aws secretsmanager put-secret-value` for each of the four; values generated with `openssl rand -base64 36` etc.).
+5. **Test deploy workflow**
+   1. `.github/workflows/deploy-test.yml`.
+   2. Configure GitHub `test` environment + the `AWS_DEPLOY_TEST_ROLE_ARN` repo var + the bucket/CF vars.
+   3. Push to master. First green run is the milestone.
+6. **Smoke + iteration**
+   1. Confirm `pnpm test:smoke` green against `https://api.arwaud.com`.
+   2. Resolve any sharp edges in the migration-task pattern.
+7. **Prod env**
+   1. `infra/envs/prod/` (clone of test) with provisioned Aurora, separate domains (`app.arrowaud.io` / `api.arrowaud.io`), 3 ECS tasks, separate Cognito, separate hosted zone (`arrowaud.io`).
+   2. Apply with SSO; populate prod secrets.
+   3. Configure `production` GitHub environment with required reviewers.
+8. **Release pipeline**
+   1. `.github/workflows/release-prod.yml`.
+   2. Cut `v0.1.0` from green master; walk it through approval; smoke against `https://api.arrowaud.io`.
+9. **Runbooks**
+   1. Author the four `docs/runbooks/*.md` files in parallel with the build steps above; finalize after the first green prod release so the procedures match what shipped.
+
+## 13. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Rolling deploy + N-1 incompatible migration | `migration-lint.ts` blocks at PR; expand-only is the default; one-off ECS migration task runs before the service update. |
+| GitHub OIDC trust scope drift | Trust policies pinned to specific refs; PR plan role cannot apply or push to ECR. |
+| Secrets in Terraform state | `secrets` module creates secret resources but never values; values are operator-supplied via `aws secretsmanager put-secret-value`. |
+| Region misconfiguration | `aws_region` defaulted in `providers.tf`; `AWS_REGION=us-east-2` set in workflow envs; SCPs would block accidental other regions anyway. |
+| CloudFront ACM cert region requirement (us-east-1) | Dedicated `aws.us_east_1` provider alias; documented in §8.2. |
+| Cost drift from idle test env | Aurora Serverless v2 floor 0.5 ACU; ECS desired_count = 2 is the minimum for HA; CloudFront price class 100. Document a "stop test" lever if needed (scale ECS to 0; lowering Aurora min_capacity is a TF change). |
+| Master-vs-tag image drift on prod release | Prod release promotes by **digest**, never rebuilds from source. |
+| First deploy bootstrap chicken-and-egg | `bootstrap/` uses local state and SSO; subsequent envs never need that path again. |
+| PHI accidentally landing in test | Test seed data is synthetic only; `is_hipaa_ce` orgs are not provisioned in test; CI seed scripts assert this when run against `QUIVER_ENV=test`. |
+
+## 14. Notes for build day
+
+- Templates in §6.3, §8, and §9 are starting points; keep naming consistent (`quiver-{env}-…`) and prefer adding fields to a module over duplicating the call site.
+- Don't merge a contract-phase migration unless the previous expand release has been running in prod for at least one full release window; the migration-lint annotation is a forcing function, not an exception ramp.
+- Resist the urge to switch to blue/green or to add Bedrock IAM until a feature actually demands it.
+- The reference task-role policy ([docs/iam/api-task-role.policy.json](/Users/mark/code/quiver/docs/iam/api-task-role.policy.json)) is the source of truth — do not duplicate or hand-edit; Terraform consumes it via `file()`.
+
+---
+
+## Change log
+
+- **2026-05-03 (initial rewrite)** — Full rewrite. Reflected the 4-account AWS topology, locked region to `us-east-2`, swapped to Node 24 / pnpm 10 toolchain, replaced the `nonprod` env name with `test`, added Dockerfile spec and migration ECS task pattern, swapped DynamoDB locking for S3 native locking (Terraform 1.10), made the N-1 contract executable via `migration-lint.ts`, dropped Bedrock from day-1 scope, scoped GitHub OIDC trust to `repo:arrow-audiology/quiver`. Decisions log captured at §0.
+- **2026-05-03 (decisions update)** — Locked the two open items: (1) Terraform state in Management `us-east-2` with S3 native locking + central CMK; (2) per-env separate domains, not subdomains — test owns `arwaud.com`, prod owns `arrowaud.io`. Updated all hostnames in the deploy-test workflow skeleton (§6.3), the prod release description (§6.4), the Terraform composition sketch (§8.4), and the implementation sequence (§12) accordingly.
