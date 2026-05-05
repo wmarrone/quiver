@@ -1,0 +1,31 @@
+# Terraform working directories and downloaded providers
+**/.terraform/
+**/.terraform.tfstate.lock.info
+
+# Terraform state — never commit
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Local var files (treat as potentially sensitive). Commit *.tfvars.example only.
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Override files (local-only adjustments)
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# CLI configuration
+.terraformrc
+terraform.rc
+
+# We DO want to commit:
+#   - .terraform.lock.hcl  (provider version pins)
+#   - any committed example tfvars

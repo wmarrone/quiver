@@ -13,7 +13,7 @@ todos:
     status: completed
   - id: bootstrap-tf-state
     content: Create infra/bootstrap/ Terraform that provisions the S3 state bucket (KMS-encrypted, versioned, native locking) in Management us-east-2 and apply once with SSO.
-    status: pending
+    status: completed
   - id: tf-foundational-modules
     content: Implement infra/modules/{network,iam_oidc_github,ecr,secrets,observability,security_baseline,cognito,aurora,ecs_alb,ecs_service,cloudfront_web} per the layout in §8.
     status: pending
