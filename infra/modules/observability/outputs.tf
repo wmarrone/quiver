@@ -1,0 +1,24 @@
+output "api_log_group_name" {
+  description = "Name of the API CloudWatch log group; pass to the ECS task definition's awslogs driver."
+  value       = aws_cloudwatch_log_group.api.name
+}
+
+output "api_log_group_arn" {
+  description = "ARN of the API log group; useful for IAM Resource scoping."
+  value       = aws_cloudwatch_log_group.api.arn
+}
+
+output "migrations_log_group_name" {
+  description = "Name of the migration-task CloudWatch log group."
+  value       = aws_cloudwatch_log_group.migrations.name
+}
+
+output "migrations_log_group_arn" {
+  description = "ARN of the migration-task log group."
+  value       = aws_cloudwatch_log_group.migrations.arn
+}
+
+output "oncall_sns_topic_arn" {
+  description = "On-call SNS topic ARN. Subscribe additional endpoints (Slack, PagerDuty) out-of-band."
+  value       = aws_sns_topic.oncall.arn
+}

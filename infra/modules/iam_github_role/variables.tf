@@ -1,0 +1,80 @@
+variable "role_name" {
+  description = "IAM role name (must be unique in the account)."
+  type        = string
+}
+
+variable "role_description" {
+  description = "Free-form description shown in the IAM console."
+  type        = string
+  default     = null
+}
+
+variable "oidc_provider_arn" {
+  description = "ARN of the GitHub Actions OIDC provider in this account. Get from modules/iam_oidc_github or via aws_iam_openid_connect_provider data source."
+  type        = string
+}
+
+variable "sub_claims" {
+  description = "List of `token.actions.githubusercontent.com:sub` patterns the role accepts (StringLike). Examples: 'repo:org/repo:pull_request', 'repo:org/repo:ref:refs/heads/master', 'repo:org/repo:ref:refs/tags/v*'."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.sub_claims) > 0
+    error_message = "Provide at least one sub_claim — an unscoped role would be assumable from any GitHub workflow."
+  }
+}
+
+variable "managed_policy_arns" {
+  description = "AWS-managed (or customer-managed) policy ARNs to attach. For pr_plan use ['arn:aws:iam::aws:policy/ReadOnlyAccess']; for deploy use ['arn:aws:iam::aws:policy/AdministratorAccess'] until we tighten."
+  type        = list(string)
+  default     = []
+}
+
+variable "inline_policies" {
+  description = "Map of policy_name -> JSON to attach inline. Use for narrowly-scoped extras."
+  type        = map(string)
+  default     = {}
+}
+
+variable "state_bucket_arn" {
+  description = "ARN of the Terraform state S3 bucket (e.g. arn:aws:s3:::quiver-tfstate-mgmt-us-east-2)."
+  type        = string
+}
+
+variable "state_key_prefix" {
+  description = "S3 key prefix this role can access in the state bucket, e.g. envs/test/. Trailing slash is required."
+  type        = string
+
+  validation {
+    condition     = endswith(var.state_key_prefix, "/")
+    error_message = "state_key_prefix must end with a slash so the s3:prefix scoping doesn't accidentally match other env keys."
+  }
+}
+
+variable "state_kms_key_arn" {
+  description = "KMS CMK that encrypts state objects. Pass the central CMK."
+  type        = string
+}
+
+variable "state_read_only" {
+  description = "If true, the role only gets s3:Get/List + kms:Decrypt against the state bucket (PR plan flows). If false, full read/write."
+  type        = bool
+  default     = false
+}
+
+variable "ecr_repo_arns" {
+  description = "ECR repository ARNs the role can push to / pull from. Empty for non-deploy roles."
+  type        = list(string)
+  default     = []
+}
+
+variable "max_session_duration" {
+  description = "Maximum role session duration in seconds. GitHub jobs default to 1h; raise for jobs that legitimately need longer."
+  type        = number
+  default     = 3600
+
+  validation {
+    condition     = var.max_session_duration >= 3600 && var.max_session_duration <= 43200
+    error_message = "max_session_duration must be between 3600 (1h) and 43200 (12h) seconds."
+  }
+}

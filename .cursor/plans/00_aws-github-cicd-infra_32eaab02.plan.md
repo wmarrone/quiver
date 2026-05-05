@@ -15,7 +15,10 @@ todos:
     content: Create infra/bootstrap/ Terraform that provisions the S3 state bucket (KMS-encrypted, versioned, native locking) in Management us-east-2 and apply once with SSO.
     status: completed
   - id: tf-foundational-modules
-    content: Implement infra/modules/{network,iam_oidc_github,ecr,secrets,observability,security_baseline,cognito,aurora,ecs_alb,ecs_service,cloudfront_web} per the layout in §8.
+    content: Implement infra/modules/{network,ecr,secrets,observability,iam_oidc_github,iam_github_role,security_baseline} (the §12.3 batch; iam role split into a sibling module so the OIDC provider stays a singleton).
+    status: completed
+  - id: tf-workload-modules
+    content: Implement infra/modules/{cognito,aurora,ecs_alb,ecs_service,cloudfront_web} (the workload-tier modules consumed by envs/test in §12.4).
     status: pending
   - id: tf-test-env
     content: Compose infra/envs/test/ (Aurora Serverless v2, ECS Fargate API, CloudFront/S3 web, fresh Cognito pool, ACM, Route53 records).

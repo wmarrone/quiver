@@ -5,7 +5,15 @@ Terraform that builds the AWS runtime for Quiver. Driven by [.cursor/plans/00_aw
 ## Layout
 
 - [`bootstrap/`](./bootstrap) — one-shot Terraform with **local state** that creates the S3 bucket every other env will use as its remote state store. Apply this once with a Management-account SSO session before anything else. See [`bootstrap/README.md`](./bootstrap/README.md).
-- `modules/` — composable infra modules (network, ECR, IAM/OIDC, secrets, observability, ECS, Aurora, Cognito, CloudFront/web). Not built yet.
+- `modules/` — composable infra modules. Each has its own README:
+  - [`network/`](./modules/network) — VPC, 2-AZ public + private subnets, IGW, NAT, VPC endpoints, flow logs.
+  - [`ecr/`](./modules/ecr) — immutable repo with scan-on-push, KMS encryption (central CMK), and a lifecycle policy.
+  - [`secrets/`](./modules/secrets) — the three Quiver Secrets Manager entries per env (no values; populated out-of-band).
+  - [`observability/`](./modules/observability) — log groups, on-call SNS topic, and baseline ALB / ECS / Aurora alarms.
+  - [`iam_oidc_github/`](./modules/iam_oidc_github) — singleton GitHub Actions OIDC provider for the account.
+  - [`iam_github_role/`](./modules/iam_github_role) — one IAM role assumable from a specific repo / ref via the OIDC provider, with state-bucket access scoped by S3 prefix.
+  - [`security_baseline/`](./modules/security_baseline) — opt-in GuardDuty + Security Hub for accounts not covered by org-level delegation.
+  - _Not built yet_: `cognito/`, `aurora/`, `ecs_alb/`, `ecs_service/`, `cloudfront_web/` — landing in the next batch alongside `envs/test/`.
 - `envs/` — per-environment compositions (`test/`, `prod/`). Not built yet.
 
 ## State
