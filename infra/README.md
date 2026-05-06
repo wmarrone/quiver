@@ -20,7 +20,9 @@ Terraform that builds the AWS runtime for Quiver. Driven by [.cursor/plans/00_aw
     - [`ecs_service/`](./modules/ecs_service) — ECS Fargate cluster + service + task definition pinned to an immutable image digest; task and execution roles; optional App Auto Scaling.
     - [`cognito/`](./modules/cognito) — Cognito user pool + OAuth-enabled app client on the AWS-issued domain; advanced security `ENFORCED`, MFA `OPTIONAL` (TOTP).
     - [`cloudfront_web/`](./modules/cloudfront_web) — KMS-encrypted versioned S3 bucket + OAC + CloudFront distribution + ACM cert in us-east-1 (via `aws.us_east_1` provider alias); SPA-friendly 403/404 → `/index.html`.
-- `envs/` — per-environment compositions (`test/`, `prod/`). Not built yet.
+- `envs/` — per-environment compositions:
+  - [`test/`](./envs/test) — Aurora Serverless v2 + ECS Fargate API + CloudFront/S3 SPA on `arwaud.com`, deployed to AA-HIPAA-Production `us-east-2`. Code complete; first apply pending operator SSO. See [`envs/test/README.md`](./envs/test/README.md) for the walkthrough.
+  - `prod/` — not built yet.
 
 ## State
 

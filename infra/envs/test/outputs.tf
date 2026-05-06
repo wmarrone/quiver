@@ -1,0 +1,138 @@
+# Outputs the deploy-test workflow consumes as repo vars, plus a handful of
+# operator-facing values used during the post-apply secret population.
+
+# ---- ECR / ECS deploy targets ---------------------------------------------
+
+output "ecr_repository_url" {
+  description = "ECR repository URL the deploy workflow pushes to."
+  value       = module.ecr.repository_url
+}
+
+output "ecr_repository_name" {
+  description = "ECR repository name."
+  value       = module.ecr.repository_name
+}
+
+output "ecs_cluster_name" {
+  description = "ECS cluster name. Workflow's `aws ecs wait services-stable` uses this."
+  value       = module.ecs_service.cluster_name
+}
+
+output "ecs_service_name" {
+  description = "ECS service name."
+  value       = module.ecs_service.service_name
+}
+
+output "api_task_definition_family" {
+  description = "API task definition family. The migration runner registers a sibling family."
+  value       = module.ecs_service.task_definition_family
+}
+
+output "api_task_role_arn" {
+  description = "API task role ARN; reused by the migration task definition."
+  value       = module.ecs_service.task_role_arn
+}
+
+output "api_execution_role_arn" {
+  description = "API execution role ARN; reused by the migration task definition."
+  value       = module.ecs_service.execution_role_arn
+}
+
+output "task_security_group_id" {
+  description = "Security group attached to API tasks. Migration runner reuses this."
+  value       = module.ecs_service.task_security_group_id
+}
+
+output "private_subnet_ids" {
+  description = "Private subnets the migration task launches into."
+  value       = module.network.private_subnet_ids
+}
+
+# ---- Web (CloudFront + S3) ------------------------------------------------
+
+output "web_bucket_name" {
+  description = "S3 bucket the deploy workflow syncs apps/web/dist/ to."
+  value       = module.cloudfront_web.web_bucket_name
+}
+
+output "cloudfront_distribution_id" {
+  description = "CloudFront distribution id. Workflow's `aws cloudfront create-invalidation` uses this."
+  value       = module.cloudfront_web.distribution_id
+}
+
+# ---- GitHub Actions OIDC roles -------------------------------------------
+
+output "deploy_test_role_arn" {
+  description = "ARN to set as the AWS_DEPLOY_TEST_ROLE_ARN repo var."
+  value       = module.iam_deploy_test_role.role_arn
+}
+
+output "pr_plan_role_arn" {
+  description = "ARN to set as the AWS_PR_PLAN_ROLE_ARN repo var."
+  value       = module.iam_pr_plan_role.role_arn
+}
+
+# ---- Cognito --------------------------------------------------------------
+
+output "cognito_user_pool_id" {
+  description = "User pool id for ad-hoc operator commands (e.g. AdminCreateUser)."
+  value       = module.cognito.user_pool_id
+}
+
+output "cognito_app_client_id" {
+  description = "App client id. Already injected into the API task as COGNITO_APP_CLIENT_ID."
+  value       = module.cognito.app_client_id
+}
+
+output "cognito_app_client_secret" {
+  description = "App client secret. Pipe to `aws secretsmanager put-secret-value` for the cognito-app-client secret."
+  value       = module.cognito.app_client_secret
+  sensitive   = true
+}
+
+output "cognito_oauth_base_url" {
+  description = "Cognito OAuth base URL. Already injected as COGNITO_OAUTH_BASE_URL on the API task."
+  value       = module.cognito.oauth_base_url
+}
+
+# ---- Aurora ---------------------------------------------------------------
+
+output "aurora_writer_endpoint" {
+  description = "Aurora writer endpoint. Mirrored into the db-credentials secret automatically."
+  value       = module.aurora.writer_endpoint
+}
+
+output "aurora_database_name" {
+  description = "Initial database name."
+  value       = module.aurora.database_name
+}
+
+# ---- Secrets manifest -----------------------------------------------------
+
+output "secret_names" {
+  description = "Map of Secrets Manager secret names; aurora.tf populates db-credentials. The other two are operator-populated after first apply."
+  value = {
+    db_credentials     = module.secrets.db_credentials_name
+    session_secret     = module.secrets.session_secret_name
+    cognito_app_client = module.secrets.cognito_app_client_name
+  }
+}
+
+# ---- Public URLs ----------------------------------------------------------
+
+output "api_url" {
+  description = "Public API base URL. Smoke runner targets this."
+  value       = "https://${local.api_domain}"
+}
+
+output "app_url" {
+  description = "Public SPA URL."
+  value       = "https://${local.app_domain}"
+}
+
+# ---- On-call --------------------------------------------------------------
+
+output "oncall_sns_topic_arn" {
+  description = "SNS topic that fires for ALB/ECS/Aurora alarms."
+  value       = module.observability.oncall_sns_topic_arn
+}

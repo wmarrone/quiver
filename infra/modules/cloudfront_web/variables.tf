@@ -23,6 +23,16 @@ variable "kms_key_arn" {
   type        = string
 }
 
+variable "acm_certificate_arn" {
+  description = "ARN of an ISSUED ACM certificate in us-east-1 covering app_domain. The composition is responsible for provisioning and validating the cert (so the distribution doesn't race the cert's PENDING_VALIDATION state)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:acm:us-east-1:[0-9]{12}:certificate/", var.acm_certificate_arn))
+    error_message = "acm_certificate_arn must be a us-east-1 ACM certificate ARN (CloudFront viewer certs are required to live in us-east-1)."
+  }
+}
+
 variable "bucket_name" {
   description = "Override for the web bucket name. Defaults to <name_prefix>-web-<account_id>."
   type        = string

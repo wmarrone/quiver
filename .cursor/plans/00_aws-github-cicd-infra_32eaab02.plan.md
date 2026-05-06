@@ -22,7 +22,7 @@ todos:
     status: completed
   - id: tf-test-env
     content: Compose infra/envs/test/ (Aurora Serverless v2, ECS Fargate API, CloudFront/S3 web, fresh Cognito pool, ACM, Route53 records).
-    status: pending
+    status: in_progress
   - id: github-deploy-test-workflow
     content: Add .github/workflows/deploy-test.yml using OIDC, including ECS one-off migration task before service update and pnpm test:smoke at the end.
     status: pending
@@ -710,3 +710,4 @@ This is the sequence to execute when running this plan. Each step is a small rev
 
 - **2026-05-03 (initial rewrite)** — Full rewrite. Reflected the 4-account AWS topology, locked region to `us-east-2`, swapped to Node 24 / pnpm 10 toolchain, replaced the `nonprod` env name with `test`, added Dockerfile spec and migration ECS task pattern, swapped DynamoDB locking for S3 native locking (Terraform 1.10), made the N-1 contract executable via `migration-lint.ts`, dropped Bedrock from day-1 scope, scoped GitHub OIDC trust to `repo:arrow-audiology/quiver`. Decisions log captured at §0.
 - **2026-05-03 (decisions update)** — Locked the two open items: (1) Terraform state in Management `us-east-2` with S3 native locking + central CMK; (2) per-env separate domains, not subdomains — test owns `arwaud.com`, prod owns `arrowaud.io`. Updated all hostnames in the deploy-test workflow skeleton (§6.3), the prod release description (§6.4), the Terraform composition sketch (§8.4), and the implementation sequence (§12) accordingly.
+- **2026-05-06 (test env composed)** — Composed `infra/envs/test/` against the actual built modules (the §8.4 sketch was a starting point; the real composition diverges in a few places — see [infra/envs/test/README.md](/Users/mark/code/quiver/infra/envs/test/README.md)). Notable adjustments: (a) split the OIDC singleton from the role module, so the env wires `iam_oidc_github` once + two `iam_github_role` calls (`pr-plan`, `deploy-test`); (b) ALB + CloudFront ACM certs and DNS validation are owned by the env composition (cross-account Route53 to Management's `arwaud.com` zone) and gated on `aws_acm_certificate_validation` so neither service binds a `PENDING_VALIDATION` cert; (c) `cloudfront_web` was patched to take an external `acm_certificate_arn` (mirroring `ecs_alb`) — the prior in-module cert raced the distribution; (d) the env renders the API task-role policy from `docs/iam/api-task-role.policy.json` with `<env>` / `<pool-id>` / `<hipaa-prod-account-id>` substitutions; (e) three providers wire up via SSO profile names from `terraform.tfvars` (default + `aws.us_east_1` in HIPAA-Prod; `aws.management` for Mgmt Route53). Status: code complete, fmt-clean, `terraform validate` green; first apply still pending operator SSO sessions.

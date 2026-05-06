@@ -28,16 +28,6 @@ output "distribution_hosted_zone_id" {
   value       = aws_cloudfront_distribution.this.hosted_zone_id
 }
 
-output "acm_certificate_arn" {
-  description = "ACM certificate ARN (us-east-1) used by the distribution. Composition feeds this to aws_acm_certificate_validation."
-  value       = aws_acm_certificate.web.arn
-}
-
-output "acm_domain_validation_options" {
-  description = "DNS validation records the composition must create in Management's Route53 zone before the cert validates. Each entry has resource_record_name / _type / _value."
-  value       = aws_acm_certificate.web.domain_validation_options
-}
-
 output "oac_id" {
   description = "Origin Access Control id; useful when adding extra cache behaviours backed by the same bucket."
   value       = aws_cloudfront_origin_access_control.web.id

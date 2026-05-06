@@ -1,6 +1,6 @@
 # modules/cloudfront_web
 
-S3 + CloudFront SPA host: KMS-encrypted versioned bucket, OAC-locked origin, ACM cert in us-east-1, and SPA-friendly 403/404 → `/index.html` rewrites.
+S3 + CloudFront SPA host: KMS-encrypted versioned bucket, OAC-locked origin, externally-supplied ACM cert, and SPA-friendly 403/404 → `/index.html` rewrites.
 
 ## What it builds
 
@@ -12,24 +12,41 @@ S3 + CloudFront SPA host: KMS-encrypted versioned bucket, OAC-locked origin, ACM
   - Default cache behavior: `redirect-to-https`, AWS-managed CachingOptimized + CORS-S3Origin policies
   - Custom error responses 403, 404 → `/index.html` with 200 (SPA routing)
   - Viewer cert with `minimum_protocol_version = TLSv1.2_2021`, SNI-only
-- `aws_acm_certificate` (us-east-1, via `aws.us_east_1` provider alias) — DNS-validated; **the composition** writes the validation records into Management's Route53 zone using its own `aws.dns` alias
 
-## Required providers
+## Cert ownership lives in the composition
 
-The module declares `configuration_aliases = [aws.us_east_1]`. Wire it from the env composition:
+CloudFront viewer certs MUST live in `us-east-1`. Rather than provision the cert here (which races the distribution — CloudFront refuses an unvalidated cert and Terraform's graph won't wait), the module takes a fully-issued cert ARN as input. The composition owns the `aws_acm_certificate` (in its `aws.us_east_1` provider), the Route53 validation records (in whichever zone the domain lives), and the `aws_acm_certificate_validation` that gates the distribution's creation.
 
 ```hcl
+resource "aws_acm_certificate" "web" {
+  provider          = aws.us_east_1
+  domain_name       = "app.arwaud.com"
+  validation_method = "DNS"
+}
+
+resource "aws_route53_record" "web_cert_validation" {
+  for_each = { for o in aws_acm_certificate.web.domain_validation_options : o.domain_name => o }
+  provider = aws.management   # Route53 zone lives in Management
+  zone_id  = data.aws_route53_zone.mgmt.zone_id
+  name     = each.value.resource_record_name
+  type     = each.value.resource_record_type
+  records  = [each.value.resource_record_value]
+  ttl      = 60
+}
+
+resource "aws_acm_certificate_validation" "web" {
+  provider                = aws.us_east_1
+  certificate_arn         = aws_acm_certificate.web.arn
+  validation_record_fqdns = [for r in aws_route53_record.web_cert_validation : r.fqdn]
+}
+
 module "cloudfront_web" {
   source = "../../modules/cloudfront_web"
 
-  providers = {
-    aws           = aws
-    aws.us_east_1 = aws.us_east_1
-  }
-
-  name_prefix = "quiver-test"
-  app_domain  = "app.arwaud.com"
-  kms_key_arn = local.central_cmk
+  name_prefix         = "quiver-test"
+  app_domain          = "app.arwaud.com"
+  kms_key_arn         = local.central_cmk
+  acm_certificate_arn = aws_acm_certificate_validation.web.certificate_arn
 }
 ```
 
@@ -40,6 +57,7 @@ module "cloudfront_web" {
 | `name_prefix`              | —                                | e.g. `quiver-test`                                                 |
 | `app_domain`               | —                                | e.g. `app.arwaud.com` (no scheme)                                  |
 | `kms_key_arn`              | —                                | Central CMK                                                        |
+| `acm_certificate_arn`      | —                                | ISSUED cert ARN, must be in `us-east-1`                            |
 | `bucket_name`              | `<name_prefix>-web-<account_id>` | Override only when account_id-suffix collides                      |
 | `price_class`              | `PriceClass_100`                 | NA + EU                                                            |
 | `default_root_object`      | `index.html`                     |                                                                    |
@@ -50,9 +68,9 @@ module "cloudfront_web" {
 
 ## Outputs
 
-`web_bucket_name`, `web_bucket_arn`, `distribution_id`, `distribution_arn`, `distribution_domain_name`, `distribution_hosted_zone_id`, `acm_certificate_arn`, `acm_domain_validation_options`, `oac_id`.
+`web_bucket_name`, `web_bucket_arn`, `distribution_id`, `distribution_arn`, `distribution_domain_name`, `distribution_hosted_zone_id`, `oac_id`.
 
-`distribution_domain_name` + `distribution_hosted_zone_id` feed the composition's `aws_route53_record` for the `app.<domain>` A-alias. `acm_domain_validation_options` is what the composition iterates to create the cert's DNS validation records — without those, the cert won't validate and the distribution serves the wrong cert until it does.
+`distribution_domain_name` + `distribution_hosted_zone_id` feed the composition's `aws_route53_record` for the `app.<domain>` A-alias.
 
 ## Cache invalidation contract
 
