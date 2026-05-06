@@ -19,7 +19,7 @@ todos:
     status: completed
   - id: tf-workload-modules
     content: Implement infra/modules/{cognito,aurora,ecs_alb,ecs_service,cloudfront_web} (the workload-tier modules consumed by envs/test in §12.4).
-    status: pending
+    status: completed
   - id: tf-test-env
     content: Compose infra/envs/test/ (Aurora Serverless v2, ECS Fargate API, CloudFront/S3 web, fresh Cognito pool, ACM, Route53 records).
     status: pending

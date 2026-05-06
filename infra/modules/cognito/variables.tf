@@ -1,0 +1,126 @@
+variable "name_prefix" {
+  description = "Resource name prefix, e.g. quiver-test. Used as the user-pool name and the default Cognito-issued domain prefix."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]+$", var.name_prefix))
+    error_message = "name_prefix must be lowercase, start with a letter, and contain only [a-z0-9-]."
+  }
+}
+
+variable "callback_urls" {
+  description = "OAuth callback URLs for the app client. Plan §8.4 default: [\"https://api.<domain>/auth/callback\"]."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.callback_urls) > 0 && alltrue([for u in var.callback_urls : can(regex("^https://", u))])
+    error_message = "callback_urls must be non-empty and every entry must use https://."
+  }
+}
+
+variable "logout_urls" {
+  description = "OAuth post-logout URLs. Plan §8.4 default: [\"https://app.<domain>/logged-out\"]."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.logout_urls) > 0 && alltrue([for u in var.logout_urls : can(regex("^https://", u))])
+    error_message = "logout_urls must be non-empty and every entry must use https://."
+  }
+}
+
+variable "domain_prefix" {
+  description = "Cognito-issued domain prefix (drops into <prefix>.auth.<region>.amazoncognito.com). Defaults to name_prefix; must be unique within the region."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.domain_prefix == null || can(regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", var.domain_prefix))
+    error_message = "domain_prefix must match the Cognito-domain charset: [a-z0-9-], 1–63 chars, no leading/trailing hyphen."
+  }
+}
+
+variable "mfa_configuration" {
+  description = "OFF | OPTIONAL | ON. Default OPTIONAL: users can opt in to MFA without forcing it on every account day-1."
+  type        = string
+  default     = "OPTIONAL"
+
+  validation {
+    condition     = contains(["OFF", "OPTIONAL", "ON"], var.mfa_configuration)
+    error_message = "mfa_configuration must be OFF, OPTIONAL, or ON."
+  }
+}
+
+variable "advanced_security_mode" {
+  description = "OFF | AUDIT | ENFORCED. ENFORCED actively blocks risky sign-ins (the default for HIPAA-grade pools)."
+  type        = string
+  default     = "ENFORCED"
+
+  validation {
+    condition     = contains(["OFF", "AUDIT", "ENFORCED"], var.advanced_security_mode)
+    error_message = "advanced_security_mode must be OFF, AUDIT, or ENFORCED."
+  }
+}
+
+variable "deletion_protection" {
+  description = "Cognito-level delete-protection."
+  type        = string
+  default     = "ACTIVE"
+
+  validation {
+    condition     = contains(["ACTIVE", "INACTIVE"], var.deletion_protection)
+    error_message = "deletion_protection must be ACTIVE or INACTIVE."
+  }
+}
+
+variable "password_minimum_length" {
+  description = "Password minimum length. NIST SP 800-63B suggests 8+; the plan's defensive default is 12."
+  type        = number
+  default     = 12
+
+  validation {
+    condition     = var.password_minimum_length >= 8 && var.password_minimum_length <= 99
+    error_message = "password_minimum_length must be between 8 and 99 (Cognito limits)."
+  }
+}
+
+variable "access_token_validity_minutes" {
+  description = "Access-token TTL."
+  type        = number
+  default     = 60
+}
+
+variable "id_token_validity_minutes" {
+  description = "ID-token TTL."
+  type        = number
+  default     = 60
+}
+
+variable "refresh_token_validity_days" {
+  description = "Refresh-token TTL."
+  type        = number
+  default     = 30
+}
+
+variable "auth_session_validity_minutes" {
+  description = "Authentication-session TTL (max time a user has to complete a multi-step sign-in)."
+  type        = number
+  default     = 3
+}
+
+variable "supported_identity_providers" {
+  description = "Identity providers the app client trusts. Day-1 = COGNITO only; per-tenant federated IdPs are registered at runtime by the API (see docs/identity-and-auth-architecture.md)."
+  type        = list(string)
+  default     = ["COGNITO"]
+}
+
+variable "extra_app_client_attributes" {
+  description = "Extra OIDC attributes the app client may read or write (read_attributes / write_attributes). Pass [\"email\", \"given_name\", \"family_name\"] etc. Empty = Cognito defaults."
+  type = object({
+    read_attributes  = list(string)
+    write_attributes = list(string)
+  })
+  default = {
+    read_attributes  = []
+    write_attributes = []
+  }
+}

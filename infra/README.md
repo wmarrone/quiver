@@ -6,14 +6,20 @@ Terraform that builds the AWS runtime for Quiver. Driven by [.cursor/plans/00_aw
 
 - [`bootstrap/`](./bootstrap) — one-shot Terraform with **local state** that creates the S3 bucket every other env will use as its remote state store. Apply this once with a Management-account SSO session before anything else. See [`bootstrap/README.md`](./bootstrap/README.md).
 - `modules/` — composable infra modules. Each has its own README:
-  - [`network/`](./modules/network) — VPC, 2-AZ public + private subnets, IGW, NAT, VPC endpoints, flow logs.
-  - [`ecr/`](./modules/ecr) — immutable repo with scan-on-push, KMS encryption (central CMK), and a lifecycle policy.
-  - [`secrets/`](./modules/secrets) — the three Quiver Secrets Manager entries per env (no values; populated out-of-band).
-  - [`observability/`](./modules/observability) — log groups, on-call SNS topic, and baseline ALB / ECS / Aurora alarms.
-  - [`iam_oidc_github/`](./modules/iam_oidc_github) — singleton GitHub Actions OIDC provider for the account.
-  - [`iam_github_role/`](./modules/iam_github_role) — one IAM role assumable from a specific repo / ref via the OIDC provider, with state-bucket access scoped by S3 prefix.
-  - [`security_baseline/`](./modules/security_baseline) — opt-in GuardDuty + Security Hub for accounts not covered by org-level delegation.
-  - _Not built yet_: `cognito/`, `aurora/`, `ecs_alb/`, `ecs_service/`, `cloudfront_web/` — landing in the next batch alongside `envs/test/`.
+  - **Foundational tier**:
+    - [`network/`](./modules/network) — VPC, 2-AZ public + private subnets, IGW, NAT, VPC endpoints, flow logs.
+    - [`ecr/`](./modules/ecr) — immutable repo with scan-on-push, KMS encryption (central CMK), and a lifecycle policy.
+    - [`secrets/`](./modules/secrets) — the three Quiver Secrets Manager entries per env (no values; populated out-of-band).
+    - [`observability/`](./modules/observability) — log groups, on-call SNS topic, and baseline ALB / ECS / Aurora alarms.
+    - [`iam_oidc_github/`](./modules/iam_oidc_github) — singleton GitHub Actions OIDC provider for the account.
+    - [`iam_github_role/`](./modules/iam_github_role) — one IAM role assumable from a specific repo / ref via the OIDC provider, with state-bucket access scoped by S3 prefix.
+    - [`security_baseline/`](./modules/security_baseline) — opt-in GuardDuty + Security Hub for accounts not covered by org-level delegation.
+  - **Workload tier**:
+    - [`aurora/`](./modules/aurora) — Aurora MySQL cluster (Serverless v2 or provisioned), KMS-encrypted, RDS-managed master credentials, TLS-required parameter group.
+    - [`ecs_alb/`](./modules/ecs_alb) — public ALB with HTTP→HTTPS redirect, target group on `/healthz`, optional CMK-encrypted access-log bucket. Caller provides the ACM cert ARN.
+    - [`ecs_service/`](./modules/ecs_service) — ECS Fargate cluster + service + task definition pinned to an immutable image digest; task and execution roles; optional App Auto Scaling.
+    - [`cognito/`](./modules/cognito) — Cognito user pool + OAuth-enabled app client on the AWS-issued domain; advanced security `ENFORCED`, MFA `OPTIONAL` (TOTP).
+    - [`cloudfront_web/`](./modules/cloudfront_web) — KMS-encrypted versioned S3 bucket + OAC + CloudFront distribution + ACM cert in us-east-1 (via `aws.us_east_1` provider alias); SPA-friendly 403/404 → `/index.html`.
 - `envs/` — per-environment compositions (`test/`, `prod/`). Not built yet.
 
 ## State
