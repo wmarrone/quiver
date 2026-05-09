@@ -1,0 +1,210 @@
+name: deploy-test
+
+# Push-to-master deploys to the test env in AA-HIPAA-Production us-east-2.
+#
+# Contract (plan §6.3):
+#   1. Re-gate (lint/typecheck/test) — PR CI ran on the source commit but we
+#      verify the merged commit too. Cheap insurance against broken merges.
+#   2. Assume the deploy-test role via GitHub OIDC. Trust policy is scoped to
+#      `repo:arrow-audiology/quiver:ref:refs/heads/master` so this can only
+#      run on master.
+#   3. Build + push the API image (multi-stage Dockerfile in apps/api).
+#      Capture the immutable digest; everything downstream pins to it.
+#   4. Build the SPA pinned to https://api.arwaud.com, sync to the web
+#      bucket, invalidate CloudFront.
+#   5. Run a one-off ECS Fargate migration task gated on exit code BEFORE
+#      touching the live service (plan §2: never on container boot). The
+#      migration-lint job in ci-pr.yml has already enforced the N-1 contract.
+#   6. terraform apply with the new digest pin → ECS rolling update.
+#   7. Wait for ECS service stability (services-stable acks healthy targets).
+#   8. Smoke pnpm test:smoke against https://api.arwaud.com.
+#
+# The only repo-level var the workflow needs is AWS_DEPLOY_TEST_ROLE_ARN —
+# everything else (bucket, distribution id, ECR url, cluster/service names,
+# task/execution role ARNs, subnets, task SG) comes from `terraform output`.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Reason for manual deploy'
+        required: false
+        default: 'manual deploy'
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy to test
+    runs-on: ubuntu-latest
+    environment: test
+    timeout-minutes: 30
+    env:
+      AWS_REGION: us-east-2
+      TF_INPUT: 'false'
+      TF_IN_AUTOMATION: 'true'
+      # Pinned at build time into the SPA bundle.
+      VITE_API_BASE_URL: https://api.arwaud.com
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.0'
+
+      - uses: docker/setup-buildx-action@v3
+
+      # 1. Gate — repeat the cheap PR checks against the merged commit.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+      # 2. AWS via OIDC.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      # 3. Init Terraform once. Used for `terraform output` (next step) and
+      #    the digest-pin apply later.
+      - name: Terraform init
+        working-directory: infra/envs/test
+        run: terraform init -backend-config=backend.hcl -input=false -no-color
+
+      # 4. Pull every per-env id we need from state. Avoids drift between
+      #    repo vars and the actual infra.
+      - name: Capture infra outputs
+        working-directory: infra/envs/test
+        run: |
+          set -euo pipefail
+          out() { terraform output -raw "$1"; }
+
+          ECR_REPO_URL="$(out ecr_repository_url)"
+          ECS_CLUSTER="$(out ecs_cluster_name)"
+          ECS_SERVICE="$(out ecs_service_name)"
+          API_TASK_FAMILY="$(out api_task_definition_family)"
+          TASK_ROLE_ARN="$(out api_task_role_arn)"
+          EXECUTION_ROLE_ARN="$(out api_execution_role_arn)"
+          TASK_SG_ID="$(out task_security_group_id)"
+          WEB_BUCKET="$(out web_bucket_name)"
+          CLOUDFRONT_ID="$(out cloudfront_distribution_id)"
+          API_URL="$(out api_url)"
+          SUBNET_IDS="$(terraform output -json private_subnet_ids | jq -r 'join(",")')"
+
+          {
+            echo "ECR_REPO_URL=${ECR_REPO_URL}"
+            echo "ECS_CLUSTER=${ECS_CLUSTER}"
+            echo "ECS_SERVICE=${ECS_SERVICE}"
+            echo "API_TASK_FAMILY=${API_TASK_FAMILY}"
+            echo "TASK_ROLE_ARN=${TASK_ROLE_ARN}"
+            echo "EXECUTION_ROLE_ARN=${EXECUTION_ROLE_ARN}"
+            echo "TASK_SG_ID=${TASK_SG_ID}"
+            echo "WEB_BUCKET=${WEB_BUCKET}"
+            echo "CLOUDFRONT_ID=${CLOUDFRONT_ID}"
+            echo "API_URL=${API_URL}"
+            echo "SUBNET_IDS=${SUBNET_IDS}"
+            # The /aws/ecs/<env>/migrations log group is created by the
+            # observability module and consumed by the migration runner.
+            echo "MIGRATE_LOG_GROUP=/aws/ecs/quiver-test/migrations"
+          } >> "$GITHUB_ENV"
+
+      # 5. Build + push the API image, capture immutable digest.
+      - name: Build and push API image
+        run: |
+          set -euo pipefail
+          IMAGE="${ECR_REPO_URL}"
+          docker buildx build \
+            --platform linux/amd64 \
+            -t "${IMAGE}:sha-${GITHUB_SHA}" \
+            -t "${IMAGE}:branch-master" \
+            -f apps/api/Dockerfile \
+            --push .
+          DIGEST="$(docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" --format '{{.Manifest.Digest}}')"
+          echo "IMAGE_DIGEST=${DIGEST}" >> "$GITHUB_ENV"
+          echo "IMAGE_URI_BY_DIGEST=${IMAGE}@${DIGEST}" >> "$GITHUB_ENV"
+
+      # 6. Build SPA with VITE_API_BASE_URL baked in (set as job env above).
+      - name: Build SPA
+        run: pnpm --filter @quiver/web build
+
+      # 7. Sync to S3 + invalidate CloudFront.
+      - name: Deploy web bundle
+        run: |
+          set -euo pipefail
+          aws s3 sync apps/web/dist/ "s3://${WEB_BUCKET}/" \
+            --delete \
+            --cache-control "public, max-age=300, s-maxage=86400"
+          aws cloudfront create-invalidation \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --paths '/*' \
+            >/dev/null
+
+      # 8. Migrations on a one-off Fargate task. Gates the rolling deploy:
+      #    if exit code != 0, the workflow halts here.
+      - name: Run migrations (one-off Fargate task)
+        env:
+          TASK_FAMILY: ${{ env.API_TASK_FAMILY }}-migrate
+          SECURITY_GROUP_IDS: ${{ env.TASK_SG_ID }}
+          LOG_GROUP: ${{ env.MIGRATE_LOG_GROUP }}
+        run: scripts/cd/run-migration-task.sh test "${IMAGE_URI_BY_DIGEST}"
+
+      # 9. Apply Terraform with the new digest. Re-registers the API task
+      #    definition revision; ECS rolling deploy follows automatically.
+      - name: Terraform apply (digest pin)
+        working-directory: infra/envs/test
+        run: |
+          terraform apply -auto-approve -no-color \
+            -var "api_image_digest=${IMAGE_DIGEST}"
+
+      # 10. Wait for ECS to converge on the new task definition and pass
+      #     target-group health checks.
+      - name: Wait for ECS service stability
+        run: |
+          aws ecs wait services-stable \
+            --cluster "${ECS_CLUSTER}" \
+            --services "${ECS_SERVICE}"
+
+      # 11. Smoke. SMOKE_BASE_URL comes from terraform output (api_url).
+      - name: Smoke
+        env:
+          SMOKE_BASE_URL: ${{ env.API_URL }}
+        run: pnpm test:smoke
+
+      - name: Deploy summary
+        if: always()
+        run: |
+          {
+            echo "## deploy-test"
+            echo
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| commit | \`${GITHUB_SHA}\` |"
+            echo "| image digest | \`${IMAGE_DIGEST:-unset}\` |"
+            echo "| api | <${API_URL:-https://api.arwaud.com}> |"
+            echo "| status | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -7,6 +7,11 @@
 *.tfstate.*
 *.tfstate.backup
 
+# Saved plan files (e.g. `terraform plan -out=test.plan`). These contain
+# resource attribute values and should never be committed.
+*.plan
+*.tfplan
+
 # Crash logs
 crash.log
 crash.*.log
