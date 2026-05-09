@@ -11,7 +11,10 @@ resource "aws_rds_cluster" "this" {
   port                    = var.port
   backup_retention_period = var.backup_retention_period
 
-  manage_master_user_password   = var.manage_master_user_password
+  # AWS rejects `manage_master_user_password = false` alongside an explicit
+  # master_password, so we send `null` (i.e. omit the field) when we're
+  # managing the password ourselves via random_password + the secrets module.
+  manage_master_user_password   = var.manage_master_user_password ? true : null
   master_user_secret_kms_key_id = var.manage_master_user_password ? var.kms_key_arn : null
 
   preferred_backup_window      = var.preferred_backup_window

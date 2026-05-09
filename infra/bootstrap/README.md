@@ -2,7 +2,7 @@
 
 One-shot Terraform that provisions the S3 state bucket every other env will store its Terraform state in.
 
-This is the only piece of Quiver Terraform whose state lives **locally** (`terraform.tfstate*` in this directory, gitignored). Everything downstream uses this bucket as its remote state store with `use_lockfile = true` (S3-native locking, Terraform ≥ 1.10) — no DynamoDB lock table.
+This is one of two pieces of Quiver Terraform whose state lives **locally** (`terraform.tfstate*` in this directory, gitignored). The other is `infra/security-audit/`, which manages the central CMK's key policy in `828078129782`. Both stay on local state to avoid the chicken-and-egg with the very state bucket this composition creates. Everything downstream uses this bucket as its remote state store with `use_lockfile = true` (S3-native locking, Terraform ≥ 1.10) — no DynamoDB lock table.
 
 ## What it creates
 
@@ -16,6 +16,8 @@ A single S3 bucket in the **Management account (`183992491952`) `us-east-2`**:
 - Bucket policy denies non-TLS access, plain `PutObject` without `aws:kms`, and `PutObject` with the wrong KMS key
 
 Cross-account access for the GitHub Actions roles (`github-actions-pr-plan`, `github-actions-deploy-test`, `github-actions-deploy-prod` — all in AA-HIPAA-Production `419022575367`) is **not** managed here. Those Allow statements are added later by `infra/modules/iam_oidc_github` once those roles exist; until then the bucket is reachable only from Management-account principals.
+
+Cross-account use of the **central CMK** (which encrypts everything written to this bucket) is similarly out of scope here. That's owned by `infra/security-audit/`, which has to be applied **after** `infra/bootstrap/` and **before** any downstream env's first `terraform plan`/`apply` against this bucket — otherwise state-lock writes get a `kms:GenerateDataKey` AccessDenied.
 
 ## Prerequisites
 

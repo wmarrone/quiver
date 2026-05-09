@@ -1,0 +1,35 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyUsWest1ForHIPAA",
+      "Effect": "Deny",
+      "NotAction": ["iam:*", "organizations:*", "route53:*", "support:*"],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-west-1"
+        }
+      }
+    },
+    {
+      "Sid": "DenyUsEast1ForHIPAAExceptGlobalServiceCarveOuts",
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:*",
+        "organizations:*",
+        "route53:*",
+        "support:*",
+        "cloudfront:*",
+        "acm:*",
+        "kms:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    }
+  ]
+}

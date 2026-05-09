@@ -46,9 +46,9 @@ variable "engine_mode" {
 }
 
 variable "engine_version" {
-  description = "Aurora MySQL engine version. Stay on 8.0.* for parity with the local docker-compose MySQL."
+  description = "Aurora MySQL engine version. Policy: always pin the latest available 8.0.* on each module bump. Stay on 8.0.* until Aurora ships an 8.4 line. Aurora minor versions get retired periodically (3.07.x was removed in 2026); re-check `aws rds describe-db-engine-versions --engine aurora-mysql --region us-east-2 --query 'DBEngineVersions[?Status==\\`available\\`].EngineVersion'` whenever you touch this module and bump to the highest available 3.x.x."
   type        = string
-  default     = "8.0.mysql_aurora.3.07.1"
+  default     = "8.0.mysql_aurora.3.12.0"
 }
 
 # Serverless v2 sizing (ignored when engine_mode = provisioned).

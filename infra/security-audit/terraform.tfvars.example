@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (gitignored) and fill in your AA-Security-Audit
+# (828078129782) IAM Identity Center profile name. The SSO session must be
+# active before plan/apply (`aws sso login --profile <name>`).
+
+audit_aws_profile = "REPLACE-ME-aa-security-audit-sso"
