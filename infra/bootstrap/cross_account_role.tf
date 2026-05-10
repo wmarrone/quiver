@@ -33,11 +33,17 @@ resource "aws_iam_role" "deploy_management" {
   })
 }
 
-# Inline policy: the smallest set of Route53 actions that
-# `data "aws_route53_zone"` + `aws_route53_record` need. List* actions don't
-# accept resource-level scoping; the read/write ones are scoped to `*` for
-# now and can be tightened to the specific hosted-zone ARNs later (the zone
-# IDs are stable and the bootstrap can take them as another input).
+# Inline policy: Route53 read + ChangeResourceRecordSets, scoped to `*`
+# because Route53 List* / Get* / ListTagsForResource calls (which the
+# Terraform AWS provider exercises every refresh against zones and records)
+# don't accept hosted-zone-level resource conditions.
+#
+# Read actions are wildcarded (route53:Get*, route53:List*) instead of
+# enumerated to stay ahead of the AWS provider adding new refresh-time
+# read calls — first refresh hit a 403 on `route53:ListTagsForResource`
+# from a hand-curated list, and chasing each new action one-at-a-time
+# is whack-a-mole. Write stays explicit and limited to record-set
+# changes (no zone create/delete, no DNSSEC, no traffic policies).
 resource "aws_iam_role_policy" "deploy_management_inline" {
   count = length(var.deploy_management_role_principals) > 0 ? 1 : 0
 
@@ -51,11 +57,8 @@ resource "aws_iam_role_policy" "deploy_management_inline" {
         Sid    = "Route53Read"
         Effect = "Allow"
         Action = [
-          "route53:ListHostedZones",
-          "route53:ListHostedZonesByName",
-          "route53:GetHostedZone",
-          "route53:ListResourceRecordSets",
-          "route53:GetChange",
+          "route53:Get*",
+          "route53:List*",
         ]
         Resource = "*"
       },
