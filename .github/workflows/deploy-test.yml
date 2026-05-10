@@ -115,8 +115,18 @@ jobs:
           WEB_BUCKET="$(out web_bucket_name)"
           CLOUDFRONT_ID="$(out cloudfront_distribution_id)"
           API_URL="$(out api_url)"
-          DB_CREDENTIALS_SECRET_ARN="$(out db_credentials_secret_arn)"
           SUBNET_IDS="$(terraform output -json private_subnet_ids | jq -r 'join(",")')"
+
+          # Secret name is the stable contract from the secrets module
+          # (quiver/<env>/db-credentials). Resolved via AWS CLI so the
+          # workflow doesn't depend on a brand-new terraform output that
+          # only lands in state on the *next* apply — which would create a
+          # one-time chicken-and-egg the first time we add a new infra
+          # output. The /aws/ecs/<env>/migrations log group below is
+          # already hardcoded for the same reason.
+          DB_CREDENTIALS_SECRET_ARN="$(aws secretsmanager describe-secret \
+            --secret-id quiver/test/db-credentials \
+            --query ARN --output text)"
 
           {
             echo "ECR_REPO_URL=${ECR_REPO_URL}"
@@ -131,8 +141,6 @@ jobs:
             echo "API_URL=${API_URL}"
             echo "DB_CREDENTIALS_SECRET_ARN=${DB_CREDENTIALS_SECRET_ARN}"
             echo "SUBNET_IDS=${SUBNET_IDS}"
-            # The /aws/ecs/<env>/migrations log group is created by the
-            # observability module and consumed by the migration runner.
             echo "MIGRATE_LOG_GROUP=/aws/ecs/quiver-test/migrations"
           } >> "$GITHUB_ENV"
 
