@@ -39,6 +39,18 @@ RUN find /out/dist -type d \( -name __tests__ -o -name __mocks__ \) -prune -exec
 
 FROM node:24-bookworm-slim AS runtime
 RUN groupadd -r -g 10001 nodeapp && useradd -r -u 10001 -g nodeapp nodeapp
+
+# Amazon RDS Global Root CA bundle. Aurora MySQL has require_secure_transport=ON
+# (HIPAA hardening); mysql2 needs an explicit `ssl.ca` because Node's default
+# trust store doesn't include the RDS-internal intermediates AWS uses to sign
+# database server certs. The PEM is fetched at build time over TLS validated
+# against the OS trust store, so the chain of trust starts from Debian's
+# ca-certificates package — not from the bundle itself. The runtime path is
+# referenced by DB_SSL_CA_PATH in apps/api/src/db/data-source.ts.
+ADD --chmod=644 \
+  https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
+  /etc/ssl/rds-global-bundle.pem
+
 WORKDIR /app
 COPY --from=build --chown=nodeapp:nodeapp /out/ /app/
 USER nodeapp

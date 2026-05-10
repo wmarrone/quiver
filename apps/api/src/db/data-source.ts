@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import 'reflect-metadata'
+import { readFileSync } from 'node:fs'
 import { DataSource } from 'typeorm'
 import {
   AppDefault,
@@ -21,6 +22,16 @@ import { PracticeOwnershipAndHipaa1745644800002 } from '../migrations/1745644800
 import { UserIsProvider1745644800003 } from '../migrations/1745644800003-UserIsProvider'
 import { FeatureAccessTables1745644800004 } from '../migrations/1745644800004-FeatureAccessTables'
 
+// TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
+// in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
+// defs point DB_SSL_CA_PATH at that file. Local dev leaves the var unset and
+// connects without TLS to docker-compose mysql.
+function loadDbSslOptions(): { ca: string; rejectUnauthorized: true } | undefined {
+  const path = process.env.DB_SSL_CA_PATH
+  if (path == null || path.length === 0) return undefined
+  return { ca: readFileSync(path, 'utf8'), rejectUnauthorized: true }
+}
+
 export const AppDataSource = new DataSource({
   type: 'mysql',
   host: process.env.DB_HOST ?? '127.0.0.1',
@@ -30,6 +41,7 @@ export const AppDataSource = new DataSource({
   database: process.env.DB_NAME ?? 'quiver_dev',
   charset: 'utf8mb4',
   timezone: 'Z',
+  ssl: loadDbSslOptions(),
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
   entities: [

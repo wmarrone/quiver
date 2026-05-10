@@ -83,6 +83,12 @@ module "ecs_service" {
     SESSION_COOKIE_SECURE        = "true"
     TRUST_PROXY                  = "1"
     AUTH_REDIRECT_HOST_ALLOWLIST = local.app_domain
+
+    # Aurora MySQL has require_secure_transport=ON; the API image bakes the
+    # AWS RDS global root CA bundle at this path, and data-source.ts loads
+    # it when DB_SSL_CA_PATH is set. Unsetting this var would fall back to
+    # plaintext — which Aurora would refuse anyway.
+    DB_SSL_CA_PATH = "/etc/ssl/rds-global-bundle.pem"
   }
 
   # ECS injects each JSON key from the db-credentials secret as the named env
