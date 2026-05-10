@@ -1,5 +1,6 @@
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import cookieParser from 'cookie-parser'
+import cors from 'cors'
 import type { RequestHandler } from 'express'
 import express from 'express'
 import session from 'express-session'
@@ -111,6 +112,17 @@ export async function createApp(
   if (trustProxy) {
     app.set('trust proxy', 1)
   }
+  // Cross-origin browser calls from the SPA (e.g. app.arwaud.com -> api.arwaud.com)
+  // require explicit CORS headers. Mount before session/passport so preflight
+  // OPTIONS requests short-circuit without paying the cost of session lookup.
+  // `credentials: true` is required because the api-client uses
+  // `fetch(..., { credentials: 'include' })` to round-trip the session cookie.
+  app.use(
+    cors({
+      origin: getSpaBaseUrl(),
+      credentials: true,
+    }),
+  )
   app.use(cookieParser())
   const store = createTypeOrmSessionStore(dataSource)
   const sessionName = getSessionCookieName()
