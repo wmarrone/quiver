@@ -137,8 +137,19 @@ variable "log_group_name" {
 }
 
 variable "log_group_arn" {
-  description = "CloudWatch log group ARN for the execution role's CreateLogStream/PutLogEvents resource scoping."
+  description = "CloudWatch log group ARN for the API service's awslogs driver (singular). Used to scope the execution role's CreateLogStream/PutLogEvents on the API stream."
   type        = string
+}
+
+variable "additional_log_group_arns" {
+  description = <<-EOT
+    Extra CloudWatch log group ARNs the execution role may CreateLogStream / PutLogEvents to.
+    Used when the same execution role drives ad-hoc tasks (migrations, seed, repair) whose
+    logs ship to separate groups. The migration runner in scripts/cd/run-migration-task.sh
+    reuses this role and writes to /aws/ecs/<env>/migrations, which must be listed here.
+  EOT
+  type        = list(string)
+  default     = []
 }
 
 variable "kms_key_arn" {

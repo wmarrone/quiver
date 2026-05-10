@@ -60,7 +60,11 @@ module "ecs_service" {
 
   log_group_name = module.observability.api_log_group_name
   log_group_arn  = module.observability.api_log_group_arn
-  kms_key_arn    = local.central_cmk_arn
+  # Migration runner reuses the execution role and ships logs to a separate
+  # group. Without this, scripts/cd/run-migration-task.sh fails at task
+  # startup with logs:CreateLogStream AccessDenied on the migrations group.
+  additional_log_group_arns = [module.observability.migrations_log_group_arn]
+  kms_key_arn               = local.central_cmk_arn
 
   aws_region = local.aws_region
 

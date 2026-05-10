@@ -66,7 +66,13 @@ data "aws_iam_policy_document" "execution_inline" {
       "logs:CreateLogStream",
       "logs:PutLogEvents",
     ]
-    resources = [var.log_group_arn, "${var.log_group_arn}:*"]
+    # Flatten {primary + additional} groups into [arn, arn:*] tuples. The
+    # `:*` form scopes to streams within the group; the bare ARN covers
+    # actions like DescribeLogStreams that target the group itself.
+    resources = flatten([
+      for arn in concat([var.log_group_arn], var.additional_log_group_arns) :
+      [arn, "${arn}:*"]
+    ])
   }
 
   dynamic "statement" {
