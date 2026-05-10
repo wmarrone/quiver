@@ -54,6 +54,13 @@ RUN groupadd -r -g 10001 nodeapp && useradd -r -u 10001 -g nodeapp nodeapp
 # configuration error: ... fopen(/etc/ssl/openssl.cnf, rb) Permission
 # denied"). /opt/ is the conventional drop point for vendor data we own
 # outright and avoids touching system trust paths.
+#
+# `mkdir -p` first (with explicit world-traverse mode) because BuildKit's
+# ADD --chmod=644 only sets the destination *file* mode and creates any
+# missing parent directories with a restrictive default that the non-root
+# nodeapp user can't traverse into — second-order EACCES even on the
+# correctly-permissioned file inside.
+RUN mkdir -p /opt/aws-rds && chmod 755 /opt/aws-rds
 ADD --chmod=644 \
   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
   /opt/aws-rds/global-bundle.pem
