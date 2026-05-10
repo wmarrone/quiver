@@ -135,6 +135,10 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # 5. Build + push the API image, capture immutable digest.
+      #    Only the per-commit `:sha-<SHA>` tag is pushed — the ECR repo is
+      #    `imageTagMutability: IMMUTABLE`, so a moving `:branch-master`
+      #    pointer would fail on the second deploy. "Which commit is in
+      #    test" is answered by the Actions run log + ECS task definition.
       - name: Build and push API image
         run: |
           set -euo pipefail
@@ -142,7 +146,6 @@ jobs:
           docker buildx build \
             --platform linux/amd64 \
             -t "${IMAGE}:sha-${GITHUB_SHA}" \
-            -t "${IMAGE}:branch-master" \
             -f apps/api/Dockerfile \
             --push .
           DIGEST="$(docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" --format '{{.Manifest.Digest}}')"
