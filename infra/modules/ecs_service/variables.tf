@@ -110,7 +110,35 @@ variable "enable_execute_command" {
 }
 
 variable "environment" {
-  description = "Plain (non-secret) environment variables injected into the API container. Secrets are loaded at runtime via SecretsLoader."
+  description = "Plain (non-secret) environment variables injected into the API container."
+  type        = map(string)
+  default     = {}
+}
+
+variable "secret_env_mappings" {
+  description = <<-EOT
+    Map of env var name -> ECS `secrets[].valueFrom` string. Each entry causes ECS
+    to inject a Secrets Manager value (or a JSON key from a secret) as an env var
+    at task start. The execution role must have GetSecretValue on every referenced
+    secret (it does, via execution_secret_arns).
+
+    Format of valueFrom values:
+      - "<secret-arn>"               — the entire secret string
+      - "<secret-arn>:<json-key>::"  — one JSON key from a JSON secret
+
+    Example for db credentials shipped as a JSON object {host, port, username, password, dbname}:
+
+      secret_env_mappings = {
+        DB_HOST     = "$${db_credentials_arn}:host::"
+        DB_PORT     = "$${db_credentials_arn}:port::"
+        DB_USER     = "$${db_credentials_arn}:username::"
+        DB_PASSWORD = "$${db_credentials_arn}:password::"
+        DB_NAME     = "$${db_credentials_arn}:dbname::"
+      }
+
+    Empty map = no secrets injected (the runtime path via SecretsLoader still works
+    for code that reaches Secrets Manager directly).
+  EOT
   type        = map(string)
   default     = {}
 }

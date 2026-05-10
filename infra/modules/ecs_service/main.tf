@@ -2,48 +2,62 @@ locals {
   container_image = var.image_digest != null ? "${var.image_repo_url}@${var.image_digest}" : "${var.image_repo_url}:${var.image_tag}"
 
   container_definitions = [
-    {
-      name      = var.container_name
-      image     = local.container_image
-      essential = true
+    merge(
+      {
+        name      = var.container_name
+        image     = local.container_image
+        essential = true
 
-      portMappings = [
-        {
-          name          = "http"
-          containerPort = var.container_port
-          hostPort      = var.container_port
-          protocol      = "tcp"
-          appProtocol   = "http"
-        },
-      ]
+        portMappings = [
+          {
+            name          = "http"
+            containerPort = var.container_port
+            hostPort      = var.container_port
+            protocol      = "tcp"
+            appProtocol   = "http"
+          },
+        ]
 
-      environment = [
-        for k, v in var.environment : { name = k, value = v }
-      ]
+        environment = [
+          for k, v in var.environment : { name = k, value = v }
+        ]
 
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = var.log_group_name
-          awslogs-region        = var.aws_region
-          awslogs-stream-prefix = var.container_name
-          mode                  = "non-blocking" # don't block the container if log buffer fills
-          max-buffer-size       = "1m"
+        logConfiguration = {
+          logDriver = "awslogs"
+          options = {
+            awslogs-group         = var.log_group_name
+            awslogs-region        = var.aws_region
+            awslogs-stream-prefix = var.container_name
+            mode                  = "non-blocking" # don't block the container if log buffer fills
+            max-buffer-size       = "1m"
+          }
         }
-      }
 
-      # Container-level health check is a belt-and-braces in addition to the ALB
-      # target-group health check. Same /healthz contract.
-      healthCheck = {
-        command     = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:${var.container_port}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
-        interval    = 30
-        timeout     = 5
-        retries     = 3
-        startPeriod = 20
-      }
+        # Container-level health check is a belt-and-braces in addition to the ALB
+        # target-group health check. Same /healthz contract.
+        healthCheck = {
+          command     = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:${var.container_port}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+          interval    = 30
+          timeout     = 5
+          retries     = 3
+          startPeriod = 20
+        }
 
-      stopTimeout = 30 # gives the API its full SIGTERM grace before SIGKILL
-    },
+        stopTimeout = 30 # gives the API its full SIGTERM grace before SIGKILL
+      },
+
+      # ECS-native injection of Secrets Manager values as env vars at task
+      # start. Composition wires DB_HOST/PORT/USER/PASSWORD/NAME from the
+      # db-credentials secret here. The execution role's Secrets statement
+      # already covers GetSecretValue on every secret in execution_secret_arns.
+      # Key is omitted (not set to null) when no mappings are declared, so
+      # the registered task def is a clean no-secrets shape.
+      length(var.secret_env_mappings) > 0 ? {
+        secrets = [
+          for k, v in var.secret_env_mappings : { name = k, valueFrom = v }
+        ]
+      } : {},
+    ),
   ]
 }
 

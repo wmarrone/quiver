@@ -118,6 +118,11 @@ output "secret_names" {
   }
 }
 
+output "db_credentials_secret_arn" {
+  description = "ARN of the db-credentials secret. The deploy workflow passes this to the migration runner so ECS can inject DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME at task start."
+  value       = module.secrets.db_credentials_arn
+}
+
 # ---- Public URLs ----------------------------------------------------------
 
 output "api_url" {

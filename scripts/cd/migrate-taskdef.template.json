@@ -12,6 +12,13 @@
       "image": "${IMAGE_URI}",
       "essential": true,
       "command": ["node", "dist/db/migrate.js"],
+      "secrets": [
+        { "name": "DB_HOST", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:host::" },
+        { "name": "DB_PORT", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:port::" },
+        { "name": "DB_USER", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:username::" },
+        { "name": "DB_PASSWORD", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:password::" },
+        { "name": "DB_NAME", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:dbname::" }
+      ],
       "logConfiguration": {
         "logDriver": "awslogs",
         "options": {

@@ -6,13 +6,16 @@
 #
 # Required environment variables:
 #   AWS_REGION
-#   ECS_CLUSTER              — e.g. quiver-test
-#   TASK_FAMILY              — e.g. quiver-api-test-migrate
-#   EXECUTION_ROLE_ARN       — ecs task execution role
-#   TASK_ROLE_ARN           — ecs task role (same as API or narrower)
-#   SUBNET_IDS               — comma-separated private subnet ids
-#   SECURITY_GROUP_IDS     — comma-separated sg ids for the task ENI
-#   LOG_GROUP                — CloudWatch log group name (must exist)
+#   ECS_CLUSTER                  — e.g. quiver-test
+#   TASK_FAMILY                  — e.g. quiver-api-test-migrate
+#   EXECUTION_ROLE_ARN           — ecs task execution role
+#   TASK_ROLE_ARN                — ecs task role (same as API or narrower)
+#   SUBNET_IDS                   — comma-separated private subnet ids
+#   SECURITY_GROUP_IDS           — comma-separated sg ids for the task ENI
+#   LOG_GROUP                    — CloudWatch log group name (must exist)
+#   DB_CREDENTIALS_SECRET_ARN    — Secrets Manager ARN for quiver/<env>/db-credentials.
+#                                  ECS injects {host,port,username,password,dbname}
+#                                  as DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME.
 #
 # Requires: aws CLI v2, envsubst (gettext; present on ubuntu-latest), python3
 
@@ -32,6 +35,7 @@ PREFIX="[run-migration-task:${ENV_NAME}]"
 : "${SUBNET_IDS:?}"
 : "${SECURITY_GROUP_IDS:?}"
 : "${LOG_GROUP:?}"
+: "${DB_CREDENTIALS_SECRET_ARN:?}"
 
 for cmd in aws envsubst python3; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -40,7 +44,7 @@ for cmd in aws envsubst python3; do
   fi
 done
 
-export IMAGE_URI EXECUTION_ROLE_ARN TASK_ROLE_ARN LOG_GROUP AWS_REGION TASK_FAMILY
+export IMAGE_URI EXECUTION_ROLE_ARN TASK_ROLE_ARN LOG_GROUP AWS_REGION TASK_FAMILY DB_CREDENTIALS_SECRET_ARN
 
 TMP_TASKDEF="$(mktemp)"
 TMP_RUN="$(mktemp)"

@@ -115,6 +115,7 @@ jobs:
           WEB_BUCKET="$(out web_bucket_name)"
           CLOUDFRONT_ID="$(out cloudfront_distribution_id)"
           API_URL="$(out api_url)"
+          DB_CREDENTIALS_SECRET_ARN="$(out db_credentials_secret_arn)"
           SUBNET_IDS="$(terraform output -json private_subnet_ids | jq -r 'join(",")')"
 
           {
@@ -128,6 +129,7 @@ jobs:
             echo "WEB_BUCKET=${WEB_BUCKET}"
             echo "CLOUDFRONT_ID=${CLOUDFRONT_ID}"
             echo "API_URL=${API_URL}"
+            echo "DB_CREDENTIALS_SECRET_ARN=${DB_CREDENTIALS_SECRET_ARN}"
             echo "SUBNET_IDS=${SUBNET_IDS}"
             # The /aws/ecs/<env>/migrations log group is created by the
             # observability module and consumed by the migration runner.

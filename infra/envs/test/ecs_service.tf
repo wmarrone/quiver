@@ -84,4 +84,16 @@ module "ecs_service" {
     TRUST_PROXY                  = "1"
     AUTH_REDIRECT_HOST_ALLOWLIST = local.app_domain
   }
+
+  # ECS injects each JSON key from the db-credentials secret as the named env
+  # var at task start. apps/api/src/db/data-source.ts reads these directly;
+  # without the mapping the API and the migration runner both fall back to
+  # 127.0.0.1:3306 and ECONNREFUSED.
+  secret_env_mappings = {
+    DB_HOST     = "${module.secrets.db_credentials_arn}:host::"
+    DB_PORT     = "${module.secrets.db_credentials_arn}:port::"
+    DB_USER     = "${module.secrets.db_credentials_arn}:username::"
+    DB_PASSWORD = "${module.secrets.db_credentials_arn}:password::"
+    DB_NAME     = "${module.secrets.db_credentials_arn}:dbname::"
+  }
 }
