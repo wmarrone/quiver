@@ -12,7 +12,11 @@
       "image": "${IMAGE_URI}",
       "essential": true,
       "command": ["node", "dist/db/migrate.js"],
-      "environment": [{ "name": "DB_SSL_CA_PATH", "value": "/opt/aws-rds/global-bundle.pem" }],
+      "environment": [
+        { "name": "DB_SSL_CA_PATH", "value": "/opt/aws-rds/global-bundle.pem" },
+        { "name": "QUIVER_ENV", "value": "${ENV_NAME}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" }
+      ],
       "secrets": [
         { "name": "DB_HOST", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:host::" },
         { "name": "DB_PORT", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:port::" },

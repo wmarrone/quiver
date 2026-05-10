@@ -22,6 +22,7 @@ import { PracticeOwnershipAndHipaa1745644800002 } from '../migrations/1745644800
 import { UserIsProvider1745644800003 } from '../migrations/1745644800003-UserIsProvider'
 import { FeatureAccessTables1745644800004 } from '../migrations/1745644800004-FeatureAccessTables'
 import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/1745644800005-FixPlatformDomainPerEnv'
+import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/1745644800006-RealignPlatformDomainAfterEnvFix'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -66,6 +67,7 @@ export const AppDataSource = new DataSource({
     UserIsProvider1745644800003,
     FeatureAccessTables1745644800004,
     FixPlatformDomainPerEnv1745644800005,
+    RealignPlatformDomainAfterEnvFix1745644800006,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
