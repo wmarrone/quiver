@@ -52,3 +52,23 @@ variable "cross_account_principal_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "deploy_management_role_principals" {
+  description = <<-EOT
+    IAM principal ARNs allowed to assume the `quiver-deploy-management` role.
+    The role grants Route53 access to the arwaud.com / arrowaud.io zones from
+    HIPAA-Production CI runs (which can't authenticate against Management
+    directly — local dev uses a second SSO profile instead).
+
+    Empty list = the role isn't created at all (initial bootstrap, before any
+    deploy roles exist). Re-apply with the deploy-test (and later
+    deploy-prod) role ARNs once the workload envs are up.
+
+    Typical content for this repo:
+      [
+        "arn:aws:iam::419022575367:role/github-actions-deploy-test",
+      ]
+  EOT
+  type        = list(string)
+  default     = []
+}

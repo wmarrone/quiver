@@ -8,9 +8,17 @@
 #                    zone (arwaud.com lives in Management) for cert DNS validation
 #                    records and the api/app A-aliases.
 #
-# The two profile names come from terraform.tfvars so each developer can wire the
-# composition to whichever names they have in ~/.aws/config without a code change.
-# allowed_account_ids is belt-and-braces against an SSO profile pointing somewhere
+# Two ways to authenticate, picked per caller:
+#   - Local: set `hipaa_aws_profile` + `management_aws_profile` in terraform.tfvars
+#     to your two SSO profile names. Each provider uses the matching profile
+#     directly; no role chaining.
+#   - CI: leave both profile vars null so providers fall through to env-credential
+#     discovery (OIDC-issued temporary creds for the deploy-test role in
+#     HIPAA-Production). Then set `management_assume_role_arn` to the cross-account
+#     role created by infra/bootstrap/cross_account_role.tf so the aws.management
+#     provider chains into Management via sts:AssumeRole.
+#
+# allowed_account_ids is belt-and-braces against either auth path landing somewhere
 # unexpected.
 
 provider "aws" {
@@ -39,6 +47,14 @@ provider "aws" {
   region              = local.aws_region
   profile             = var.management_aws_profile
   allowed_account_ids = [local.management_account_id]
+
+  dynamic "assume_role" {
+    for_each = var.management_assume_role_arn == null ? [] : [1]
+    content {
+      role_arn     = var.management_assume_role_arn
+      session_name = "quiver-deploy-test"
+    }
+  }
 
   default_tags {
     tags = local.common_tags

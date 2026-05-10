@@ -200,11 +200,21 @@ jobs:
 
       # 9. Apply Terraform with the new digest. Re-registers the API task
       #    definition revision; ECS rolling deploy follows automatically.
+      #
+      #    `management_assume_role_arn` switches the aws.management provider
+      #    from "use a second local SSO profile" (the local-dev path) to
+      #    sts:AssumeRole into the cross-account quiver-deploy-management
+      #    role created by infra/bootstrap/cross_account_role.tf — without
+      #    this, refresh of any Route53-managed resource fails with the
+      #    Management provider unable to authenticate.
       - name: Terraform apply (digest pin)
         working-directory: infra/envs/test
+        env:
+          MANAGEMENT_ASSUME_ROLE_ARN: arn:aws:iam::183992491952:role/quiver-deploy-management
         run: |
           terraform apply -auto-approve -no-color \
-            -var "api_image_digest=${IMAGE_DIGEST}"
+            -var "api_image_digest=${IMAGE_DIGEST}" \
+            -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
       # 10. Wait for ECS to converge on the new task definition and pass
       #     target-group health checks.

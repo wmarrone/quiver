@@ -44,21 +44,38 @@ The provider is locked to `allowed_account_ids = ["183992491952"]`, so Terraform
 ### Re-apply after workload envs exist (cross-account access)
 
 Once `infra/envs/test/` (and later `infra/envs/prod/`) has been applied and the
-GitHub Actions roles exist, re-apply this composition with the role ARNs in
-`cross_account_principal_arns` so the state bucket policy grants them access:
+GitHub Actions roles exist, re-apply this composition with two cross-account
+inputs populated:
+
+- `cross_account_principal_arns` — role ARNs that can read+write the **state
+  bucket** in this account.
+- `deploy_management_role_principals` — role ARNs that can assume the
+  `quiver-deploy-management` IAM role this composition creates. That role
+  carries scoped Route53 permissions and is what the deploy-test workflow
+  uses to manipulate DNS records in the **arwaud.com** zone (which lives in
+  Management) without each developer needing a second SSO profile.
 
 ```bash
 terraform apply \
   -var 'cross_account_principal_arns=[
     "arn:aws:iam::419022575367:role/github-actions-deploy-test",
     "arn:aws:iam::419022575367:role/github-actions-pr-plan"
+  ]' \
+  -var 'deploy_management_role_principals=[
+    "arn:aws:iam::419022575367:role/github-actions-deploy-test"
   ]'
 ```
 
-Without this, `terraform init` from any HIPAA-Production-side role will fail
-with `403 HeadObject` against `envs/<env>/terraform.tfstate` — the role's IAM
-policy alone cannot grant access across an account boundary; the bucket policy
-must explicitly allow it too.
+Without `cross_account_principal_arns`, `terraform init` from any
+HIPAA-Production-side role fails with `403 HeadObject` against
+`envs/<env>/terraform.tfstate` — the role's IAM policy alone cannot grant
+access across an account boundary; the bucket policy must explicitly allow it
+too.
+
+Without `deploy_management_role_principals`, the `terraform apply` step in
+the deploy-test workflow fails refresh of any `aws_route53_record` resource
+because the `aws.management` provider's `assume_role` lookup can't find the
+target role in Management.
 
 ## After apply
 

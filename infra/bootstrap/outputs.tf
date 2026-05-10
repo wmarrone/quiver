@@ -29,3 +29,8 @@ output "backend_hcl_snippet" {
     kms_key_id   = "${var.central_cmk_arn}"
   EOT
 }
+
+output "deploy_management_role_arn" {
+  description = "ARN of the cross-account role HIPAA-Prod deploy roles assume for Management-side Route53 ops. Pass this as `-var management_assume_role_arn=...` from .github/workflows/deploy-test.yml. Null when no principals are granted assume rights."
+  value       = length(aws_iam_role.deploy_management) > 0 ? aws_iam_role.deploy_management[0].arn : null
+}

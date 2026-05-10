@@ -1,11 +1,19 @@
 variable "hipaa_aws_profile" {
-  description = "AWS CLI profile (IAM Identity Center) with permissions in AA-HIPAA-Production (419022575367). Used by the default and aws.us_east_1 providers."
+  description = "AWS CLI profile (IAM Identity Center) with permissions in AA-HIPAA-Production (419022575367). Used by the default and aws.us_east_1 providers. Set in terraform.tfvars for local applies; leave null in CI so the AWS provider falls through to the OIDC-issued env credentials."
   type        = string
+  default     = null
 }
 
 variable "management_aws_profile" {
-  description = "AWS CLI profile (IAM Identity Center) with permissions in the Management account (183992491952). Used by the aws.management provider for cross-account Route53 access."
+  description = "AWS CLI profile (IAM Identity Center) with permissions in the Management account (183992491952). Used by the aws.management provider for cross-account Route53 access in local applies. Leave null in CI and instead populate management_assume_role_arn — local dev bridges accounts via a second SSO profile, CI bridges via sts:AssumeRole."
   type        = string
+  default     = null
+}
+
+variable "management_assume_role_arn" {
+  description = "ARN of the cross-account role the aws.management provider assumes (typically `arn:aws:iam::183992491952:role/quiver-deploy-management`, created by infra/bootstrap/cross_account_role.tf). Mutually meaningful with management_aws_profile: leave one of them null."
+  type        = string
+  default     = null
 }
 
 variable "api_image_digest" {
