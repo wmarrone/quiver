@@ -227,6 +227,35 @@ data "aws_iam_policy_document" "central_cmk" {
       values   = local.service_principal_workload_account_ids
     }
   }
+
+  # CloudFront fetching an SSE-KMS-encrypted S3 origin via Origin Access
+  # Control needs kms:Decrypt as the CloudFront service principal — the
+  # AllowHipaaProdWorkloads grant above only covers user-side kms:ViaService
+  # calls (i.e. the deploy role uploading objects), not the service-side
+  # decrypt CloudFront does on every viewer GET. Without this, the SPA at
+  # https://app.<env-domain>/ returns a raw S3 AccessDenied XML even though
+  # the bucket policy allows CloudFront via OAC. SourceAccount mirrors the
+  # SNS grant pattern: any CloudFront distribution in our workload accounts
+  # can use the key, and adding a new env doesn't require a key-policy
+  # update.
+  statement {
+    sid    = "AllowCloudFrontDecryptS3OriginsInWorkloadAccounts"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = local.service_principal_workload_account_ids
+    }
+  }
 }
 
 resource "aws_kms_key_policy" "central" {
