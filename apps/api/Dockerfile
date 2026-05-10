@@ -47,9 +47,16 @@ RUN groupadd -r -g 10001 nodeapp && useradd -r -u 10001 -g nodeapp nodeapp
 # against the OS trust store, so the chain of trust starts from Debian's
 # ca-certificates package — not from the bundle itself. The runtime path is
 # referenced by DB_SSL_CA_PATH in apps/api/src/db/data-source.ts.
+#
+# Stored under /opt/ rather than /etc/ssl/ on purpose: ADD on /etc/ssl/ in
+# BuildKit reset that directory's mode in a way that broke nodeapp's read
+# access to /etc/ssl/openssl.cnf, which Node loads at startup ("OpenSSL
+# configuration error: ... fopen(/etc/ssl/openssl.cnf, rb) Permission
+# denied"). /opt/ is the conventional drop point for vendor data we own
+# outright and avoids touching system trust paths.
 ADD --chmod=644 \
   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
-  /etc/ssl/rds-global-bundle.pem
+  /opt/aws-rds/global-bundle.pem
 
 WORKDIR /app
 COPY --from=build --chown=nodeapp:nodeapp /out/ /app/

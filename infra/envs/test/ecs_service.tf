@@ -88,7 +88,7 @@ module "ecs_service" {
     # AWS RDS global root CA bundle at this path, and data-source.ts loads
     # it when DB_SSL_CA_PATH is set. Unsetting this var would fall back to
     # plaintext — which Aurora would refuse anyway.
-    DB_SSL_CA_PATH = "/etc/ssl/rds-global-bundle.pem"
+    DB_SSL_CA_PATH = "/opt/aws-rds/global-bundle.pem"
   }
 
   # ECS injects each JSON key from the db-credentials secret as the named env
