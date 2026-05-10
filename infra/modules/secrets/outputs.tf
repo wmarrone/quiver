@@ -39,11 +39,20 @@ output "auth_domain_secret_arn_pattern" {
 }
 
 output "all_secret_arns_for_iam" {
-  description = "List of secret ARN patterns suitable for an IAM policy Resource list (covers the three static secrets and the auth-domain wildcard, with the AWS-required '-*' suffix)."
+  description = <<-EOT
+    Secret ARN patterns for an IAM policy Resource list. Covers the three
+    static secrets (exact ARNs, including AWS's random suffix that
+    `aws_secretsmanager_secret.*.arn` already returns) plus the auth-domain
+    wildcard (created at runtime, suffix unknown at policy time). Do not
+    append `-*` to the static ARNs — that pattern requires at least one
+    more character after the random suffix and would fail to match
+    `secretsmanager:GetSecretValue` calls against the bare ARN that ECS and
+    SecretsLoader use.
+  EOT
   value = [
-    "${aws_secretsmanager_secret.db_credentials.arn}-*",
-    "${aws_secretsmanager_secret.session_secret.arn}-*",
-    "${aws_secretsmanager_secret.cognito_app_client.arn}-*",
+    aws_secretsmanager_secret.db_credentials.arn,
+    aws_secretsmanager_secret.session_secret.arn,
+    aws_secretsmanager_secret.cognito_app_client.arn,
     "arn:aws:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:${local.name_prefix}/auth-domain/*",
   ]
 }
