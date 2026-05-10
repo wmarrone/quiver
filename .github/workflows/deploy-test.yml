@@ -135,22 +135,33 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # 5. Build + push the API image, capture immutable digest.
-      #    Only the per-commit `:sha-<SHA>` tag is pushed — the ECR repo is
-      #    `imageTagMutability: IMMUTABLE`, so a moving `:branch-master`
-      #    pointer would fail on the second deploy. "Which commit is in
-      #    test" is answered by the Actions run log + ECS task definition.
+      #
+      #    The ECR repo is `imageTagMutability: IMMUTABLE`. Tag must therefore
+      #    be unique per push, but buildx is non-deterministic: every build
+      #    produces a different manifest digest from the same source (build
+      #    timestamps, SBOM provenance, layer ordering). So a tag scoped only
+      #    to the commit SHA collides on every re-run and every same-commit
+      #    redeploy.
+      #
+      #    GITHUB_RUN_ID is stable per workflow run; GITHUB_RUN_ATTEMPT
+      #    increments on `Re-run failed jobs`. Combining them with the SHA
+      #    gives a globally unique, still-human-readable tag. Downstream
+      #    pinning is done via image digest, not tag, so the tag is
+      #    purely a discoverability handle.
       - name: Build and push API image
         run: |
           set -euo pipefail
           IMAGE="${ECR_REPO_URL}"
+          TAG="sha-${GITHUB_SHA}-r${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           docker buildx build \
             --platform linux/amd64 \
-            -t "${IMAGE}:sha-${GITHUB_SHA}" \
+            -t "${IMAGE}:${TAG}" \
             -f apps/api/Dockerfile \
             --push .
-          DIGEST="$(docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" --format '{{.Manifest.Digest}}')"
+          DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')"
           echo "IMAGE_DIGEST=${DIGEST}" >> "$GITHUB_ENV"
           echo "IMAGE_URI_BY_DIGEST=${IMAGE}@${DIGEST}" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=${TAG}" >> "$GITHUB_ENV"
 
       # 6. Build SPA with VITE_API_BASE_URL baked in (set as job env above).
       - name: Build SPA
@@ -208,6 +219,8 @@ jobs:
             echo "| field | value |"
             echo "|---|---|"
             echo "| commit | \`${GITHUB_SHA}\` |"
+            echo "| run | \`${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}\` |"
+            echo "| image tag | \`${IMAGE_TAG:-unset}\` |"
             echo "| image digest | \`${IMAGE_DIGEST:-unset}\` |"
             echo "| api | <${API_URL:-https://api.arwaud.com}> |"
             echo "| status | ${{ job.status }} |"
