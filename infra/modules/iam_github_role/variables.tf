@@ -15,7 +15,21 @@ variable "oidc_provider_arn" {
 }
 
 variable "sub_claims" {
-  description = "List of `token.actions.githubusercontent.com:sub` patterns the role accepts (StringLike). Examples: 'repo:org/repo:pull_request', 'repo:org/repo:ref:refs/heads/master', 'repo:org/repo:ref:refs/tags/v*'."
+  description = <<-EOT
+    List of `token.actions.githubusercontent.com:sub` patterns the role accepts (StringLike).
+
+    Common formats:
+      - 'repo:org/repo:environment:test'           — workflow with `environment: test`
+      - 'repo:org/repo:environment:production'     — workflow with `environment: production`
+      - 'repo:org/repo:pull_request'               — pull_request-triggered workflow
+      - 'repo:org/repo:ref:refs/heads/master'      — push to master, no environment
+      - 'repo:org/repo:ref:refs/tags/v*'           — tag push (use StringLike wildcard)
+
+    Note: when a job declares `environment:`, GitHub overrides the sub claim
+    to the `:environment:NAME` form regardless of which ref triggered the run.
+    For env-scoped deploys, prefer the `:environment:NAME` claim — required-reviewer
+    rules on the GitHub Environment then become a real authorization gate.
+  EOT
   type        = list(string)
 
   validation {

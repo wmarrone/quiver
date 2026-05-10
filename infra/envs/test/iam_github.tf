@@ -38,10 +38,17 @@ module "iam_deploy_test_role" {
 
   oidc_provider_arn = module.iam_oidc_github.provider_arn
 
-  sub_claims = ["repo:${var.github_org}/${var.github_repo}:ref:refs/heads/master"]
+  # GitHub OIDC: when a job declares `environment: test`, the `sub` claim
+  # becomes `repo:<org>/<repo>:environment:<name>` regardless of branch.
+  # Binding the role to the environment (rather than to the master ref)
+  # makes the GitHub Environment the security boundary — required-reviewer
+  # gates on the environment then become real authorization controls.
+  # The workflow itself still pushes only on master via its `on:` filter.
+  sub_claims = ["repo:${var.github_org}/${var.github_repo}:environment:test"]
 
   # AdministratorAccess until we tighten (plan §8.5 acknowledges the temporary
-  # broad grant; the role is scoped by sub_claim so only master can assume it).
+  # broad grant; the role is scoped by sub_claim so only the `test`
+  # GitHub Environment can assume it).
   managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
 
   state_bucket_arn  = local.state_bucket_arn
