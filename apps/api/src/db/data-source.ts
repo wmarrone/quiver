@@ -21,6 +21,7 @@ import { BootstrapArrowAudiology1745644800001 } from '../migrations/174564480000
 import { PracticeOwnershipAndHipaa1745644800002 } from '../migrations/1745644800002-PracticeOwnershipAndHipaa'
 import { UserIsProvider1745644800003 } from '../migrations/1745644800003-UserIsProvider'
 import { FeatureAccessTables1745644800004 } from '../migrations/1745644800004-FeatureAccessTables'
+import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/1745644800005-FixPlatformDomainPerEnv'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -64,6 +65,7 @@ export const AppDataSource = new DataSource({
     PracticeOwnershipAndHipaa1745644800002,
     UserIsProvider1745644800003,
     FeatureAccessTables1745644800004,
+    FixPlatformDomainPerEnv1745644800005,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
