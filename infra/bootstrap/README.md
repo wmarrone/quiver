@@ -15,7 +15,7 @@ A single S3 bucket in the **Management account (`183992491952`) `us-east-2`**:
 - `BucketOwnerEnforced` (ACLs disabled)
 - Bucket policy denies non-TLS access, plain `PutObject` without `aws:kms`, and `PutObject` with the wrong KMS key
 
-Cross-account access for the GitHub Actions roles (`github-actions-pr-plan`, `github-actions-deploy-test`, `github-actions-deploy-prod` — all in AA-HIPAA-Production `419022575367`) is **not** managed here. Those Allow statements are added later by `infra/modules/iam_oidc_github` once those roles exist; until then the bucket is reachable only from Management-account principals.
+Cross-account access for the GitHub Actions roles (`github-actions-pr-plan`, `github-actions-deploy-test`, `github-actions-deploy-prod` — all in AA-HIPAA-Production `419022575367`) is wired in via the `cross_account_principal_arns` variable. On first apply that list is empty (the roles don't exist yet, since they're created by `infra/envs/*/iam_github.tf`); after the workload envs have been stood up, **re-apply this bootstrap** with the role ARNs populated. Per-environment scoping (`envs/test/*` vs `envs/prod/*`) is enforced by each role's own inline IAM policy via `s3:prefix` conditions; the bucket policy stays permissive at the bucket level.
 
 Cross-account use of the **central CMK** (which encrypts everything written to this bucket) is similarly out of scope here. That's owned by `infra/security-audit/`, which has to be applied **after** `infra/bootstrap/` and **before** any downstream env's first `terraform plan`/`apply` against this bucket — otherwise state-lock writes get a `kms:GenerateDataKey` AccessDenied.
 
@@ -40,6 +40,25 @@ terraform apply
 ```
 
 The provider is locked to `allowed_account_ids = ["183992491952"]`, so Terraform will refuse to apply if you accidentally hand it a session for any other account.
+
+### Re-apply after workload envs exist (cross-account access)
+
+Once `infra/envs/test/` (and later `infra/envs/prod/`) has been applied and the
+GitHub Actions roles exist, re-apply this composition with the role ARNs in
+`cross_account_principal_arns` so the state bucket policy grants them access:
+
+```bash
+terraform apply \
+  -var 'cross_account_principal_arns=[
+    "arn:aws:iam::419022575367:role/github-actions-deploy-test",
+    "arn:aws:iam::419022575367:role/github-actions-pr-plan"
+  ]'
+```
+
+Without this, `terraform init` from any HIPAA-Production-side role will fail
+with `403 HeadObject` against `envs/<env>/terraform.tfstate` — the role's IAM
+policy alone cannot grant access across an account boundary; the bucket policy
+must explicitly allow it too.
 
 ## After apply
 

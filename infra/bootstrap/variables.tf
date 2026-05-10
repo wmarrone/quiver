@@ -32,3 +32,23 @@ variable "noncurrent_version_retention_days" {
   type        = number
   default     = 90
 }
+
+variable "cross_account_principal_arns" {
+  description = <<-EOT
+    IAM principal ARNs (in any account) granted read+write access to the state bucket.
+    Cross-account S3 requires both the IAM role's policy AND the bucket policy to allow,
+    so principals living outside Management need an entry here.
+
+    Per-environment scoping (e.g. envs/test/* vs envs/prod/*) is enforced by each role's
+    own inline IAM policy via s3:prefix conditions — the bucket policy is intentionally
+    permissive at the bucket level. Empty list = no cross-account access (initial state).
+
+    Typical content for this repo:
+      [
+        "arn:aws:iam::419022575367:role/github-actions-deploy-test",
+        "arn:aws:iam::419022575367:role/github-actions-pr-plan",
+      ]
+  EOT
+  type        = list(string)
+  default     = []
+}
