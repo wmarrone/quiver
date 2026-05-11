@@ -17,8 +17,8 @@ function firstOrLastNameField(which: 'firstName' | 'lastName') {
 export const createUserRequestSchema = z
   .object({
     email: emailField,
-    isAdmin: z.boolean({ invalid_type_error: 'isAdmin must be a boolean' }).default(false),
-    isProvider: z.boolean({ invalid_type_error: 'isProvider must be a boolean' }).default(false),
+    isAdmin: z.boolean({ error: 'isAdmin must be a boolean' }).default(false),
+    isProvider: z.boolean({ error: 'isProvider must be a boolean' }).default(false),
     locationIds: z.array(z.number().int().positive()).default([]),
   })
   .strict()

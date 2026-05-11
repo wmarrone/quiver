@@ -14,7 +14,7 @@ const creatableOrgTypeField = orgTypeField.refine((n) => n !== PLATFORM_ORG_TYPE
 export const createOrgFormSchema = z.object({
   name: z.string().trim().min(1, 'name is required').max(255, 'name is too long'),
   type: creatableOrgTypeField,
-  slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
+  slug: z.union([slugField, z.literal('')]).optional(),
   isHipaaCe: z.boolean().optional(),
 })
 
@@ -38,7 +38,7 @@ export const createOrgRequestSchema = z
 export const patchOrgFormSchema = z.object({
   name: nameField(255).optional(),
   type: orgTypeField.optional(),
-  slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
+  slug: z.union([slugField, z.literal('')]).optional(),
   isHipaaCe: z.boolean().optional(),
 })
 

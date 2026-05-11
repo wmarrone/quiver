@@ -17,7 +17,7 @@ function validOrgTypeCode(n: number): boolean {
 }
 
 export const orgTypeField = z
-  .number({ invalid_type_error: 'type must be an integer' })
+  .number({ error: 'type must be an integer' })
   .int('type must be an integer')
   .refine((n) => validOrgTypeCode(n), { message: 'type is not a valid organization type' })
 

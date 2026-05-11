@@ -30,7 +30,7 @@ export const handler: CreateAuthChallengeTriggerHandler = async (event) => {
   const code = generateSixDigitCode()
 
   event.response.privateChallengeParameters = { answer: code }
-  event.response.challengeMetadata = { ttlMinutes: String(minutesValid) }
+  event.response.challengeMetadata = 'EMAIL_OTP'
 
   const meta = event.request.clientMetadata ?? {}
   const html = buildLoginOtpEmailHtml({

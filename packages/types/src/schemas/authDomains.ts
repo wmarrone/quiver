@@ -43,7 +43,7 @@ export const createAuthDomainFormSchema = z
   .object({
     domain: domainField,
     providerType: providerTypeField,
-    slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
+    slug: z.union([slugField, z.literal('')]).optional(),
     clientId: z.string().optional(),
     clientSecret: z.string().optional(),
     oidcIssuer: z.string().optional(),
