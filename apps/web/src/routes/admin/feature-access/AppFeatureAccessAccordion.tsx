@@ -4,6 +4,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@quiver/core-ui/components/ui/accordion'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
@@ -15,7 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { FEATURE_SETS, FEATURES_BY_SET, type FeatureKey } from '@quiver/types'
+import { FEATURE_SETS, FEATURES_BY_SET, type FeatureKey, type FeatureSetKey } from '@quiver/types'
 import type { AccessTriState } from './buildDefaultsState'
 
 export type FeatureAccessRoleColumn = string
@@ -29,6 +30,8 @@ export type AppFeatureAccessAccordionProps = {
     role: FeatureAccessRoleColumn,
     next: AccessTriState,
   ) => void
+  /** When set, shows a control to clear every toggle in the set (inherit / no explicit allow). */
+  onClearFeatureSet?: (setKey: FeatureSetKey) => void
 }
 
 export function AppFeatureAccessAccordion({
@@ -36,6 +39,7 @@ export function AppFeatureAccessAccordion({
   roleLabel,
   getFeatureAccess,
   onFeatureAccessChange,
+  onClearFeatureSet,
 }: AppFeatureAccessAccordionProps) {
   return (
     <Accordion
@@ -51,10 +55,23 @@ export function AppFeatureAccessAccordion({
             <AccordionContent className="pb-3">
               <Card size="sm" className="shadow-none">
                 <CardContent className="space-y-4 pt-1">
-                  <div className="space-y-2">
+                  <div className="flex flex-wrap items-end justify-between gap-2">
                     <Label className="text-muted-foreground text-xs font-medium tracking-wide">
                       Features
                     </Label>
+                    {onClearFeatureSet != null ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => onClearFeatureSet(set.key)}
+                      >
+                        Turn off set
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2">
                     <div className="overflow-x-auto rounded-md border">
                       <Table>
                         <TableHeader>

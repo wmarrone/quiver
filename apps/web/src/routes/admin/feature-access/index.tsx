@@ -18,10 +18,10 @@ export default function AdminFeatureAccessRoute() {
           <TabsTrigger value="defaults">Defaults</TabsTrigger>
           <TabsTrigger value="overrides">Per-org overrides</TabsTrigger>
         </TabsList>
-        <TabsContent value="defaults" className="pt-4">
+        <TabsContent value="defaults">
           <DefaultsEditor />
         </TabsContent>
-        <TabsContent value="overrides" className="pt-4">
+        <TabsContent value="overrides">
           <OverridesEditor />
         </TabsContent>
       </Tabs>

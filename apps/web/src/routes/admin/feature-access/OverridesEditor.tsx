@@ -8,7 +8,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
+import {
+  FEATURE_SETS,
+  roleKeyDisplayLabel,
+  type FeatureKey,
+  type FeatureSetKey,
+  type RoleKey,
+} from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -43,6 +49,23 @@ function setOverrideFeatureCell(
     nextFeatures[featureKey] = row
   }
   return { ...matrix, features: nextFeatures }
+}
+
+function clearFeatureSetInOverridesMatrix(
+  matrix: OverridesMatrix,
+  setKey: FeatureSetKey,
+): OverridesMatrix {
+  const def = FEATURE_SETS.find((s) => s.key === setKey)
+  if (def == null) {
+    return matrix
+  }
+  let m = matrix
+  for (const fk of def.features) {
+    for (const role of OVERRIDE_ROLE_COLUMNS) {
+      m = setOverrideFeatureCell(m, fk, role, 'inherit')
+    }
+  }
+  return m
 }
 
 function roleColumnLabel(role: string): string {
@@ -171,6 +194,9 @@ export function OverridesEditor() {
             setMatrix((m) =>
               setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
             )
+          }
+          onClearFeatureSet={(setKey) =>
+            setMatrix((m) => clearFeatureSetInOverridesMatrix(m, setKey))
           }
         />
       )}

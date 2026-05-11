@@ -13,22 +13,23 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
     description: 'The Quiver operator org (platform administrators).',
   },
   {
+    code: 7,
+    key: 'investor',
+    name: 'Investor',
+    description:
+      'A stakeholder or investor org; typically the source of stakeholder relationships for portfolio visibility.',
+  },
+  {
+    code: 6,
+    key: 'franchisor',
+    name: 'Franchisor',
+    description: 'A franchisor organization.',
+  },
+  {
     code: 1,
     key: 'network',
     name: 'Network',
     description: 'A network of orgs operating under shared governance or branding.',
-  },
-  {
-    code: 2,
-    key: 'aud_practice',
-    name: 'Audiology Practice',
-    description: 'An audiology practice.',
-  },
-  {
-    code: 3,
-    key: 'ent_practice',
-    name: 'ENT Practice',
-    description: 'An ENT practice.',
   },
   {
     code: 4,
@@ -43,17 +44,16 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
     description: 'A support services organization.',
   },
   {
-    code: 6,
-    key: 'franchisor',
-    name: 'Franchisor',
-    description: 'A franchisor organization.',
+    code: 2,
+    key: 'aud_practice',
+    name: 'Audiology Practice',
+    description: 'An audiology practice.',
   },
   {
-    code: 7,
-    key: 'investor',
-    name: 'Investor',
-    description:
-      'A stakeholder or investor org; typically the source of stakeholder relationships for portfolio visibility.',
+    code: 3,
+    key: 'ent_practice',
+    name: 'ENT Practice',
+    description: 'An ENT practice.',
   },
 ] as const
 
