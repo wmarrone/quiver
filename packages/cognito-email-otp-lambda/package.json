@@ -1,0 +1,22 @@
+{
+  "name": "@quiver/cognito-email-otp-lambda",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@aws-sdk/client-ses": "^3.750.0",
+    "@quiver/email-branding": "workspace:*"
+  },
+  "devDependencies": {
+    "@quiver/eslint-config": "workspace:*",
+    "@quiver/tsconfig": "workspace:*",
+    "@types/aws-lambda": "^8.10.147",
+    "esbuild": "^0.25.0",
+    "typescript": "~6.0.2"
+  }
+}

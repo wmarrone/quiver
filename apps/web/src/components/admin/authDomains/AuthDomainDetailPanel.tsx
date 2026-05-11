@@ -180,6 +180,12 @@ export function AuthDomainDetailPanel({
             <div className="text-muted-foreground">Cognito IdP name</div>
             <div className="font-mono text-sm">{authDomain.cognitoIdpName ?? '—'}</div>
           </div>
+          {authDomain.providerType === 'cognito_native' ? (
+            <div>
+              <div className="text-muted-foreground">Email OTP sign-in</div>
+              <div>{authDomain.emailOtpLoginEnabled ? 'Enabled' : 'Disabled'}</div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

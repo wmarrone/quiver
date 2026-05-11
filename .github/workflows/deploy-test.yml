@@ -82,6 +82,12 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+      # Build the Cognito OTP Lambda bundle (esbuild → packages/cognito-email-otp-lambda/dist/).
+      # Turbo handles the @quiver/email-branding dependency; the output is read
+      # by Terraform's archive_file data source during the apply step below.
+      - name: Build Cognito OTP lambda bundle
+        run: pnpm build:cognito-otp-lambda
+
       # 2. AWS via OIDC.
       - uses: aws-actions/configure-aws-credentials@v6
         with:

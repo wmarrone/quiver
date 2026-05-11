@@ -394,6 +394,10 @@ Email-first routing. Body: `{ email, next? }`.
 
 The redirect URL is built by [AuthDomainResolver](../apps/api/src/services/auth/AuthDomainResolver.ts). For federated providers it sets `identity_provider=<cognitoIdpName>` so Cognito skips the IdP picker; for `cognito_native` it omits the parameter and Cognito presents its native form.
 
+When the matched row is `cognito_native`, the response also includes `signInOptions: { emailOtp, cognitoHosted: true }` where `emailOtp` mirrors `auth_domain.email_otp_login_enabled`, so the SPA can branch between hosted sign-in and the OTP path.
+
+**Email OTP (optional):** `POST /auth/otp/start` and `POST /auth/otp/verify` ([apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts)) complete Cognito **custom authentication** using the same app client as the OAuth flow (`ALLOW_CUSTOM_AUTH` + `SECRET_HASH`). The API persists Cognito’s ephemeral `Session` in `auth_otp_attempt` (15-minute row TTL) instead of exposing it to the browser. SES sends a themed HTML email from Cognito Lambda triggers (`infra/modules/cognito/lambda_otp.tf`, bundle `pnpm --filter @quiver/cognito-email-otp-lambda build`). Rate limits: [authOtpRateLimit.ts](../apps/api/src/middleware/authOtpRateLimit.ts).
+
 ### 5.2 `GET /auth/callback`
 
 The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...`).
@@ -572,7 +576,7 @@ stateDiagram-v2
 ### 7.1 Creation (`POST /api/orgs/:orgSlug/auth-domains`)
 
 1. Resolve owning org by slug.
-2. Validate body via Zod ([createAuthDomainRequestSchema](../packages/types/src/schemas/authDomains.ts)). Provider-specific rules (OIDC needs `client_id` + `client_secret`; SAML needs metadata) are enforced by `superRefine`.
+2. Validate body via Zod ([createAuthDomainRequestSchema](../packages/types/src/schemas/authDomains.ts)). Provider-specific rules (OIDC needs `client_id` + `client_secret`; SAML needs metadata) are enforced by `superRefine`. For `cognito_native`, optional `email_otp_login_enabled` is persisted on the row (column `email_otp_login_enabled`) when true.
 3. Generate a verification token: `quiver-verify=<32-char base32>` ([newAuthDomainDnsVerificationValue](../apps/api/src/util/verificationToken.ts)).
 4. For OIDC providers: write `client_secret` to Secrets Manager at `quiver/{env}/auth-domain/{slug}/client_secret` ([putAuthDomainOidcClientSecret](../apps/api/src/services/authDomainSync/AuthDomainSecretWriter.ts)). Store the secret ARN in `provider_config.oidc_client_secret_secret_arn` and **strip** the raw secret from the row.
 5. Insert the row with `sync_status = 'unverified'`.

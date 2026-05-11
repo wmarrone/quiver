@@ -132,6 +132,8 @@ function makeStore() {
           },
           save: async (ad: AuthDomain) => {
             const now = new Date()
+            ad.allowJitProvisioning = ad.allowJitProvisioning ?? false
+            ad.emailOtpLoginEnabled = ad.emailOtpLoginEnabled ?? false
             if (!ad.id) {
               ad.id = nextAdId++
               ad.createdAt = ad.createdAt ?? now
@@ -645,6 +647,36 @@ describe('auth domain HTTP handlers', () => {
     expect(res.status).toBe(201)
     expect(res.body.allowJitProvisioning).toBe(false)
     expect(domains[0]!.allowJitProvisioning).toBe(false)
+    expect(res.body.emailOtpLoginEnabled).toBe(false)
+    expect(domains[0]!.emailOtpLoginEnabled).toBe(false)
+  })
+
+  it('POST create persists emailOtpLoginEnabled for cognito_native', async () => {
+    const { domains, dataSource } = makeStore()
+    const o = new Org()
+    o.slug = 'otporg'
+    o.name = 'OTP Org'
+    o.type = 1
+    o.isHipaaCe = false
+    o.deactivatedAt = null
+    await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+    const sync = {
+      provisionAfterVerify: vi.fn(),
+      updateCognitoIdp: vi.fn(),
+      deleteCognitoIdp: vi.fn(),
+      listDrift: vi.fn().mockResolvedValue([]),
+    }
+    const { app } = makeApp(dataSource, sync)
+    const res = await request(app).post('/orgs/otporg/auth-domains').send({
+      domain: 'otp-native.com',
+      providerType: 'cognito_native',
+      providerConfig: {},
+      emailOtpLoginEnabled: true,
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.emailOtpLoginEnabled).toBe(true)
+    expect(domains[0]!.emailOtpLoginEnabled).toBe(true)
   })
 
   it('POST create returns 400 when allowJitProvisioning=true on cognito_native', async () => {

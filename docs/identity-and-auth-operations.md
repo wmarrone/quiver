@@ -324,6 +324,7 @@ UI route: [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/inde
 | Generic SAML            | The customer has a SAML 2.0 IdP. Requires either a metadata URL or a metadata XML blob.                                                |
 
 - Optionally provide a **slug**; otherwise Quiver generates one. The slug is used as the secret-store path key and (after truncation) the Cognito identity-provider name.
+- For **Quiver (Cognito native)** only, you may enable **Email one-time passcode sign-in** so users can choose a code-by-email path in addition to Cognito’s hosted username/password page. This requires the Cognito module’s OTP Lambdas and SES configuration (see [infra/modules/cognito/README.md](../infra/modules/cognito/README.md)).
 
 **3b — Provide provider-specific configuration.**
 

@@ -49,6 +49,10 @@ export class AuthDomain {
   @Column({ type: 'boolean', default: false, name: 'allow_jit_provisioning' })
   allowJitProvisioning!: boolean
 
+  /** Cognito-native only: allow email OTP custom-auth sign-in for this domain. */
+  @Column({ type: 'boolean', default: false, name: 'email_otp_login_enabled' })
+  emailOtpLoginEnabled!: boolean
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

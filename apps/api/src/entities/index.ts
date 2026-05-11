@@ -1,5 +1,6 @@
 export { AuditLog } from './AuditLog'
 export { AuthDomain } from './AuthDomain'
+export { AuthOtpAttempt } from './AuthOtpAttempt'
 export { FeatureDefault } from './FeatureDefault'
 export { ExpressSession } from './ExpressSession'
 export { Location } from './Location'

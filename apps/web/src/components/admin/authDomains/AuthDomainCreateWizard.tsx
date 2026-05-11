@@ -68,6 +68,7 @@ export function AuthDomainCreateWizard({
       providerType: 'cognito_native',
       slug: '',
       allowJitProvisioning: false,
+      emailOtpLoginEnabled: false,
     },
   })
 
@@ -103,6 +104,9 @@ export function AuthDomainCreateWizard({
       providerType: values.providerType,
       providerConfig: buildProviderConfig(values),
       allowJitProvisioning: values.allowJitProvisioning ?? false,
+      ...(values.providerType === 'cognito_native' && values.emailOtpLoginEnabled === true
+        ? { emailOtpLoginEnabled: true }
+        : {}),
       ...(values.slug != null && values.slug.length > 0 ? { slug: values.slug } : {}),
     }
     createMut.mutate({ slug: orgSlug, body })
@@ -181,6 +185,8 @@ export function AuthDomainCreateWizard({
                       field.onChange(v as AuthDomainProviderTypeValue)
                       if (v === 'cognito_native') {
                         form.setValue('allowJitProvisioning', false)
+                      } else {
+                        form.setValue('emailOtpLoginEnabled', false)
                       }
                     }}
                   >
@@ -233,6 +239,40 @@ export function AuthDomainCreateWizard({
                 errors={
                   form.formState.errors.allowJitProvisioning
                     ? [form.formState.errors.allowJitProvisioning]
+                    : []
+                }
+              />
+            </Field>
+            <Field data-invalid={form.formState.errors.emailOtpLoginEnabled != null}>
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <FieldLabel htmlFor="auth-domain-email-otp">
+                    Email one-time passcode sign-in
+                  </FieldLabel>
+                  <FieldDescription>
+                    {isNativeProvider
+                      ? 'Optional: users can sign in with a code sent to email (requires Cognito OTP Lambdas and SES).'
+                      : 'Only available for Quiver (Cognito native) auth domains.'}
+                  </FieldDescription>
+                </div>
+                <Controller
+                  control={form.control}
+                  name="emailOtpLoginEnabled"
+                  render={({ field }) => (
+                    <Switch
+                      id="auth-domain-email-otp"
+                      checked={field.value ?? false}
+                      onCheckedChange={field.onChange}
+                      disabled={!isNativeProvider}
+                      aria-label="Allow email one-time passcode sign-in"
+                    />
+                  )}
+                />
+              </div>
+              <FieldError
+                errors={
+                  form.formState.errors.emailOtpLoginEnabled
+                    ? [form.formState.errors.emailOtpLoginEnabled]
                     : []
                 }
               />

@@ -52,6 +52,7 @@ export const createAuthDomainFormSchema = z
     metadataXml: z.string().optional(),
     idpSignout: z.boolean().optional(),
     allowJitProvisioning: z.boolean().optional(),
+    emailOtpLoginEnabled: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const isOidc =
@@ -102,6 +103,13 @@ export const createAuthDomainFormSchema = z
         message: 'JIT provisioning is not supported for cognito_native providers',
       })
     }
+    if (v.emailOtpLoginEnabled === true && v.providerType !== 'cognito_native') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['emailOtpLoginEnabled'],
+        message: 'Email OTP sign-in is only supported for cognito_native auth domains',
+      })
+    }
   })
 
 export type CreateAuthDomainFormValues = z.infer<typeof createAuthDomainFormSchema>
@@ -121,6 +129,7 @@ export const editAuthDomainFormSchema = z
     metadataXml: z.string().optional(),
     idpSignout: z.boolean().optional(),
     allowJitProvisioning: z.boolean().optional(),
+    emailOtpLoginEnabled: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const isOidc =
@@ -152,6 +161,13 @@ export const editAuthDomainFormSchema = z
         code: z.ZodIssueCode.custom,
         path: ['allowJitProvisioning'],
         message: 'JIT provisioning is not supported for cognito_native providers',
+      })
+    }
+    if (v.emailOtpLoginEnabled === true && v.providerType !== 'cognito_native') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['emailOtpLoginEnabled'],
+        message: 'Email OTP sign-in is only supported for cognito_native auth domains',
       })
     }
   })
@@ -267,6 +283,7 @@ export const createAuthDomainRequestSchema = z
     providerConfig: recordUnknown,
     slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
     allowJitProvisioning: z.boolean().optional(),
+    emailOtpLoginEnabled: z.boolean().optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -279,6 +296,13 @@ export const createAuthDomainRequestSchema = z
         message: 'JIT provisioning is not supported for cognito_native providers',
       })
     }
+    if (data.emailOtpLoginEnabled === true && data.providerType !== 'cognito_native') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['emailOtpLoginEnabled'],
+        message: 'email_otp_login_enabled is only valid for cognito_native provider_type',
+      })
+    }
   })
 
 /**
@@ -289,6 +313,7 @@ export function patchAuthDomainRequestSchema(currentProviderType: string) {
     .object({
       providerConfig: recordUnknown,
       allowJitProvisioning: z.boolean().optional(),
+      emailOtpLoginEnabled: z.boolean().optional(),
     })
     .strict()
     .superRefine((data, ctx) => {
@@ -299,6 +324,13 @@ export function patchAuthDomainRequestSchema(currentProviderType: string) {
           code: z.ZodIssueCode.custom,
           path: ['allowJitProvisioning'],
           message: 'JIT provisioning is not supported for cognito_native providers',
+        })
+      }
+      if (data.emailOtpLoginEnabled === true && currentProviderType !== 'cognito_native') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['emailOtpLoginEnabled'],
+          message: 'email_otp_login_enabled is only valid for cognito_native provider_type',
         })
       }
     })

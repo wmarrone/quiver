@@ -1,13 +1,25 @@
+import { randomUUID } from 'node:crypto'
 import type { Request, RequestHandler, Router } from 'express'
 import { Router as createRouter } from 'express'
 import type { DataSource } from 'typeorm'
+import { quiverOtpEmailClientMetadata } from '@quiver/email-branding'
+import { AuthOtpAttempt } from '../entities/AuthOtpAttempt'
+import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import {
   authInitiateRateLimitByEmail,
   authInitiateRateLimitByIp,
 } from '../middleware/authRateLimit'
+import {
+  authOtpStartRateLimitByEmail,
+  authOtpStartRateLimitByIp,
+  authOtpVerifyRateLimitByIp,
+} from '../middleware/authOtpRateLimit'
 import { withMinDuration } from '../middleware/withMinDuration'
-import { AuthDomainResolver } from '../services/auth/AuthDomainResolver'
+import {
+  AuthDomainResolver,
+  findActiveAuthDomainByEmailDomain,
+} from '../services/auth/AuthDomainResolver'
 import { createSignedOAuthState, parseSignedOAuthState } from '../services/auth/oauthState'
 import {
   getDefaultPostLoginPath,
@@ -33,6 +45,13 @@ import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { buildSessionResponseForRequest } from '../services/auth/sessionPrincipal'
 import { clientIpFromRequest } from '../util/request'
+import {
+  extractTokensFromAuthResult,
+  initiateCustomAuthEmailOtp,
+  respondCustomAuthOtp,
+} from '../services/cognito/cognitoOtpAuth'
+
+const OTP_ATTEMPT_TTL_MS = 15 * 60 * 1000
 
 export type AuthRoutesDeps = {
   dataSource: DataSource
@@ -84,9 +103,157 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         res.status(200).json({ redirectUrl: null as string | null })
         return
       }
-      res.status(200).json({ redirectUrl: hit.redirectUrl })
+      res.status(200).json({
+        redirectUrl: hit.redirectUrl,
+        ...(hit.signInOptions != null ? { signInOptions: hit.signInOptions } : {}),
+      })
     }) as RequestHandler,
   )
+
+  r.post(
+    '/otp/start',
+    withMinDuration(),
+    authOtpStartRateLimitByIp,
+    authOtpStartRateLimitByEmail,
+    (async (req, res) => {
+      const email =
+        req.body != null && typeof (req.body as { email?: unknown }).email === 'string'
+          ? (req.body as { email: string }).email
+          : ''
+      if (email.trim().length === 0) {
+        res.status(200).json({ otpAttemptId: null as string | null })
+        return
+      }
+      const normalizedEmail = email.trim().toLowerCase()
+      const ad = await findActiveAuthDomainByEmailDomain(deps.dataSource, email)
+      if (ad == null || ad.providerType !== 'cognito_native' || !ad.emailOtpLoginEnabled) {
+        res.status(200).json({ otpAttemptId: null as string | null })
+        return
+      }
+      const user = await deps.dataSource.getRepository(User).findOne({
+        where: { email: normalizedEmail },
+      })
+      if (user == null || user.deactivatedAt != null) {
+        res.status(200).json({ otpAttemptId: null as string | null })
+        return
+      }
+      const org = await deps.dataSource.getRepository(Org).findOne({ where: { id: user.orgId } })
+      if (org == null || org.deactivatedAt != null) {
+        res.status(200).json({ otpAttemptId: null as string | null })
+        return
+      }
+      await deps.dataSource.query(
+        'DELETE FROM `auth_otp_attempt` WHERE `expires_at` < UTC_TIMESTAMP(3)',
+      )
+      try {
+        const out = await initiateCustomAuthEmailOtp(
+          deps.cognitoAppClient,
+          normalizedEmail,
+          quiverOtpEmailClientMetadata(),
+        )
+        const session = out.Session
+        const challenge = out.ChallengeName
+        if (session == null || session.length === 0 || challenge !== 'CUSTOM_CHALLENGE') {
+          res.status(200).json({ otpAttemptId: null as string | null })
+          return
+        }
+        const id = randomUUID()
+        const expiresAt = new Date(Date.now() + OTP_ATTEMPT_TTL_MS)
+        const row = deps.dataSource.getRepository(AuthOtpAttempt).create({
+          id,
+          email: normalizedEmail,
+          cognitoSession: session,
+          expiresAt,
+        })
+        await deps.dataSource.getRepository(AuthOtpAttempt).save(row)
+        res.status(200).json({ otpAttemptId: id })
+      } catch {
+        res.status(200).json({ otpAttemptId: null as string | null })
+      }
+    }) as RequestHandler,
+  )
+
+  r.post('/otp/verify', withMinDuration(), authOtpVerifyRateLimitByIp, (async (req, res) => {
+    const body = req.body as {
+      otpAttemptId?: unknown
+      email?: unknown
+      code?: unknown
+      next?: unknown
+    }
+    const otpAttemptId = typeof body.otpAttemptId === 'string' ? body.otpAttemptId : ''
+    const email = typeof body.email === 'string' ? body.email : ''
+    const code = typeof body.code === 'string' ? body.code : ''
+    const nextRaw = typeof body.next === 'string' ? body.next : undefined
+    if (otpAttemptId.length === 0 || email.trim().length === 0 || code.trim().length === 0) {
+      res.status(401).json({ error: 'otp_verify_failed' })
+      return
+    }
+    const normalizedEmail = email.trim().toLowerCase()
+    const repo = deps.dataSource.getRepository(AuthOtpAttempt)
+    const attempt = await repo.findOne({ where: { id: otpAttemptId } })
+    if (attempt == null || attempt.email !== normalizedEmail || attempt.expiresAt < new Date()) {
+      res.status(401).json({ error: 'otp_verify_failed' })
+      return
+    }
+    const ip = clientIpFromRequest(req)
+    const safeNext = getSafeNextUrl(nextRaw, { spaBaseUrl: deps.spaBaseUrl, defaultPath })
+    try {
+      const out = await respondCustomAuthOtp(deps.cognitoAppClient, {
+        session: attempt.cognitoSession,
+        email: normalizedEmail,
+        answer: code,
+      })
+      const tokens = extractTokensFromAuthResult(out)
+      if (tokens == null) {
+        res.status(401).json({ error: 'otp_verify_failed' })
+        return
+      }
+      const v = await verifyCognitoIdToken(deps.idTokenVerifier, tokens.idToken)
+      const { user, cognitoUsername } = await onAuthSuccess(v, {
+        dataSource: deps.dataSource,
+        ipAddress: ip,
+        audit: (req as Request & { audit?: AuditLogWriter }).audit,
+      })
+      await new Promise<void>((resolve, reject) => {
+        ;(req as Request & { login: (u: unknown, cb: (e?: Error) => void) => void }).login(
+          user,
+          (e?: Error) => {
+            if (e) reject(e)
+            else resolve()
+          },
+        )
+      })
+      ;(
+        req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
+      ).session.cognitoRefreshToken = tokens.refreshToken
+      ;(
+        req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
+      ).session.cognitoUsername = cognitoUsername
+      await repo.delete({ id: attempt.id })
+      res.status(200).json({ ok: true as const, next: safeNext })
+    } catch (e) {
+      if (e instanceof UserDeactivatedError || e instanceof UserNotProvisionedError) {
+        res.status(401).json({ error: 'otp_verify_failed' })
+        return
+      }
+      if (e instanceof CognitoSubConflictError) {
+        res.status(401).json({ error: 'otp_verify_failed' })
+        return
+      }
+      await recordAuditEvent(
+        { dataSource: deps.dataSource, request: req, principal: null },
+        {
+          action: 'LOGIN_FAILURE',
+          actorUserId: null,
+          actorOrgId: getAuthSystemAuditOrgId(),
+          resourceType: 'user',
+          resourceId: 0,
+          details: { via: 'otp_verify', reason: e instanceof Error ? e.message : String(e) },
+        },
+      )
+      res.status(401).json({ error: 'otp_verify_failed' })
+    }
+  }) as RequestHandler)
 
   r.get('/callback', (async (req, res) => {
     const q = req.query as Record<string, string | undefined>

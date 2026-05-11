@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildProviderConfig,
   createAuthDomainFormSchema,
+  createAuthDomainRequestSchema,
   editAuthDomainFormSchema,
 } from '../schemas/authDomains.js'
 
@@ -49,6 +50,38 @@ describe('createAuthDomainFormSchema', () => {
       providerType: 'microsoft_entra',
       clientId: 'cid',
       clientSecret: 'csec',
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects emailOtpLoginEnabled for non-cognito_native', () => {
+    const r = createAuthDomainFormSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'oidc_generic',
+      clientId: 'cid',
+      clientSecret: 'sec',
+      emailOtpLoginEnabled: true,
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('accepts emailOtpLoginEnabled for cognito_native', () => {
+    const r = createAuthDomainFormSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'cognito_native',
+      emailOtpLoginEnabled: true,
+    })
+    expect(r.success).toBe(true)
+  })
+})
+
+describe('createAuthDomainRequestSchema', () => {
+  it('rejects emailOtpLoginEnabled on OIDC API body', () => {
+    const r = createAuthDomainRequestSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'oidc_generic',
+      providerConfig: { client_id: 'x', client_secret: 'y', oidc_issuer: 'https://i/' },
+      emailOtpLoginEnabled: true,
     })
     expect(r.success).toBe(false)
   })

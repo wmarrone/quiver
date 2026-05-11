@@ -50,6 +50,7 @@ function defaultsFromDomain(d: AuthDomainResponse): EditAuthDomainFormValues {
     metadataXml: asString(cfg.metadata_xml),
     idpSignout: cfg.idp_signout === true,
     allowJitProvisioning: d.allowJitProvisioning,
+    emailOtpLoginEnabled: d.emailOtpLoginEnabled ?? false,
   }
 }
 
@@ -104,6 +105,13 @@ function diffEntries(
     before: before.allowJitProvisioning === true ? 'enabled' : 'disabled',
     after: after.allowJitProvisioning === true ? 'enabled' : 'disabled',
   })
+  if (after.providerType === 'cognito_native') {
+    entries.push({
+      label: 'Email OTP sign-in',
+      before: before.emailOtpLoginEnabled === true ? 'enabled' : 'disabled',
+      after: after.emailOtpLoginEnabled === true ? 'enabled' : 'disabled',
+    })
+  }
   return entries
 }
 
@@ -135,6 +143,9 @@ export function AuthDomainEditDialog({
       client.authDomains.patch(authDomain.slug, {
         providerConfig: buildProviderConfig(values),
         allowJitProvisioning: values.allowJitProvisioning ?? false,
+        ...(authDomain.providerType === 'cognito_native'
+          ? { emailOtpLoginEnabled: values.emailOtpLoginEnabled ?? false }
+          : {}),
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['auth-domains'] })
@@ -202,6 +213,29 @@ export function AuthDomainEditDialog({
               )}
             />
           </div>
+          {authDomain.providerType === 'cognito_native' ? (
+            <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+              <div className="space-y-1">
+                <p className="text-sm font-medium leading-none">Email one-time passcode sign-in</p>
+                <p className="text-muted-foreground text-xs">
+                  Users can request a short code by email in addition to the hosted sign-in page
+                  (requires Cognito OTP Lambdas and SES).
+                </p>
+              </div>
+              <Controller
+                control={form.control}
+                name="emailOtpLoginEnabled"
+                render={({ field }) => (
+                  <Switch
+                    id="edit-auth-domain-email-otp"
+                    checked={field.value ?? false}
+                    onCheckedChange={field.onChange}
+                    aria-label="Allow email one-time passcode sign-in"
+                  />
+                )}
+              />
+            </div>
+          ) : null}
           <Separator />
           <div className="space-y-2">
             <h4 className="text-sm font-medium">Diff preview</h4>

@@ -3,7 +3,22 @@ import { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.j
 import type { ApiRequester } from './client.js'
 
 export type InitiateAuthBody = { email: string; next?: string }
-export type InitiateAuthResponse = { redirectUrl: string | null }
+export type InitiateAuthSignInOptions = { emailOtp: boolean; cognitoHosted: boolean }
+export type InitiateAuthResponse = {
+  redirectUrl: string | null
+  signInOptions?: InitiateAuthSignInOptions
+}
+
+export type AuthOtpStartBody = { email: string }
+export type AuthOtpStartResponse = { otpAttemptId: string | null }
+
+export type AuthOtpVerifyBody = {
+  otpAttemptId: string
+  email: string
+  code: string
+  next?: string
+}
+export type AuthOtpVerifyResponse = { ok: true; next: string }
 export type RefreshTokenResponse = { expiresIn: number; cognitoSub: string }
 export type { SessionResponse }
 
@@ -15,6 +30,8 @@ export type AuthCallbackQuery = {
 
 export type AuthApi = {
   initiate(body: InitiateAuthBody): Promise<InitiateAuthResponse>
+  otpStart(body: AuthOtpStartBody): Promise<AuthOtpStartResponse>
+  otpVerify(body: AuthOtpVerifyBody): Promise<AuthOtpVerifyResponse>
   /**
    * Completes `GET /auth/callback` with `redirect: manual`.
    * The browser normally performs this navigation; use this in tests or non-browser hosts.
@@ -46,6 +63,14 @@ export function createAuthApi(client: ApiRequester): AuthApi {
   return {
     initiate(body) {
       return client.request<InitiateAuthResponse>('POST', '/auth/initiate', { body })
+    },
+
+    otpStart(body) {
+      return client.request<AuthOtpStartResponse>('POST', '/auth/otp/start', { body })
+    },
+
+    otpVerify(body) {
+      return client.request<AuthOtpVerifyResponse>('POST', '/auth/otp/verify', { body })
     },
 
     async callback(query) {

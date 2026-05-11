@@ -23,6 +23,7 @@ const oidcDomain: AuthDomainResponse = {
   verifiedAt: '2025-01-02T00:00:00.000Z',
   verificationRecord: null,
   allowJitProvisioning: false,
+  emailOtpLoginEnabled: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-02T00:00:00.000Z',

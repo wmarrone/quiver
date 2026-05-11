@@ -23,12 +23,16 @@ export type CreateAuthDomainRequest = {
   slug?: string
   /** When true, users from this domain get a local account on their first SSO login. Not allowed for cognito_native. */
   allowJitProvisioning?: boolean
+  /** Cognito-native only: allow email OTP custom-auth sign-in. */
+  emailOtpLoginEnabled?: boolean
 }
 
 export type PatchAuthDomainRequest = {
   providerConfig: Record<string, unknown>
   /** When present, updates the JIT provisioning flag. Not allowed for cognito_native. */
   allowJitProvisioning?: boolean
+  /** Cognito-native only: toggles email OTP sign-in. */
+  emailOtpLoginEnabled?: boolean
 }
 
 export type AuthDomainVerificationRecord = {
@@ -49,6 +53,7 @@ export type AuthDomainResponse = {
   /** Present while DNS verification is still required. */
   verificationRecord: AuthDomainVerificationRecord | null
   allowJitProvisioning: boolean
+  emailOtpLoginEnabled: boolean
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string

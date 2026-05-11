@@ -18,6 +18,7 @@
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.750.0",
     "@aws-sdk/client-secrets-manager": "^3.750.0",
+    "@quiver/email-branding": "workspace:*",
     "@quiver/types": "workspace:*",
     "@types/cookie-parser": "^1.4.10",
     "@types/express-session": "^1.19.0",
