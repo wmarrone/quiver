@@ -53,8 +53,6 @@ function setFeatureCell(
   return { ...matrix, features: nextFeatures }
 }
 
-const orgTypeTabs = ORG_TYPES.filter((t) => t.code !== PLATFORM_ORG_TYPE_CODE)
-
 export function DefaultsEditor() {
   const client = useApiClient()
   const qc = useQueryClient()
@@ -148,18 +146,25 @@ export function DefaultsEditor() {
         </Button>
       </div>
 
-      <Tabs defaultValue={String(orgTypeTabs[0]!.code)}>
+      <Tabs defaultValue={String(ORG_TYPES[0]!.code)}>
         <TabsList className="flex h-auto flex-wrap">
-          {orgTypeTabs.map((ot) => (
+          {ORG_TYPES.map((ot) => (
             <TabsTrigger key={ot.code} value={String(ot.code)} className="text-xs">
               {ot.name}
             </TabsTrigger>
           ))}
         </TabsList>
-        {orgTypeTabs.map((ot) => {
+        {ORG_TYPES.map((ot) => {
           const roles = roleKeysForOrgType(ot.code)
           return (
             <TabsContent key={ot.code} value={String(ot.code)} className="pt-4">
+              {ot.code === PLATFORM_ORG_TYPE_CODE ? (
+                <p className="text-muted-foreground mb-3 text-xs">
+                  Non-impersonating platform org admins use operator APIs, not this matrix, for
+                  their own session. These cells apply to platform users without the admin flag and
+                  are stored like any other org-type default.
+                </p>
+              ) : null}
               <AppFeatureAccessAccordion
                 roles={roles}
                 roleLabel={(role) => roleKeyDisplayLabel(role as RoleKey)}

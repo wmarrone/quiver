@@ -5,7 +5,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const loc: LocationResponse = {
   id: 10,
@@ -77,10 +77,35 @@ const sessionPrincipal = {
   isProvider: false,
   cognitoSub: null,
   canAccessPhi: true,
+  homeUserId: 99,
+  homeOrgId: 1,
+  homeOrgType: ORG_TYPE_BY_KEY.get('aud_practice')!.code,
+  homeIsAdmin: true,
+}
+
+const platformCode = ORG_TYPE_BY_KEY.get('platform')!.code
+const operatorSessionPrincipal = {
+  id: 200,
+  slug: 'operator',
+  email: 'operator@platform.example',
+  firstName: 'Plat',
+  lastName: 'Op',
+  orgId: 900,
+  orgType: platformCode,
+  isAdmin: true,
+  isProvider: false,
+  cognitoSub: null,
+  canAccessPhi: true,
+  homeUserId: 200,
+  homeOrgId: 900,
+  homeOrgType: platformCode,
+  homeIsAdmin: true,
 }
 
 const server = setupServer(
-  http.get(`${testApiBase}/auth/session`, () => HttpResponse.json({ principal: sessionPrincipal })),
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({ principal: sessionPrincipal, impersonation: null }),
+  ),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([loc])),
   http.get(`${testApiBase}/api/users`, ({ request }) => {
     userRequests.push(request.url)
@@ -156,5 +181,61 @@ describe('UserList', () => {
     expect(screen.getByText('alice@clinic.example')).toBeInTheDocument()
     expect(screen.queryByText('bob@clinic.example')).not.toBeInTheDocument()
     expect(screen.queryByText('carl@clinic.example')).not.toBeInTheDocument()
+  })
+
+  it('shows Impersonate for platform operator on admin org users route', async () => {
+    const user = userEvent.setup()
+    let posted: unknown
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({ principal: operatorSessionPrincipal, impersonation: null }),
+      ),
+      http.post(`${testApiBase}/api/me/impersonate`, async ({ request }) => {
+        posted = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const origLoc = window.location
+    const assignMock = vi.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...origLoc, assign: assignMock },
+    })
+    try {
+      renderWithProviders(
+        <UserList
+          showOperatorImpersonate
+          effectiveOrgTypeForUsers={ORG_TYPE_BY_KEY.get('aud_practice')!.code}
+        />,
+        { path: '/admin/orgs/:slug/users', initialEntries: ['/admin/orgs/acme/users'] },
+      )
+
+      await waitFor(() => expect(screen.getByText('bob@clinic.example')).toBeInTheDocument())
+      expect(
+        screen.getAllByRole('button', { name: /^Impersonate$/i }).length,
+      ).toBeGreaterThanOrEqual(1)
+      await user.click(screen.getAllByRole('button', { name: /^Impersonate$/i })[0]!)
+      await waitFor(() => expect(posted).toEqual({ userId: 1 }))
+      await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/valuation'))
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: origLoc })
+    }
+  })
+
+  it('disables Impersonate for platform org administrators in the platform org', async () => {
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({ principal: operatorSessionPrincipal, impersonation: null }),
+      ),
+    )
+    renderWithProviders(
+      <UserList showOperatorImpersonate effectiveOrgTypeForUsers={platformCode} />,
+      { path: '/admin/orgs/:slug/users', initialEntries: ['/admin/orgs/platform-org/users'] },
+    )
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    const impersonateButtons = screen.getAllByRole('button', { name: /^Impersonate$/i })
+    expect(impersonateButtons.length).toBeGreaterThanOrEqual(2)
+    expect(impersonateButtons[0]).toBeDisabled()
+    expect(impersonateButtons[1]).not.toBeDisabled()
   })
 })

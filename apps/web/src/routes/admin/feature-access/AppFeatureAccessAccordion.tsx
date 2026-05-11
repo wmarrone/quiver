@@ -38,7 +38,11 @@ export function AppFeatureAccessAccordion({
   onFeatureAccessChange,
 }: AppFeatureAccessAccordionProps) {
   return (
-    <Accordion type="multiple" className="w-full rounded-lg border" defaultValue={[]}>
+    <Accordion
+      type="multiple"
+      className="w-full rounded-lg border"
+      defaultValue={[...FEATURE_SETS.map((s) => s.key)]}
+    >
       {FEATURE_SETS.map((set) => {
         const feats = FEATURES_BY_SET.get(set.key) ?? []
         return (

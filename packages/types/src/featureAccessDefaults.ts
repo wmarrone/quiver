@@ -4,13 +4,17 @@ import { PLATFORM_ORG_TYPE_CODE } from './orgTypes.js'
 import { type RoleKey } from './userRoles.js'
 
 /**
- * Role keys that can appear for a given organization type code, **for feature defaults**.
- * The Platform org has no customer feature defaults (operators are gated by `isOperator`,
- * not by feature flags), so we deliberately return an empty list for the platform code.
+ * Role keys that can appear for a given organization type code, **for feature defaults**
+ * (Feature Access admin matrix columns).
+ *
+ * Platform uses `platform_admin` / `platform_user` (see `roleKeysForUser`). Note: API
+ * resolution still bypasses the catalog for non-impersonating platform *operators*; defaults
+ * for those roles matter for consistency and if policy changes, while `platform_user` rows
+ * are used for non-admin home users in the platform org.
  */
 export function roleKeysForOrgType(orgType: number): readonly RoleKey[] {
   if (orgType === PLATFORM_ORG_TYPE_CODE) {
-    return []
+    return ['platform_admin', 'platform_user']
   }
   if (orgType === 2 || orgType === 3) {
     return ['practice_manager', 'practice_provider', 'practice_pcc']
@@ -19,6 +23,9 @@ export function roleKeysForOrgType(orgType: number): readonly RoleKey[] {
 }
 
 function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
+  if (role === 'platform_admin' || role === 'platform_user') {
+    return false
+  }
   if (feature.startsWith('acquisitions.')) {
     return true
   }

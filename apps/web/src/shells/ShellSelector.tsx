@@ -1,14 +1,11 @@
-import { ActAsPicker } from '@/components/impersonation/ActAsPicker'
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
 import { canAccessFeature } from '@/lib/featureAccess'
-import { isOperatorSession } from '@/lib/platformAdmin'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AppShell } from '@quiver/core-ui/layouts'
 import type { AppShellConfig } from '@quiver/core-ui/layouts'
-import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
@@ -23,7 +20,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { pickShell, type ShellKey } from './pickShell'
 
@@ -129,7 +126,6 @@ export function ShellSelector() {
   const client = useApiClient()
   const qc = useQueryClient()
   const { theme, toggleTheme } = useTheme()
-  const [actAsOpen, setActAsOpen] = useState(false)
 
   const principal: SessionPrincipal | undefined = session?.principal
   const impersonation: SessionImpersonation | null = session?.impersonation ?? null
@@ -190,19 +186,9 @@ export function ShellSelector() {
     />
   )
 
-  const showActAs = shell === 'operator' && isOperatorSession(principal, impersonation)
-
   return (
     <>
       <ImpersonationBanner impersonation={impersonation} />
-      {showActAs ? (
-        <div className="bg-muted/40 border-b px-4 py-2">
-          <Button type="button" size="sm" variant="secondary" onClick={() => setActAsOpen(true)}>
-            Act as user…
-          </Button>
-        </div>
-      ) : null}
-      <ActAsPicker open={actAsOpen} onOpenChange={setActAsOpen} />
       <AppShell
         config={shellConfig}
         title={title}
