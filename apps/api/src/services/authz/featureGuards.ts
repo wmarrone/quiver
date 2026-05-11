@@ -5,6 +5,7 @@ import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
 import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
+import { isOperator } from './operatorAccess'
 
 async function logDenial(
   req: Request,
@@ -26,6 +27,7 @@ async function logDenial(
   }
 }
 
+/** Customer feature gate. Operators (non-impersonating) always fail here by design. */
 export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): RequestHandler {
   return async (req, res, next) => {
     const p = req.principal
@@ -46,5 +48,28 @@ export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): 
       'Access denied',
       'You do not have access to this capability.',
     )
+  }
+}
+
+/**
+ * Like `requireFeature`, but **platform operators** (home platform admin, not impersonating)
+ * pass without consulting the resolver — they have no customer features by design yet must
+ * administer orgs via `/api/users` and `/api/locations` with `X-Org-Context`.
+ */
+export function requireFeatureOrOperator(
+  dataSource: DataSource,
+  featureKey: FeatureKey,
+): RequestHandler {
+  return async (req, res, next) => {
+    const p = req.principal
+    if (p == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+      return
+    }
+    if (isOperator(p)) {
+      next()
+      return
+    }
+    await requireFeature(dataSource, featureKey)(req, res, next)
   }
 }

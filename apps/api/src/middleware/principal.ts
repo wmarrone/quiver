@@ -9,6 +9,7 @@ import { PROBLEM_TYPES, sendProblem } from './problemJson'
  * After Passport session: reload `User` + `Org` from the DB; attach `req.principal`
  * (see docs/identity-and-auth-architecture.md §4).
  * Responds 401 for missing session, deactivated user, or deactivated org.
+ * Impersonation is applied by `createImpersonationMiddleware` (runs after this).
  */
 export function createPrincipalMiddleware(dataSource: DataSource): RequestHandler {
   return async (req, res, next) => {
@@ -64,6 +65,14 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       effectiveOrgType: orgType,
       isCrossOrg: false,
       canAccessPhi: true,
+      homeUserId: u.id,
+      homeOrgId: u.orgId,
+      homeOrgSlug: org.slug,
+      homeOrgType: orgType,
+      homeIsAdmin: u.isAdmin,
+      homeIsProvider: u.isProvider,
+      homeRoleKeys: roleKeys,
+      actingAsUserId: null,
     }
     ;(req as Express.Request & { principal: Principal }).principal = p
     next()

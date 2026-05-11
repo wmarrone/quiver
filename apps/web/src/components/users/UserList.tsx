@@ -71,8 +71,8 @@ export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListPro
   const [editUser, setEditUser] = useState<UserResponse | null>(null)
   const [deactivateUser, setDeactivateUser] = useState<UserResponse | null>(null)
 
-  const { data: sessionPrincipal } = useSessionQuery()
-  const effectiveOrgType = effectiveOrgTypeForUsers ?? sessionPrincipal?.orgType ?? undefined
+  const { data: session } = useSessionQuery()
+  const effectiveOrgType = effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined
   const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
 
   const listQuery = useUsersList({

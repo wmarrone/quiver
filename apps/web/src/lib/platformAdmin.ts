@@ -1,8 +1,17 @@
-import type { SessionPrincipal } from '@quiver/types'
-import { ORG_TYPES } from '@quiver/types'
+import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 
-export const PLATFORM_ORG_TYPE_CODE = ORG_TYPES.find((t) => t.key === 'platform')!.code
+export { PLATFORM_ORG_TYPE_CODE }
 
-export function isPlatformAdmin(p: SessionPrincipal | null | undefined): boolean {
-  return p != null && p.isAdmin === true && p.orgType === PLATFORM_ORG_TYPE_CODE
+/** Platform org administrator session, not impersonating (operator / admin UI). */
+export function isOperatorSession(
+  principal: SessionPrincipal | null | undefined,
+  impersonation: SessionImpersonation | null | undefined,
+): boolean {
+  return (
+    principal != null &&
+    principal.homeIsAdmin === true &&
+    principal.homeOrgType === PLATFORM_ORG_TYPE_CODE &&
+    impersonation == null
+  )
 }

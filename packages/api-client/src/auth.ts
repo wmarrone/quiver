@@ -1,11 +1,11 @@
-import type { SessionPrincipal } from '@quiver/types'
+import type { SessionResponse } from '@quiver/types'
 import { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.js'
 import type { ApiRequester } from './client.js'
 
 export type InitiateAuthBody = { email: string; next?: string }
 export type InitiateAuthResponse = { redirectUrl: string | null }
 export type RefreshTokenResponse = { expiresIn: number; cognitoSub: string }
-export type SessionResponse = { principal: SessionPrincipal }
+export type { SessionResponse }
 
 export type AuthCallbackQuery = {
   code?: string
@@ -24,7 +24,7 @@ export type AuthApi = {
   logout(): Promise<void>
   session(): Promise<SessionResponse>
   /** `GET /auth/session`; returns `null` on 401, rethrows other failures. */
-  currentSession(): Promise<SessionPrincipal | null>
+  currentSession(): Promise<SessionResponse | null>
 }
 
 function buildQuery(q: AuthCallbackQuery): string {
@@ -110,7 +110,7 @@ export function createAuthApi(client: ApiRequester): AuthApi {
       const bodyText = await res.text()
       try {
         const j = JSON.parse(bodyText) as SessionResponse
-        return j.principal
+        return j
       } catch (e) {
         throw new ApiError({
           type: 'about:blank',

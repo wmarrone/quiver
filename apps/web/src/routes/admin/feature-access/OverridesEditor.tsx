@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { roleKeyDisplayLabel, type AppKey, type FeatureKey, type RoleKey } from '@quiver/types'
+import { roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -22,28 +22,6 @@ import {
 } from './buildOverridesState'
 import { AppFeatureAccessAccordion } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
-
-function setOverrideAppCell(
-  matrix: OverridesMatrix,
-  appKey: AppKey,
-  role: OverrideRoleColumn,
-  next: AccessTriState,
-): OverridesMatrix {
-  const apps = { ...matrix.apps }
-  const row = { ...(apps[appKey] ?? {}) }
-  if (next === 'inherit') {
-    delete row[role]
-  } else {
-    row[role] = next
-  }
-  const nextApps = { ...apps }
-  if (Object.keys(row).length === 0) {
-    delete nextApps[appKey]
-  } else {
-    nextApps[appKey] = row
-  }
-  return { ...matrix, apps: nextApps }
-}
 
 function setOverrideFeatureCell(
   matrix: OverridesMatrix,
@@ -95,15 +73,9 @@ export function OverridesEditor() {
     }
   }, [overridesQuery.data])
 
-  const selectedOrg = orgsQuery.data?.find((o) => o.slug === orgSlug)
-  const selectedOrgType = selectedOrg?.type
-
   const putOverrides = useMutation({
     mutationFn: async () => {
-      if (selectedOrgType === undefined) {
-        throw new Error('Organization type is unknown; cannot save overrides.')
-      }
-      const body = matrixToOverridesPayload(matrix, selectedOrgType)
+      const body = matrixToOverridesPayload(matrix)
       await client.orgs.putFeatureAccessOverrides(orgSlug, body)
     },
     onSuccess: async () => {
@@ -175,12 +147,7 @@ export function OverridesEditor() {
         </Button>
         <Button
           type="button"
-          disabled={
-            putOverrides.isPending ||
-            orgSlug.length === 0 ||
-            overridesQuery.isLoading ||
-            selectedOrg == null
-          }
+          disabled={putOverrides.isPending || orgSlug.length === 0 || overridesQuery.isLoading}
           onClick={() => putOverrides.mutate()}
         >
           Save overrides
@@ -195,15 +162,8 @@ export function OverridesEditor() {
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : (
         <AppFeatureAccessAccordion
-          homeOrgTypeCode={selectedOrgType}
           roles={OVERRIDE_ROLE_COLUMNS}
           roleLabel={roleColumnLabel}
-          getAppAccess={(appKey, role) =>
-            matrix.apps[appKey]?.[role as OverrideRoleColumn] ?? 'inherit'
-          }
-          onAppAccessChange={(appKey, role, next) =>
-            setMatrix((m) => setOverrideAppCell(m, appKey, role as OverrideRoleColumn, next))
-          }
           getFeatureAccess={(featureKey, role) =>
             matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'inherit'
           }

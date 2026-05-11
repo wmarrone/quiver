@@ -3,9 +3,9 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quiver/core-ui/components/ui/tabs'
 import {
   ORG_TYPES,
+  PLATFORM_ORG_TYPE_CODE,
   roleKeyDisplayLabel,
   roleKeysForOrgType,
-  type AppKey,
   type FeatureKey,
   type RoleKey,
 } from '@quiver/types'
@@ -20,36 +20,6 @@ import {
 } from './buildDefaultsState'
 import { AppFeatureAccessAccordion } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
-
-function setAppCell(
-  matrix: DefaultsMatrix,
-  orgType: number,
-  appKey: AppKey,
-  role: RoleKey,
-  next: AccessTriState,
-): DefaultsMatrix {
-  const apps = { ...matrix.apps }
-  const ot = { ...(apps[orgType] ?? {}) }
-  const row = { ...(ot[appKey] ?? {}) }
-  if (next === 'inherit') {
-    delete row[role]
-  } else {
-    row[role] = next
-  }
-  const nextOt = { ...ot }
-  if (Object.keys(row).length === 0) {
-    delete nextOt[appKey]
-  } else {
-    nextOt[appKey] = row
-  }
-  const nextApps = { ...apps }
-  if (Object.keys(nextOt).length === 0) {
-    delete nextApps[orgType]
-  } else {
-    nextApps[orgType] = nextOt
-  }
-  return { ...matrix, apps: nextApps }
-}
 
 function setFeatureCell(
   matrix: DefaultsMatrix,
@@ -83,6 +53,8 @@ function setFeatureCell(
   return { ...matrix, features: nextFeatures }
 }
 
+const orgTypeTabs = ORG_TYPES.filter((t) => t.code !== PLATFORM_ORG_TYPE_CODE)
+
 export function DefaultsEditor() {
   const client = useApiClient()
   const qc = useQueryClient()
@@ -90,7 +62,7 @@ export function DefaultsEditor() {
     queryKey: ['featureAccessDefaults'],
     queryFn: () => client.internalFeatureAccess.getDefaults(),
   })
-  const [matrix, setMatrix] = useState<DefaultsMatrix>({ apps: {}, features: {} })
+  const [matrix, setMatrix] = useState<DefaultsMatrix>({ features: {} })
 
   useEffect(() => {
     if (defaultsQuery.data != null) {
@@ -145,8 +117,7 @@ export function DefaultsEditor() {
         <strong>On</strong> writes an explicit allow row (
         <code className="text-xs">enabled: true</code>
         ). <strong>Off</strong> means inherit (no row for that cell—access follows lower layers
-        only). Saving replaces all rows in <code className="text-xs">app_default</code> and{' '}
-        <code className="text-xs">feature_default</code>.
+        only). Saving replaces all rows in <code className="text-xs">feature_default</code>.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" onClick={resetToSeed}>
@@ -177,28 +148,21 @@ export function DefaultsEditor() {
         </Button>
       </div>
 
-      <Tabs defaultValue={String(ORG_TYPES[0]!.code)}>
+      <Tabs defaultValue={String(orgTypeTabs[0]!.code)}>
         <TabsList className="flex h-auto flex-wrap">
-          {ORG_TYPES.map((ot) => (
+          {orgTypeTabs.map((ot) => (
             <TabsTrigger key={ot.code} value={String(ot.code)} className="text-xs">
               {ot.name}
             </TabsTrigger>
           ))}
         </TabsList>
-        {ORG_TYPES.map((ot) => {
+        {orgTypeTabs.map((ot) => {
           const roles = roleKeysForOrgType(ot.code)
           return (
             <TabsContent key={ot.code} value={String(ot.code)} className="pt-4">
               <AppFeatureAccessAccordion
-                homeOrgTypeCode={ot.code}
                 roles={roles}
                 roleLabel={(role) => roleKeyDisplayLabel(role as RoleKey)}
-                getAppAccess={(appKey, role) =>
-                  matrix.apps[ot.code]?.[appKey]?.[role as RoleKey] ?? 'inherit'
-                }
-                onAppAccessChange={(appKey, role, next) =>
-                  setMatrix((m) => setAppCell(m, ot.code, appKey, role as RoleKey, next))
-                }
                 getFeatureAccess={(featureKey, role) =>
                   matrix.features[ot.code]?.[featureKey]?.[role as RoleKey] ?? 'inherit'
                 }

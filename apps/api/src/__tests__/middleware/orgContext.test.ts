@@ -5,7 +5,8 @@ import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import type { DataSource } from 'typeorm'
 import type { Principal } from '../../types/principal'
-import { ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
+import { testPrincipal } from '../testPrincipal'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
@@ -75,24 +76,7 @@ function chainDs(orgs: Org[], rels: OrgRelationship[]): DataSource {
 function makePrincipal(
   partial: Partial<Principal> & Pick<Principal, 'userId' | 'orgId'>,
 ): Principal {
-  const orgType = partial.orgType ?? 2
-  const isAdmin = partial.isAdmin ?? false
-  const isProvider = partial.isProvider ?? false
-  const roleKeys = partial.roleKeys ?? roleKeysForUser(orgType, isAdmin, isProvider)
-  return {
-    userId: partial.userId,
-    orgId: partial.orgId,
-    orgSlug: partial.orgSlug ?? 'home',
-    isAdmin,
-    isProvider,
-    roleKeys,
-    orgType,
-    effectiveOrgId: partial.effectiveOrgId ?? partial.orgId,
-    effectiveOrgSlug: partial.effectiveOrgSlug ?? 'home',
-    effectiveOrgType: partial.effectiveOrgType ?? orgType,
-    isCrossOrg: partial.isCrossOrg ?? false,
-    canAccessPhi: partial.canAccessPhi ?? true,
-  }
+  return testPrincipal(partial)
 }
 
 describe('createOrgContextMiddleware', () => {

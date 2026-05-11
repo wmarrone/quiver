@@ -2,9 +2,9 @@ import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import { createFeatureAccessInternalController } from '../../controllers/featureAccessInternalController'
-import { AppDefault } from '../../entities/AppDefault'
 import { FeatureDefault } from '../../entities/FeatureDefault'
 import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
 
 function makeReq(
   body: unknown,
@@ -22,19 +22,12 @@ function makeRes(): Response {
 }
 
 function mockDataSourceForPutDefaults(opts: {
-  beforeApp: Array<{ orgType: number; roleKey: string; appKey: string; enabled: boolean }>
   beforeFeat: Array<{ orgType: number; roleKey: string; featureKey: string; enabled: boolean }>
 }): DataSource {
   return {
     transaction: async (fn: (em: unknown) => Promise<unknown>) => {
       const em = {
         getRepository: (cls: unknown) => {
-          if (cls === AppDefault) {
-            return {
-              find: async () => opts.beforeApp.map((r, i) => ({ ...r, id: i + 1 })),
-              insert: vi.fn().mockResolvedValue(undefined),
-            }
-          }
           if (cls === FeatureDefault) {
             return {
               find: async () => opts.beforeFeat.map((r, i) => ({ ...r, id: i + 1 })),
@@ -57,18 +50,12 @@ function mockDataSourceForPutDefaults(opts: {
 }
 
 function mockDataSourceForDeleteDefaults(opts: {
-  beforeApp: Array<{ orgType: number; roleKey: string; appKey: string; enabled: boolean }>
   beforeFeat: Array<{ orgType: number; roleKey: string; featureKey: string; enabled: boolean }>
 }): DataSource {
   return {
     transaction: async (fn: (em: unknown) => Promise<unknown>) => {
       const em = {
         getRepository: (cls: unknown) => {
-          if (cls === AppDefault) {
-            return {
-              find: async () => opts.beforeApp.map((r, i) => ({ ...r, id: i + 1 })),
-            }
-          }
           if (cls === FeatureDefault) {
             return {
               find: async () => opts.beforeFeat.map((r, i) => ({ ...r, id: i + 1 })),
@@ -90,7 +77,7 @@ function mockDataSourceForDeleteDefaults(opts: {
 }
 
 describe('createFeatureAccessInternalController', () => {
-  const principal: Principal = {
+  const principal = testPrincipal({
     userId: 1,
     orgId: 1,
     orgSlug: 'platform',
@@ -103,21 +90,23 @@ describe('createFeatureAccessInternalController', () => {
     effectiveOrgType: 0,
     isCrossOrg: false,
     canAccessPhi: true,
-  }
+    homeOrgType: 0,
+    homeIsAdmin: true,
+  })
 
-  it('putDefaults: audit details include mode replace and appChanges diff', async () => {
+  it('putDefaults: audit details include mode replace and featureChanges diff', async () => {
     const auditLog = vi.fn().mockResolvedValue(undefined)
     const ds = mockDataSourceForPutDefaults({
-      beforeApp: [{ orgType: 1, roleKey: 'org_admin', appKey: 'acquisitions', enabled: true }],
-      beforeFeat: [],
+      beforeFeat: [
+        { orgType: 1, roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: true },
+      ],
     })
     const c = createFeatureAccessInternalController(ds)
     const body = {
-      appDefaults: [
-        { orgType: 1, roleKey: 'org_admin', appKey: 'acquisitions', enabled: false },
-        { orgType: 1, roleKey: 'org_user', appKey: 'acquisitions', enabled: true },
+      featureDefaults: [
+        { orgType: 1, roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: false },
+        { orgType: 1, roleKey: 'org_user', featureKey: 'acquisitions.summary', enabled: true },
       ],
-      featureDefaults: [],
     }
     const req = makeReq(body, { log: auditLog }, principal)
     const res = makeRes()
@@ -127,22 +116,19 @@ describe('createFeatureAccessInternalController', () => {
       action: string
       details: {
         mode: string
-        appChanges: { added: unknown[]; changed: unknown[]; removed: unknown[] }
         featureChanges: { added: unknown[]; changed: unknown[]; removed: unknown[] }
       }
     }
     expect(payload.action).toBe('FEATURE_DEFAULT_UPDATED')
     expect(payload.details.mode).toBe('replace')
-    expect(payload.details.appChanges.changed.length).toBe(1)
-    expect(payload.details.appChanges.added.length).toBe(1)
-    expect(payload.details.appChanges.removed.length).toBe(0)
-    expect(payload.details.featureChanges.added).toEqual([])
+    expect(payload.details.featureChanges.changed.length).toBe(1)
+    expect(payload.details.featureChanges.added.length).toBe(1)
+    expect(payload.details.featureChanges.removed.length).toBe(0)
   })
 
-  it('deleteDefaults: audit details include cleared mode and prior counts', async () => {
+  it('deleteDefaults: audit details include cleared mode and prior feature count', async () => {
     const auditLog = vi.fn().mockResolvedValue(undefined)
     const ds = mockDataSourceForDeleteDefaults({
-      beforeApp: [{ orgType: 0, roleKey: 'platform_admin', appKey: 'acquisitions', enabled: true }],
       beforeFeat: [
         {
           orgType: 0,
@@ -161,13 +147,11 @@ describe('createFeatureAccessInternalController', () => {
       action: string
       details: {
         mode: string
-        priorAppDefaultCount: number
         priorFeatureDefaultCount: number
       }
     }
     expect(payload.action).toBe('FEATURE_DEFAULT_UPDATED')
     expect(payload.details.mode).toBe('cleared')
-    expect(payload.details.priorAppDefaultCount).toBe(1)
     expect(payload.details.priorFeatureDefaultCount).toBe(1)
   })
 })

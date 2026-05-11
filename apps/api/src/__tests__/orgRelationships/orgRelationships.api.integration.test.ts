@@ -11,6 +11,7 @@ import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgRelationshipsRouter } from '../../routes/orgRelationships'
 import { createOrgsRouter } from '../../routes/orgs'
 import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
@@ -33,7 +34,7 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
 }
 
 function platformPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
-  return {
+  return testPrincipal({
     userId,
     orgId,
     orgSlug,
@@ -46,11 +47,13 @@ function platformPrincipal(userId: number, orgId: number, orgSlug: string): Prin
     effectiveOrgType: 0,
     isCrossOrg: false,
     canAccessPhi: true,
-  }
+    homeOrgType: 0,
+    homeIsAdmin: true,
+  })
 }
 
 function nonPlatformPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
-  return {
+  return testPrincipal({
     userId,
     orgId,
     orgSlug,
@@ -63,7 +66,7 @@ function nonPlatformPrincipal(userId: number, orgId: number, orgSlug: string): P
     effectiveOrgType: 2,
     isCrossOrg: false,
     canAccessPhi: true,
-  }
+  })
 }
 
 async function makeOrg(

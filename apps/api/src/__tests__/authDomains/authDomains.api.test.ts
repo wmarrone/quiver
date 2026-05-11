@@ -9,6 +9,7 @@ import { AuthDomain } from '../../entities/AuthDomain'
 import { Org } from '../../entities/Org'
 import { createAuthDomainController } from '../../controllers/authDomainController'
 import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
 import type { AuthDomainSyncService } from '../../services/authDomainSync/AuthDomainSyncService'
 import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
@@ -183,7 +184,7 @@ function makeStore() {
   return { orgs, domains, dataSource }
 }
 
-const platformP: Principal = {
+const platformP: Principal = testPrincipal({
   userId: 1,
   orgId: 1,
   orgSlug: 'platform',
@@ -196,7 +197,9 @@ const platformP: Principal = {
   effectiveOrgType: 0,
   isCrossOrg: false,
   canAccessPhi: true,
-}
+  homeOrgType: 0,
+  homeIsAdmin: true,
+})
 
 function makeApp(
   dataSource: DataSource,

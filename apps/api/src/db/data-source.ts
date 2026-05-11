@@ -3,14 +3,12 @@ import 'reflect-metadata'
 import { readFileSync } from 'node:fs'
 import { DataSource } from 'typeorm'
 import {
-  AppDefault,
   AuditLog,
   AuthDomain,
   ExpressSession,
   FeatureDefault,
   Location,
   Org,
-  OrgAppOverride,
   OrgFeatureOverride,
   OrgRelationship,
   User,
@@ -23,6 +21,7 @@ import { UserIsProvider1745644800003 } from '../migrations/1745644800003-UserIsP
 import { FeatureAccessTables1745644800004 } from '../migrations/1745644800004-FeatureAccessTables'
 import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/1745644800005-FixPlatformDomainPerEnv'
 import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/1745644800006-RealignPlatformDomainAfterEnvFix'
+import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/1745644800007-CollapseAppLayerAndImpersonation'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -49,9 +48,7 @@ export const AppDataSource = new DataSource({
   entities: [
     Org,
     OrgRelationship,
-    AppDefault,
     FeatureDefault,
-    OrgAppOverride,
     OrgFeatureOverride,
     AuthDomain,
     User,
@@ -68,6 +65,7 @@ export const AppDataSource = new DataSource({
     FeatureAccessTables1745644800004,
     FixPlatformDomainPerEnv1745644800005,
     RealignPlatformDomainAfterEnvFix1745644800006,
+    CollapseAppLayerAndImpersonation1745644800007,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -1,4 +1,4 @@
-/** Logged-in user from `GET /auth/session` (`principal` object). */
+/** Effective signed-in user from `GET /auth/session` or `GET /api/me`. */
 export type SessionPrincipal = {
   id: number
   slug: string
@@ -17,4 +17,27 @@ export type SessionPrincipal = {
    * PHI-bearing API routes and UI should be hidden or return 403.
    */
   canAccessPhi: boolean
+
+  /**
+   * Signed-in Passport user (actor); stable while impersonating. When not impersonating,
+   * equals the effective user fields above (`homeUserId === id`, etc.).
+   */
+  homeUserId: number
+  homeOrgId: number
+  homeOrgType: number
+  homeIsAdmin: boolean
+}
+
+/** When the signed-in operator is impersonating a customer user; otherwise null on the response. */
+export type SessionImpersonation = {
+  actorUserId: number
+  actorEmail: string
+  actingAsUserId: number
+  actingAsEmail: string
+}
+
+/** Wire shape for `GET /auth/session` and `GET /api/me`. */
+export type SessionResponse = {
+  principal: SessionPrincipal
+  impersonation: SessionImpersonation | null
 }

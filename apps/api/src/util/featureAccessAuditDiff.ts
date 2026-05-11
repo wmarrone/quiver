@@ -7,23 +7,10 @@ function cap<T>(items: readonly T[], max: number): { items: T[]; truncated: bool
   return { items: items.slice(0, max), truncated: true }
 }
 
-export type AppDefaultAuditRow = {
-  orgType: number
-  roleKey: string
-  appKey: string
-  enabled: boolean
-}
-
 export type FeatureDefaultAuditRow = {
   orgType: number
   roleKey: string
   featureKey: string
-  enabled: boolean
-}
-
-export type OrgAppOverrideAuditRow = {
-  roleKey: string
-  appKey: string
   enabled: boolean
 }
 
@@ -42,7 +29,6 @@ function diffEnabledRows<K extends string, R extends { enabled: boolean }>(
 ): { added: unknown[]; changed: unknown[]; removed: unknown[]; truncated?: boolean } {
   const beforeMap = new Map<K, R>(before.map((r) => [keyOf(r), r]))
   const afterMap = new Map<K, R>(after.map((r) => [keyOf(r), r]))
-
   const addedRaw: unknown[] = []
   const changedRaw: unknown[] = []
   const removedRaw: unknown[] = []
@@ -74,21 +60,7 @@ function diffEnabledRows<K extends string, R extends { enabled: boolean }>(
   }
 }
 
-/** Diff `app_default` rows (full replace). */
-export function diffAppDefaults(
-  before: readonly AppDefaultAuditRow[],
-  after: readonly AppDefaultAuditRow[],
-  maxPerList = DEFAULT_MAX,
-) {
-  return diffEnabledRows(
-    before,
-    after,
-    (r) => `${r.orgType}|${r.roleKey}|${r.appKey}`,
-    (r) => ({ orgType: r.orgType, roleKey: r.roleKey, appKey: r.appKey, enabled: r.enabled }),
-    maxPerList,
-  )
-}
-
+/** Diff `feature_default` rows (full replace). */
 export function diffFeatureDefaults(
   before: readonly FeatureDefaultAuditRow[],
   after: readonly FeatureDefaultAuditRow[],
@@ -104,20 +76,6 @@ export function diffFeatureDefaults(
       featureKey: r.featureKey,
       enabled: r.enabled,
     }),
-    maxPerList,
-  )
-}
-
-export function diffOrgAppOverrides(
-  before: readonly OrgAppOverrideAuditRow[],
-  after: readonly OrgAppOverrideAuditRow[],
-  maxPerList = DEFAULT_MAX,
-) {
-  return diffEnabledRows(
-    before,
-    after,
-    (r) => `${r.roleKey}|${r.appKey}`,
-    (r) => ({ roleKey: r.roleKey, appKey: r.appKey, enabled: r.enabled }),
     maxPerList,
   )
 }

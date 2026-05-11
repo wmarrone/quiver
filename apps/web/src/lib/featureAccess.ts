@@ -1,9 +1,5 @@
 import type { FeatureAccessResponse } from '@quiver/types'
-import type { AppKey, FeatureKey } from '@quiver/types'
-
-export function canAccessApp(data: FeatureAccessResponse | null | undefined, app: AppKey): boolean {
-  return data?.apps.includes(app) ?? false
-}
+import type { FeatureKey } from '@quiver/types'
 
 export function canAccessFeature(
   data: FeatureAccessResponse | null | undefined,

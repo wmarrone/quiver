@@ -15,6 +15,7 @@ import { User } from './User'
 @Index('IX_audit_resource_type_id_created', ['resourceType', 'resourceId', 'createdAt'])
 @Index('IX_audit_actor_org_created', ['actorOrgId', 'createdAt'])
 @Index('IX_audit_effective_org_created', ['effectiveOrgId', 'createdAt'])
+@Index('IX_audit_acting_as_user_created', ['actingAsUserId', 'createdAt'])
 export class AuditLog {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string
@@ -28,6 +29,10 @@ export class AuditLog {
   /** Organization context the action applied in (cross-org / effective org). */
   @Column({ type: 'int', nullable: true, name: 'effective_org_id' })
   effectiveOrgId!: number | null
+
+  /** When set, `actor_user_id` is the operator; this is the impersonated user. */
+  @Column({ type: 'int', nullable: true, name: 'acting_as_user_id' })
+  actingAsUserId!: number | null
 
   @Column({ type: 'varchar', length: 50 })
   action!: string
@@ -59,6 +64,10 @@ export class AuditLog {
   @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'actor_user_id' })
   actorUser!: User | null
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'acting_as_user_id' })
+  actingAsUser!: User | null
 
   @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'actor_org_id' })

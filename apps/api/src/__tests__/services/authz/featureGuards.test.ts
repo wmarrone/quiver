@@ -1,15 +1,16 @@
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { requireFeature } from '../../../services/authz/featureGuards'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { requireFeature, requireFeatureOrOperator } from '../../../services/authz/featureGuards'
 import type { Principal } from '../../../types/principal'
+import { testPrincipal } from '../../testPrincipal'
 
 const mockIsFeatureEnabled = vi.fn()
 
 vi.mock('../../../services/featureAccess/FeatureAccessResolver', () => ({
   FeatureAccessResolver: vi.fn().mockImplementation(() => ({
     isFeatureEnabled: (...args: unknown[]) => mockIsFeatureEnabled(...args),
-    isAppEnabled: (...args: unknown[]) => mockIsFeatureEnabled(...args),
     getAccess: vi.fn(),
   })),
 }))
@@ -58,20 +59,20 @@ describe('featureGuards', () => {
     const m = requireFeature(ds, 'org-admin.users.manage')
     const { res, state } = makeRes()
     const next = vi.fn()
-    const p = {
+    const p = testPrincipal({
       userId: 1,
       orgId: 1,
       orgSlug: 'o',
       isAdmin: false,
       isProvider: false,
-      roleKeys: ['org_user'] as const,
+      roleKeys: ['org_user'],
       orgType: 1,
       effectiveOrgId: 1,
       effectiveOrgSlug: 'o',
       effectiveOrgType: 1,
       isCrossOrg: false,
       canAccessPhi: true,
-    } satisfies Principal
+    })
     await m(makeReq(p), res, next)
     expect(state.statusCode).toBe(403)
     expect(next).not.toHaveBeenCalled()
@@ -83,21 +84,70 @@ describe('featureGuards', () => {
     const m = requireFeature(ds, 'org-admin.users.manage')
     const { res } = makeRes()
     const next = vi.fn()
-    const p = {
+    const p = testPrincipal({
       userId: 1,
       orgId: 1,
       orgSlug: 'o',
       isAdmin: true,
       isProvider: false,
-      roleKeys: ['org_admin'] as const,
+      roleKeys: ['org_admin'],
       orgType: 1,
       effectiveOrgId: 1,
       effectiveOrgSlug: 'o',
       effectiveOrgType: 1,
       isCrossOrg: false,
       canAccessPhi: true,
-    } satisfies Principal
+    })
     await m(makeReq(p), res, next)
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  it('requireFeatureOrOperator: platform operator passes without resolver', async () => {
+    const m = requireFeatureOrOperator(ds, 'org-admin.users.manage')
+    const { res } = makeRes()
+    const next = vi.fn()
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      orgSlug: 'plat',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['platform_admin'],
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      effectiveOrgId: 1,
+      effectiveOrgSlug: 'plat',
+      effectiveOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      actingAsUserId: null,
+    })
+    await m(makeReq(p), res, next)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(mockIsFeatureEnabled).not.toHaveBeenCalled()
+  })
+
+  it('requireFeatureOrOperator: impersonating session uses feature resolver', async () => {
+    mockIsFeatureEnabled.mockResolvedValue(true)
+    const m = requireFeatureOrOperator(ds, 'org-admin.users.manage')
+    const { res } = makeRes()
+    const next = vi.fn()
+    const p = testPrincipal({
+      userId: 42,
+      orgId: 200,
+      orgSlug: 'acme',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['practice_manager'],
+      orgType: 2,
+      effectiveOrgId: 200,
+      effectiveOrgSlug: 'acme',
+      effectiveOrgType: 2,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      actingAsUserId: 42,
+    })
+    await m(makeReq(p), res, next)
+    expect(mockIsFeatureEnabled).toHaveBeenCalled()
     expect(next).toHaveBeenCalledTimes(1)
   })
 })

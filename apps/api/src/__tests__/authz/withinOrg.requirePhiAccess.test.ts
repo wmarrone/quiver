@@ -2,30 +2,13 @@ import express from 'express'
 import { describe, expect, it } from 'vitest'
 import request from 'supertest'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
-import { roleKeysForUser } from '@quiver/types'
 import type { Principal } from '../../types/principal'
 import { requirePhiAccess } from '../../services/authz/withinOrg'
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
+import { testPrincipal } from '../testPrincipal'
 
 function makePrincipal(overrides: Partial<Principal>): Principal {
-  const orgType = overrides.orgType ?? 2
-  const isAdmin = overrides.isAdmin ?? true
-  const isProvider = overrides.isProvider ?? false
-  const roleKeys = overrides.roleKeys ?? roleKeysForUser(orgType, isAdmin, isProvider)
-  return {
-    userId: overrides.userId ?? 1,
-    orgId: overrides.orgId ?? 1,
-    orgSlug: overrides.orgSlug ?? 'a',
-    isAdmin,
-    isProvider,
-    roleKeys,
-    orgType,
-    effectiveOrgId: overrides.effectiveOrgId ?? 1,
-    effectiveOrgSlug: overrides.effectiveOrgSlug ?? 'a',
-    effectiveOrgType: overrides.effectiveOrgType ?? orgType,
-    isCrossOrg: overrides.isCrossOrg ?? false,
-    canAccessPhi: overrides.canAccessPhi ?? true,
-  }
+  return testPrincipal({ userId: 1, orgId: 1, orgSlug: 'a', ...overrides })
 }
 
 describe('requirePhiAccess', () => {
