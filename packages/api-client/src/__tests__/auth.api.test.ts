@@ -29,6 +29,42 @@ describe('auth', () => {
     expect(r.redirectUrl).toBe('https://idp.example/authorize')
   })
 
+  it('initiate may return signInOptions for cognito_native OTP domains', async () => {
+    server.use(
+      http.post(`${baseUrl}/auth/initiate`, () =>
+        HttpResponse.json({
+          redirectUrl: 'https://cognito.example/oauth2/authorize',
+          signInOptions: { emailOtp: true, cognitoHosted: true },
+        }),
+      ),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.auth.initiate({ email: 'a@acme.com', next: '/' })
+    expect(r.signInOptions?.emailOtp).toBe(true)
+  })
+
+  it('otpStart and otpVerify round-trip JSON', async () => {
+    server.use(
+      http.post(`${baseUrl}/auth/otp/start`, () =>
+        HttpResponse.json({ otpAttemptId: '550e8400-e29b-41d4-a716-446655440000' }),
+      ),
+      http.post(`${baseUrl}/auth/otp/verify`, () =>
+        HttpResponse.json({ ok: true, next: 'http://localhost:3001/admin' }),
+      ),
+    )
+    const client = new ApiClient({ baseUrl })
+    const s = await client.auth.otpStart({ email: 'a@b.com' })
+    expect(s.otpAttemptId).toContain('550e8400')
+    const v = await client.auth.otpVerify({
+      otpAttemptId: s.otpAttemptId!,
+      email: 'a@b.com',
+      code: '123456',
+      next: '/admin',
+    })
+    expect(v.ok).toBe(true)
+    expect(v.next).toContain('localhost')
+  })
+
   it('callback uses manual redirect and exposes Location', async () => {
     server.use(
       http.get(`${baseUrl}/auth/callback`, () =>

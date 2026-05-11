@@ -20,6 +20,24 @@ vi.mock('../../middleware/authRateLimit', () => ({
   ) => next(),
 }))
 
+vi.mock('../../middleware/authOtpRateLimit', () => ({
+  authOtpStartRateLimitByIp: (
+    _a: express.Request,
+    _b: express.Response,
+    next: express.NextFunction,
+  ) => next(),
+  authOtpStartRateLimitByEmail: (
+    _a: express.Request,
+    _b: express.Response,
+    next: express.NextFunction,
+  ) => next(),
+  authOtpVerifyRateLimitByIp: (
+    _a: express.Request,
+    _b: express.Response,
+    next: express.NextFunction,
+  ) => next(),
+}))
+
 function makeDataSource(overrides: { auth: AuthDomain | null }): DataSource {
   return {
     getRepository: (entity: EntityTarget<object>) => {
@@ -34,7 +52,11 @@ function makeDataSource(overrides: { auth: AuthDomain | null }): DataSource {
 }
 
 function makeAuthDomain(
-  partial: Partial<AuthDomain> & { domain: string; cognitoIdpName: string; providerType: string },
+  partial: Partial<AuthDomain> & {
+    domain: string
+    cognitoIdpName: string | null
+    providerType: string
+  },
 ): AuthDomain {
   const ad = new AuthDomain()
   ad.id = 1
@@ -48,6 +70,8 @@ function makeAuthDomain(
   ad.syncStatus = 'active'
   ad.verificationToken = null
   ad.verifiedAt = null
+  ad.allowJitProvisioning = partial.allowJitProvisioning ?? false
+  ad.emailOtpLoginEnabled = partial.emailOtpLoginEnabled ?? false
   return ad
 }
 
@@ -88,6 +112,33 @@ describe('createAuthRouter', () => {
     expect(u.pathname.endsWith('/oauth2/authorize')).toBe(true)
     expect(u.searchParams.get('login_hint')).toBe('u@acme.com')
     expect(u.searchParams.get('identity_provider')).toBe('Google')
+  })
+
+  it('POST /initiate / cognito_native with email OTP includes signInOptions', async () => {
+    const ad = makeAuthDomain({
+      domain: 'native.com',
+      providerType: 'cognito_native',
+      cognitoIdpName: null,
+    })
+    ad.emailOtpLoginEnabled = true
+    const app = express()
+    app.use(express.json())
+    app.use(
+      '/auth',
+      createAuthRouter({
+        dataSource: makeDataSource({ auth: ad }),
+        stateSigningSecret: '0'.repeat(32),
+        idTokenVerifier: {} as CognitoIdTokenVerifier,
+        cognitoAppClient: { clientId: 'c', clientSecret: null },
+        callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
+        spaBaseUrl: 'https://app.example.com',
+      }),
+    )
+    const res = await request(app)
+      .post('/auth/initiate')
+      .send({ email: 'u@native.com', next: 'https://app.example.com/' })
+    expect(res.status).toBe(200)
+    expect(res.body.signInOptions).toEqual({ emailOtp: true, cognitoHosted: true })
   })
 
   it('POST /initiate / unknown email domain returns { redirectUrl: null } with same shape', async () => {

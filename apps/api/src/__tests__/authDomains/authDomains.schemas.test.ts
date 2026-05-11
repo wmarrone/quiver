@@ -48,6 +48,36 @@ describe('createAuthDomainRequestSchema', () => {
     )
     expect(r.ok).toBe(true)
   })
+
+  it('accepts cognito_native with emailOtpLoginEnabled', () => {
+    const r = parseBody(
+      {
+        domain: 'acme.com',
+        providerType: 'cognito_native',
+        providerConfig: {},
+        emailOtpLoginEnabled: true,
+      },
+      createAuthDomainRequestSchema,
+    )
+    expect(r.ok).toBe(true)
+  })
+
+  it('rejects emailOtpLoginEnabled for oidc', () => {
+    const r = parseBody(
+      {
+        domain: 'acme.com',
+        providerType: 'oidc_generic',
+        providerConfig: {
+          client_id: 'cid',
+          client_secret: 'sec',
+          oidc_issuer: 'https://idp.example.com',
+        },
+        emailOtpLoginEnabled: true,
+      },
+      createAuthDomainRequestSchema,
+    )
+    expect(r.ok).toBe(false)
+  })
 })
 
 describe('patchAuthDomainRequestSchema', () => {
@@ -55,6 +85,14 @@ describe('patchAuthDomainRequestSchema', () => {
     const r = parseBody(
       { providerConfig: { metadata_url: 'https://idp/saml' } },
       patchAuthDomainRequestSchema('saml_generic'),
+    )
+    expect(r.ok).toBe(true)
+  })
+
+  it('accepts emailOtpLoginEnabled patch for cognito_native', () => {
+    const r = parseBody(
+      { providerConfig: {}, emailOtpLoginEnabled: true },
+      patchAuthDomainRequestSchema('cognito_native'),
     )
     expect(r.ok).toBe(true)
   })

@@ -63,6 +63,7 @@ function toResponse(
     verifiedAt: ad.verifiedAt != null ? ad.verifiedAt.toISOString() : null,
     verificationRecord: ver,
     allowJitProvisioning: ad.allowJitProvisioning,
+    emailOtpLoginEnabled: ad.emailOtpLoginEnabled,
     deactivatedAt: ad.deactivatedAt != null ? ad.deactivatedAt.toISOString() : null,
     createdAt: ad.createdAt.toISOString(),
     updatedAt: ad.updatedAt.toISOString(),
@@ -158,6 +159,8 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       ad.verifiedAt = null
       ad.syncStatus = 'unverified'
       ad.allowJitProvisioning = parsed.value.allowJitProvisioning ?? false
+      ad.emailOtpLoginEnabled =
+        parsed.value.providerType === 'cognito_native' && parsed.value.emailOtpLoginEnabled === true
       ad.deactivatedAt = null
       try {
         await d.dataSource.getRepository(AuthDomain).save(ad)
@@ -265,6 +268,9 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
           if (parsed.value.allowJitProvisioning != null) {
             current.allowJitProvisioning = parsed.value.allowJitProvisioning
           }
+          if (parsed.value.emailOtpLoginEnabled != null) {
+            current.emailOtpLoginEnabled = parsed.value.emailOtpLoginEnabled
+          }
           await r.save(current)
           const forCognito = Object.assign(new AuthDomain(), current)
           await d.sync.updateCognitoIdp(forCognito, audit, p)
@@ -273,6 +279,9 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         const changedFields: string[] = ['providerConfig']
         if (parsed.value.allowJitProvisioning != null) {
           changedFields.push('allowJitProvisioning')
+        }
+        if (parsed.value.emailOtpLoginEnabled != null) {
+          changedFields.push('emailOtpLoginEnabled')
         }
         await audit.log(
           {

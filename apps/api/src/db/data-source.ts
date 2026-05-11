@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm'
 import {
   AuditLog,
   AuthDomain,
+  AuthOtpAttempt,
   ExpressSession,
   FeatureDefault,
   Location,
@@ -22,6 +23,7 @@ import { FeatureAccessTables1745644800004 } from '../migrations/1745644800004-Fe
 import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/1745644800005-FixPlatformDomainPerEnv'
 import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/1745644800006-RealignPlatformDomainAfterEnvFix'
 import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/1745644800007-CollapseAppLayerAndImpersonation'
+import { AuthDomainEmailOtpAndOtpAttempt1745644800008 } from '../migrations/1745644800008-AuthDomainEmailOtpAndOtpAttempt'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -51,6 +53,7 @@ export const AppDataSource = new DataSource({
     FeatureDefault,
     OrgFeatureOverride,
     AuthDomain,
+    AuthOtpAttempt,
     User,
     UserLocation,
     Location,
@@ -66,6 +69,7 @@ export const AppDataSource = new DataSource({
     FixPlatformDomainPerEnv1745644800005,
     RealignPlatformDomainAfterEnvFix1745644800006,
     CollapseAppLayerAndImpersonation1745644800007,
+    AuthDomainEmailOtpAndOtpAttempt1745644800008,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -10,6 +10,8 @@ export type AuthDomainRouteResult = {
   authDomain: AuthDomain
   /** Full Cognito managed login authorize URL. */
   redirectUrl: string
+  /** Present when this domain supports branching sign-in in the SPA. */
+  signInOptions?: { emailOtp: boolean; cognitoHosted: boolean }
 }
 
 function extractEmailDomain(email: string): string | null {
@@ -56,7 +58,11 @@ export class AuthDomainResolver {
       authDomain: ad,
       loginHint: email.trim(),
     })
-    return { authDomain: ad, redirectUrl }
+    const signInOptions =
+      ad.providerType === 'cognito_native'
+        ? { emailOtp: ad.emailOtpLoginEnabled, cognitoHosted: true as const }
+        : undefined
+    return { authDomain: ad, redirectUrl, ...(signInOptions != null ? { signInOptions } : {}) }
   }
 }
 

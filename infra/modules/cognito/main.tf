@@ -49,6 +49,15 @@ resource "aws_cognito_user_pool" "this" {
     attributes_require_verification_before_update = ["email"]
   }
 
+  dynamic "lambda_config" {
+    for_each = var.email_otp_challenge_enabled ? [1] : []
+    content {
+      create_auth_challenge          = aws_lambda_function.otp_create[0].arn
+      define_auth_challenge          = aws_lambda_function.otp_define[0].arn
+      verify_auth_challenge_response = aws_lambda_function.otp_verify[0].arn
+    }
+  }
+
   user_pool_add_ons {
     advanced_security_mode = var.advanced_security_mode
   }
@@ -128,10 +137,13 @@ resource "aws_cognito_user_pool_client" "app" {
   # USER_SRP for browser/native sign-in; REFRESH for token refresh; explicitly
   # NOT enabling USER_PASSWORD_AUTH (insecure; sends the password to the
   # backend) or ALLOW_ADMIN_USER_PASSWORD_AUTH.
-  explicit_auth_flows = [
-    "ALLOW_USER_SRP_AUTH",
-    "ALLOW_REFRESH_TOKEN_AUTH",
-  ]
+  explicit_auth_flows = concat(
+    [
+      "ALLOW_USER_SRP_AUTH",
+      "ALLOW_REFRESH_TOKEN_AUTH",
+    ],
+    var.email_otp_challenge_enabled ? ["ALLOW_CUSTOM_AUTH"] : [],
+  )
 
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true

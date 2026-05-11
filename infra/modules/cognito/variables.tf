@@ -102,9 +102,9 @@ variable "refresh_token_validity_days" {
 }
 
 variable "auth_session_validity_minutes" {
-  description = "Authentication-session TTL (max time a user has to complete a multi-step sign-in)."
+  description = "Authentication-session TTL (max time a user has to complete a multi-step sign-in). Default 15 minutes so email OTP (10 min) can complete."
   type        = number
-  default     = 3
+  default     = 15
 }
 
 variable "supported_identity_providers" {
@@ -123,4 +123,39 @@ variable "extra_app_client_attributes" {
     read_attributes  = []
     write_attributes = []
   }
+}
+
+variable "email_otp_challenge_enabled" {
+  description = "When true, provisions Define/Create/Verify auth challenge Lambdas, attaches them to the user pool, and enables ALLOW_CUSTOM_AUTH on the app client."
+  type        = bool
+  default     = false
+}
+
+variable "otp_ses_from_address" {
+  description = "Verified SES From address for OTP email (e.g. noreply@example.com). Required when email_otp_challenge_enabled is true."
+  type        = string
+  default     = ""
+}
+
+variable "otp_ses_identity_arn" {
+  description = "ARN of the verified SES identity resource allowed for SendEmail (e.g. arn:aws:ses:us-east-2:123456789012:identity/example.com)."
+  type        = string
+  default     = ""
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch log retention in days for OTP Lambda log groups. Matches the observability module convention: 90 for test, 365 for prod."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = contains([0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_days)
+    error_message = "log_retention_days must be one of the values accepted by aws_cloudwatch_log_group (0 = never expire, or a supported integer)."
+  }
+}
+
+variable "log_kms_key_arn" {
+  description = "KMS key ARN for CloudWatch log group encryption. Pass the central CMK ARN from the env. Null = AWS-owned key (acceptable for local dev; HIPAA envs must set this)."
+  type        = string
+  default     = null
 }

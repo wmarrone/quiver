@@ -38,6 +38,12 @@ todos:
   - id: runbooks
     content: Author docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md.
     status: pending
+  - id: ses-production-access
+    content: Open AWS support case to move SES out of sandbox in AA-HIPAA-Production us-east-2 (one case covers both test/arwaud.com and prod/arrowaud.io). Until granted, verify each tester's recipient email via `aws ses verify-email-identity`. See §15.1.
+    status: pending
+  - id: dev-otp-mode
+    content: Decide and document the dev/laptop story for email OTP (the hand-rolled dev Cognito pool has no Custom-Auth Lambdas, so OTP is a runtime no-op). Default = exercise OTP via integration tests + test env; document the .env swap pattern for end-to-end laptop testing. See §15.3.
+    status: pending
 isProject: false
 ---
 
@@ -706,6 +712,111 @@ This is the sequence to execute when running this plan. Each step is a small rev
 - Resist the urge to switch to blue/green or to add Bedrock IAM until a feature actually demands it.
 - The reference task-role policy ([docs/iam/api-task-role.policy.json](/Users/mark/code/quiver/docs/iam/api-task-role.policy.json)) is the source of truth — do not duplicate or hand-edit; Terraform consumes it via `file()`.
 
+## 15. Email OTP follow-ups (Test / Prod / Dev)
+
+The 2026-05-11 changelog entry wired email OTP into the test env's Terraform but stopped short of the AWS-account-state changes and the local-dev story. This section captures everything still left to do.
+
+### 15.1 SES production-access support case (Test + Prod, one case)
+
+SES domain identities in any new AWS account start in **sandbox mode**:
+
+- Only 200 outgoing messages per 24h.
+- Sends only succeed to **verified recipient identities** — i.e., your own mailboxes that have clicked an SES verification email. Sends to anyone else hard-fail with `MessageRejected`.
+
+SES production access is **account + region scoped**, not domain scoped, so a single support case in AA-HIPAA-Production us-east-2 covers both `arwaud.com` (test) and `arrowaud.io` (prod, when `tf-prod-env` lands).
+
+**Procedure:**
+
+1. Sign into AA-HIPAA-Production with an SSO session that has support-case rights.
+2. Console → SES (us-east-2) → Account dashboard → "Request production access".
+3. Answer the questionnaire:
+   - **Mail type:** Transactional.
+   - **Website URL:** `https://app.arwaud.com` (cite `https://app.arrowaud.io` as a planned second tenant on the same account).
+   - **Use case description:** *"Authentication one-time-passcode emails for a HIPAA-covered audiology platform. Emails are user-initiated (the user enters their email at sign-in and we send them a 6-digit OTP). Volume estimate: under 5,000 emails/month at full rollout. No marketing or bulk sends."*
+   - **Mailing list practices:** N/A — we do not send marketing or bulk email.
+   - **Bounce/complaint handling:** Initially manual via SES Console; an SNS-backed `aws_sesv2_configuration_set` for programmatic bounce/complaint capture is a documented day-2 follow-up (see [Risks](#13-risks-and-mitigations)).
+   - **Compliance:** Confirm AWS AUP + anti-spam policy.
+4. AWS typically replies within 24h. If they ask for a configuration set or rate-limit cap, accept the cap (we are nowhere near 200/24h day-one) and add the configuration-set work to the day-2 backlog rather than blocking on it.
+
+**Sandbox workaround (use until production access is granted):** for each tester's email address, run
+
+```sh
+aws ses verify-email-identity \
+  --profile quiver-hipaa-dev \
+  --region us-east-2 \
+  --email-address admin@arwaud.com
+```
+
+The recipient gets an SES verification email (subject "Amazon Web Services – Email Address Verification Request"), clicks the link, and is then eligible to receive OTPs. Without this step every OTP send to that address fails server-side and the `auth_otp_attempt` row never gets a successful delivery — the UI just sits at "code sent" forever.
+
+### 15.2 Prod env mirrors (lands with `tf-prod-env`)
+
+When `infra/envs/prod/` is composed, mirror the test-env wiring exactly:
+
+- **`infra/envs/prod/ses.tf`** — `module "ses_identity"` for `arrowaud.io`, route53 records into the Management `arrowaud.io` zone via the `aws.management` alias (same cross-account pattern as ACM). `from_local_part = "noreply"` → from-address is `noreply@arrowaud.io`.
+- **`infra/envs/prod/cognito.tf`** — pass `email_otp_challenge_enabled = true`, `otp_ses_from_address = module.ses_identity.from_address`, `otp_ses_identity_arn = module.ses_identity.identity_arn`, `log_retention_days = 365` (prod retention; test is 90), `log_kms_key_arn = local.central_cmk_arn`.
+- **No second support case** — §15.1 already lifts the whole HIPAA-Prod us-east-2 SES account out of sandbox.
+- **Bootstrap admin user** — after `tf-prod-env` applies, create `admin@arrowaud.io` in the prod pool (`aws cognito-idp admin-create-user --profile <prod-sso> --region us-east-2 --user-pool-id <prod-pool-id> --username admin@arrowaud.io`) and confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` correctly resolved `QUIVER_ENV=prod` → `arrowaud.io` against the prod DB.
+
+### 15.3 Dev / laptop mode
+
+The dev (laptop) Cognito pool is `us-east-2_d4BDhcxWp` (`DevLocal-ArrowAudiology`, account `419022575367`). It predates this plan and is **not managed by Terraform** — it has no Custom-Auth Lambda triggers, and its app client almost certainly omits `ALLOW_CUSTOM_AUTH` from `ExplicitAuthFlows`. Consequences:
+
+- `POST /auth/otp/start` from the laptop API calls Cognito `InitiateAuth` with `AuthFlow=CUSTOM_AUTH`, which the dev pool rejects with `InvalidParameterException: Auth flow not enabled for this client` (or, if the flow is enabled, `NotAuthorizedException: Custom auth lambda trigger is not configured`).
+- The `apps/api` route catches the error and surfaces a generic 400 to the SPA; no email is sent.
+- The migration and the admin-UI toggle work fine — the runtime gap is purely on the Cognito side.
+
+**Three options, ordered by recommended-default first:**
+
+#### Option A — Don't (recommended default)
+
+OTP behavior is exercised by:
+
+- Unit + integration tests in `apps/api/src/__tests__/auth/auth.router.test.ts`, which mock the Cognito SDK and cover the happy path, expiry, retry, and rate-limit branches.
+- End-to-end tests against the test env (`https://app.arwaud.com`) once §15.1 lands.
+
+For day-to-day local dev of the OTP UI, the back-end can be configured to return a deterministic short-circuit response — but that's deferred until / unless someone actually feels the friction. Today the safest answer is "don't try to test OTP from the laptop."
+
+#### Option B — Point laptop API at the test Cognito pool (one-off, no infra change)
+
+For end-to-end verification of an OTP flow before pushing:
+
+1. Edit `apps/api/.env`:
+
+   ```sh
+   QUIVER_ENV=test                                                       # so platformDomain() resolves to arwaud.com
+   COGNITO_USER_POOL_ID=us-east-2_lb7Zm78Ns                              # test pool
+   COGNITO_APP_CLIENT_ID=<test app client id>                            # from terraform output or SSM
+   COGNITO_APP_CLIENT_SECRET=<test app client secret>                    # from Secrets Manager: quiver/test/cognito-app-client
+   COGNITO_OAUTH_BASE_URL=https://us-east-2lb7zm78ns.auth.us-east-2.amazoncognito.com
+   ```
+
+2. Keep `AWS_PROFILE=quiver-hipaa-dev` — the test pool lives in HIPAA-Prod, and that SSO session has the necessary `cognito-idp:*` perms.
+3. Restart `pnpm --filter @quiver/api dev`. The laptop now talks to the real test pool + real OTP Lambdas + real test SES.
+4. **Important:** until §15.1 grants production access, the laptop developer's email must have been verified as an SES recipient identity in HIPAA-Prod us-east-2 first (see §15.1 workaround). Otherwise the OTP send no-ops.
+5. **Tradeoff:** the local DB is still the docker-compose `quiver_dev` schema, but the auth domain now needs to match `arwaud.com`. Either run the migrations with `QUIVER_ENV=test` set, or hand-update the local `auth_domain.domain` to `arwaud.com` for the duration of testing. Revert `.env` once done.
+
+Document this procedure verbatim in [docs/identity-and-auth-operations.md](/Users/mark/code/quiver/docs/identity-and-auth-operations.md) §12 ("Local development & smoke testing") under a "Testing email OTP locally" subheading when this TODO is closed.
+
+#### Option C — Stand up `infra/envs/dev/` Terraform composition (not recommended)
+
+Replace the hand-rolled dev pool with a managed one in a small dev account, mirroring the test env at minimum scope. This is the most production-faithful path but:
+
+- Adds a fourth env's worth of Aurora / ECS / SES costs (the OTP Lambdas pull in CloudWatch Logs + KMS + SES verification + …).
+- Conflicts with the docker-compose-MySQL local dev story this plan is built around — the laptop is intentionally cheap and offline-capable.
+- The maintenance overhead (rotating dev pool admins, keeping a fourth Terraform composition in sync) outweighs the value when Option B exists.
+
+Not on the table unless laptop OTP testing becomes a frequent operation; if it does, revisit.
+
+### 15.4 Open infrastructure items (not blocking first deploy)
+
+Tracked here so they don't get lost — none of these gate the test-env OTP rollout itself:
+
+- **SES configuration set + SNS bounce/complaint topic.** Day-2 deliverability hygiene. AWS may require it as a condition of production access; if so, prioritize.
+- **DMARC TXT record** at `_dmarc.arwaud.com` / `_dmarc.arrowaud.io`. We publish SPF (via MAIL FROM domain) and DKIM today; DMARC turns those into an enforceable receiver policy. Start at `p=none; rua=mailto:dmarc@…` for observation.
+- **DKIM rotation policy.** SES rotates DKIM signing keys automatically; the three CNAME records we publish are stable forever. No action unless we ever switch to BYOD DKIM, which is unlikely.
+- **Operator runbook entry** under `docs/runbooks/incident-response-oncall.md` (when `runbooks` TODO lands) for: "OTPs are not being received." Triage path: SES sandbox status → recipient identity verified? → CloudWatch logs on the three OTP Lambdas → SES sending events.
+
 ---
 
 ## Change log
@@ -747,3 +858,19 @@ This is the sequence to execute when running this plan. Each step is a small rev
 - **2026-05-09 (CORS middleware added for cross-origin SPA→API fetch)** — First login attempt from `https://app.arwaud.com` failed at `POST https://api.arwaud.com/auth/initiate` with a CORS preflight error. The express app in `apps/api/src/app.ts` had no CORS middleware mounted at all — it was relying on tests using same-origin supertest and on local dev being either same-origin or bridged by the Vite dev proxy, neither of which holds in deployed envs where the SPA and API live on separate hostnames. Fix: added `cors` (+`@types/cors`) to `@quiver/api`, mounted `cors({ origin: getSpaBaseUrl(), credentials: true })` immediately after `trust proxy` and before `cookieParser` / session / passport so OPTIONS preflights return 204 without paying for session lookup. `credentials: true` is required because `packages/api-client` issues `fetch(..., { credentials: 'include' })` to round-trip the session cookie. The single allowed origin is sourced from `SPA_BASE_URL`, which `infra/envs/test/ecs_service.tf` already wires to `https://${local.app_domain}` (= `https://app.arwaud.com` for test, `https://app.arrowaud.io` for prod once that env exists), so no new env knob was needed. If a future preview/staging deploy needs multiple origins we can extend the helper to accept a comma-separated `CORS_ALLOWED_ORIGINS` override; not added yet to avoid speculative config.
 
 - **2026-05-09 (bootstrap admin email aligned with per-env-separate-domain decision)** — Logging in for the first time exposed a stale assumption in `apps/api/src/migrations/1745644800001-BootstrapArrowAudiology.ts`: its `platformDomain()` returned `<env>.arwaud.com` for non-prod and `arwaud.com` for prod, predating the decision (recorded earlier in this changelog) that test owns `arwaud.com` and prod owns `arrowaud.io` as separate apex domains rather than subdomains of one zone. As a result, the test DB seeded `auth_domain.domain = test.arwaud.com` and `user.email = admin@test.arwaud.com`, while the actual deployed Cognito user pool authenticates emails like `admin@arwaud.com`. `services/auth/onAuthSuccess` looks the user up by exact lowercased email and the auth domain is `cognito_native` (which deliberately disables JIT provisioning), so a Cognito admin login was guaranteed to throw `UserNotProvisionedError` — no DB row matched. Editing migration 1 in-place doesn't help because TypeORM tracks migrations by name, so it never re-runs on test once recorded in `typeorm_migrations`. Fix: added `apps/api/src/migrations/1745644800005-FixPlatformDomainPerEnv.ts`, which idempotently UPDATEs the bootstrap rows (matched by their fixed slugs `arrowaudiologyauthdom001` / `arrowaudiologyadmin00001`) to the correct per-env mapping — `prod → arrowaud.io`, `test → arwaud.com`, anything else → `<env>.arwaud.com`. Registered the migration in `apps/api/src/db/data-source.ts`. Once the deploy applies, the test admin row reads `admin@arwaud.com` and the auth_domain matches `arwaud.com`, so creating that user in the test Cognito pool (`us-east-2_lb7Zm78Ns`, `--profile quiver-hipaa-dev`) lets onAuthSuccess find the row, link `cognito_sub`, and complete login. The original bootstrap migration is left untouched on purpose: it's append-only history, and the new migration is idempotent enough to land the right state on prod's first apply too (where bootstrap will still seed `arwaud.com` per its old mapping, then this migration corrects it to `arrowaud.io`).
+
+- **2026-05-11 (email OTP wired into test env — infra harmonised with CICD plan)** — Merged the email-OTP feature branch (app layer was clean; five infra issues needed correction before apply). Changes:
+
+  1. **Lambda build artifacts removed from git.** The agent had written the esbuild output (`infra/modules/cognito/lambda_dist/*.js`) to a path outside the package and staged it as a 28k-line blob. Added `infra/modules/cognito/lambda_dist/` to `.gitignore`, rewired `packages/cognito-email-otp-lambda/esbuild.config.mjs` to output to the package's own `dist/` (covered by turbo's `outputs: ["dist/**"]` cache), and updated `lambda_otp.tf`'s `archive_file` source_dir to `packages/cognito-email-otp-lambda/dist`. Root `build:cognito-otp-lambda` script now uses `turbo run build --filter=@quiver/cognito-email-otp-lambda...` so `@quiver/email-branding` builds first.
+
+  2. **Scoped CloudWatch IAM; explicit log groups with retention + central CMK.** Replaced the `aws_iam_role_policy_attachment` for `AWSLambdaBasicExecutionRole` (grants `logs:*` on `Resource: *` — prohibited by the workspace HIPAA rule) with a narrow inline policy allowing only `logs:CreateLogStream` and `logs:PutLogEvents` on the three log group ARNs this module owns. Added `aws_cloudwatch_log_group` for each of the three triggers with `retention_in_days` and `kms_key_id` variables (defaults: 90 days, null → AWS-owned; set to central CMK in deployed envs). Lambda functions now `depends_on` their log group so Lambda never auto-creates an unencrypted group.
+
+  3. **`check` block → `lifecycle.precondition`.** The non-blocking `check "email_otp_ses_config"` emitted only a warning — with `email_otp_challenge_enabled = true` and empty SES vars, lambdas would be created with `OTP_SES_FROM_ADDRESS=""` and fail silently at runtime. Replaced with a `lifecycle.precondition` on `aws_lambda_function.otp_create` that hard-fails the apply.
+
+  4. **New `infra/modules/ses_identity/`.** Codifies the SES domain identity, DKIM configuration, and MAIL FROM subdomain in Terraform — same pattern as the other workload modules. Publishes the verification TXT, three DKIM CNAMEs, and MAIL FROM MX/SPF TXT into the Management-account Route53 zone via the `aws.management` provider alias (identical cross-account pattern to `acm.tf`). Declares `configuration_aliases = [aws.management]` in `versions.tf`; env composition passes both providers explicitly. The `aws_ses_domain_identity_verification` resource blocks the apply until DNS propagates — expect a few minutes on first apply. HIPAA: SES identity created in us-east-2 only.
+
+  5. **Test env OTP enabled.** `infra/envs/test/cognito.tf` now passes `email_otp_challenge_enabled = true`, `otp_ses_from_address = module.ses_identity.from_address` (`noreply@arwaud.com`), `otp_ses_identity_arn = module.ses_identity.identity_arn`, `log_retention_days = 90`, `log_kms_key_arn = local.central_cmk_arn`. `infra/envs/test/ses.tf` wires up the new `ses_identity` module.
+
+  6. **`deploy-test.yml` — lambda build step added.** Inserted `pnpm build:cognito-otp-lambda` after the `pnpm build` gate and before the Terraform apply step. Without this, turbo's `dist/**` output restore would not produce the `lambda_dist/` path the old code expected; and with the corrected path, the step is required in CI because the lambda package `dist/` is gitignored.
+
+  **First-apply sequence after this PR** (developer SSO session): `ses_identity` module applies first (SES verification + DNS propagation), then cognito applies (attaches Lambdas to the pool). The next `deploy-test.yml` run handles this automatically — the OTP Lambdas are part of the Terraform apply step, which runs after the lambda bundle is built.
