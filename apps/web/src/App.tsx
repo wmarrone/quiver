@@ -1,4 +1,4 @@
-import { AppLayout } from '@/routes/AppLayout'
+import { ShellSelector } from '@/shells/ShellSelector'
 import { getApiBaseUrl } from '@/lib/env'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { AppQueryClientProvider } from '@/providers/AppQueryClientProvider'
@@ -34,7 +34,7 @@ export default function App() {
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
             <Route path="/" element={<Navigate to="/valuation" replace />} />
             <Route element={<ProtectedRoute />}>
-              <Route element={<AppLayout />}>
+              <Route element={<ShellSelector />}>
                 <Route path="/valuation" element={<ValuationOutlet />}>
                   <Route index element={<ValuationSummaryRoute />} />
                   <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />

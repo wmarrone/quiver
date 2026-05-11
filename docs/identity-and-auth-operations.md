@@ -4,7 +4,7 @@
 >
 > Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
 >
-> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Apps, features & roles — access control for support](apps-features-and-roles.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Features, roles & shells — access control for support](features-roles-and-shells.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document explains what Quiver's identity system does, how it is operated day-to-day, and what to do when something looks wrong. If you need byte-level detail (table columns, middleware order, exact env variable list), follow the link to the architectural reference above. Everything below describes the system as it is built today.
 
@@ -110,7 +110,7 @@ What each can do:
 
 Regular users today have a session, can refresh and log out, and can read their own session info. There are no end-user-facing read APIs in this system yet — what regular users see is determined by the application surfaces built on top of Quiver, not by this subsystem.
 
-**Practice providers and product surfacing.** Audiology and ENT practices can mark users as **clinical providers** (separate from the admin flag). That persona participates in **feature defaults** for practices. **Locations** navigation is driven by **feature access** and is on by default for **practice managers** (not necessarily for every “org admin” in non-practice org types). For the full apps/features model, defaults vs overrides, and the Feature Access admin UI, see **[Apps, features & roles — access control for support](apps-features-and-roles.md)**.
+**Practice providers and product surfacing.** Audiology and ENT practices can mark users as **clinical providers** (separate from the admin flag). That persona participates in **feature defaults** for practices. **Locations** navigation is driven by **feature access** and is on by default for **practice managers** (not necessarily for every “org admin” in non-practice org types). For the features-only model, defaults vs overrides, shells, and operator impersonation, see **[Features, roles & shells](features-roles-and-shells.md)**.
 
 ---
 
@@ -245,6 +245,18 @@ This is the **only** way to operate against another org's data. There is no impl
 Today this header is read by the API and exercised in tests; the production admin SPA does not yet expose a UI affordance for setting it dynamically. Platform admins who need to act in another org typically do so through the platform-admin endpoints that already accept an `:orgSlug` URL segment (e.g., `POST /api/orgs/:orgSlug/auth-domains`).
 
 Every cross-organization action is audited with `effective_org_id` set to the target org, so audit reviewers can always tell when a platform admin operated in a customer org rather than in their own.
+
+### 7.1 Acting as another user (platform impersonation)
+
+**Org context** (`X-Org-Context`) switches which **organization** rows apply for a request, but the **user** is still the signed-in account.
+
+**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner and exposes **Act as user…** from the operator shell.
+
+Operational rules:
+
+- Targets must be **active** users in an **active** org; you cannot impersonate another **platform admin**.
+- **Start** and **stop** write `IMPERSONATION_STARTED` / `IMPERSONATION_STOPPED` audit rows. While impersonating, other audit rows set **`actor_user_id`** to the operator and **`acting_as_user_id`** to the target so SQL can answer “who did what on behalf of whom.”
+- **`GET /api/me/impersonate/candidates`** lists users in a chosen org (operator only) for the picker.
 
 ---
 
@@ -418,8 +430,9 @@ Update the value at `quiver/{env}/session-secret` in Secrets Manager (or the `SE
 
 Every authenticated mutation, every login attempt (successful or not), every cross-organization access attempt (granted or denied), and every auth-domain lifecycle event writes one or more rows to the `audit_log` table. The captured shape is:
 
-- **actor_user_id** — who performed the action (null for pre-login events).
+- **actor_user_id** — who performed the action (null for pre-login events). When impersonating, this is the **operator**, not the impersonated user.
 - **actor_org_id** — the actor's home org.
+- **acting_as_user_id** — when impersonating, the **target** user the operator is acting for; otherwise null.
 - **effective_org_id** — the org the action ran _in_. When equal to actor's home org, this is a normal action; when different, it tells you the actor was operating cross-organization.
 - **action** — short stable string like `LOGIN_SUCCESS`, `USER_CREATED`, `CROSS_ORG_DENIED`. The full vocabulary is enumerated in the architecture doc (§8.4).
 - **resource_type** + **resource_id** — what was acted on (e.g., `user`, `auth_domain`).
@@ -435,7 +448,7 @@ Every authenticated mutation, every login attempt (successful or not), every cro
 **Today, only people with database access.** There is no `GET /api/audit-logs` route yet. Until that ships:
 
 - Use the database directly (read-only credentials are sufficient).
-- The four indexed read patterns are: by actor user, by resource (type + id), by actor org, by effective org. Filter by `created_at` to bound the time window.
+- Indexed read patterns include: by actor user, by resource (type + id), by actor org, by effective org, and by **acting_as_user_id** (impersonation). Filter by `created_at` to bound the time window.
 
 ### 10.3 Retention
 
@@ -573,10 +586,11 @@ After fixing the root cause, click **Verify** again — `provisionAfterVerify` w
 
 ### 13.4 "A platform admin needs to act on a tenant's data."
 
-Two ways:
+Three patterns:
 
 - Use the platform-admin endpoints that already accept an `:orgSlug` segment (org CRUD, auth-domain CRUD, listing relationships for an org).
 - Set the `X-Org-Context: <target-slug>` header on user/location requests to act inside that org. Every action will be audited with `effective_org_id` set to the target.
+- **Impersonate** a specific user (`POST /api/me/impersonate`) when you need the **customer** product surface and that user’s exact feature access — see §7.1.
 
 ### 13.5 "My session keeps logging me out / loop."
 

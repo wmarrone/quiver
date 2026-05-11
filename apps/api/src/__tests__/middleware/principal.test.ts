@@ -99,19 +99,28 @@ describe('createPrincipalMiddleware', () => {
       nexted = true
     })
     expect(nexted).toBe(true)
+    const rk = roleKeysForUser(2, true, false)
     expect((req as { principal: unknown }).principal).toEqual({
       userId: 3,
       orgId: 7,
       orgSlug: 'oslug',
       isAdmin: true,
       isProvider: false,
-      roleKeys: roleKeysForUser(2, true, false),
+      roleKeys: rk,
       orgType: 2,
       effectiveOrgId: 7,
       effectiveOrgSlug: 'oslug',
       effectiveOrgType: 2,
       isCrossOrg: false,
       canAccessPhi: true,
+      homeUserId: 3,
+      homeOrgId: 7,
+      homeOrgSlug: 'oslug',
+      homeOrgType: 2,
+      homeIsAdmin: true,
+      homeIsProvider: false,
+      homeRoleKeys: rk,
+      actingAsUserId: null,
     })
   })
 })

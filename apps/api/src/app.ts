@@ -37,6 +37,7 @@ import { registerPassportStrategies } from './services/auth/registerPassportStra
 import { AppDataSource } from './db/data-source'
 import { createAuditContextMiddleware } from './middleware/auditContext'
 import { createOrgContextMiddleware } from './middleware/orgContext'
+import { createImpersonationMiddleware } from './middleware/impersonation'
 import { createPrincipalMiddleware } from './middleware/principal'
 
 /** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
@@ -146,6 +147,7 @@ export async function createApp(
   app.use(createAuditContextMiddleware(dataSource))
   const apiPrincipalStack = [
     createPrincipalMiddleware(dataSource),
+    createImpersonationMiddleware(dataSource),
     createOrgContextMiddleware(dataSource),
   ]
   const authDomainRouteDeps = {

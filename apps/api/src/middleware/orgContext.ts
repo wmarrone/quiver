@@ -5,7 +5,7 @@ import { Org } from '../entities/Org'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { CrossOrgAccessResolver } from '../services/authz/CrossOrgAccessResolver'
-import { isPlatformAdmin } from '../services/authz/principalRoles'
+import { isOperator } from '../services/authz/operatorAccess'
 import type { Principal } from '../types/principal'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 import type { Request } from 'express'
@@ -57,11 +57,10 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
       next()
       return
     }
-    const isPlatAdmin = isPlatformAdmin(p)
     const resolver = new CrossOrgAccessResolver(dataSource)
     const grants = await resolver.resolveAccess(p.orgId, target.id, {
       isAdmin: p.isAdmin,
-      isPlatformAdmin: isPlatAdmin,
+      isPlatformAdmin: isOperator(p),
     })
     if (grants.length === 0) {
       await recordAuditEvent(

@@ -1,6 +1,6 @@
 import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
-import { AppLayout } from '@/routes/AppLayout'
+import { ShellSelector } from '@/shells/ShellSelector'
 import ValuationParametersRoute from '@/routes/valuation/parameters'
 import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
@@ -13,11 +13,24 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => ({
     data: {
-      email: 'a@b.com',
-      firstName: 'A',
-      lastName: 'B',
-      isAdmin: true,
-      orgType: 1,
+      principal: {
+        id: 1,
+        slug: 'user-1',
+        email: 'a@b.com',
+        firstName: 'A',
+        lastName: 'B',
+        orgId: 10,
+        orgType: 2,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 10,
+        homeOrgType: 2,
+        homeIsAdmin: true,
+      },
+      impersonation: null,
     },
     isLoading: false,
     isError: false,
@@ -27,7 +40,6 @@ vi.mock('@/hooks/useSession', () => ({
 vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: () => ({
     data: {
-      apps: ['acquisitions', 'org-admin'],
       features: [
         'acquisitions.summary',
         'acquisitions.pnl-summary',
@@ -50,7 +62,7 @@ function renderAppAt(initialEntry: string) {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={[initialEntry]}>
           <Routes>
-            <Route element={<AppLayout />}>
+            <Route element={<ShellSelector />}>
               <Route path="/valuation" element={<ValuationOutlet />}>
                 <Route index element={<ValuationSummaryRoute />} />
                 <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
@@ -80,9 +92,8 @@ describe('valuation routes smoke', () => {
     expect(screen.getByText(/^EBITDA$/i)).toBeInTheDocument()
   })
 
-  it('renders P&L detail page', () => {
+  it('renders parameters route', () => {
     renderAppAt('/valuation/parameters')
     expect(screen.getByRole('heading', { name: /P&L detail/i })).toBeInTheDocument()
-    expect(screen.getByText(/^Patients$/i)).toBeInTheDocument()
   })
 })

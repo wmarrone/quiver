@@ -7,6 +7,7 @@ import { CognitoSyncError } from '../../services/cognito/types'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
 import type { Principal } from '../../types/principal'
 import { roleKeysForUser } from '@quiver/types'
+import { testPrincipal } from '../testPrincipal'
 
 function makeAd(overrides: Partial<AuthDomain> = {}): AuthDomain {
   const ad = new AuthDomain()
@@ -26,7 +27,7 @@ function makeAd(overrides: Partial<AuthDomain> = {}): AuthDomain {
 }
 
 describe('AuthDomainSyncService', () => {
-  const principal: Principal = {
+  const principal: Principal = testPrincipal({
     userId: 1,
     orgId: 1,
     orgSlug: 'p',
@@ -39,7 +40,9 @@ describe('AuthDomainSyncService', () => {
     effectiveOrgType: 0,
     isCrossOrg: false,
     canAccessPhi: true,
-  }
+    homeOrgType: 0,
+    homeIsAdmin: true,
+  })
 
   it('on provision Cognito failure, sets sync_status back to verified and audits', async () => {
     const cognito = {

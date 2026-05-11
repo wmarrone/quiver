@@ -1,27 +1,42 @@
 import type { RoleKey } from '@quiver/types'
 
 /**
- * Request principal. Populated after session auth; `effective*` reflect `X-Org-Context`.
+ * Request principal. Populated after session auth + impersonation layer.
+ * `userId` / `orgId` / `roleKeys` reflect the **effective** identity (impersonated user when active).
+ * `home*` always reflects the signed-in Passport user (actor).
+ * `effective*` reflect `X-Org-Context` after org context middleware.
  * @see docs/identity-and-auth-architecture.md §4.1
  */
 export type Principal = {
+  /** Effective user (target when impersonating). */
   userId: number
   orgId: number
   orgSlug: string
   isAdmin: boolean
-  /** Home org only; see `roleKeys` (derived from home org type + flags). */
+  /** Home org of effective user; see `roleKeys`. */
   isProvider: boolean
-  /** Derived from home org type + `isAdmin` / `isProvider`; used with `effectiveOrgType` for feature access. */
+  /** Derived from effective user's org type + flags. */
   roleKeys: readonly RoleKey[]
   orgType: number
   effectiveOrgId: number
   effectiveOrgSlug: string
   effectiveOrgType: number
-  /** True when `effectiveOrgId` is not the user's home org. */
+  /** True when `effectiveOrgId` is not the effective user's home org. */
   isCrossOrg: boolean
   /**
    * False when the effective org was reached via a path that includes a stakeholder edge;
    * PHI-bearing routes should return 403 (see `requirePhiAccess`).
    */
   canAccessPhi: boolean
+
+  /** Signed-in Passport user (never swapped by impersonation). */
+  homeUserId: number
+  homeOrgId: number
+  homeOrgSlug: string
+  homeOrgType: number
+  homeIsAdmin: boolean
+  homeIsProvider: boolean
+  homeRoleKeys: readonly RoleKey[]
+  /** Non-null when the operator is viewing the product as another user. */
+  actingAsUserId: number | null
 }

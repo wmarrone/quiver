@@ -1,9 +1,6 @@
 import type { Request, RequestHandler, Router } from 'express'
 import { Router as createRouter } from 'express'
 import type { DataSource } from 'typeorm'
-import { IsNull } from 'typeorm'
-import { ORG_TYPE_BY_KEY } from '@quiver/types'
-import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import {
   authInitiateRateLimitByEmail,
@@ -34,7 +31,7 @@ import {
 } from '../services/auth/onAuthSuccess'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
-import { CrossOrgAccessResolver } from '../services/authz/CrossOrgAccessResolver'
+import { buildSessionResponseForRequest } from '../services/auth/sessionPrincipal'
 import { clientIpFromRequest } from '../util/request'
 
 export type AuthRoutesDeps = {
@@ -262,47 +259,12 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
       res.status(401).json({ error: 'unauthenticated' })
       return
     }
-    const u = req.user
-    const org = await deps.dataSource.getRepository(Org).findOne({
-      where: { id: u.orgId, deactivatedAt: IsNull() },
-    })
-
-    let canAccessPhi = true
-    const rawOrgCtx = req.headers['x-org-context']
-    const orgCtxSlug = typeof rawOrgCtx === 'string' ? rawOrgCtx.trim() : ''
-    if (org != null && orgCtxSlug.length > 0 && orgCtxSlug !== org.slug) {
-      const target = await deps.dataSource.getRepository(Org).findOne({
-        where: { slug: orgCtxSlug, deactivatedAt: IsNull() },
-      })
-      if (target == null) {
-        canAccessPhi = false
-      } else {
-        const platformCode = ORG_TYPE_BY_KEY.get('platform')!.code
-        const isPlat = u.isAdmin === true && org.type === platformCode
-        const resolver = new CrossOrgAccessResolver(deps.dataSource)
-        const grants = await resolver.resolveAccess(u.orgId, target.id, {
-          isAdmin: u.isAdmin,
-          isPlatformAdmin: isPlat,
-        })
-        canAccessPhi = grants.length > 0 ? grants[0]!.canAccessPhi : false
-      }
+    const body = await buildSessionResponseForRequest(req, deps.dataSource)
+    if (body == null) {
+      res.status(401).json({ error: 'unauthenticated' })
+      return
     }
-
-    res.status(200).json({
-      principal: {
-        id: u.id,
-        slug: u.slug,
-        email: u.email,
-        firstName: u.firstName,
-        lastName: u.lastName,
-        orgId: u.orgId,
-        orgType: org?.type ?? 0,
-        isAdmin: u.isAdmin,
-        isProvider: u.isProvider,
-        cognitoSub: u.cognitoSub,
-        canAccessPhi,
-      },
-    })
+    res.status(200).json(body)
   }) as RequestHandler)
 
   return r

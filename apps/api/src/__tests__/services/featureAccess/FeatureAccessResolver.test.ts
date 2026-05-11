@@ -1,12 +1,11 @@
 import { type DataSource, type EntityTarget } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
-import { AppDefault } from '../../../entities/AppDefault'
 import { FeatureDefault } from '../../../entities/FeatureDefault'
-import { OrgAppOverride } from '../../../entities/OrgAppOverride'
 import { OrgFeatureOverride } from '../../../entities/OrgFeatureOverride'
 import { FeatureAccessResolver } from '../../../services/featureAccess/FeatureAccessResolver'
 import type { Principal } from '../../../types/principal'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
+import { testPrincipal } from '../../testPrincipal'
 
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -29,15 +28,11 @@ function matchesRoleKey(whereRoleKey: unknown, rowRoleKey: string): boolean {
   return whereRoleKey === rowRoleKey
 }
 
-type AppDefRow = { orgType: number; roleKey: string; appKey: string; enabled: boolean }
 type FeatDefRow = { orgType: number; roleKey: string; featureKey: string; enabled: boolean }
-type AppOvrRow = { orgId: number; roleKey: string; appKey: string; enabled: boolean }
 type FeatOvrRow = { orgId: number; roleKey: string; featureKey: string; enabled: boolean }
 
 function makeDataSource(stores: {
-  appDefaults: AppDefRow[]
   featureDefaults: FeatDefRow[]
-  appOverrides: AppOvrRow[]
   featureOverrides: FeatOvrRow[]
 }): DataSource {
   const findMatching = <T extends Record<string, unknown>>(
@@ -69,12 +64,6 @@ function makeDataSource(stores: {
 
   return {
     getRepository: (e: EntityTarget<object>) => {
-      if (e === AppDefault) {
-        return {
-          find: async (opts: { where: Record<string, unknown> }) =>
-            findMatching(stores.appDefaults as unknown as Record<string, unknown>[], opts.where),
-        }
-      }
       if (e === FeatureDefault) {
         return {
           find: async (opts: { where: Record<string, unknown> }) =>
@@ -82,12 +71,6 @@ function makeDataSource(stores: {
               stores.featureDefaults as unknown as Record<string, unknown>[],
               opts.where,
             ),
-        }
-      }
-      if (e === OrgAppOverride) {
-        return {
-          find: async (opts: { where: Record<string, unknown> }) =>
-            findMatching(stores.appOverrides as unknown as Record<string, unknown>[], opts.where),
         }
       }
       if (e === OrgFeatureOverride) {
@@ -105,7 +88,7 @@ function makeDataSource(stores: {
 }
 
 function basePrincipal(overrides: Partial<Principal>): Principal {
-  return {
+  return testPrincipal({
     userId: 1,
     orgId: 10,
     orgSlug: 'home',
@@ -119,146 +102,40 @@ function basePrincipal(overrides: Partial<Principal>): Principal {
     isCrossOrg: false,
     canAccessPhi: true,
     ...overrides,
-  }
+  })
 }
 
 describe('FeatureAccessResolver', () => {
-  it('platform admin short-circuits to all apps and features', async () => {
-    const ds = makeDataSource({
-      appDefaults: [],
-      featureDefaults: [],
-      appOverrides: [],
-      featureOverrides: [],
-    })
-    const p = basePrincipal({
+  it('operator session returns no customer features', async () => {
+    const ds = makeDataSource({ featureDefaults: [], featureOverrides: [] })
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      orgSlug: 'plat',
       isAdmin: true,
+      isProvider: false,
+      roleKeys: ['platform_admin'],
       orgType: platformType,
-      effectiveOrgType: practiceType,
-      effectiveOrgId: 99,
+      effectiveOrgId: 1,
+      effectiveOrgSlug: 'plat',
+      effectiveOrgType: platformType,
+      homeUserId: 1,
+      homeOrgId: 1,
+      homeOrgSlug: 'plat',
+      homeOrgType: platformType,
+      homeIsAdmin: true,
+      homeIsProvider: false,
+      homeRoleKeys: ['platform_admin'],
+      actingAsUserId: null,
     })
     const r = new FeatureAccessResolver(ds, p)
     const access = await r.getAccess()
-    expect(access.apps).toContain('platform-admin')
-    expect(access.apps).toContain('acquisitions')
-    expect(access.features).toContain('platform-admin.orgs.manage')
-    expect(await r.isAppEnabled('org-admin')).toBe(true)
+    expect(access.features).toEqual([])
+    expect(await r.isFeatureEnabled('acquisitions.summary')).toBe(false)
   })
 
-  it('resolves from defaults when no overrides', async () => {
+  it('impersonating operator resolves features for the target (not as operator)', async () => {
     const ds = makeDataSource({
-      appDefaults: [
-        { orgType: practiceType, roleKey: 'practice_manager', appKey: 'org-admin', enabled: true },
-      ],
-      featureDefaults: [
-        {
-          orgType: practiceType,
-          roleKey: 'practice_manager',
-          featureKey: 'org-admin.users.manage',
-          enabled: true,
-        },
-      ],
-      appOverrides: [],
-      featureOverrides: [],
-    })
-    const p = basePrincipal({
-      isAdmin: true,
-      orgType: practiceType,
-      effectiveOrgType: practiceType,
-      effectiveOrgId: 1,
-      roleKeys: ['practice_manager'],
-    })
-    const r = new FeatureAccessResolver(ds, p)
-    expect(await r.isAppEnabled('org-admin')).toBe(true)
-    expect(await r.isFeatureEnabled('org-admin.users.manage')).toBe(true)
-  })
-
-  it('role-specific override enabled wins over default disabled (no default row)', async () => {
-    const ds = makeDataSource({
-      appDefaults: [],
-      featureDefaults: [],
-      appOverrides: [{ orgId: 1, roleKey: 'org_user', appKey: 'acquisitions', enabled: true }],
-      featureOverrides: [],
-    })
-    const p = basePrincipal({
-      effectiveOrgId: 1,
-      effectiveOrgType: ORG_TYPE_BY_KEY.get('network')!.code,
-      roleKeys: ['org_user'],
-    })
-    const r = new FeatureAccessResolver(ds, p)
-    expect(await r.isAppEnabled('acquisitions')).toBe(true)
-  })
-
-  it('enabled wins among conflicting role-specific overrides', async () => {
-    const ds = makeDataSource({
-      appDefaults: [],
-      featureDefaults: [],
-      appOverrides: [
-        { orgId: 1, roleKey: 'practice_manager', appKey: 'acquisitions', enabled: false },
-        { orgId: 1, roleKey: 'practice_provider', appKey: 'acquisitions', enabled: true },
-      ],
-      featureOverrides: [],
-    })
-    const p = basePrincipal({
-      effectiveOrgId: 1,
-      effectiveOrgType: practiceType,
-      roleKeys: ['practice_manager', 'practice_provider'],
-    })
-    const r = new FeatureAccessResolver(ds, p)
-    expect(await r.isAppEnabled('acquisitions')).toBe(true)
-  })
-
-  it('wildcard override applies when no role-specific row', async () => {
-    const ds = makeDataSource({
-      appDefaults: [],
-      featureDefaults: [],
-      appOverrides: [{ orgId: 1, roleKey: '*', appKey: 'org-admin', enabled: true }],
-      featureOverrides: [],
-    })
-    const p = basePrincipal({
-      effectiveOrgId: 1,
-      effectiveOrgType: ORG_TYPE_BY_KEY.get('network')!.code,
-      roleKeys: ['org_user'],
-    })
-    const r = new FeatureAccessResolver(ds, p)
-    expect(await r.isAppEnabled('org-admin')).toBe(true)
-  })
-
-  it('feature is disabled when parent app is disabled', async () => {
-    const ds = makeDataSource({
-      appDefaults: [],
-      featureDefaults: [
-        {
-          orgType: practiceType,
-          roleKey: 'practice_manager',
-          featureKey: 'org-admin.users.manage',
-          enabled: true,
-        },
-      ],
-      appOverrides: [],
-      featureOverrides: [],
-    })
-    const p = basePrincipal({
-      isAdmin: true,
-      orgType: practiceType,
-      effectiveOrgType: practiceType,
-      effectiveOrgId: 1,
-      roleKeys: ['practice_manager'],
-    })
-    const r = new FeatureAccessResolver(ds, p)
-    expect(await r.isAppEnabled('org-admin')).toBe(false)
-    expect(await r.isFeatureEnabled('org-admin.users.manage')).toBe(false)
-  })
-
-  it('caches feature resolution (second call does not query again)', async () => {
-    const stores = {
-      appDefaults: [
-        {
-          orgType: practiceType,
-          roleKey: 'practice_manager',
-          appKey: 'acquisitions',
-          enabled: true,
-        },
-      ],
       featureDefaults: [
         {
           orgType: practiceType,
@@ -267,27 +144,147 @@ describe('FeatureAccessResolver', () => {
           enabled: true,
         },
       ],
-      appOverrides: [],
       featureOverrides: [],
+    })
+    // Principal has been rebuilt onto the impersonation target; actingAsUserId
+    // disables the operator short-circuit and lets customer rules apply.
+    const p = testPrincipal({
+      userId: 42,
+      orgId: 200,
+      orgSlug: 'acme',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['practice_manager'],
+      orgType: practiceType,
+      effectiveOrgId: 200,
+      effectiveOrgSlug: 'acme',
+      effectiveOrgType: practiceType,
+      homeUserId: 1,
+      homeOrgId: 100,
+      homeOrgSlug: 'plat',
+      homeOrgType: platformType,
+      homeIsAdmin: true,
+      actingAsUserId: 42,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('acquisitions.summary')).toBe(true)
+    const access = await r.getAccess()
+    expect(access.features).toContain('acquisitions.summary')
+  })
+
+  it('resolves from feature defaults when no overrides', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: practiceType,
+          roleKey: 'practice_manager',
+          featureKey: 'org-admin.users.manage',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [],
+    })
+    const p = basePrincipal({
+      isAdmin: true,
+      orgType: practiceType,
+      effectiveOrgType: practiceType,
+      effectiveOrgId: 1,
+      roleKeys: ['practice_manager'],
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('org-admin.users.manage')).toBe(true)
+  })
+
+  it('role-specific feature override enabled wins over default disabled (no default row)', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [],
+      featureOverrides: [
+        { orgId: 1, roleKey: 'org_user', featureKey: 'acquisitions.summary', enabled: true },
+      ],
+    })
+    const p = basePrincipal({
+      effectiveOrgId: 1,
+      effectiveOrgType: ORG_TYPE_BY_KEY.get('network')!.code,
+      roleKeys: ['org_user'],
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('acquisitions.summary')).toBe(true)
+  })
+
+  it('enabled wins among conflicting role-specific feature overrides', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [],
+      featureOverrides: [
+        {
+          orgId: 1,
+          roleKey: 'practice_manager',
+          featureKey: 'acquisitions.summary',
+          enabled: false,
+        },
+        {
+          orgId: 1,
+          roleKey: 'practice_provider',
+          featureKey: 'acquisitions.summary',
+          enabled: true,
+        },
+      ],
+    })
+    const p = basePrincipal({
+      effectiveOrgId: 1,
+      effectiveOrgType: practiceType,
+      roleKeys: ['practice_manager', 'practice_provider'],
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('acquisitions.summary')).toBe(true)
+  })
+
+  it('wildcard feature override applies when no role-specific row', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [],
+      featureOverrides: [
+        { orgId: 1, roleKey: '*', featureKey: 'org-admin.users.manage', enabled: true },
+      ],
+    })
+    const p = basePrincipal({
+      effectiveOrgId: 1,
+      effectiveOrgType: ORG_TYPE_BY_KEY.get('network')!.code,
+      roleKeys: ['org_user'],
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('org-admin.users.manage')).toBe(true)
+  })
+
+  it('no default row means feature off', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [],
+      featureOverrides: [],
+    })
+    const p = basePrincipal({
+      isAdmin: true,
+      orgType: practiceType,
+      effectiveOrgType: practiceType,
+      effectiveOrgId: 1,
+      roleKeys: ['practice_manager'],
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('org-admin.users.manage')).toBe(false)
+  })
+
+  it('caches feature resolution (second call does not query again)', async () => {
+    const stores = {
+      featureDefaults: [
+        {
+          orgType: practiceType,
+          roleKey: 'practice_manager',
+          featureKey: 'acquisitions.summary',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [] as FeatOvrRow[],
     }
     const findSpy = vi.fn()
     const ds = {
       getRepository: (e: EntityTarget<object>) => {
-        if (e === AppDefault) {
-          return {
-            find: async (opts: { where: Record<string, unknown> }) => {
-              findSpy('AppDefault', opts)
-              return stores.appDefaults.filter((row) => {
-                return (
-                  row.orgType === opts.where.orgType &&
-                  row.appKey === opts.where.appKey &&
-                  matchesRoleKey(opts.where.roleKey, row.roleKey) &&
-                  row.enabled === opts.where.enabled
-                )
-              })
-            },
-          }
-        }
         if (e === FeatureDefault) {
           return {
             find: async (opts: { where: Record<string, unknown> }) => {
@@ -300,14 +297,6 @@ describe('FeatureAccessResolver', () => {
                   row.enabled === opts.where.enabled
                 )
               })
-            },
-          }
-        }
-        if (e === OrgAppOverride) {
-          return {
-            find: async (opts: { where: Record<string, unknown> }) => {
-              findSpy('OrgAppOverride', opts)
-              return []
             },
           }
         }

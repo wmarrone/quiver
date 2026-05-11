@@ -15,30 +15,43 @@ function Tabs({
     <TabsPrimitive.Root
       data-slot="tabs"
       data-orientation={orientation}
-      className={cn('group/tabs data-horizontal:flex-col flex gap-2', className)}
+      className={cn(
+        'group/tabs border-border bg-card text-card-foreground flex gap-0 overflow-hidden rounded-lg border shadow-sm',
+        'data-[orientation=horizontal]:flex-col',
+        'data-[orientation=vertical]:flex-row data-[orientation=vertical]:items-stretch',
+        className,
+      )}
       {...props}
     />
   )
 }
 
 const tabsListVariants = cva(
-  'group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none',
+  [
+    'group/tabs-list inline-flex text-muted-foreground',
+    'group-data-[orientation=horizontal]/tabs:w-full group-data-[orientation=horizontal]/tabs:items-end group-data-[orientation=horizontal]/tabs:justify-start',
+    'group-data-[orientation=horizontal]/tabs:border-b group-data-[orientation=horizontal]/tabs:border-border',
+    'group-data-[orientation=vertical]/tabs:h-auto group-data-[orientation=vertical]/tabs:w-fit group-data-[orientation=vertical]/tabs:flex-col group-data-[orientation=vertical]/tabs:items-stretch group-data-[orientation=vertical]/tabs:justify-start',
+    'group-data-[orientation=vertical]/tabs:border-r group-data-[orientation=vertical]/tabs:border-border',
+    'rounded-none',
+  ],
   {
     variants: {
       variant: {
-        default: 'bg-muted',
-        line: 'gap-1 bg-transparent',
+        default:
+          'gap-0.5 bg-muted/60 p-1 group-data-[orientation=horizontal]/tabs:min-h-10 group-data-[orientation=vertical]/tabs:min-w-0 group-data-[orientation=vertical]/tabs:py-1',
+        line: 'gap-0 bg-muted/40 px-2 pt-2 pb-0 dark:bg-muted/25 group-data-[orientation=horizontal]/tabs:min-h-10 group-data-[orientation=vertical]/tabs:px-2 group-data-[orientation=vertical]/tabs:py-2',
       },
     },
     defaultVariants: {
-      variant: 'default',
+      variant: 'line',
     },
   },
 )
 
 function TabsList({
   className,
-  variant = 'default',
+  variant = 'line',
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> & VariantProps<typeof tabsListVariants>) {
   return (
@@ -56,10 +69,36 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "text-foreground/60 group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 dark:text-muted-foreground dark:hover:text-foreground group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium transition-all focus-visible:outline-1 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
-        'group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent group-data-[variant=line]/tabs-list:bg-transparent',
+        "text-foreground/60 hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 dark:text-muted-foreground dark:hover:text-foreground group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium transition-all focus-visible:outline-1 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        'group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:shrink-0 group-data-[variant=line]/tabs-list:bg-transparent',
         'data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground',
-        'after:bg-foreground group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100 after:absolute after:opacity-0 after:transition-opacity',
+        'after:bg-foreground group-data-[variant=line]/tabs-list:data-active:after:opacity-100 after:absolute after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-5px] group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:w-0.5',
+        // Horizontal + line: selected tab joins the content panel (folder tab)
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:after:hidden',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:z-10',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:-mb-px',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:rounded-t-md group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:rounded-b-none',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:border-border',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:border-b-card',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:bg-card',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:px-3',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:pb-2',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:pt-1.5',
+        'group-data-[orientation=horizontal]/tabs:group-data-[variant=line]/tabs-list:data-active:text-foreground',
+        // Vertical + line: selected tab joins content to the right
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:after:hidden',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:z-10',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:-mr-px',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:rounded-l-md group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:rounded-r-none',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:border-border',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:border-r-card',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:border-y',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:border-l-0',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:bg-card',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:py-2',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:pl-2',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:pr-3',
+        'group-data-[orientation=vertical]/tabs:group-data-[variant=line]/tabs-list:data-active:text-foreground',
         className,
       )}
       {...props}
@@ -71,7 +110,11 @@ function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPr
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn('flex-1 text-sm outline-none', className)}
+      className={cn(
+        'text-card-foreground min-h-0 min-w-0 flex-1 bg-transparent p-4 text-sm outline-none',
+        'rounded-none border-0 shadow-none',
+        className,
+      )}
       {...props}
     />
   )

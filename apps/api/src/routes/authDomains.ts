@@ -7,8 +7,7 @@ import {
   type AuthDomainControllerDeps,
 } from '../controllers/authDomainController'
 import { createFeatureAccessInternalController } from '../controllers/featureAccessInternalController'
-import { requireFeature } from '../services/authz/featureGuards'
-import { requirePlatformAdmin } from '../services/authz/withinOrg'
+import { requireOperator } from '../services/authz/operatorAccess'
 import { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
 import type { CognitoProvisioningService } from '../services/cognito/CognitoProvisioningService'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
@@ -41,10 +40,8 @@ export function createAuthDomainsApiRouter(
 ): ReturnType<typeof Router> {
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
-  const fAd = requireFeature(d.dataSource, 'platform-admin.auth-domains.manage')
-  const pAdmin = requirePlatformAdmin()
-  r.use(pAdmin)
-  r.use(fAd)
+  const operator = requireOperator()
+  r.use(operator)
   /** Smoke / health: list endpoint reserved for future pagination. */
   r.get('/', (_req, res) => {
     res.status(200).json([])
@@ -62,12 +59,10 @@ export function createInternalAuthDomainsRouter(
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
   const fac = createFeatureAccessInternalController(d.dataSource)
-  const fAd = requireFeature(d.dataSource, 'platform-admin.auth-domains.manage')
-  const fFa = requireFeature(d.dataSource, 'platform-admin.feature-access.manage')
-  const pAdmin = requirePlatformAdmin()
-  r.post('/auth-domains/reconcile', pAdmin, fAd, c.reconcile)
-  r.get('/feature-access/defaults', pAdmin, fFa, fac.getDefaults)
-  r.put('/feature-access/defaults', pAdmin, fFa, fac.putDefaults)
-  r.delete('/feature-access/defaults', pAdmin, fFa, fac.deleteDefaults)
+  const operator = requireOperator()
+  r.post('/auth-domains/reconcile', operator, c.reconcile)
+  r.get('/feature-access/defaults', operator, fac.getDefaults)
+  r.put('/feature-access/defaults', operator, fac.putDefaults)
+  r.delete('/feature-access/defaults', operator, fac.deleteDefaults)
   return r
 }

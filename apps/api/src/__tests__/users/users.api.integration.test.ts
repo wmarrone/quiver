@@ -13,6 +13,7 @@ import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createLocationsRouter } from '../../routes/locations'
 import { createUsersRouter } from '../../routes/users'
 import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -52,7 +53,7 @@ function adminPrincipal(
   >,
 ): Principal {
   const isProvider = overrides?.isProvider ?? false
-  return {
+  return testPrincipal({
     userId,
     orgId,
     orgSlug,
@@ -65,7 +66,7 @@ function adminPrincipal(
     effectiveOrgType: overrides?.effectiveOrgType ?? orgType,
     isCrossOrg: overrides?.isCrossOrg ?? false,
     canAccessPhi: overrides?.canAccessPhi ?? true,
-  }
+  })
 }
 
 async function makeOrg(name: string, type: number): Promise<Org> {
@@ -164,20 +165,22 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
 
   it('GET /api/users is 403 for non-admin', async () => {
     const u = await makeUser(practiceOrg.id, false)
-    const app = makeTestApp(() => ({
-      userId: u.id,
-      orgId: practiceOrg.id,
-      orgSlug: practiceOrg.slug,
-      isAdmin: false,
-      isProvider: false,
-      roleKeys: roleKeysForUser(2, false, false),
-      orgType: 2,
-      effectiveOrgId: practiceOrg.id,
-      effectiveOrgSlug: practiceOrg.slug,
-      effectiveOrgType: 2,
-      isCrossOrg: false,
-      canAccessPhi: true,
-    }))
+    const app = makeTestApp(() =>
+      testPrincipal({
+        userId: u.id,
+        orgId: practiceOrg.id,
+        orgSlug: practiceOrg.slug,
+        isAdmin: false,
+        isProvider: false,
+        roleKeys: roleKeysForUser(2, false, false),
+        orgType: 2,
+        effectiveOrgId: practiceOrg.id,
+        effectiveOrgSlug: practiceOrg.slug,
+        effectiveOrgType: 2,
+        isCrossOrg: false,
+        canAccessPhi: true,
+      }),
+    )
     const res = await request(app).get('/api/users')
     expect(res.status).toBe(403)
   })

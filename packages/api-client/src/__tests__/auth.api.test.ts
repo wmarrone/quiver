@@ -75,7 +75,12 @@ describe('auth', () => {
             isProvider: false,
             cognitoSub: 'sub',
             canAccessPhi: true,
+            homeUserId: 1,
+            homeOrgId: 2,
+            homeOrgType: 0,
+            homeIsAdmin: true,
           },
+          impersonation: null,
         }),
       ),
     )
@@ -83,6 +88,7 @@ describe('auth', () => {
     const r = await client.auth.session()
     expect(r.principal.id).toBe(1)
     expect(r.principal.slug).toBe('u1')
+    expect(r.impersonation).toBeNull()
   })
 
   it('currentSession returns null on 401', async () => {
@@ -95,7 +101,7 @@ describe('auth', () => {
     await expect(client.auth.currentSession()).resolves.toBeNull()
   })
 
-  it('currentSession returns principal on 200', async () => {
+  it('currentSession returns session response on 200', async () => {
     server.use(
       http.get(`${baseUrl}/auth/session`, () =>
         HttpResponse.json({
@@ -111,13 +117,55 @@ describe('auth', () => {
             isProvider: false,
             cognitoSub: null,
             canAccessPhi: true,
+            homeUserId: 9,
+            homeOrgId: 1,
+            homeOrgType: 2,
+            homeIsAdmin: false,
+          },
+          impersonation: null,
+        }),
+      ),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.auth.currentSession()
+    expect(r?.principal.id).toBe(9)
+    expect(r?.impersonation).toBeNull()
+  })
+
+  it('currentSession returns impersonation block when present', async () => {
+    server.use(
+      http.get(`${baseUrl}/auth/session`, () =>
+        HttpResponse.json({
+          principal: {
+            id: 5,
+            slug: 'target',
+            email: 't@c.com',
+            firstName: 'T',
+            lastName: 'G',
+            orgId: 7,
+            orgType: 2,
+            isAdmin: false,
+            isProvider: false,
+            cognitoSub: null,
+            canAccessPhi: true,
+            homeUserId: 1,
+            homeOrgId: 1,
+            homeOrgType: 0,
+            homeIsAdmin: true,
+          },
+          impersonation: {
+            actorUserId: 1,
+            actorEmail: 'op@quiver.com',
+            actingAsUserId: 5,
+            actingAsEmail: 't@c.com',
           },
         }),
       ),
     )
     const client = new ApiClient({ baseUrl })
-    const p = await client.auth.currentSession()
-    expect(p?.id).toBe(9)
+    const r = await client.auth.currentSession()
+    expect(r?.impersonation?.actorUserId).toBe(1)
+    expect(r?.impersonation?.actingAsUserId).toBe(5)
   })
 
   it('currentSession propagates non-401 errors', async () => {

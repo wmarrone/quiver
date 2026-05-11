@@ -3,9 +3,9 @@ import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import { createOrgFeatureAccessController } from '../../controllers/orgFeatureAccessController'
 import { Org } from '../../entities/Org'
-import { OrgAppOverride } from '../../entities/OrgAppOverride'
 import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
 import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
 
 function makeReq(
   audit: { log: ReturnType<typeof vi.fn> },
@@ -23,7 +23,7 @@ function makeRes(): Response {
 }
 
 describe('createOrgFeatureAccessController.deleteOverrides', () => {
-  const principal: Principal = {
+  const principal = testPrincipal({
     userId: 1,
     orgId: 1,
     orgSlug: 'platform',
@@ -36,9 +36,11 @@ describe('createOrgFeatureAccessController.deleteOverrides', () => {
     effectiveOrgType: 0,
     isCrossOrg: false,
     canAccessPhi: true,
-  }
+    homeOrgType: 0,
+    homeIsAdmin: true,
+  })
 
-  it('audit details include cleared mode, orgSlug, and prior override counts', async () => {
+  it('audit details include cleared mode, orgSlug, and prior feature override count', async () => {
     const auditLog = vi.fn().mockResolvedValue(undefined)
     const dataSource = {
       getRepository: (entity: unknown) => {
@@ -52,9 +54,6 @@ describe('createOrgFeatureAccessController.deleteOverrides', () => {
       transaction: async (fn: (em: unknown) => Promise<unknown>) => {
         const em = {
           getRepository: (entity: unknown) => {
-            if (entity === OrgAppOverride) {
-              return { count: vi.fn().mockResolvedValue(3) }
-            }
             if (entity === OrgFeatureOverride) {
               return { count: vi.fn().mockResolvedValue(2) }
             }
@@ -77,14 +76,12 @@ describe('createOrgFeatureAccessController.deleteOverrides', () => {
       details: {
         mode: string
         orgSlug: string
-        priorAppOverrideCount: number
         priorFeatureOverrideCount: number
       }
     }
     expect(payload.action).toBe('FEATURE_OVERRIDE_UPDATED')
     expect(payload.details.mode).toBe('cleared')
     expect(payload.details.orgSlug).toBe('acme')
-    expect(payload.details.priorAppOverrideCount).toBe(3)
     expect(payload.details.priorFeatureOverrideCount).toBe(2)
   })
 })

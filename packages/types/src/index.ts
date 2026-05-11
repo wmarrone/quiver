@@ -40,25 +40,19 @@ export {
   type RoleKey,
 } from './userRoles.js'
 export {
-  APP_KEYS,
-  APPS,
   FEATURES,
-  FEATURES_BY_APP,
+  FEATURES_BY_SET,
   FEATURE_KEYS,
-  PLATFORM_ADMIN_APP_KEY,
-  PLATFORM_ADMIN_FEATURE_KEY_PREFIX,
-  appKeyForFeature,
-  isPlatformAdminFeatureKey,
-  type AppDefinition,
-  type AppKey,
+  FEATURE_SETS,
+  featureSetKeyForFeature,
   type FeatureDefinition,
   type FeatureKey,
+  type FeatureSetDefinition,
+  type FeatureSetKey,
 } from './featureCatalog.js'
 export {
-  buildAppDefaultRows,
   buildFeatureDefaultRows,
   roleKeysForOrgType,
-  type AppDefaultRow,
   type FeatureDefaultRow,
 } from './featureAccessDefaults.js'
 export { generateSlug } from './slug.js'
@@ -84,7 +78,7 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
-export type { SessionPrincipal } from './api/session.js'
+export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   FeatureAccessDefaultsPayload,
   FeatureAccessResponse,

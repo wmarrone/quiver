@@ -14,6 +14,11 @@ export type AuditLogEvent = {
   /** Override when the actor is not the session user (e.g. system / login failure). */
   actorUserId?: number | null
   actorOrgId?: number
+  /**
+   * Override the impersonation target for this row. Used by `IMPERSONATION_STARTED`
+   * where the principal has not yet been swapped to the target.
+   */
+  actingAsUserId?: number | null
 }
 
 const SENSITIVE_KEY = /password|token|secret|^(.*_secret)$/i
@@ -71,11 +76,13 @@ export function buildAuditLogRowFromHttpRequest(
 ): QueryDeepPartialEntity<AuditLog> {
   const p = principal ?? req.principal
   const actorUserId =
-    event.actorUserId !== undefined ? event.actorUserId : p != null ? p.userId : null
-  const actorOrgId = event.actorOrgId ?? p?.orgId
+    event.actorUserId !== undefined ? event.actorUserId : p != null ? p.homeUserId : null
+  const actorOrgId = event.actorOrgId ?? p?.homeOrgId ?? p?.orgId
   if (actorOrgId == null) {
     throw new Error('AuditLogWriter: missing actor org id')
   }
+  const actingAsUserId =
+    event.actingAsUserId !== undefined ? event.actingAsUserId : (p?.actingAsUserId ?? null)
   const effectiveOrgCol = p != null ? (p.effectiveOrgId ?? p.orgId) : actorOrgId
   const uaHeader = req.headers['user-agent']
   const userAgentCol =
@@ -98,6 +105,7 @@ export function buildAuditLogRowFromHttpRequest(
     actorUserId,
     actorOrgId,
     effectiveOrgId: effectiveOrgCol,
+    actingAsUserId,
     action: event.action,
     resourceType: event.resourceType,
     resourceId: event.resourceId,
@@ -171,6 +179,7 @@ export async function appendAuditEvent(
     actorUserId: event.actorUserId,
     actorOrgId: event.actorOrgId,
     effectiveOrgId: event.effectiveOrgId ?? event.actorOrgId,
+    actingAsUserId: null,
     action: event.action,
     resourceType: event.resourceType,
     resourceId: event.resourceId,

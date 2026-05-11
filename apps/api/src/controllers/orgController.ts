@@ -2,7 +2,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
 import type { OrgResponse, PatchOrgRequest } from '@quiver/types'
 import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
-import { ORG_TYPE_BY_CODE, ORG_TYPE_BY_KEY } from '@quiver/types'
+import { ORG_TYPE_BY_CODE, ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { problems } from '../middleware/problemFactories'
@@ -11,7 +11,6 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
 
-const PLATFORM_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('platform')!.code
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 

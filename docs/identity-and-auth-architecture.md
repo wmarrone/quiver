@@ -4,7 +4,7 @@
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
-> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Apps, features & roles (support)](apps-features-and-roles.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Features, roles & shells (support)](features-roles-and-shells.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document describes the identity and authentication subsystem **as it exists in the repository**. Everything below points at concrete files; if the code disagrees with the prose, the code wins.
 
@@ -167,8 +167,9 @@ Append-only row per audited event. Schema is rich enough to satisfy HIPAA's "who
 | Column                                         | Notes                                                                                                      |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `id`                                           | bigint PK                                                                                                  |
-| `actor_user_id`                                | int nullable — null for pre-login events                                                                   |
+| `actor_user_id`                                | int nullable — null for pre-login events; when impersonating, always the **signed-in** operator’s user id  |
 | `actor_org_id`                                 | int — for pre-login events, system audit org from `AUTH_SYSTEM_AUDIT_ORG_ID` env                           |
+| `acting_as_user_id`                            | int nullable — when set, the operator is acting **on behalf of** this user (see §4.3)                      |
 | `effective_org_id`                             | int nullable — when an admin operated under `X-Org-Context`, this is the target org                        |
 | `action`                                       | varchar(50) — see §8.4 for the canonical list                                                              |
 | `resource_type` / `resource_id`                | what was acted on                                                                                          |
@@ -177,7 +178,7 @@ Append-only row per audited event. Schema is rich enough to satisfy HIPAA's "who
 | `ip_address`                                   | varchar(45) — IPv6-capable; derived from `X-Forwarded-For` (first hop) or `req.ip`                         |
 | `created_at`                                   | datetime                                                                                                   |
 
-Indexes exist on `(actor_user_id, created_at)`, `(resource_type, resource_id, created_at)`, `(actor_org_id, created_at)`, `(effective_org_id, created_at)` for the four read patterns we expect to expose.
+Indexes exist on `(actor_user_id, created_at)`, `(resource_type, resource_id, created_at)`, `(actor_org_id, created_at)`, `(effective_org_id, created_at)`, and `(acting_as_user_id, created_at)` for common read patterns.
 
 **Source:** [apps/api/src/entities/AuditLog.ts](../apps/api/src/entities/AuditLog.ts).
 
@@ -218,7 +219,7 @@ All cross-cutting enums live in `@quiver/types` ([packages/types/src/](../packag
 
 The platform org type is special: members with `is_admin = true` in a platform-typed org are **platform admins** with implicit access to every other org (see §6.3). All other types are domain-specific for tenancy and UX; **relationship pairing** (`validatePairing` in §3.2) does depend on org type (e.g. only `investor` may source `stakeholder` edges).
 
-**Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/principalRoles.ts](../apps/api/src/services/authz/principalRoles.ts).
+**Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/operatorAccess.ts](../apps/api/src/services/authz/operatorAccess.ts).
 
 ### 3.2 `RELATIONSHIP_CONTEXTS`
 
@@ -269,6 +270,7 @@ sequenceDiagram
     participant Session as express-session
     participant Passport
     participant Principal as principal MW
+    participant Imp as impersonation MW
     participant OrgCtx as orgContext MW
     participant Audit as auditContext MW
     participant Ctrl as Controller
@@ -276,8 +278,10 @@ sequenceDiagram
     Cookie->>Session: SID lookup in express_session
     Session->>Passport: Restore user.id
     Passport->>Principal: req.user = User row
-    Principal->>Principal: Reload User+Org from DB
-    Principal->>OrgCtx: req.principal = Principal
+    Principal->>Principal: Reload User+Org from DB, set home* + base principal
+    Principal->>Imp: req.principal = Principal
+    Imp->>Imp: If session.actingAsUserId, rebuild effective user/org/roles
+    Imp->>OrgCtx: principal.userId = effective user
     OrgCtx->>OrgCtx: Read X-Org-Context, resolve cross-org
     OrgCtx->>Ctrl: req.principal.effective* set
     Audit->>Ctrl: req.audit = AuditLogWriter
@@ -288,29 +292,47 @@ sequenceDiagram
 
 ```typescript
 type Principal = {
+  /** Effective user id (target user when impersonating). */
   userId: number
-  orgId: number // home org (immutable for the request)
+  /** Effective user's home org id. */
+  orgId: number
   orgSlug: string
   isAdmin: boolean
-  /** Clinical provider flag (Audiology / ENT practice home orgs only; always false elsewhere). */
+  /** Clinical provider flag for the effective user (practice orgs). */
   isProvider: boolean
-  /** Canonical role keys derived from `(effectiveOrgType, isAdmin, isProvider)` for feature resolution. */
+  /** Role keys for the effective user in effective org type context. */
   roleKeys: string[] // `RoleKey` union from @quiver/types
   orgType: number
-  effectiveOrgId: number // == orgId unless X-Org-Context is set
+  effectiveOrgId: number
   effectiveOrgSlug: string
   effectiveOrgType: number
-  isCrossOrg: boolean // true when effective != home
-  /** false when every granting path to `effectiveOrgId` includes a `stakeholder` edge (see §6.4). */
+  isCrossOrg: boolean
   canAccessPhi: boolean
+
+  /** Signed-in Passport user (actor); not swapped by impersonation. */
+  homeUserId: number
+  homeOrgId: number
+  homeOrgSlug: string
+  homeOrgType: number
+  homeIsAdmin: boolean
+  homeIsProvider: boolean
+  homeRoleKeys: readonly string[]
+  /** Target user id when impersonating; otherwise null. */
+  actingAsUserId: number | null
 }
 ```
 
-`Principal` is populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches User and Org from the database on every request**, so deactivation takes effect on the next call without waiting for the session to expire. Any failure (no session, deactivated user, deactivated org) returns `401` with a Problem JSON body of type `/problems/auth-required`.
+`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches User and Org from the database on every request**, so deactivation takes effect on the next call without waiting for the session to expire. Any failure (no session, deactivated user, deactivated org) returns `401` with a Problem JSON body of type `/problems/auth-required`.
+
+[createImpersonationMiddleware](../apps/api/src/middleware/impersonation.ts) runs next: when `req.session.actingAsUserId` is set for a **platform operator** session, it reloads the target user and org and **replaces** the effective identity fields (`userId`, `orgId`, `roleKeys`, `isAdmin`, `isProvider`, `orgType`, …) while leaving `home*` pointing at the operator.
 
 The TypeScript declaration that exposes `req.principal` and `req.audit` lives at [apps/api/src/types/express.d.ts](../apps/api/src/types/express.d.ts). Routes that run after the principal middleware use [requirePrincipal](../apps/api/src/util/principal.ts) to drop the optional type.
 
-### 4.2 Org-context middleware
+### 4.2 Impersonation (session-backed)
+
+Platform operators may call `POST /api/me/impersonate` with `{ userId }` to store `actingAsUserId` on the server session (see §9). Subsequent API requests rebuild the effective principal from that target until `DELETE /api/me/impersonate` clears it. Restrictions include: target user and org must be active; **operator-on-operator** (impersonating another platform admin) is rejected. Start and stop emit `IMPERSONATION_STARTED` / `IMPERSONATION_STOPPED` audit rows; other requests while impersonating still log `actor_user_id` as the operator and set `acting_as_user_id` to the target (§8).
+
+### 4.3 Org-context middleware
 
 When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContextMiddleware](../apps/api/src/middleware/orgContext.ts) attempts to switch the request to the target org by:
 
@@ -320,7 +342,7 @@ When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContex
 4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, and setting `principal.canAccessPhi` from the grant.
 5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
 
-### 4.3 Audit context middleware
+### 4.4 Audit context middleware
 
 [createAuditContextMiddleware](../apps/api/src/middleware/auditContext.ts) attaches a request-scoped `AuditLogWriter` to `req.audit`. Controllers call `req.audit.log(event, principal)` for in-band audit events; pre-login or non-HTTP code paths use [recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) directly. See §8.
 
@@ -452,24 +474,26 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 ### 6.1 Route guards
 
-**Feature gates** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) instantiates a per-request [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) and consults DB-backed defaults and per-org overrides (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`.
+**Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) instantiates a per-request [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) and consults DB-backed **feature** defaults and per-org overrides (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. **Platform operators** who are not impersonating receive an empty resolved feature set from the resolver by design.
 
-| Guard                             | Allows                                                            | Mounted on (representative)                                                                                         |
-| --------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `requireFeature(dataSource, key)` | Resolved feature enabled for `principal` in effective org context | `/api/users`, `/api/locations`, `/api/orgs/*`, `/api/auth-domains/*`, `/api/org-relationships`, `/api/internal/...` |
-| `requirePhiAccess()`              | `principal.canAccessPhi === true`                                 | PHI-bearing routes when mounted (financial rollups omit this guard)                                                 |
-| `requireOrgType(codes)`           | Home org type in allowed set                                      | (available; not currently mounted)                                                                                  |
+| Guard                                       | Allows                                                                                                                                    | Mounted on (representative)                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `requireFeature(dataSource, key)`           | Resolved feature enabled for `principal` in effective org context                                                                         | (available for routes that must never bypass on operators)                                                       |
+| `requireFeatureOrOperator(dataSource, key)` | Same as `requireFeature`, or allow if [`isOperator`](../apps/api/src/services/authz/operatorAccess.ts) (platform admin not impersonating) | `/api/users`, `/api/locations` — operators have no resolved customer features but administer via `X-Org-Context` |
+| `requirePhiAccess()`                        | `principal.canAccessPhi === true`                                                                                                         | PHI-bearing routes when mounted (financial rollups omit this guard)                                              |
+| `requireOrgType(codes)`                     | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                               |
 
-**Legacy org-role guards** — [requireAdmin / requirePlatformAdmin](../apps/api/src/services/authz/withinOrg.ts) still exist for tests and future use. `requireAdmin` / `requirePlatformAdmin` denials audit `AUTHZ_FORBIDDEN` / `ACCESS_DENIED` respectively and return `403` `/problems/forbidden`. `requireAdmin` is not mounted on the current feature-gated routers. **`requirePlatformAdmin` runs before `requireFeature`** on platform-admin routes (`/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...`) as defense-in-depth; `/api/users` and `/api/locations` use `requireFeature` only.
+**Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. `/api/users` and `/api/locations` use [requireFeatureOrOperator](../apps/api/src/services/authz/featureGuards.ts) so customer orgs still need the feature while **non-impersonating** platform operators can administer with `X-Org-Context` despite an empty resolved feature set.
 
 ### 6.2 Two-tier admin model
 
-The `is_admin` flag means **administrator within your home org** by default. A user is a **platform admin** only if both:
+The `is_admin` flag means **administrator within your home org** by default. A user is a **platform operator** only if all of:
 
 - `is_admin = true`, AND
-- `org.type === 0` (the `platform` org type, resolved via `ORG_TYPE_BY_KEY.get('platform').code`).
+- `org.type === PLATFORM_ORG_TYPE_CODE` (`@quiver/types`), AND
+- `actingAsUserId == null` (not impersonating).
 
-The predicate is centralized in [isPlatformAdmin](../apps/api/src/services/authz/principalRoles.ts).
+The predicate is centralized in [isOperator](../apps/api/src/services/authz/operatorAccess.ts). A companion [isPlatformHomeAdmin](../apps/api/src/services/authz/operatorAccess.ts) drops the `actingAsUserId == null` requirement and is used by `DELETE /api/me/impersonate` so an operator can stop while impersonating.
 
 ### 6.3 Controller-level scoping
 
@@ -510,16 +534,16 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetime of the resolver instance (which is per-request via the org-context middleware).
 
-### 6.5 Feature access (apps & capabilities)
+### 6.5 Feature access (customer capabilities)
 
-Product **apps** and **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)); **defaults** and **per-organization overrides** live in `app_default`, `feature_default`, `org_app_override`, and `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **effective** org type and **role keys** (derived from home-org type plus `is_admin` / `is_provider` on the user row):
+Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **effective** org type and **role keys** (derived from the **effective** user's org type plus `is_admin` / `is_provider`):
 
 1. Per-org override rows scoped to a matching `role_key`, if any.
 2. Org-wide override rows (wildcard role key `*` in the API layer).
-3. Global default rows for `(org_type, role_key, key)`.
+3. Global default rows for `(org_type, role_key, feature_key)`.
 4. Otherwise **disabled**.
 
-A **feature** is enabled only if its **parent app** is also enabled. The SPA calls `GET /api/me/feature-access` (see §9) to drive navigation. Platform admins mutate defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides`, each guarded by `platform-admin.feature-access.manage`. Business-oriented documentation: [apps-features-and-roles.md](apps-features-and-roles.md).
+There is **no persisted "app" layer** — capabilities are feature keys only. **Platform operators** (`home` platform admin, not impersonating) get **no** customer features from this resolver (empty list). The SPA calls `GET /api/me/feature-access` (see §9) for `{ features: string[] }`. Operators edit defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides` behind `requireOperator`. Business-oriented documentation: [features-roles-and-shells.md](features-roles-and-shells.md).
 
 ### 6.6 Email-domain enforcement on user creation
 
@@ -624,9 +648,10 @@ All paths converge on [insertAppendOnlyAuditLogRow](../apps/api/src/services/aud
 
 For HTTP-context events, [buildAuditLogRowFromHttpRequest](../apps/api/src/services/audit/AuditLogWriter.ts) extracts:
 
-- `actorUserId` from the principal (or override).
-- `actorOrgId` from the principal's home org.
-- `effectiveOrgId` from the principal (= home when not cross-org).
+- `actorUserId` from `principal.homeUserId` (the signed-in user, not the impersonated target).
+- `actingAsUserId` from `principal.actingAsUserId` when impersonating.
+- `actorOrgId` from the principal's home org (`homeOrgId`).
+- `effectiveOrgId` from the principal (= effective user's home org when not cross-org).
 - `userAgent` from `User-Agent` header, truncated to 512 chars.
 - `requestPath` from `req.originalUrl`, query stripped, truncated to 2048 chars.
 - `requestMethod` truncated to 16 chars.
@@ -653,20 +678,22 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
+- Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
 
 ### 8.5 Reads
 
-The system writes audit rows but **does not yet expose a read API**. The data is available for ad-hoc SQL queries against the `audit_log` table. The four indexes on `audit_log` (see §2.6) are sized for the read patterns we expect to expose in a later iteration:
+The system writes audit rows but **does not yet expose a read API**. The data is available for ad-hoc SQL queries against the `audit_log` table. Indexes on `audit_log` (see §2.6) include:
 
 - "what did user X do" — `(actor_user_id, created_at)`
 - "who touched resource Y" — `(resource_type, resource_id, created_at)`
 - "everything in org Z" — `(actor_org_id, created_at)` and `(effective_org_id, created_at)`
+- "who acted on behalf of user Y" — `(acting_as_user_id, created_at)`
 
 ---
 
 ## 9. API surface map
 
-All `/api/*` routes are mounted behind the principal + org-context middleware stack in [apps/api/src/app.ts](../apps/api/src/app.ts). All `/auth/*` and `/health*` routes are mounted outside it.
+All `/api/*` routes are mounted behind the **principal → impersonation → org-context** middleware stack in [apps/api/src/app.ts](../apps/api/src/app.ts). All `/auth/*` and `/health*` routes are mounted outside it.
 
 ### 9.1 Public
 
@@ -678,19 +705,23 @@ All `/api/*` routes are mounted behind the principal + org-context middleware st
 
 ### 9.2 Authenticated (any role)
 
-| Method | Path                  | Purpose                  |
-| ------ | --------------------- | ------------------------ |
-| GET    | `/auth/session`       | Current `principal`      |
-| POST   | `/auth/token/refresh` | Rotate Cognito tokens    |
-| POST   | `/auth/logout`        | Revoke + destroy session |
+| Method | Path                  | Purpose                                                |
+| ------ | --------------------- | ------------------------------------------------------ |
+| GET    | `/auth/session`       | `{ principal, impersonation }` for the current session |
+| POST   | `/auth/token/refresh` | Rotate Cognito tokens                                  |
+| POST   | `/auth/logout`        | Revoke + destroy session                               |
 
-All `/api/me/*` routes sit behind the same `/api` principal + org-context stack as other authenticated APIs.
+All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
 
-| Method | Path                     | Purpose                                                                  |
-| ------ | ------------------------ | ------------------------------------------------------------------------ |
-| GET    | `/api/me/feature-access` | Resolved `{ apps, features }` string lists for the effective org context |
+| Method | Path                             | Purpose                                                                  |
+| ------ | -------------------------------- | ------------------------------------------------------------------------ |
+| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner |
+| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context          |
+| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                  |
+| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field   |
+| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                    |
 
-### 9.3 Org administration (`requireFeature` — `org-admin.users.manage` / `org-admin.locations.manage`)
+### 9.3 Org administration (`requireFeatureOrOperator` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
 | Method               | Path                   | Purpose                                   |
 | -------------------- | ---------------------- | ----------------------------------------- |
@@ -699,32 +730,34 @@ All `/api/me/*` routes sit behind the same `/api` principal + org-context stack 
 | GET / POST           | `/api/locations`       | List / create locations in `effectiveOrg` |
 | GET / PATCH / DELETE | `/api/locations/:slug` | Read / update / soft-delete a location    |
 
-### 9.4 Platform operator routes (`requireFeature` — `platform-admin.*`)
+### 9.4 Platform operator routes (`requireOperator`)
 
-Each router composes the appropriate `platform-admin.<area>.manage` feature. A user must be a platform org **admin** (see §6.2) **and** have the feature enabled by defaults/overrides.
+These routes require a **platform operator** (see §6.1). They are **not** gated by customer feature keys.
 
-| Method               | Path                              | Feature key                           | Purpose                               |
-| -------------------- | --------------------------------- | ------------------------------------- | ------------------------------------- |
-| GET / POST           | `/api/orgs`                       | `platform-admin.orgs.manage`          | List / create orgs                    |
-| GET / PATCH / DELETE | `/api/orgs/:slug`                 | `platform-admin.orgs.manage`          | Read / update / soft-delete           |
-| GET                  | `/api/orgs/:slug/relationships`   | `platform-admin.relationships.manage` | Edges incident to this org            |
-| GET / POST           | `/api/orgs/:orgSlug/auth-domains` | `platform-admin.auth-domains.manage`  | List / create auth domains for an org |
-| GET / PATCH / DELETE | `/api/auth-domains/:slug`         | `platform-admin.auth-domains.manage`  | Read / update / soft-delete           |
-| POST                 | `/api/auth-domains/:slug/verify`  | `platform-admin.auth-domains.manage`  | DNS-verify and provision              |
-| GET / POST           | `/api/org-relationships`          | `platform-admin.relationships.manage` | List / create relationships           |
-| GET / PATCH / DELETE | `/api/org-relationships/:slug`    | `platform-admin.relationships.manage` | Read / update / **hard delete**       |
+| Method               | Path                              | Purpose                               |
+| -------------------- | --------------------------------- | ------------------------------------- |
+| GET / POST           | `/api/orgs`                       | List / create orgs                    |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                 | Read / update / soft-delete           |
+| GET                  | `/api/orgs/:slug/relationships`   | Edges incident to this org            |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains` | List / create auth domains for an org |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`         | Read / update / soft-delete           |
+| POST                 | `/api/auth-domains/:slug/verify`  | DNS-verify and provision              |
+| GET / POST           | `/api/org-relationships`          | List / create relationships           |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`    | Read / update / **hard delete**       |
 
 `GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
 
-### 9.5 Internal maintenance (`requireFeature`)
+### 9.5 Internal maintenance (`requireOperator`)
 
-| Method | Path                                       | Feature key                            | Purpose                             |
-| ------ | ------------------------------------------ | -------------------------------------- | ----------------------------------- |
-| POST   | `/api/internal/auth-domains/reconcile`     | `platform-admin.auth-domains.manage`   | List rows that drifted from Cognito |
-| GET    | `/api/internal/feature-access/defaults`    | `platform-admin.feature-access.manage` | Read merged app/feature defaults    |
-| PUT    | `/api/internal/feature-access/defaults`    | `platform-admin.feature-access.manage` | Upsert defaults                     |
-| GET    | `/api/orgs/:slug/feature-access/overrides` | `platform-admin.feature-access.manage` | Read per-org overrides              |
-| PUT    | `/api/orgs/:slug/feature-access/overrides` | `platform-admin.feature-access.manage` | Upsert per-org overrides            |
+| Method | Path                                       | Purpose                             |
+| ------ | ------------------------------------------ | ----------------------------------- |
+| POST   | `/api/internal/auth-domains/reconcile`     | List rows that drifted from Cognito |
+| GET    | `/api/internal/feature-access/defaults`    | Read global feature defaults        |
+| PUT    | `/api/internal/feature-access/defaults`    | Upsert defaults                     |
+| DELETE | `/api/internal/feature-access/defaults`    | Clear all default rows              |
+| GET    | `/api/orgs/:slug/feature-access/overrides` | Read per-org overrides              |
+| PUT    | `/api/orgs/:slug/feature-access/overrides` | Upsert per-org overrides            |
+| DELETE | `/api/orgs/:slug/feature-access/overrides` | Clear overrides for one org         |
 
 **Source:** [apps/api/src/routes/](../apps/api/src/routes/), [apps/api/src/controllers/](../apps/api/src/controllers/).
 

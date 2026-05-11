@@ -5,8 +5,10 @@ import { EditUserDialog } from '@/components/users/EditUserDialog'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUsersList } from '@/hooks/useUsers'
+import { isOperatorSession } from '@/lib/platformAdmin'
+import { ApiError } from '@quiver/api-client'
 import type { UserResponse } from '@quiver/types'
-import { isPracticeOrgTypeCode } from '@quiver/types'
+import { isPracticeOrgTypeCode, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -28,8 +30,11 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import { useQueryClient } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 const ALL = 'all'
 const ROLE_ADMIN = 'admin'
@@ -44,6 +49,10 @@ type UserListProps = {
    * When omitted, the signed-in user's home org type from session is used.
    */
   effectiveOrgTypeForUsers?: number
+  /**
+   * When true (admin org users route), platform operators can impersonate listed users from the grid.
+   */
+  showOperatorImpersonate?: boolean
 }
 
 function roleLabel(u: UserResponse, practiceOrg: boolean): string {
@@ -62,7 +71,11 @@ function roleLabel(u: UserResponse, practiceOrg: boolean): string {
   return 'PCC'
 }
 
-export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListProps) {
+export function UserList({
+  contextLabel,
+  effectiveOrgTypeForUsers,
+  showOperatorImpersonate = false,
+}: UserListProps) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [roleFilter, setRoleFilter] = useState<string>(ALL)
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
@@ -70,9 +83,12 @@ export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListPro
   const [addOpen, setAddOpen] = useState(false)
   const [editUser, setEditUser] = useState<UserResponse | null>(null)
   const [deactivateUser, setDeactivateUser] = useState<UserResponse | null>(null)
+  const [impersonatePendingId, setImpersonatePendingId] = useState<number | null>(null)
 
-  const { data: sessionPrincipal } = useSessionQuery()
-  const effectiveOrgType = effectiveOrgTypeForUsers ?? sessionPrincipal?.orgType ?? undefined
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { data: session } = useSessionQuery()
+  const effectiveOrgType = effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined
   const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
 
   const listQuery = useUsersList({
@@ -92,6 +108,9 @@ export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListPro
     return m
   }, [locationsQuery.data])
 
+  const showImpersonate =
+    showOperatorImpersonate && isOperatorSession(session?.principal, session?.impersonation ?? null)
+
   const rows = useMemo(() => {
     const raw = listQuery.data ?? []
     const q = search.trim().toLowerCase()
@@ -108,6 +127,21 @@ export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListPro
         <Skeleton className="h-64 w-full" />
       </div>
     )
+  }
+
+  async function impersonateUser(userId: number) {
+    setImpersonatePendingId(userId)
+    try {
+      await client.me.startImpersonation(userId)
+      await qc.invalidateQueries({ queryKey: ['session'] })
+      await qc.invalidateQueries({ queryKey: ['featureAccess'] })
+      window.location.assign('/valuation')
+    } catch (e) {
+      const msg = e instanceof ApiError ? (e.detail ?? e.title) : 'Could not start impersonation.'
+      toast.error(msg)
+    } finally {
+      setImpersonatePendingId(null)
+    }
   }
 
   if (listQuery.isError) {
@@ -204,59 +238,77 @@ export function UserList({ contextLabel, effectiveOrgTypeForUsers }: UserListPro
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell className="font-medium">
-                    {[u.firstName, u.lastName].filter(Boolean).join(' ') || '—'}
-                  </TableCell>
-                  <TableCell className="max-w-[200px] truncate font-mono text-sm">
-                    {u.email}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
-                      {roleLabel(u, practiceOrg)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="max-w-[220px] text-sm">
-                    {u.locationIds.length === 0 ? (
-                      <span className="text-muted-foreground">—</span>
-                    ) : (
-                      <span className="line-clamp-2">
-                        {u.locationIds.map((id) => locationNameById.get(id) ?? `#${id}`).join(', ')}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {u.deactivatedAt != null ? (
-                      <Badge variant="outline">Deactivated</Badge>
-                    ) : (
-                      <Badge variant="default">Active</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={u.deactivatedAt != null}
-                        onClick={() => setEditUser(u)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={u.deactivatedAt != null}
-                        onClick={() => setDeactivateUser(u)}
-                      >
-                        Deactivate
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {rows.map((u) => {
+                const impersonateBlocked =
+                  u.deactivatedAt != null ||
+                  (effectiveOrgTypeForUsers === PLATFORM_ORG_TYPE_CODE && u.isAdmin)
+                return (
+                  <TableRow key={u.id}>
+                    <TableCell className="font-medium">
+                      {[u.firstName, u.lastName].filter(Boolean).join(' ') || '—'}
+                    </TableCell>
+                    <TableCell className="max-w-[200px] truncate font-mono text-sm">
+                      {u.email}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
+                        {roleLabel(u, practiceOrg)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-[220px] text-sm">
+                      {u.locationIds.length === 0 ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <span className="line-clamp-2">
+                          {u.locationIds
+                            .map((id) => locationNameById.get(id) ?? `#${id}`)
+                            .join(', ')}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {u.deactivatedAt != null ? (
+                        <Badge variant="outline">Deactivated</Badge>
+                      ) : (
+                        <Badge variant="default">Active</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {showImpersonate ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={impersonateBlocked || impersonatePendingId != null}
+                            onClick={() => void impersonateUser(u.id)}
+                          >
+                            {impersonatePendingId === u.id ? 'Starting…' : 'Impersonate'}
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={u.deactivatedAt != null}
+                          onClick={() => setEditUser(u)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={u.deactivatedAt != null}
+                          onClick={() => setDeactivateUser(u)}
+                        >
+                          Deactivate
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </div>

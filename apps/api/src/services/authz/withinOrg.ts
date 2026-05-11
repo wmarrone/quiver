@@ -2,7 +2,6 @@ import type { Request, RequestHandler } from 'express'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
-import { isPlatformAdmin } from './principalRoles'
 
 async function logDenial(
   req: Request,
@@ -49,34 +48,6 @@ export function requireAdmin(): RequestHandler {
   }
 }
 
-/**
- * `is_admin` and home org type `platform` (see docs/identity-and-auth-architecture.md §6.2).
- */
-export function requirePlatformAdmin(): RequestHandler {
-  return async (req, res, next) => {
-    const p = req.principal
-    if (p == null) {
-      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
-      return
-    }
-    if (!isPlatformAdmin(p)) {
-      await logDenial(req, p, 'ACCESS_DENIED')
-      sendProblem(
-        res,
-        403,
-        PROBLEM_TYPES.forbidden,
-        'Platform administrator required',
-        'This action requires a platform administrator.',
-      )
-      return
-    }
-    next()
-  }
-}
-
-/**
- * Home org's `type` must be one of the given org-type codes.
- */
 /**
  * Deny when the principal reached the effective org via a stakeholder-only path
  * (`canAccessPhi === false`). Use on PHI-bearing routes; financial rollup routes omit this.
