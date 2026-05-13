@@ -1,3 +1,76 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# ---------------------------------------------------------------------------
+# Supply-chain hardening
+#
+# Tuned against the May 2026 "Mini Shai-Hulud" worm (CVE-2026-45321,
+# GHSA-g7cv-rxg3-hmpx) that compromised 42 @tanstack/* packages via a hijacked
+# GitHub Actions release pipeline, and self-propagated into Mistral AI, UiPath,
+# and ~170 downstream packages. Settings reference: https://pnpm.io/settings
+# ---------------------------------------------------------------------------
+
+# Cooldown window (minutes). Refuses to install any version published less
+# than 7 days ago. The TanStack malicious versions were live for ~3 hours;
+# pnpm's 1-day default would have stopped them, 7 days adds margin for
+# late-detected campaigns. Use minimumReleaseAgeExclude below for hot-fixes
+# you've manually vetted.
+minimumReleaseAge: 10080
+
+# Refuse to install anything inside the cooldown window. Without this,
+# pnpm may fall back to an "older but not old enough" version that still
+# sits inside the danger window.
+minimumReleaseAgeStrict: true
+
+# If a registry omits the `time` field, fail rather than wave the package
+# through. registry.npmjs.org always sets it; only matters for private
+# mirrors / proxies.
+minimumReleaseAgeIgnoreMissingTime: false
+
+# Block transitive deps from pulling in code via git URLs or raw tarballs.
+# This is the exact vector Mini Shai-Hulud used to ship router_init.js, by
+# injecting:
+#   "optionalDependencies": {
+#     "@tanstack/setup": "github:tanstack/router#79ac49ee..."
+#   }
+# Default is true in pnpm >= 10.26, but pinned so a future default flip
+# can never silently weaken the project.
+blockExoticSubdeps: true
+
+# Lifecycle scripts (preinstall / install / postinstall / prepare) are the
+# install-time code-execution vector. strictDepBuilds (default since 10.3)
+# turns the soft warning into a hard error; dangerouslyAllowAllBuilds must
+# stay off; allowBuilds is the explicit allowlist.
+strictDepBuilds: true
+dangerouslyAllowAllBuilds: false
+allowBuilds:
+  esbuild: true
+  # msw's postinstall only writes public/mockServiceWorker.js for the
+  # msw/browser entry point. This repo uses msw/node exclusively (test-only,
+  # via setupServer), so the worker file is not needed.
+  msw: false
+  # simple-git-hooks' own postinstall is redundant: the root package.json
+  # `prepare` script already runs `simple-git-hooks` on every install, which
+  # is the supported pnpm install path for installing the hooks.
+  simple-git-hooks: false
+
+# Always re-verify content-addressable store integrity before linking files
+# into node_modules. Default true; pinned because store poisoning is
+# exactly how the GitHub Actions cache step of this attack worked.
+verifyStoreIntegrity: true
+
+# Refuse to install a version whose trust evidence (trusted publisher /
+# provenance) is weaker than a previously-published version. SLSA alone
+# was not sufficient against this specific attack (the worm forged valid
+# Build Level 3 attestations), but downgrade detection still catches many
+# other classes of compromise.
+trustPolicy: no-downgrade
+
+# ---------------------------------------------------------------------------
+# Migrated from package.json -> "pnpm" (deprecated source in pnpm 11+).
+# ---------------------------------------------------------------------------
+peerDependencyRules:
+  ignoreMissing: []
+  allowedVersions:
+    eslint-plugin-react-hooks>eslint: '10'
