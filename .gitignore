@@ -149,3 +149,5 @@ build/
 
 # Cognito OTP Lambda — esbuild output (built in CI via pnpm build:cognito-otp-lambda)
 infra/modules/cognito/lambda_dist/
+
+_sandbox/
