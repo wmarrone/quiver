@@ -1,6 +1,6 @@
 # Identity & Authentication — Architectural Reference
 
-> Last reviewed against code: 2026-04-27
+> Last reviewed against code: 2026-05-14
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
@@ -219,23 +219,29 @@ All cross-cutting enums live in `@quiver/types` ([packages/types/src/](../packag
 
 The platform org type is special: members with `is_admin = true` in a platform-typed org are **platform admins** with implicit access to every other org (see §6.3). All other types are domain-specific for tenancy and UX; **relationship pairing** (`validatePairing` in §3.2) does depend on org type (e.g. only `investor` may source `stakeholder` edges).
 
+#### Conceptual taxonomy (product)
+
+For onboarding and policy discussions, org types are grouped into **Platform** (operator), **Practice** (Audiology / ENT — HIPAA covered entities and clinical foundation), **Network** (administrative grouping of practices), **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). **Franchise** and **Buying group** relationship edges always target a **`network` org**, not a practice row; **Support service** may target a network or a practice. A **Practice (org)** is modeled **one-to-one** with an **EHR practice instance** by convention until CDR work defines where that binding is stored (no EHR columns on `org` today — see [apps/api/src/entities/Org.ts](../apps/api/src/entities/Org.ts)).
+
+The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations).
+
 **Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/operatorAccess.ts](../apps/api/src/services/authz/operatorAccess.ts).
 
 ### 3.2 `RELATIONSHIP_CONTEXTS`
 
-| Code | Key               | Hierarchical | Description                                                                       |
-| ---- | ----------------- | ------------ | --------------------------------------------------------------------------------- |
-| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding) |
-| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → practice                |
-| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network  |
-| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → member practices                             |
-| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path    |
+| Code | Key               | Hierarchical | Description                                                                                  |
+| ---- | ----------------- | ------------ | -------------------------------------------------------------------------------------------- |
+| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)            |
+| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network) |
+| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network             |
+| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                           |
+| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path               |
 
 Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
 
 `HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to three hops.
 
-**Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice).
+**Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **franchise** and **buying_group** edges target **`network`** orgs only).
 
 **Source:** [packages/types/src/relationshipContexts.ts](../packages/types/src/relationshipContexts.ts).
 

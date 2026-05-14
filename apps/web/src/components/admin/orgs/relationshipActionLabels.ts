@@ -6,7 +6,7 @@ const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
     incoming: 'Set portfolio network',
   },
   franchise: {
-    outgoing: 'Add franchisee',
+    outgoing: 'Add franchised network',
     incoming: 'Link franchisor',
   },
   support_service: {
@@ -14,7 +14,7 @@ const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
     incoming: 'Link support service provider',
   },
   buying_group: {
-    outgoing: 'Add member practice',
+    outgoing: 'Add covered network',
     incoming: 'Link buying group',
   },
   stakeholder: {

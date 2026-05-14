@@ -15,6 +15,7 @@ const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 const supportCtx = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+const buyingGroupCtx = RELATIONSHIP_CONTEXT_BY_KEY.get('buying_group')!.code
 
 describe('validatePairing', () => {
   it('accepts portfolio network → practice', () => {
@@ -29,8 +30,28 @@ describe('validatePairing', () => {
     }
   })
 
-  it('accepts franchise franchisor → practice', () => {
-    expect(validatePairing(franchisor, franchise, aud)).toEqual({ ok: true })
+  it('accepts franchise franchisor → network', () => {
+    expect(validatePairing(franchisor, franchise, network)).toEqual({ ok: true })
+  })
+
+  it('rejects franchise franchisor → practice', () => {
+    const r = validatePairing(franchisor, franchise, aud)
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.message).toContain('Franchise')
+    }
+  })
+
+  it('accepts buying_group → network', () => {
+    expect(validatePairing(buying, buyingGroupCtx, network)).toEqual({ ok: true })
+  })
+
+  it('rejects buying_group → practice', () => {
+    const r = validatePairing(buying, buyingGroupCtx, aud)
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.message).toContain('Buying group')
+    }
   })
 
   it('accepts support_service → network', () => {
@@ -64,6 +85,14 @@ describe('allowedContextCodesForOrgTypes', () => {
 
   it('returns stakeholder for investor→network', () => {
     expect(allowedContextCodesForOrgTypes(investor, network)).toContain(stakeholder)
+  })
+
+  it('returns franchise for franchisor→network', () => {
+    expect(allowedContextCodesForOrgTypes(franchisor, network)).toContain(franchise)
+  })
+
+  it('returns buying_group for buying_group→network', () => {
+    expect(allowedContextCodesForOrgTypes(buying, network)).toContain(buyingGroupCtx)
   })
 
   it('returns empty for unrelated pair', () => {

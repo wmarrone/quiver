@@ -10,50 +10,56 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
     code: 0,
     key: 'platform',
     name: 'Platform',
-    description: 'The Quiver operator org (platform administrators).',
+    description: 'Quiver operator org used for platform-wide administration.',
   },
   {
     code: 7,
     key: 'investor',
     name: 'Investor',
     description:
-      'A stakeholder or investor org; typically the source of stakeholder relationships for portfolio visibility.',
+      'Financial stakeholder org; sources stakeholder relationships for portfolio visibility.',
   },
   {
     code: 6,
     key: 'franchisor',
     name: 'Franchisor',
-    description: 'A franchisor organization.',
+    description:
+      'Brand and franchise program org; franchise relationships attach to a Network, not individual practices.',
   },
   {
     code: 1,
     key: 'network',
     name: 'Network',
-    description: 'A network of orgs operating under shared governance or branding.',
+    description:
+      'Administrative grouping of practices (MSO, multi-EHR business entity, or similar); target of franchise and buying-group edges.',
   },
   {
     code: 4,
     key: 'buying_group',
     name: 'Buying Group',
-    description: 'A buying group organization.',
+    description:
+      'Group purchasing org; buying-group relationships attach to a Network covering member practices.',
   },
   {
     code: 5,
     key: 'support_service',
     name: 'Support Service',
-    description: 'A support services organization.',
+    description:
+      'Delegated RCM, IT, or billing org; may support a Network or an individual practice under contract.',
   },
   {
     code: 2,
     key: 'aud_practice',
     name: 'Audiology Practice',
-    description: 'An audiology practice.',
+    description:
+      'HIPAA covered audiology clinic org; models one EHR practice instance (1:1 by convention until CDR).',
   },
   {
     code: 3,
     key: 'ent_practice',
     name: 'ENT Practice',
-    description: 'An ENT practice.',
+    description:
+      'HIPAA covered ENT clinic org; models one EHR practice instance (1:1 by convention until CDR).',
   },
 ] as const
 
