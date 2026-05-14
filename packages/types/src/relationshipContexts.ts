@@ -44,7 +44,7 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     key: 'franchise',
     name: 'Franchise',
     description:
-      'Brand and franchise agreement: the franchisor does not own the clinic but has contractual oversight and may provide some bundled services.',
+      'Brand and franchise agreement at the network level: the franchisor does not own the practices but has contractual oversight over the franchised network (and may bundle some services).',
     isHierarchical: true,
     roles: {
       source: {
@@ -53,7 +53,7 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
         verbPassive: 'operates under',
       },
       target: {
-        label: 'Franchisee',
+        label: 'Franchised network',
         verbActive: 'franchises',
         verbPassive: 'operates under',
       },
@@ -84,7 +84,7 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     key: 'buying_group',
     name: 'Buying Group',
     description:
-      'Group purchasing or contracting organization that negotiates on behalf of member practices.',
+      'Group purchasing or contracting at the network level: the buying group negotiates on behalf of the member practices in that network.',
     isHierarchical: true,
     roles: {
       source: {
@@ -93,7 +93,7 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
         verbPassive: 'belongs to',
       },
       target: {
-        label: 'Member',
+        label: 'Covered network',
         verbActive: 'purchases for',
         verbPassive: 'belongs to',
       },

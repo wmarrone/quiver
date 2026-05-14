@@ -43,8 +43,8 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     const orgB = await seedOrg(AppDataSource, { name: 'Org B', type: 2 })
     const orgC = await seedOrg(AppDataSource, { name: 'Org C', type: 2 })
     const orgD = await seedOrg(AppDataSource, { name: 'Org D', type: 2 })
-    const orgE = await seedOrg(AppDataSource, { name: 'Org E', type: 2 })
     const orgF = await seedOrg(AppDataSource, { name: 'Org F', type: 2 })
+    const orgNetFr = await seedOrg(AppDataSource, { name: 'Franchised Net', type: 1 })
     const orgInv = await seedOrg(AppDataSource, { name: 'Investor', type: 7 })
     const orgRcm = await seedOrg(AppDataSource, { name: 'RCM', type: 5 })
     const orgFr = await seedOrg(AppDataSource, { name: 'Franchisor', type: 6 })
@@ -69,7 +69,7 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     })
     await seedRelationship(AppDataSource, {
       sourceOrgId: orgFr.id,
-      targetOrgId: orgE.id,
+      targetOrgId: orgNetFr.id,
       context: franchise,
       isHipaaBa: false,
     })
@@ -98,7 +98,7 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     expect(rSupportBa[0]?.accessLevel).toBe('restricted')
     expect(rSupportBa[0]?.canAccessPhi).toBe(true)
 
-    const rFranchise = await resolver.resolveAccess(orgFr.id, orgE.id, baseOpts)
+    const rFranchise = await resolver.resolveAccess(orgFr.id, orgNetFr.id, baseOpts)
     expect(rFranchise[0]?.relationshipContext).toBe(franchise)
     expect(rFranchise[0]?.accessLevel).toBe('full')
     expect(rFranchise[0]?.canAccessPhi).toBe(true)
