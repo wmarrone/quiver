@@ -2,11 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { IsNull, QueryFailedError } from 'typeorm'
 import { AppDataSource } from '../../db/data-source'
 import { getAppendOnlyAuditLogRepository } from '../../repositories/auditLogRepository'
-import { generateSlug } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, generateSlug } from '@quiver/types'
 import { AuthDomain } from '../../entities/AuthDomain'
+import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
+import { assertOrgEligibleForCdrWrite, CdrOrgNotEligibleError } from '../../services/cdrAccess'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -16,6 +19,15 @@ function makeOrg(name: string): Org {
   o.name = name
   o.type = 0
   o.isHipaaCe = false
+  o.deactivatedAt = null
+  return o
+}
+
+function makeAudPracticeOrg(name: string): Org {
+  const o = new Org()
+  o.name = name
+  o.type = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+  o.isHipaaCe = true
   o.deactivatedAt = null
   return o
 }
@@ -183,6 +195,71 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     expect(() => {
       void repo.delete({ id: '1' })
     }).toThrow(/append-only/)
+  })
+
+  it('cdr_source_capture dedup unique key rejects duplicate payload version', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeAudPracticeOrg('CDR Dedup')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const runRepo = AppDataSource.getRepository(CdrIngestionRun)
+    const run = new CdrIngestionRun()
+    run.orgId = o.id
+    run.slug = generateSlug()
+    run.importMechanism = 1
+    run.sourceRef = 'test'
+    run.startedAt = new Date()
+    run.status = 'running'
+    await runRepo.save(run)
+
+    const capRepo = AppDataSource.getRepository(CdrSourceCapture)
+    const now = new Date()
+    const hash = '0'.repeat(64)
+    const c1 = new CdrSourceCapture()
+    c1.orgId = o.id
+    c1.slug = generateSlug()
+    c1.firstRunId = run.id
+    c1.lastRunId = run.id
+    c1.ehrSystem = 1
+    c1.ehrRecordKind = 'patient'
+    c1.ehrRecordId = 'ext-123'
+    c1.payloadHash = hash
+    c1.hashVersion = 1
+    c1.rawPayload = { a: 1 }
+    c1.firstSeenAt = now
+    c1.lastSeenAt = now
+    await capRepo.save(c1)
+
+    const c2 = new CdrSourceCapture()
+    c2.orgId = o.id
+    c2.slug = generateSlug()
+    c2.firstRunId = run.id
+    c2.lastRunId = run.id
+    c2.ehrSystem = 1
+    c2.ehrRecordKind = 'patient'
+    c2.ehrRecordId = 'ext-123'
+    c2.payloadHash = hash
+    c2.hashVersion = 1
+    c2.rawPayload = { a: 1 }
+    c2.firstSeenAt = now
+    c2.lastSeenAt = now
+    await expect(capRepo.save(c2)).rejects.toThrow(QueryFailedError)
+  })
+
+  it('assertOrgEligibleForCdrWrite rejects platform org; allows aud practice', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const platform = makeOrg('CDR Platform')
+    platform.slug = generateSlug()
+    await orgRepo.save(platform)
+    await expect(assertOrgEligibleForCdrWrite(AppDataSource, platform.id)).rejects.toThrow(
+      CdrOrgNotEligibleError,
+    )
+
+    const practice = makeAudPracticeOrg('CDR Practice OK')
+    practice.slug = generateSlug()
+    await orgRepo.save(practice)
+    await expect(assertOrgEligibleForCdrWrite(AppDataSource, practice.id)).resolves.toBeUndefined()
   })
 
   it('N-1: last migration reverts and reapplies (schema restored)', async () => {

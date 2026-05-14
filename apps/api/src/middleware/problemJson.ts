@@ -11,6 +11,7 @@ export const PROBLEM_TYPES = {
   upstreamError: '/problems/upstream-error',
   domainNotAllowed: '/problems/domain-not-allowed',
   invalidRole: '/problems/invalid-role',
+  cdrOrgNotEligible: '/problems/cdr-org-not-eligible',
 } as const
 
 /**

@@ -1,0 +1,251 @@
+# Clinical Data Repository (CDR) — Architectural Reference
+
+> Last reviewed against code: 2026-05-12
+>
+> Audience: engineers, architects, and security reviewers who need a faithful description of the CDR schema and conventions.
+>
+> Related: [Clinical Data Repository — Operations & Admin Guide](clinical-data-repository-operations.md), [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [../README.md](../README.md).
+
+This document describes the Clinical Data Repository **as implemented in the repository**. If the code disagrees with the prose, the code wins.
+
+---
+
+## Table of contents
+
+1. [Overview & system context](#1-overview--system-context)
+2. [Data model](#2-data-model)
+3. [Provenance: ingestion run vs source capture](#3-provenance-ingestion-run-vs-source-capture)
+4. [Ingest-time deduplication](#4-ingest-time-deduplication)
+5. [Archival lifecycle (future)](#5-archival-lifecycle-future)
+6. [Patient measures: class, type, and JSON](#6-patient-measures-class-type-and-json)
+7. [Type & enum vocabulary](#7-type--enum-vocabulary)
+8. [Identifiers & naming](#8-identifiers--naming)
+9. [Org scoping & practice-only writes](#9-org-scoping--practice-only-writes)
+10. [Cross-row org consistency](#10-cross-row-org-consistency)
+11. [Audit logging](#11-audit-logging)
+12. [HIPAA, encryption, and region](#12-hipaa-encryption-and-region)
+13. [Known limitations](#13-known-limitations)
+
+---
+
+## 1. Overview & system context
+
+The CDR stores **org-scoped clinical and billing facts** (patients, visits, invoices, devices, policies, audiologic measures) plus a **two-level provenance** model for external ingestion: an ingestion **run** (one file, one API sync, or one manual session) and many **source captures** (one row per unique payload version of a vendor record).
+
+- **Database:** MySQL-compatible (Aurora MySQL in production), accessed via TypeORM ([`apps/api/src/db/data-source.ts`](../apps/api/src/db/data-source.ts)).
+- **Tables:** All clinical repository tables are prefixed `cdr_` ([`apps/api/src/migrations/1745644800009-CdrInitialSchema.ts`](../apps/api/src/migrations/1745644800009-CdrInitialSchema.ts)).
+- **Entities:** [`apps/api/src/entities/`](../apps/api/src/entities/) — `Cdr*` classes mirror the migration.
+
+```mermaid
+flowchart TB
+  subgraph provenance [Provenance]
+    Run[cdr_ingestion_run]
+    Cap[cdr_source_capture]
+  end
+  subgraph facts [Clinical facts]
+    Pat[cdr_patient]
+    Pol[cdr_patient_policy]
+    Dev[cdr_patient_device]
+    Vis[cdr_visit]
+    Inv[cdr_invoice]
+    Li[cdr_line_item]
+    Mea[cdr_patient_measure]
+  end
+  Org[(org)]
+  Loc[(location)]
+  Org --> Run
+  Org --> Cap
+  Run --> Cap
+  Cap --> Pat
+  Pat --> Pol
+  Pat --> Dev
+  Pat --> Vis
+  Pat --> Inv
+  Inv --> Li
+  Pat --> Mea
+  Vis --> Mea
+  Loc --> Vis
+```
+
+---
+
+## 2. Data model
+
+### 2.1 `cdr_ingestion_run`
+
+One logical import or harvest session per org.
+
+| Column             | Type             | Notes                                                               |
+| ------------------ | ---------------- | ------------------------------------------------------------------- |
+| `id`               | bigint PK        | Internal only                                                       |
+| `slug`             | varchar(24) UQ   | Public identifier                                                   |
+| `org_id`           | int FK → `org`   | Tenant                                                              |
+| `ehr_system`       | tinyint unsigned | Nullable when session is not vendor-scoped (e.g. some manual flows) |
+| `import_mechanism` | tinyint unsigned | Code from `CDR_IMPORT_MECHANISMS` in `@quiver/types`                |
+| `source_ref`       | varchar(1024)    | File name, URL, or UI context                                       |
+| `actor_user_id`    | int FK → `user`  | Nullable; who triggered manual imports                              |
+| `started_at`       | datetime(3)      |                                                                     |
+| `finished_at`      | datetime(3)      | Nullable while running                                              |
+| `status`           | varchar(16)      | e.g. `running`, `succeeded`, `failed`                               |
+| `records_seen`     | int              | Count of source records observed                                    |
+| `records_written`  | int              | New `cdr_source_capture` rows only (dedup hits do not increment)    |
+| `records_skipped`  | int              |                                                                     |
+| `errors_summary`   | json             | Nullable aggregate errors                                           |
+| `archived_at`      | datetime(3)      | Reserved for cold storage workflow                                  |
+| `archive_uri`      | varchar(1024)    | Reserved S3 pointer                                                 |
+| `created_at`       | datetime(3)      |                                                                     |
+| `updated_at`       | datetime(3)      |                                                                     |
+
+**Source:** [`apps/api/src/entities/CdrIngestionRun.ts`](../apps/api/src/entities/CdrIngestionRun.ts).
+
+### 2.2 `cdr_source_capture`
+
+One row per **unique payload version** of a vendor record (dedup key includes `payload_hash` and `hash_version`).
+
+| Column            | Type              | Notes                                                                |
+| ----------------- | ----------------- | -------------------------------------------------------------------- |
+| `id`              | bigint PK         |                                                                      |
+| `slug`            | varchar(24) UQ    | Public identifier                                                    |
+| `org_id`          | int FK → `org`    |                                                                      |
+| `first_run_id`    | bigint FK → run   | Run that first created this capture                                  |
+| `last_run_id`     | bigint FK → run   | Most recent run that observed this payload                           |
+| `ehr_system`      | tinyint unsigned  | Nullable for manual-only payloads                                    |
+| `ehr_record_kind` | varchar(40)       | e.g. `patient`, `appointment` — adapter vocabulary                   |
+| `ehr_record_id`   | varchar(128)      | Nullable when the vendor has no stable id                            |
+| `payload_hash`    | char(64)          | sha-256 hex over **canonicalized projection** (see §4)               |
+| `hash_version`    | smallint unsigned | Recipe revision; part of dedup unique key                            |
+| `raw_payload`     | json              | Nullable after archival; when present = **complete** vendor snapshot |
+| `first_seen_at`   | datetime(3)       |                                                                      |
+| `last_seen_at`    | datetime(3)       | Bumped on duplicate re-ingest                                        |
+| `seen_count`      | int unsigned      | Times this payload was seen                                          |
+| `archived_at`     | datetime(3)       | Reserved                                                             |
+| `archive_uri`     | varchar(1024)     | Reserved                                                             |
+
+**Unique (dedup):** `(org_id, ehr_system, ehr_record_kind, ehr_record_id, hash_version, payload_hash)`.
+
+**Source:** [`apps/api/src/entities/CdrSourceCapture.ts`](../apps/api/src/entities/CdrSourceCapture.ts).
+
+### 2.3 Clinical fact tables
+
+| Table                 | PK     | `source_capture_id` | Notes                                                                                |
+| --------------------- | ------ | ------------------- | ------------------------------------------------------------------------------------ |
+| `cdr_patient`         | int    | **NOT NULL**        | Demographics scaffolding; `ehr_id` vendor id                                         |
+| `cdr_visit`           | bigint | **NOT NULL**        | Optional `location_id` → `location`                                                  |
+| `cdr_invoice`         | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                              |
+| `cdr_line_item`       | bigint | nullable            | `quantity` decimal(12,3); cents columns                                              |
+| `cdr_patient_policy`  | int    | nullable            | Minimal payer fields (`carrier_name`, `plan_name`, …)                                |
+| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint; codes from `EAR_SIDES` in `@quiver/types`) |
+| `cdr_patient_measure` | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`               |
+
+All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for manual rows), `deactivated_at` (soft delete), `created_at`, `updated_at`.
+
+**Idempotent upsert (when `ehr_id` is non-null):** `UNIQUE (org_id, ehr_system, ehr_id)` per fact table.
+
+**Manual capture rule:** `patient`, `visit`, and `invoice` require a capture row; `patient_policy`, `patient_measure`, `patient_device`, and `line_item` allow null `source_capture_id` for lightweight edits.
+
+---
+
+## 3. Provenance: ingestion run vs source capture
+
+- **Run** answers: _who imported what file, when, and how did it finish?_
+- **Capture** answers: _what exact payload (and hash) did we see for vendor record X, and how many times?_
+
+Fact rows that require provenance point at the capture that last drove extracted fields; history is ordered by `first_seen_at` on captures sharing the same `(ehr_system, ehr_record_kind, ehr_record_id)`.
+
+---
+
+## 4. Ingest-time deduplication
+
+Nightly **full exports** repeat unchanged payloads. The dedup unique key prevents a new capture row when the canonical hash matches.
+
+1. Adapter chooses an **allowlist** or **denylist** recipe per `(ehr_system, ehr_record_kind)` to build the hash input (never hash raw vendor metadata noise such as export timestamps, request ids, or sync tokens).
+2. Normalize values (trim, lowercase identifiers, ISO-8601 dates) then canonicalize JSON (stable key order).
+3. Compute sha-256 → `payload_hash`; set `hash_version` when the recipe changes.
+4. `INSERT ... ON DUPLICATE KEY UPDATE last_seen_at, last_run_id, seen_count = seen_count + 1` for duplicates.
+
+`raw_payload` always stores the **full** vendor record for re-extraction; only the **hash input** is filtered.
+
+---
+
+## 5. Archival lifecycle (future)
+
+Schema reserves `archived_at` and `archive_uri` on **runs** and **captures**. Planned behavior:
+
+- **Hot:** row + `raw_payload` in Aurora.
+- **Cold:** `raw_payload` nulled; payload lives in **S3** at `archive_uri` (JSONL.gz manifests per org/run).
+- **Never delete the capture row** while fact rows still reference it — HIPAA retention; only strip inline JSON.
+
+**HIPAA / AWS (AA-HIPAA):** archive buckets in **`us-east-2` or `us-west-2`**, SSE-KMS with CMK `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b` (not SSE-S3), IAM **roles** only, access logged to **`AA-Org-Trail`**. The archival worker and Terraform are **not** implemented in this slice.
+
+---
+
+## 6. Patient measures: class, type, and JSON
+
+- `class_code` (4 chars): diagnostic / verification / validation / screening / monitoring — see `MEASURE_CLASSES` in `@quiver/types`.
+- `type_code` (4 chars): modality (audiogram, REM, …) — see `MEASURE_TYPES`; determines the JSON schema of `data`.
+- `data_schema_version`: increment when a given `type_code`'s JSON contract evolves.
+
+`data` is **Quiver-normalized** projection data. Vendor-native columns elsewhere use the `ehr_` prefix per naming rules.
+
+---
+
+## 7. Type & enum vocabulary
+
+| Vocabulary              | Location                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `EHR_SYSTEMS`           | [`packages/types/src/ehrSystems.ts`](../packages/types/src/ehrSystems.ts)                   |
+| `CDR_IMPORT_MECHANISMS` | [`packages/types/src/cdrImportMechanisms.ts`](../packages/types/src/cdrImportMechanisms.ts) |
+| `MEASURE_CLASSES`       | [`packages/types/src/measureClasses.ts`](../packages/types/src/measureClasses.ts)           |
+| `MEASURE_TYPES`         | [`packages/types/src/measureTypes.ts`](../packages/types/src/measureTypes.ts)               |
+| `EAR_SIDES`             | [`packages/types/src/earSides.ts`](../packages/types/src/earSides.ts)                       |
+
+**DB storage:** `ehr_system` and `import_mechanism` use **numeric codes** from these tables. Measure `class_code` / `type_code` are stored as **4-character codes** in the database. `cdr_patient_device.ear` stores a **numeric code** from `EAR_SIDES`.
+
+---
+
+## 8. Identifiers & naming
+
+- **Numeric PKs** are internal only. **Public identifiers** are 24-char `slug` values from [`generateSlug`](../packages/types/src/slug.ts) (`@BeforeInsert` pattern matches `Org` / `User`).
+- **Do not repeat the table entity in column names:** e.g. `cdr_patient.ehr_id` (not `ehr_patient_id`), `cdr_patient_measure.class_code` (not `measure_class_code`). Exception: `cdr_source_capture.ehr_record_id` because “record” is generic for that table.
+- **Vendor-native discrete fields** use the `ehr_` prefix. **Normalized fields** have neutral names.
+
+---
+
+## 9. Org scoping & practice-only writes
+
+Every `cdr_*` row has `org_id` FK → `org` with `ON DELETE RESTRICT`.
+
+**Practice-only guard:** [`apps/api/src/services/cdrAccess.ts`](../apps/api/src/services/cdrAccess.ts) exports `assertOrgEligibleForCdrWrite(dataSource, orgId)` which requires an active org whose `type` satisfies [`isPracticeOrgTypeCode`](../packages/types/src/userRoles.ts) (Audiology or ENT practice). Controllers map failures via [`problems.cdrOrgNotEligible`](../apps/api/src/middleware/problemFactories.ts).
+
+The database does **not** enforce org type for CDR rows.
+
+---
+
+## 10. Cross-row org consistency
+
+MySQL cannot assert `cdr_visit.org_id = cdr_patient.org_id` via FK. All writes must go through repository helpers that verify matching `org_id` on parents (`patient`, `invoice`, `source_capture`, etc.). Bulk imports validate once per chunk (single org per run).
+
+---
+
+## 11. Audit logging
+
+[`apps/api/src/audit/cdrAuditActions.ts`](../apps/api/src/audit/cdrAuditActions.ts) is the **canonical reservation** for CDR `audit_log.action` strings (e.g. `cdr_patient.create`, `cdr_ingestion_run.finish`, `cdr_source_capture.archive` for a future worker). Next-slice CDR services must import **`CDR_AUDIT_ACTIONS`** and the **`CdrAuditAction`** union type rather than passing ad-hoc action strings.
+
+**Rule:** put public **`slug`** values inside `details` JSON — do not expose numeric PKs to end users in external APIs or exports. The `AuditLogEvent` type documents this linkage ([`AuditLogWriter.ts`](../apps/api/src/services/audit/AuditLogWriter.ts)).
+
+---
+
+## 12. HIPAA, encryption, and region
+
+- Aurora encryption at rest inherits the account baseline.
+- **Archive / export buckets** (future) must follow workspace HIPAA rules: **`us-east-2` or `us-west-2`**, CMK above, no SSE-S3 for sensitive payloads, IAM roles (no long-lived IAM users), `AA-Org-Trail` visibility.
+- `audit_log` remains append-only ([`auditLogRepository.ts`](../apps/api/src/repositories/auditLogRepository.ts)).
+
+---
+
+## 13. Known limitations
+
+- No REST routes or vendor adapters in this slice — schema and types only.
+- No S3 archival worker, no rehydration API.
+- No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
+- No automated integrity job for org mismatches (optional follow-up).

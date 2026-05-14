@@ -25,6 +25,8 @@ Requires `DB_*` env vars (see `.env.example`).
   QUIVER_INTEGRATION_DB=1 pnpm test
   ```
 
-## Identity schema
+## Identity & CDR schema
 
-Tables: `org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log` — see [docs/identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md) §2 and `src/migrations/1745644800000-InitialSchema.ts`.
+Core identity tables: `org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log` — see [docs/identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md) §2 and `src/migrations/1745644800000-InitialSchema.ts`.
+
+Clinical Data Repository tables: `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy`, `cdr_patient_device`, `cdr_visit`, `cdr_invoice`, `cdr_line_item`, `cdr_patient_measure` — see [docs/clinical-data-repository-architecture.md](../../docs/clinical-data-repository-architecture.md) and `src/migrations/1745644800009-CdrInitialSchema.ts`.

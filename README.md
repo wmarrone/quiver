@@ -125,7 +125,12 @@ It showcases every UI primitive from `@quiver/core-ui` and renders the primary `
 
 The API uses **TypeORM** against a **MySQL-compatible** database. For local dev, point it at your local MySQL instance via `apps/api/.env`.
 
-Migrations live in `apps/api/src/db/migrations/`. `synchronize` is always `false`; use migrations only.
+Migrations live in [`apps/api/src/migrations/`](apps/api/src/migrations/). `synchronize` is always `false`; use migrations only.
+
+## Clinical data (CDR)
+
+- [docs/clinical-data-repository-architecture.md](docs/clinical-data-repository-architecture.md) — engineer / architect reference for CDR tables, provenance, deduplication, and audit vocabulary.
+- [docs/clinical-data-repository-operations.md](docs/clinical-data-repository-operations.md) — business / ops guide for what the CDR stores and how imports relate to runs and captures.
 
 ## Identity & authentication
 

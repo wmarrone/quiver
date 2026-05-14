@@ -1,0 +1,54 @@
+/**
+ * Reserved `audit_log.action` values for Clinical Data Repository (CDR) mutations.
+ * Use `resourceType` + `resourceId` (numeric PK) per existing audit pattern; put public
+ * `slug` identifiers inside `details`, never in the primary resource id field.
+ */
+export const CDR_AUDIT_ACTIONS = {
+  patient: {
+    create: 'cdr_patient.create',
+    update: 'cdr_patient.update',
+    deactivate: 'cdr_patient.deactivate',
+  },
+  visit: {
+    create: 'cdr_visit.create',
+    update: 'cdr_visit.update',
+    deactivate: 'cdr_visit.deactivate',
+  },
+  invoice: {
+    create: 'cdr_invoice.create',
+    update: 'cdr_invoice.update',
+    deactivate: 'cdr_invoice.deactivate',
+  },
+  patientDevice: {
+    create: 'cdr_patient_device.create',
+    update: 'cdr_patient_device.update',
+    deactivate: 'cdr_patient_device.deactivate',
+  },
+  patientPolicy: {
+    create: 'cdr_patient_policy.create',
+    update: 'cdr_patient_policy.update',
+    deactivate: 'cdr_patient_policy.deactivate',
+  },
+  patientMeasure: {
+    create: 'cdr_patient_measure.create',
+    update: 'cdr_patient_measure.update',
+    deactivate: 'cdr_patient_measure.deactivate',
+  },
+  lineItem: {
+    create: 'cdr_line_item.create',
+    update: 'cdr_line_item.update',
+    deactivate: 'cdr_line_item.deactivate',
+  },
+  ingestionRun: {
+    start: 'cdr_ingestion_run.start',
+    finish: 'cdr_ingestion_run.finish',
+  },
+  sourceCapture: {
+    archive: 'cdr_source_capture.archive',
+  },
+} as const
+
+type Leaf<T> = T extends Record<string, infer V> ? V : never
+
+/** Every reserved `audit_log.action` string under `CDR_AUDIT_ACTIONS`. */
+export type CdrAuditAction = Leaf<Leaf<typeof CDR_AUDIT_ACTIONS>>
