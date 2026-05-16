@@ -229,17 +229,18 @@ The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain th
 
 ### 3.2 `RELATIONSHIP_CONTEXTS`
 
-| Code | Key               | Hierarchical | Description                                                                                  |
-| ---- | ----------------- | ------------ | -------------------------------------------------------------------------------------------- |
-| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)            |
-| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network) |
-| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network             |
-| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                           |
-| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path               |
+| Code | Key               | Hierarchical | Description                                                                                                                                             |
+| ---- | ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)                                                                       |
+| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network)                                                            |
+| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network                                                                        |
+| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                                                                                      |
+| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path                                                                          |
+| 7    | `holding`         | yes          | Parent-network governance: `network` → `network` only. Enables regional tiers and multi-EHR wrapper networks. Cycles rejected at write time (see §6.4). |
 
 Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
 
-`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to three hops.
+`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to **five** hops.
 
 **Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **franchise** and **buying_group** edges target **`network`** orgs only).
 
@@ -523,20 +524,22 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 **Algorithm:** bounded BFS from `principalOrgId` to `targetOrgId`.
 
-- Maximum chain depth: 3 edges (`MAX_HIERARCHICAL_DEPTH`). All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
+- Maximum chain depth: **5 edges** (`MAX_HIERARCHICAL_DEPTH = 5`). This accommodates the deepest realistic Network-of-Networks chain: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge (e.g. stakeholder → mega-holding = 5 hops). All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
 - For each edge, [accessAlongEdge](../apps/api/src/services/authz/crossOrgPolicy.ts) determines the level that hop confers.
 - Multi-hop paths take the **least permissive** hop (weakest link) as the cumulative access for that path.
 - Across paths, the **most permissive** cumulative access wins.
 - Each completed path also computes **`canAccessPhi`**: `false` if **any** edge on that path uses the `stakeholder` context; otherwise `true`. The resolver returns `canAccessPhi = true` iff **at least one** completed path avoids stakeholder edges (logical **OR** across **all** completed paths, regardless of access rank). BFS pruning is Pareto over `(rank, pathContainsStakeholder)` so a non-stakeholder alternative cannot be silently dropped by a same-rank stakeholder path that arrived earlier.
 - Platform admins receive a synthetic `full` grant with `canAccessPhi: true` to any active org without traversal.
 
+**Holding-subgraph cycle guard:** Before persisting any `holding` edge, the controller performs a BFS over existing active `holding` edges forward from the proposed target. If the proposed source is reachable, the write is rejected with `409 /problems/holding-cycle`. Self-edges (`A → A`) are also caught here (in addition to the existing source/target distinctness check).
+
 **Per-edge rules** (principal must be the **source** of the edge to traverse forward into the target; backward traversal is denied for all contexts except symmetric legacy data — there is none today):
 
-| Context                                                     | Forward HIPAA BA | Non-admin    | Admin        |
-| ----------------------------------------------------------- | ---------------- | ------------ | ------------ |
-| `portfolio`, `franchise`, `support_service`, `buying_group` | yes              | `restricted` | `restricted` |
-| `portfolio`, `franchise`, `support_service`, `buying_group` | no               | `read`       | `full`       |
-| `stakeholder`                                               | (disallowed)     | `read`       | `read`       |
+| Context                                                                | Forward HIPAA BA | Non-admin    | Admin        |
+| ---------------------------------------------------------------------- | ---------------- | ------------ | ------------ |
+| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | yes              | `restricted` | `restricted` |
+| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | no               | `read`       | `full`       |
+| `stakeholder`                                                          | (disallowed)     | `read`       | `read`       |
 
 `stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
 
@@ -847,8 +850,9 @@ All structured error responses are RFC 7807 Problem Details JSON. The full type 
 | `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back                        |
 | `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains                 |
 | `/problems/invalid-role`           | 422          | e.g. `is_provider` set for a non-practice home org on user create/patch |
+| `/problems/holding-cycle`          | 409          | Proposed `holding` edge would create a cycle in the network hierarchy   |
 
-Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`).
+Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`, `problems.holdingCycle`).
 
 The `Content-Type` of every problem response is `application/problem+json`.
 

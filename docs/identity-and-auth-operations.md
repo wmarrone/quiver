@@ -63,12 +63,13 @@ NOTE: There is **no EHR vendor or external practice id column on `org` yet**; th
 
 ### 2.3 Networks
 
-The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays two related roles:
+The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
 
 - **MSO / holding / brand grouping** — multiple legally distinct practices under shared governance.
-- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one.
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one. These Networks may be flagged with **"Represents a single practice business"** (the `represents_practice_business` field) to indicate to the admin UI and reporting layer that this Network should be treated like a single practice entity rather than a multi-clinic group.
+- **Regional or national tiers** — a parent Network can hold a child Network using a **Holding** relationship (see relationship types below), enabling structures like mega-holding → national → regional → wrapper network → practices. Cross-org access traverses these chains up to five hops (see §4).
 
-Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, franchise, buying group, support service, stakeholder) instead of repeating edges to every clinic row.
+Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, franchise, buying group, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
 
 ### 2.4 Administrative org types — financial investment in a network or practice
 
@@ -90,13 +91,14 @@ Orgs connect through **relationships** (next subsection). The admin UI and API e
 
 Each relationship has a **type** and a direction: one org is the **leading** party (listed first) and the other is the **receiving** party. Cross-org access follows the **leading → receiving** direction along that edge (the reverse is not granted by that edge alone):
 
-| Relationship type | Roles (leading → receiving)              | Typical example                                                                  |
-| ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (holding) holds Acme Audiology in its portfolio.                    |
-| Franchise         | Franchisor → Franchised network          | Acme Franchisor franchises North Hills Network (brand + contract oversight).     |
-| Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network. |
-| Buying Group      | Buying group → Covered network           | Acme Buying Group covers North Hills Network for purchasing.                     |
-| Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note). |
+| Relationship type | Roles (leading → receiving)              | Typical example                                                                                                                                                                        |
+| ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (MSO) holds Acme Audiology in its portfolio.                                                                                                                              |
+| Franchise         | Franchisor → Franchised network          | Acme Franchisor franchises North Hills Network (brand + contract oversight).                                                                                                           |
+| Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network.                                                                                                       |
+| Buying Group      | Buying group → Covered network           | Acme Buying Group covers North Hills Network for purchasing.                                                                                                                           |
+| Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note).                                                                                                       |
+| Holding           | Parent network → Child network           | Acme National holds Northeast Region Network, which holds Acme Audiology Network. Enables regional tiers and national roll-ups. Cycles (A holds B holds A) are rejected at write time. |
 
 **Portfolio vs franchise vs support service:** **Portfolio** is equity / legal control of a **practice** by a **network** (MSO / holding). **Franchise** is contractual / brand control of a **network** (the franchisor does not own the underlying clinics). **Support service** is delegated operations under contract (RCM, IT, billing) without brand or equity authority.
 
@@ -236,7 +238,7 @@ When an admin from one org tries to act in another org, the system computes how 
 | **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                 |
 | **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship is flagged as a HIPAA Business Associate.                              |
 
-The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most three hops. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
+The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most **five hops**. The five-hop ceiling accommodates real-world Network-of-Networks chains such as: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream Stakeholder edge (5 hops total). When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
 
 **PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
@@ -738,11 +740,15 @@ No. Both `domain` and `provider_type` are immutable on PATCH. To change either, 
 
 ### 13.9 "How many relationships can be chained for cross-organization access?"
 
-Three hops. All relationship types in use are hierarchical for traversal purposes.
+Five hops. All relationship types in use are hierarchical for traversal purposes. The five-hop ceiling accommodates Network-of-Networks chains such as mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge.
 
 ### 13.10 "How do I see who deleted a relationship?"
 
 The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. There is no other persistent record of the relationship after deletion.
+
+### 13.11 "I tried to add a Holding relationship and got a 'cycle' error."
+
+A **Holding** relationship between two Networks is rejected at write time if it would create a circular chain (A holds B that already holds A, directly or indirectly). Pick a different parent, or end the conflicting existing **Holding** edge first. The rejected attempt is captured in `audit_log` as `ACCESS_DENIED` with `details.reason = 'holding_cycle'`.
 
 ---
 

@@ -119,6 +119,26 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
       },
     },
   },
+  {
+    code: 7,
+    key: 'holding',
+    name: 'Holding',
+    description:
+      'Parent-network governance: one network holds another network in its structure (regional tiers, national roll-ups, or a wrapper network representing a single multi-EHR business). Forms a directed hierarchy; cycles are rejected.',
+    isHierarchical: true,
+    roles: {
+      source: {
+        label: 'Parent network',
+        verbActive: 'holds',
+        verbPassive: 'held by',
+      },
+      target: {
+        label: 'Child network',
+        verbActive: 'holds',
+        verbPassive: 'held by',
+      },
+    },
+  },
 ] as const
 
 export type RelationshipContextKey = (typeof RELATIONSHIP_CONTEXTS)[number]['key']

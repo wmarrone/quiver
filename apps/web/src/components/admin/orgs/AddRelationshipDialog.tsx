@@ -156,6 +156,18 @@ export function AddRelationshipDialog({
   const otherOrgFieldLabel =
     otherPartyRole.length > 0 ? `${otherPartyRole} organization` : 'Other organization'
 
+  const [cycleError, setCycleError] = useState(false)
+
+  useEffect(() => {
+    if (!open) {
+      setCycleError(false)
+    }
+  }, [open])
+
+  useEffect(() => {
+    setCycleError(false)
+  }, [counterpartId])
+
   const createMut = useMutation({
     mutationFn: () => {
       if (preset == null || counterpartId == null) {
@@ -184,9 +196,22 @@ export function AddRelationshipDialog({
       setCounterpartId(null)
       setSearch('')
       setIsHipaaBa(false)
+      setCycleError(false)
     },
-    onError: () => {
-      toast.error('Could not create relationship.')
+    onError: (err: unknown) => {
+      const status =
+        err != null && typeof err === 'object' && 'status' in err
+          ? (err as { status: number }).status
+          : null
+      const type =
+        err != null && typeof err === 'object' && 'type' in err
+          ? (err as { type: string }).type
+          : null
+      if (status === 409 && type === '/problems/holding-cycle') {
+        setCycleError(true)
+      } else {
+        toast.error('Could not create relationship.')
+      }
     },
   })
 
@@ -268,6 +293,13 @@ export function AddRelationshipDialog({
                   {hipaaBaLabel}
                 </Label>
               </div>
+            ) : null}
+            {cycleError ? (
+              <p className="text-destructive bg-destructive/10 rounded-md px-3 py-2 text-sm">
+                This holding relationship would create a cycle in the network hierarchy. A network
+                cannot hold a network that already holds it, directly or indirectly. Choose a
+                different organization or remove the conflicting relationship first.
+              </p>
             ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

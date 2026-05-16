@@ -25,6 +25,7 @@ function orgToResponse(o: Org): OrgResponse {
     name: o.name,
     type: o.type,
     isHipaaCe: o.isHipaaCe,
+    representsPracticeBusiness: o.representsPracticeBusiness,
     deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
@@ -125,10 +126,15 @@ export function createOrgController(dataSource: DataSource): {
         }
       }
       const isCe = isHipaaCePracticeType(parsed.value.type) || (parsed.value.isHipaaCe ?? false)
+      const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
       const o = repo.create({
         name: parsed.value.name,
         type: parsed.value.type,
         isHipaaCe: isCe,
+        representsPracticeBusiness:
+          parsed.value.type === networkTypeCode
+            ? (parsed.value.representsPracticeBusiness ?? false)
+            : false,
         deactivatedAt: null,
         ...(parsed.value.slug != null ? { slug: parsed.value.slug } : {}),
       })
@@ -209,6 +215,13 @@ export function createOrgController(dataSource: DataSource): {
       }
       if (parsed.value.deactivatedAt === null) {
         o.deactivatedAt = null
+      }
+      const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
+      if (parsed.value.representsPracticeBusiness != null) {
+        o.representsPracticeBusiness =
+          effectiveType === networkTypeCode ? parsed.value.representsPracticeBusiness : false
+      } else if (effectiveType !== networkTypeCode) {
+        o.representsPracticeBusiness = false
       }
       if (parsed.value.slug != null) {
         if (parsed.value.slug !== o.slug) {

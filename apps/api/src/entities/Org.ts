@@ -28,6 +28,9 @@ export class Org {
   @Column({ type: 'boolean', default: false, name: 'is_hipaa_ce' })
   isHipaaCe!: boolean
 
+  @Column({ type: 'boolean', default: false, name: 'represents_practice_business' })
+  representsPracticeBusiness!: boolean
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

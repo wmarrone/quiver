@@ -116,7 +116,7 @@ export default function AdminOrgDetailRoute() {
         </Button>
       </div>
 
-      <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} />
+      <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
 
       <Card id="org-relationships" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

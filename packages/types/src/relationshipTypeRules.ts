@@ -44,6 +44,11 @@ export const RELATIONSHIP_TYPE_RULES: readonly RelationshipTypeRule[] = [
     targetOrgTypeKeys: ['network', 'aud_practice', 'ent_practice'],
     forbidsHipaaBa: true,
   },
+  {
+    contextKey: 'holding',
+    sourceOrgTypeKey: 'network',
+    targetOrgTypeKeys: ['network'],
+  },
 ] as const
 
 const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')?.code

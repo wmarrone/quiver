@@ -19,8 +19,12 @@ export type CrossOrgAccess = {
 export class CrossOrgAccessResolver {
   private readonly pairCache = new Map<string, CrossOrgAccess[]>()
 
-  /** Max relationship hops (edges) from principal org to target for hierarchical chains. */
-  private static readonly MAX_HIERARCHICAL_DEPTH = 3
+  /**
+   * Max relationship hops (edges) from principal org to target for hierarchical chains.
+   * Set to 5 to accommodate: national holding → regional holding → wrapper network →
+   * practice (4 hops) plus one upstream context edge (e.g. stakeholder → national = 5 hops).
+   */
+  private static readonly MAX_HIERARCHICAL_DEPTH = 5
 
   constructor(private readonly dataSource: DataSource) {}
 
