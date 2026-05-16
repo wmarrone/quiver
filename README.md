@@ -131,6 +131,7 @@ Migrations live in [`apps/api/src/migrations/`](apps/api/src/migrations/). `sync
 
 - [docs/clinical-data-repository-architecture.md](docs/clinical-data-repository-architecture.md) — engineer / architect reference for CDR tables, provenance, deduplication, and audit vocabulary.
 - [docs/clinical-data-repository-operations.md](docs/clinical-data-repository-operations.md) — business / ops guide for what the CDR stores and how imports relate to runs and captures.
+- [docs/suno-hub-cdr-patient-sync.md](docs/suno-hub-cdr-patient-sync.md) — Suno Hub patient surfaces, deferred scope, frozen column allowlist, and adapter entrypoints.
 
 ## Identity & authentication
 

@@ -34,6 +34,8 @@ import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/174
 import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/1745644800007-CollapseAppLayerAndImpersonation'
 import { AuthDomainEmailOtpAndOtpAttempt1745644800008 } from '../migrations/1745644800008-AuthDomainEmailOtpAndOtpAttempt'
 import { CdrInitialSchema1745644800009 } from '../migrations/1745644800009-CdrInitialSchema'
+import { CdrPatientSunoHubFields1745644800010 } from '../migrations/1745644800010-CdrPatientSunoHubFields'
+import { OrgEhrConnectionFields1745644800011 } from '../migrations/1745644800011-OrgEhrConnectionFields'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -90,6 +92,8 @@ export const AppDataSource = new DataSource({
     CollapseAppLayerAndImpersonation1745644800007,
     AuthDomainEmailOtpAndOtpAttempt1745644800008,
     CdrInitialSchema1745644800009,
+    CdrPatientSunoHubFields1745644800010,
+    OrgEhrConnectionFields1745644800011,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

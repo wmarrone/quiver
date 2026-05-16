@@ -47,6 +47,9 @@ export class CdrPatientPolicy {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'plan_name' })
   planName!: string | null
 
+  @Column({ type: 'text', nullable: true, name: 'plan_notes' })
+  planNotes!: string | null
+
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'member_id' })
   memberId!: string | null
 

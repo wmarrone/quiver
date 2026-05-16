@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EHR_SYSTEM_BY_CODE } from '../ehrSystems.js'
 import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
 import { nameField, orgTypeField, slugField } from './_fields.js'
 
@@ -8,6 +9,26 @@ const creatableOrgTypeField = orgTypeField.refine((n) => n !== PLATFORM_ORG_TYPE
   message: 'platform organization type is reserved and cannot be created this way',
 })
 
+const ehrSystemCodeField = z
+  .number()
+  .int()
+  .refine((n) => EHR_SYSTEM_BY_CODE.has(n), {
+    message: 'ehrSystem is not a known EHR system code',
+  })
+
+const optionalEhrSystemField = ehrSystemCodeField.optional()
+
+const optionalEhrSystemFromRequest = z.preprocess((v) => {
+  if (v === '' || v == null) return undefined
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isInteger(n) ? n : undefined
+}, optionalEhrSystemField)
+
+const optionalEhrPracticeIdFromRequest = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().trim().max(255).optional(),
+)
+
 /**
  * Create-organization form (admin UI / react-hook-form). Non-strict; optional slug is preprocessed.
  */
@@ -16,6 +37,8 @@ export const createOrgFormSchema = z.object({
   type: creatableOrgTypeField,
   slug: z.union([slugField, z.literal('')]).optional(),
   isHipaaCe: z.boolean().optional(),
+  ehrSystem: optionalEhrSystemField,
+  ehrPracticeId: z.string().max(255).optional(),
 })
 
 export type CreateOrgFormValues = z.infer<typeof createOrgFormSchema>
@@ -29,6 +52,8 @@ export const createOrgRequestSchema = z
     type: creatableOrgTypeField,
     slug: z.preprocess((v) => (v === '' || v == null ? undefined : v), slugField.optional()),
     isHipaaCe: z.boolean().optional(),
+    ehrSystem: optionalEhrSystemFromRequest,
+    ehrPracticeId: optionalEhrPracticeIdFromRequest,
   })
   .strict()
 
@@ -40,6 +65,8 @@ export const patchOrgFormSchema = z.object({
   type: orgTypeField.optional(),
   slug: z.union([slugField, z.literal('')]).optional(),
   isHipaaCe: z.boolean().optional(),
+  ehrSystem: optionalEhrSystemField,
+  ehrPracticeId: z.string().max(255).optional(),
 })
 
 export type PatchOrgFormValues = z.infer<typeof patchOrgFormSchema>
@@ -50,6 +77,8 @@ export const orgEditFormSchema = z.object({
   type: orgTypeField,
   slug: slugField,
   isHipaaCe: z.boolean(),
+  ehrSystem: optionalEhrSystemField,
+  ehrPracticeId: z.string().max(255),
 })
 
 export type OrgEditFormValues = z.infer<typeof orgEditFormSchema>
@@ -64,6 +93,8 @@ export const patchOrgRequestSchema = z
     slug: slugField.optional(),
     isHipaaCe: z.boolean().optional(),
     deactivatedAt: z.literal(null).optional(),
+    ehrSystem: z.union([ehrSystemCodeField, z.null()]).optional(),
+    ehrPracticeId: z.union([z.string().trim().max(255), z.null()]).optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })

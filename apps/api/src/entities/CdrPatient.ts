@@ -42,17 +42,97 @@ export class CdrPatient {
   @Column({ type: 'varchar', length: 100, nullable: true, name: 'family_name' })
   familyName!: string | null
 
+  @Column({ type: 'varchar', length: 100, nullable: true, name: 'middle_name' })
+  middleName!: string | null
+
+  @Column({ type: 'varchar', length: 100, nullable: true, name: 'preferred_name' })
+  preferredName!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'display_full_name' })
+  displayFullName!: string | null
+
   @Column({ type: 'date', nullable: true, name: 'date_of_birth' })
   dateOfBirth!: string | null
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   sex!: string | null
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  gender!: string | null
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   email!: string | null
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   phone!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'address_line1' })
+  addressLine1!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'address_line2' })
+  addressLine2!: string | null
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  city!: string | null
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  state!: string | null
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  country!: string | null
+
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'postal_code' })
+  postalCode!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'preferred_clinic_ehr_id' })
+  preferredClinicEhrId!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'preferred_provider_ehr_id' })
+  preferredProviderEhrId!: string | null
+
+  @Column({
+    type: 'tinyint',
+    unsigned: true,
+    nullable: true,
+    name: 'preferred_communication_method',
+  })
+  preferredCommunicationMethod!: number | null
+
+  @Column({ type: 'boolean', default: false, name: 'do_not_email' })
+  doNotEmail!: boolean
+
+  @Column({ type: 'boolean', default: false, name: 'do_not_message' })
+  doNotMessage!: boolean
+
+  @Column({ type: 'varchar', length: 1024, nullable: true, name: 'photo_url' })
+  photoUrl!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'referral_source_ehr_id' })
+  referralSourceEhrId!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'referral_source_name' })
+  referralSourceName!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source_ehr_id' })
+  subReferralSourceEhrId!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source_name' })
+  subReferralSourceName!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'primary_care_physician_name' })
+  primaryCarePhysicianName!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'referring_physician_name' })
+  referringPhysicianName!: string | null
+
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'crm_segment' })
+  crmSegment!: number | null
+
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'unread_inbound_message_count' })
+  unreadInboundMessageCount!: number | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'last_accessed_at' })
+  lastAccessedAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

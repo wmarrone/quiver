@@ -127,15 +127,15 @@ One row per **unique payload version** of a vendor record (dedup key includes `p
 
 ### 2.3 Clinical fact tables
 
-| Table                 | PK     | `source_capture_id` | Notes                                                                                |
-| --------------------- | ------ | ------------------- | ------------------------------------------------------------------------------------ |
-| `cdr_patient`         | int    | **NOT NULL**        | Demographics scaffolding; `ehr_id` vendor id                                         |
-| `cdr_visit`           | bigint | **NOT NULL**        | Optional `location_id` → `location`                                                  |
-| `cdr_invoice`         | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                              |
-| `cdr_line_item`       | bigint | nullable            | `quantity` decimal(12,3); cents columns                                              |
-| `cdr_patient_policy`  | int    | nullable            | Minimal payer fields (`carrier_name`, `plan_name`, …)                                |
-| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint; codes from `EAR_SIDES` in `@quiver/types`) |
-| `cdr_patient_measure` | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`               |
+| Table                 | PK     | `source_capture_id` | Notes                                                                                                                        |
+| --------------------- | ------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `cdr_patient`         | int    | **NOT NULL**        | Demographics + Suno Hub discrete fields ([suno-hub-cdr-patient-sync.md](./suno-hub-cdr-patient-sync.md)); `ehr_id` vendor id |
+| `cdr_visit`           | bigint | **NOT NULL**        | Optional `location_id` → `location`                                                                                          |
+| `cdr_invoice`         | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                                                                      |
+| `cdr_line_item`       | bigint | nullable            | `quantity` decimal(12,3); cents columns                                                                                      |
+| `cdr_patient_policy`  | int    | nullable            | Payer fields (`carrier_name`, `plan_name`, `plan_notes`, …)                                                                  |
+| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint; codes from `EAR_SIDES` in `@quiver/types`)                                         |
+| `cdr_patient_measure` | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`                                                       |
 
 All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for manual rows), `deactivated_at` (soft delete), `created_at`, `updated_at`.
 
@@ -217,6 +217,8 @@ Every `cdr_*` row has `org_id` FK → `org` with `ON DELETE RESTRICT`.
 
 **Practice-only guard:** [`apps/api/src/services/cdrAccess.ts`](../apps/api/src/services/cdrAccess.ts) exports `assertOrgEligibleForCdrWrite(dataSource, orgId)` which requires an active org whose `type` satisfies [`isPracticeOrgTypeCode`](../packages/types/src/userRoles.ts) (Audiology or ENT practice). Controllers map failures via [`problems.cdrOrgNotEligible`](../apps/api/src/middleware/problemFactories.ts).
 
+Ingest implementations should treat optional **`org.ehr_system`** and **`org.ehr_practice_id`** (see [`Org`](../apps/api/src/entities/Org.ts) and [identity ops §2.2](./identity-and-auth-operations.md)) as the canonical **Quiver ↔ vendor practice** binding when present (e.g. assert Suno payload `practice.id` matches `ehr_practice_id` for that org).
+
 The database does **not** enforce org type for CDR rows.
 
 ---
@@ -245,7 +247,7 @@ MySQL cannot assert `cdr_visit.org_id = cdr_patient.org_id` via FK. All writes m
 
 ## 13. Known limitations
 
-- No REST routes or vendor adapters in this slice — schema and types only.
+- No REST routes or end-to-end vendor ingest pipeline in this slice — schema, types, and **Suno patient projection + hash helpers** under [`apps/api/src/cdr/adapters/suno/`](../apps/api/src/cdr/adapters/suno/) only.
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).

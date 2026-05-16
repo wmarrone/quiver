@@ -59,7 +59,7 @@ An **organization** ("org") is the basic tenancy unit. Every user, location, and
 
 When that happens, practice orgs can be grouped under a **Network** org using **Portfolio** relationships (§2.3) so administration, reporting, and access control can treat the business as one while each practice org remains the unit of clinical data and PHI scoping. Alternatively, if the practice is already part of a larger network, the practice orgs can be conceptually grouped through naming conventions and managed via the broader parent network.
 
-NOTE: There is **no EHR vendor or external practice id column on `org` yet**; the 1:1 rule is a **modeling convention** today. The binding will be defined when **clinical data repository (CDR)** work lands (see product docs under `docs/` when merged). Until then, operations teams should record vendor and instance identifiers in runbooks or CRM as needed.
+The `org` row stores optional **`ehr_system`** (numeric code from `EHR_SYSTEMS` in `@quiver/types`) and **`ehr_practice_id`** (vendor tenant / practice identifier, e.g. Suno `practice.id`); see [`clinical-data-repository-architecture.md`](clinical-data-repository-architecture.md). When `ehr_practice_id` is set, `ehr_system` must be set so ingest can resolve the vendor. Platform and other non-practice org types typically leave both null.
 
 ### 2.3 Networks
 
@@ -102,13 +102,13 @@ Each relationship has a **type** and a direction: one org is the **leading** par
 
 ### Org types — quick reference
 
-| Category            | Org type                         | What it means                                                                              |
-| ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------ |
-| Platform            | Platform                         | Quiver operator org; platform administrators.                                              |
-| Practice            | Audiology Practice, ENT Practice | HIPAA CE; clinical foundation; 1:1 with an EHR practice instance (convention until CDR).   |
-| Network             | Network                          | Administrative grouping of practices (MSO, multi-instance business, etc.).                 |
-| Financial structure | Investor, Franchisor             | Investment or franchise brand / contract over a network (or stakeholder to a practice).    |
-| Operations partner  | Buying Group, Support Service    | Buying group targets a **Network** only; support service may target a network or practice. |
+| Category            | Org type                         | What it means                                                                                |
+| ------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Platform            | Platform                         | Quiver operator org; platform administrators.                                                |
+| Practice            | Audiology Practice, ENT Practice | HIPAA CE; clinical foundation; optional `ehr_system` / `ehr_practice_id` for vendor binding. |
+| Network             | Network                          | Administrative grouping of practices (MSO, multi-instance business, etc.).                   |
+| Financial structure | Investor, Franchisor             | Investment or franchise brand / contract over a network (or stakeholder to a practice).      |
+| Operations partner  | Buying Group, Support Service    | Buying group targets a **Network** only; support service may target a network or practice.   |
 
 ### Diagram — org-type taxonomy
 
@@ -755,7 +755,7 @@ The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` 
 - **`canAccessPhi`** — Session / principal flag: `false` when **every** granting cross-org path to the effective org includes at least one **Stakeholder** relationship; PHI routes should refuse or hide content when false.
 - **DNS TXT record** — The text-based DNS record at `_quiver-verify.<domain>` that proves the customer controls their email domain before Quiver provisions an identity provider for it.
 - **Effective org** — The org an action runs _in_. Equals the actor's home org most of the time; differs when `X-Org-Context` switches the context for cross-organization operations.
-- **EHR practice instance** — The practice record inside an EHR vendor's system (e.g. Suno, Sycle, Blueprint, Auditdata) that a **Practice (org)** represents one-to-one by convention; the authoritative binding will be defined with CDR work, not on `org` today.
+- **EHR practice instance** — The practice record inside an EHR vendor's system (e.g. Suno, Sycle, Blueprint, Auditdata) that a **Practice (org)** represents one-to-one by convention; identified in Quiver by optional `org.ehr_system` + `org.ehr_practice_id` when configured.
 - **HIPAA BA** — HIPAA Business Associate. A relationship marked HIPAA BA constrains cross-organization access to "restricted" — enough to do the job, not enough to roam.
 - **Home org** — The org the user actually belongs to (their `User.orgId`). Immutable for the duration of a request.
 - **JIT provisioning** — Just-in-time user provisioning. When enabled on an auth domain, Quiver creates a local user row the first time a federated SSO user logs in, without requiring an admin invitation.
@@ -763,7 +763,7 @@ The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` 
 - **Organization network** — All organizations and the directed relationships between them (portfolio, franchise, support service, buying group, stakeholder). The word **Network** is overloaded: it also names the **`network` org type** used to group practices administratively (see §2).
 - **Org type** — The tag that describes what kind of business an org is. Types are grouped in §2 into **Platform**, **Practice** (clinical foundation), **Network**, **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). The `Platform` type is special and grants its admins platform-wide privileges.
 - **Practice (business entity)** — A real-world hearing-care or ENT business; may correspond to one or more **Practice (org)** rows; when more than one, usually grouped under a **Network** with Portfolio relationships.
-- **Practice (org)** — A Quiver org of type Audiology Practice or ENT Practice; HIPAA covered entity; models one EHR practice instance (1:1 by convention until CDR stores the link).
+- **Practice (org)** — A Quiver org of type Audiology Practice or ENT Practice; HIPAA covered entity; models one EHR practice instance (1:1 by convention), with optional `ehr_system` / `ehr_practice_id` on the org row when bound to a vendor.
 - **Relationship type** — The business meaning of a link between two orgs (Portfolio, Franchise, Support service, Buying group, Stakeholder). Each type defines a leading role and a receiving role.
 - **Platform admin** — A user in the Platform-typed org with `is_admin = true`. Can administer everything.
 - **Principal** — The server-side object the API builds from the session on each request: who you are, what org you're in (home and effective), whether you're an admin, whether you're operating cross-organization.
