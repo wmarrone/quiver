@@ -186,6 +186,7 @@ export default function AdminOrgDetailRoute() {
                   variant="embedded"
                   authDomain={row}
                   organization={row.org ?? org}
+                  orgDirectory={orgDirectory}
                   onDeleted={() => {
                     void qc.invalidateQueries({ queryKey: ['auth-domains'] })
                   }}

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EntityTarget } from 'typeorm'
 import type { DataSource } from 'typeorm'
 import { AuthDomain } from '../../entities/AuthDomain'
+import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
 import { Org } from '../../entities/Org'
 import { createAuthDomainController } from '../../controllers/authDomainController'
 import type { Principal } from '../../types/principal'
@@ -65,6 +66,7 @@ function cloneAd(d: AuthDomain): AuthDomain {
 function makeStore() {
   const orgs: Org[] = []
   const domains: AuthDomain[] = []
+  const memberships: AuthDomainOrgMembership[] = []
   let nextOrgId = 1
   let nextAdId = 1
 
@@ -167,17 +169,98 @@ function makeStore() {
           },
         }
       }
+      if (entity === AuthDomainOrgMembership) {
+        return {
+          findOne: async ({
+            where: w,
+          }: {
+            where: { authDomainId?: number; orgId?: number; isOwner?: boolean }
+          }) => {
+            return (
+              memberships.find((m) => {
+                if (w.authDomainId != null && m.authDomainId !== w.authDomainId) {
+                  return false
+                }
+                if (w.orgId != null && m.orgId !== w.orgId) {
+                  return false
+                }
+                if (w.isOwner != null && m.isOwner !== w.isOwner) {
+                  return false
+                }
+                return true
+              }) ?? null
+            )
+          },
+          create: (data: Partial<AuthDomainOrgMembership>) =>
+            Object.assign(new AuthDomainOrgMembership(), data),
+          save: async (m: AuthDomainOrgMembership) => {
+            const i = memberships.findIndex(
+              (x) => x.authDomainId === m.authDomainId && x.orgId === m.orgId,
+            )
+            if (i >= 0) {
+              memberships[i] = m
+            } else {
+              m.createdAt = m.createdAt ?? new Date()
+              memberships.push(m)
+            }
+            return m
+          },
+          createQueryBuilder: () => {
+            let authDomainId: number | undefined
+            let exceptOrgId: number | undefined
+            let updatePartial: Partial<AuthDomainOrgMembership> = {}
+            const apply = (partial: Partial<AuthDomainOrgMembership>) => {
+              for (const m of memberships) {
+                if (authDomainId != null && m.authDomainId !== authDomainId) {
+                  continue
+                }
+                if (exceptOrgId != null && m.orgId === exceptOrgId) {
+                  continue
+                }
+                Object.assign(m, partial)
+              }
+            }
+            const chain = {
+              andWhere: (_c: string, params?: { exceptOrgId: number }) => {
+                if (params?.exceptOrgId != null) {
+                  exceptOrgId = params.exceptOrgId
+                }
+                return chain
+              },
+              execute: async () => {
+                apply(updatePartial)
+              },
+            }
+            return {
+              update: () => ({
+                set: (partial: Partial<AuthDomainOrgMembership>) => {
+                  updatePartial = partial
+                  return {
+                    where: (_clause: string, params: { authDomainId: number }) => {
+                      authDomainId = params.authDomainId
+                      return chain
+                    },
+                  }
+                },
+              }),
+            }
+          },
+        }
+      }
       throw new Error(`unexpected entity ${String(entity)}`)
     },
     transaction: async (
-      fn: (m: { getRepository: DataSource['getRepository'] }) => Promise<void>,
+      fn: (m: { getRepository: DataSource['getRepository'] }) => Promise<unknown>,
     ) => {
-      const backup = domains.map(cloneAd)
+      const backupDomains = domains.map(cloneAd)
+      const backupMemberships = memberships.map((m) => ({ ...m }))
       try {
-        await fn({ getRepository: (e) => dataSource.getRepository(e) })
+        return await fn({ getRepository: (e) => dataSource.getRepository(e) })
       } catch (e) {
         domains.length = 0
-        domains.push(...backup.map(cloneAd))
+        domains.push(...backupDomains.map(cloneAd))
+        memberships.length = 0
+        memberships.push(...backupMemberships)
         throw e
       }
     },

@@ -1,4 +1,9 @@
-import type { CreateUserRequest, PatchUserRequest, UserResponse } from '@quiver/types'
+import type {
+  AuthDomainEligibleOrgsResponse,
+  CreateUserRequest,
+  PatchUserRequest,
+  UserResponse,
+} from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type UserListQuery = {
@@ -21,10 +26,22 @@ export type UsersApi = {
   get(slug: string, query?: UserGetQuery, xOrgContext?: string): Promise<UserResponse>
   update(slug: string, body: PatchUserRequest, xOrgContext?: string): Promise<UserResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
+  inviteEligibleOrgs(email: string, xOrgContext?: string): Promise<AuthDomainEligibleOrgsResponse>
 }
 
 export function createUsersApi(client: ApiRequester): UsersApi {
   return {
+    inviteEligibleOrgs(email, xOrgContext) {
+      return client.request<AuthDomainEligibleOrgsResponse>(
+        'GET',
+        '/api/users/invite-eligible-orgs',
+        {
+          ...ctx(xOrgContext),
+          query: { email },
+        },
+      )
+    },
+
     list(query, xOrgContext) {
       return client.request<UserResponse[]>('GET', '/api/users', {
         ...ctx(xOrgContext),

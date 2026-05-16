@@ -305,14 +305,14 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 
 ### 6.2 What a JIT-provisioned account looks like
 
-| Field          | Value                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| `is_admin`     | `false` — always invite-only to elevate                                                           |
-| `first_name`   | From the IdP's `given_name` claim; empty string if the claim is absent                            |
-| `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent |
-| `location_ids` | Empty list — must be assigned manually by an org admin                                            |
-| `org_id`       | The org that owns the `auth_domain` row for the email's domain                                    |
-| `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                          |
+| Field          | Value                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_admin`     | `false` — always invite-only to elevate                                                                                                        |
+| `first_name`   | From the IdP's `given_name` claim; empty string if the claim is absent                                                                         |
+| `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
+| `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
+| `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
+| `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
 
 ### 6.3 Enabling JIT for an auth domain
 
@@ -340,7 +340,8 @@ Every JIT-created user emits a `USER_CREATED` audit row with:
     "email": "alice@acme.com",
     "provisionedVia": "jit",
     "authDomainSlug": "acme-google",
-    "providerType": "google_workspace"
+    "providerType": "google_workspace",
+    "targetOrgSlug": "acme-practice"
   }
 }
 ```
@@ -350,6 +351,20 @@ This is immediately followed by `COGNITO_SUB_LINKED` and `LOGIN_SUCCESS` audit r
 ### 6.6 Disabling JIT after it was on
 
 Turning `allowJitProvisioning` off on an auth domain does not affect users already created via JIT — they keep working until explicitly deactivated. New first-time logins from that domain will receive `auth_error=not_provisioned` and need to be invited manually.
+
+### 6.7 Shared domains and multiple organizations
+
+Some customers operate more than one Quiver org under the same email domain (for example a franchisor org and a buying-group org). Each auth domain still has **one owning org** (DNS + Cognito lifecycle). Additional orgs are **co-tenants** linked in the **Eligible organizations** section on the auth-domain admin page.
+
+| Concept            | Meaning                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Owner              | The org that created the auth domain; always listed; cannot be removed from eligibility                    |
+| Co-tenant          | Another org allowed to invite users `@domain` and (optionally) receive JIT sign-ins                        |
+| Primary JIT target | Exactly one co-tenant (or the owner) marked **Primary JIT** — first-time SSO users are created in that org |
+
+**Invites:** when you add a user whose domain is shared, the invite form offers an organization picker if more than one eligible org applies.
+
+**Ambiguous JIT:** if JIT is enabled on multiple memberships but none is primary, first-time login fails (audited as `jit_ambiguous`). Mark one membership as primary before enabling JIT on a second org.
 
 ---
 
@@ -465,6 +480,10 @@ The API returns a verification record on creation. The wizard ([DnsVerificationS
 
 Send these to the customer with instructions to publish the TXT record at their DNS provider. Once the customer confirms it's published, click **"I've added it — verify"**. Quiver's API does the DNS lookup synchronously (5-second timeout, up to 3 retries) and reports back. Audit rows: `DOMAIN_VERIFY_ATTEMPTED`, then either `DOMAIN_VERIFIED` (success) or `DOMAIN_VERIFY_FAILED` (with the records observed).
 
+**3d — Add co-tenant organizations (optional).**
+
+On the auth-domain detail page, use **Eligible organizations** → **Add organization** when the same email domain should serve users in more than one Quiver org. Set **JIT** and **Primary JIT** per row when first-time SSO should land in a specific org. The owning org's JIT toggle (auth-domain edit dialog) stays the master switch and keeps the owner membership in sync.
+
 ### Step 4 — Sync to Cognito (automatic on verify)
 
 On a successful DNS verification, Quiver immediately tries to provision the matching identity provider in Cognito (or, for `cognito_native`, just marks the row active). For federated providers it also **enables that IdP on the central Cognito app client** (`SupportedIdentityProviders`), so Managed Login accepts `identity_provider=<cognitoIdpName>` without a manual console step. The status visible in the admin UI follows this progression — see [SyncStatusBadge](../apps/web/src/components/admin/authDomains/SyncStatusBadge.tsx):
@@ -487,7 +506,7 @@ For each end user the customer needs:
 
 1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx).
 2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations.
-3. The API enforces that the user's email domain matches an **active** auth domain for their org (unless the org is the Platform org). If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list (unless the org is the Platform org). For shared domains, pick the correct org in the invite dialog when prompted. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
 
 For locations: [`/admin/orgs/:slug/locations`](../apps/web/src/routes/admin/orgs/[slug]/locations.tsx). Each location has a name, a type (`physical` or `virtual`), and optional address/phone fields.
 

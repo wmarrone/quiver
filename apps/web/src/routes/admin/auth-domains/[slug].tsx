@@ -1,7 +1,6 @@
 import { AuthDomainDetailPanel } from '@/components/admin/authDomains/AuthDomainDetailPanel'
 import { useAuthDomain } from '@/hooks/useAuthDomain'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { OrgResponse } from '@quiver/types'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -15,14 +14,13 @@ export default function AdminAuthDomainDetailRoute() {
   const client = useApiClient()
 
   const orgId = domainQuery.data?.orgId
-  const orgQuery = useQuery({
-    queryKey: ['org', 'by-id-from-directory', orgId],
-    enabled: orgId != null,
-    queryFn: async (): Promise<OrgResponse | null> => {
-      const orgs = await client.orgs.list({ includeDeactivated: true })
-      return orgs.find((o) => o.id === orgId) ?? null
-    },
+  const dirQuery = useQuery({
+    queryKey: ['orgs', 'directory', { includeDeactivated: true }],
+    queryFn: () => client.orgs.list({ includeDeactivated: true }),
   })
+  const orgDirectory = dirQuery.data ?? []
+  const organization =
+    orgId != null ? (orgDirectory.find((o) => o.id === orgId) ?? undefined) : undefined
 
   if (domainQuery.isLoading || slug == null) {
     return (
@@ -50,7 +48,8 @@ export default function AdminAuthDomainDetailRoute() {
     <AuthDomainDetailPanel
       variant="page"
       authDomain={domainQuery.data}
-      organization={orgQuery.data ?? undefined}
+      organization={organization}
+      orgDirectory={orgDirectory}
       onDeleted={() => navigate('/admin/auth-domains')}
     />
   )

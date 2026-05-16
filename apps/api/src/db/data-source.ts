@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm'
 import {
   AuditLog,
   AuthDomain,
+  AuthDomainOrgMembership,
   AuthOtpAttempt,
   ExpressSession,
   FeatureDefault,
@@ -24,6 +25,8 @@ import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/174564480000
 import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/1745644800006-RealignPlatformDomainAfterEnvFix'
 import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/1745644800007-CollapseAppLayerAndImpersonation'
 import { AuthDomainEmailOtpAndOtpAttempt1745644800008 } from '../migrations/1745644800008-AuthDomainEmailOtpAndOtpAttempt'
+import { OrgRepresentsPracticeBusinessAndHoldingContext1745644800009 } from '../migrations/1745644800009-OrgRepresentsPracticeBusinessAndHoldingContext'
+import { AuthDomainOrgMembership1745644800010 } from '../migrations/1745644800010-AuthDomainOrgMembership'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -53,6 +56,7 @@ export const AppDataSource = new DataSource({
     FeatureDefault,
     OrgFeatureOverride,
     AuthDomain,
+    AuthDomainOrgMembership,
     AuthOtpAttempt,
     User,
     UserLocation,
@@ -70,6 +74,8 @@ export const AppDataSource = new DataSource({
     RealignPlatformDomainAfterEnvFix1745644800006,
     CollapseAppLayerAndImpersonation1745644800007,
     AuthDomainEmailOtpAndOtpAttempt1745644800008,
+    OrgRepresentsPracticeBusinessAndHoldingContext1745644800009,
+    AuthDomainOrgMembership1745644800010,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

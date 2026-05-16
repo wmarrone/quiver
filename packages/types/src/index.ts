@@ -72,6 +72,14 @@ export type {
   PatchAuthDomainRequest,
   PostVerifyResponse,
 } from './api/authDomains.js'
+export type {
+  AuthDomainEligibleOrgResponse,
+  AuthDomainEligibleOrgsResponse,
+  AuthDomainMembershipListResponse,
+  AuthDomainMembershipResponse,
+  CreateAuthDomainMembershipRequest,
+  PatchAuthDomainMembershipRequest,
+} from './api/authDomainMemberships.js'
 export type { CreateUserRequest, PatchUserRequest, UserResponse } from './api/users.js'
 export type {
   CreateLocationRequest,
@@ -109,6 +117,10 @@ export {
   type CreateAuthDomainFormValues,
   type EditAuthDomainFormValues,
 } from './schemas/authDomains.js'
+export {
+  createAuthDomainMembershipRequestSchema,
+  patchAuthDomainMembershipRequestSchema,
+} from './schemas/authDomainMemberships.js'
 export {
   addUserFormSchema,
   createUserRequestSchema,

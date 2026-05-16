@@ -5,6 +5,7 @@ import { AuditLog } from '../../entities/AuditLog'
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import { Org } from '../../entities/Org'
 import { AuthDomain } from '../../entities/AuthDomain'
+import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
 import { onAuthSuccess, UserNotProvisionedError } from '../../services/auth/onAuthSuccess'
 import type { VerifiedCognitoIdToken } from '../../services/cognito/types'
 
@@ -64,6 +65,7 @@ function makeJitDataSource(opts: {
   org: Partial<Org> | null
   audit: unknown[]
   createdUsers: User[]
+  memberships?: Partial<AuthDomainOrgMembership>[]
 }) {
   let nextId = 100
   return {
@@ -122,7 +124,25 @@ function makeJitDataSource(opts: {
           },
         }
       }
-      return { findOne: async () => null }
+      if (e === AuthDomainOrgMembership) {
+        const rows =
+          opts.memberships ??
+          (opts.authDomain?.id != null && opts.authDomain.orgId != null
+            ? [
+                {
+                  authDomainId: opts.authDomain.id,
+                  orgId: opts.authDomain.orgId,
+                  isOwner: true,
+                  jitEnabled: opts.authDomain.allowJitProvisioning ?? true,
+                  isPrimaryForJit: opts.authDomain.allowJitProvisioning ?? true,
+                },
+              ]
+            : [])
+        return {
+          find: async () => rows as AuthDomainOrgMembership[],
+        }
+      }
+      return { findOne: async () => null, find: async () => [] }
     },
   } as unknown as DataSource
 }
@@ -142,7 +162,7 @@ function makeActiveAuthDomain(overrides: Partial<AuthDomain> = {}): Partial<Auth
 }
 
 function makeActiveOrg(id = 42): Partial<Org> {
-  return { id, type: 2, deactivatedAt: null } as Partial<Org>
+  return { id, slug: `org${id}`, type: 2, deactivatedAt: null } as Partial<Org>
 }
 
 function idToken(
@@ -389,7 +409,47 @@ describe('onAuthSuccess', () => {
       expect(createAudit!.details).toMatchObject({
         provisionedVia: 'jit',
         authDomainSlug: 'ad-slug-1',
+        targetOrgSlug: expect.any(String),
       })
+    })
+
+    it('rejects JIT when multiple jit-enabled memberships lack a primary', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'ambig.com', orgId: 42 }),
+        org: makeActiveOrg(42),
+        audit,
+        createdUsers,
+        memberships: [
+          {
+            authDomainId: 1,
+            orgId: 42,
+            isOwner: true,
+            jitEnabled: true,
+            isPrimaryForJit: false,
+          },
+          {
+            authDomainId: 1,
+            orgId: 99,
+            isOwner: false,
+            jitEnabled: true,
+            isPrimaryForJit: false,
+          },
+        ],
+      })
+
+      await expect(
+        onAuthSuccess(idToken('user@ambig.com', 'sub-ambig', {}), {
+          dataSource: ds,
+          ipAddress: '1.2.3.4',
+        }),
+      ).rejects.toBeInstanceOf(UserNotProvisionedError)
+
+      const failure = (audit as Array<{ action: string; details: Record<string, unknown> }>).find(
+        (r) => r.action === 'LOGIN_FAILURE',
+      )
+      expect(failure?.details).toMatchObject({ reason: 'jit_ambiguous' })
     })
 
     it('new JIT user has is_admin=false and no cognito_sub initially', async () => {
@@ -488,7 +548,20 @@ describe('onAuthSuccess', () => {
           if (e === AuthDomain) {
             return { findOne: async () => authDomain }
           }
-          return { findOne: async () => null }
+          if (e === AuthDomainOrgMembership) {
+            return {
+              find: async () => [
+                {
+                  authDomainId: authDomain.id,
+                  orgId: 42,
+                  isOwner: true,
+                  jitEnabled: true,
+                  isPrimaryForJit: true,
+                },
+              ],
+            }
+          }
+          return { findOne: async () => null, find: async () => [] }
         },
       } as unknown as DataSource
 

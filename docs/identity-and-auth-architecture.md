@@ -143,22 +143,38 @@ Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` 
 
 One row per email-domain → identity-provider binding. Each row owns the lifecycle (verification, sync to Cognito, drift detection) for one customer's SSO link.
 
-| Column                   | Notes                                                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org_id`                 | Owning org                                                                                                                                                      |
-| `domain`                 | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                                                                          |
-| `provider_type`          | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic`                                                   |
-| `cognito_idp_name`       | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                                                                          |
-| `provider_config`        | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)                                                                 |
-| `verification_token`     | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                                                                           |
-| `verified_at`            | datetime nullable                                                                                                                                               |
-| `sync_status`            | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                                                                             |
-| `allow_jit_provisioning` | bool (default `false`) — when `true`, users whose email matches this domain are auto-created on first SSO login. Always `false` for `cognito_native` providers. |
-| `deactivated_at`         | datetime nullable                                                                                                                                               |
+| Column                   | Notes                                                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org_id`                 | Owning org                                                                                                                                                          |
+| `domain`                 | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                                                                              |
+| `provider_type`          | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic`                                                       |
+| `cognito_idp_name`       | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                                                                              |
+| `provider_config`        | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)                                                                     |
+| `verification_token`     | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                                                                               |
+| `verified_at`            | datetime nullable                                                                                                                                                   |
+| `sync_status`            | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                                                                                 |
+| `allow_jit_provisioning` | bool (default `false`) — master switch: when `true`, JIT may run for this domain (subject to membership rows below). Always `false` for `cognito_native` providers. |
+| `deactivated_at`         | datetime nullable                                                                                                                                                   |
+
+`org_id` is the **owning org** (Cognito + DNS lifecycle, shown first in admin UI). Additional orgs that may invite users or receive JIT sign-ins are linked via `auth_domain_org_membership` (§2.5.1).
 
 OIDC `client_secret` values are **never** stored in `provider_config`. They are written to AWS Secrets Manager and the row keeps only the secret ARN (key `oidc_client_secret_secret_arn`). See §7.4.
 
 **Source:** [apps/api/src/entities/AuthDomain.ts](../apps/api/src/entities/AuthDomain.ts).
+
+### 2.5.1 `auth_domain_org_membership`
+
+Join table: which organizations may use an auth domain for invites and JIT. One Cognito IdP per domain; multiple org tenants share the DNS binding.
+
+| Column               | Notes                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| `auth_domain_id`     | FK → `auth_domain` (composite PK)                                                                 |
+| `org_id`             | FK → `org` (composite PK)                                                                         |
+| `is_owner`           | `true` for the row seeded from `auth_domain.org_id` — cannot be removed                           |
+| `jit_enabled`        | This org may receive JIT-provisioned users for the domain                                         |
+| `is_primary_for_jit` | When JIT runs, new users land in this org; at most one `true` per `auth_domain_id` (app-enforced) |
+
+**Source:** [apps/api/src/entities/AuthDomainOrgMembership.ts](../apps/api/src/entities/AuthDomainOrgMembership.ts).
 
 ### 2.6 `audit_log`
 
@@ -416,11 +432,12 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
    - Finds local user by lowercased email.
    - If local user is **not found** (unknown email):
      - Looks up the `auth_domain` row for the email's domain with `syncStatus = 'active'` and `deactivatedAt IS NULL`.
-     - **JIT path** (if `auth_domain` is found AND `allow_jit_provisioning = true` AND `providerType != 'cognito_native'` AND owning org is active):
-       - Derives `firstName` / `lastName` from `given_name` / `family_name` claims (falls back to empty first name and email local-part as last name when claims are absent).
-       - Inserts a new `user` row with `is_admin = false` and no location assignments.
+     - **JIT path** (if `auth_domain` is found AND `allow_jit_provisioning = true` AND `providerType != 'cognito_native'`):
+       - Resolves target org via `auth_domain_org_membership`: the single row with `is_primary_for_jit = true` and `jit_enabled = true`, or the sole `jit_enabled` membership when only one exists.
+       - If multiple `jit_enabled` memberships exist and none is primary → audit `LOGIN_FAILURE` with `reason: jit_ambiguous`, fail closed.
+       - Verifies the target org is active, then derives names from ID token claims and inserts `user` in that org.
        - Handles duplicate-key races: re-fetches the row if a concurrent callback already inserted it.
-       - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
+       - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
      - **Non-JIT path** (no active auth domain, JIT disabled, or `cognito_native`): audit `LOGIN_FAILURE` (reason `user_not_provisioned`), redirect with `auth_error=not_provisioned`.
    - Rejects deactivated user → audit `LOGIN_REJECTED_DEACTIVATED`.
    - Rejects `cognito_sub` mismatch (an email is bound to a different Cognito user than last time) → audit `LOGIN_FAILURE` (reason `cognito_sub_conflict`).
@@ -560,7 +577,7 @@ There is **no persisted "app" layer** — capabilities are feature keys only. **
 
 ### 6.6 Email-domain enforcement on user creation
 
-When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain has an **active** `auth_domain` row owned by that org. The check is **skipped** when the org is the platform org, so platform admins can be invited by email regardless of registered auth domains. Failures return `422` with type `/problems/domain-not-allowed`.
+When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). The check is **skipped** for the platform org. Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` and `X-Org-Context` when multiple memberships apply. Failures return `422` with type `/problems/domain-not-allowed`.
 
 ---
 
@@ -687,9 +704,9 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Authorization: `AUTHZ_FORBIDDEN`, `ACCESS_DENIED`, `CROSS_ORG_DENIED`.
 - Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`.
 - Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`.
-- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
+- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
-- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`.
+- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
 
@@ -736,27 +753,30 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 
 ### 9.3 Org administration (`requireFeatureOrOperator` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
-| Method               | Path                   | Purpose                                   |
-| -------------------- | ---------------------- | ----------------------------------------- |
-| GET / POST           | `/api/users`           | List / invite users in `effectiveOrg`     |
-| GET / PATCH / DELETE | `/api/users/:slug`     | Read / update / soft-delete a user        |
-| GET / POST           | `/api/locations`       | List / create locations in `effectiveOrg` |
-| GET / PATCH / DELETE | `/api/locations/:slug` | Read / update / soft-delete a location    |
+| Method               | Path                              | Purpose                                                        |
+| -------------------- | --------------------------------- | -------------------------------------------------------------- |
+| GET                  | `/api/users/invite-eligible-orgs` | Orgs eligible for invite by email domain (shared auth domains) |
+| GET / POST           | `/api/users`                      | List / invite users in `effectiveOrg`                          |
+| GET / PATCH / DELETE | `/api/users/:slug`                | Read / update / soft-delete a user                             |
+| GET / POST           | `/api/locations`                  | List / create locations in `effectiveOrg`                      |
+| GET / PATCH / DELETE | `/api/locations/:slug`            | Read / update / soft-delete a location                         |
 
 ### 9.4 Platform operator routes (`requireOperator`)
 
 These routes require a **platform operator** (see §6.1). They are **not** gated by customer feature keys.
 
-| Method               | Path                              | Purpose                               |
-| -------------------- | --------------------------------- | ------------------------------------- |
-| GET / POST           | `/api/orgs`                       | List / create orgs                    |
-| GET / PATCH / DELETE | `/api/orgs/:slug`                 | Read / update / soft-delete           |
-| GET                  | `/api/orgs/:slug/relationships`   | Edges incident to this org            |
-| GET / POST           | `/api/orgs/:orgSlug/auth-domains` | List / create auth domains for an org |
-| GET / PATCH / DELETE | `/api/auth-domains/:slug`         | Read / update / soft-delete           |
-| POST                 | `/api/auth-domains/:slug/verify`  | DNS-verify and provision              |
-| GET / POST           | `/api/org-relationships`          | List / create relationships           |
-| GET / PATCH / DELETE | `/api/org-relationships/:slug`    | Read / update / **hard delete**       |
+| Method               | Path                                           | Purpose                               |
+| -------------------- | ---------------------------------------------- | ------------------------------------- |
+| GET / POST           | `/api/orgs`                                    | List / create orgs                    |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete           |
+| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org            |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete           |
+| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships  |
+| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant   |
+| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision              |
+| GET / POST           | `/api/org-relationships`                       | List / create relationships           |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / **hard delete**       |
 
 `GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
 

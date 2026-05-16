@@ -22,16 +22,16 @@ todos:
     status: completed
   - id: p2-membership-table
     content: "Phase 2: create auth_domain_org_membership table + seed from existing auth_domain rows"
-    status: pending
+    status: completed
   - id: p2-validator-jit
     content: "Phase 2: rewrite DomainMatchValidator and onAuthSuccess JIT path to use memberships"
-    status: pending
+    status: completed
   - id: p2-admin-endpoints
     content: "Phase 2: add /api/auth-domains/:slug/memberships endpoints + admin UI for managing them"
-    status: pending
+    status: completed
   - id: p2-docs
     content: "Phase 2: update docs for owner vs co-tenant auth-domain model + new audit actions"
-    status: pending
+    status: completed
   - id: p3-user-membership
     content: "Phase 3: create user_org_membership; keep user.org_id as default_org_id with sync hook"
     status: pending

@@ -8,6 +8,7 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
   const c = createUserController(dataSource)
   r.use(requireFeatureOrOperator(dataSource, 'org-admin.users.manage'))
   r.get('/', c.list)
+  r.get('/invite-eligible-orgs', c.inviteEligibleOrgs)
   r.post('/', c.create)
   r.get('/:slug', c.get)
   r.patch('/:slug', c.update)

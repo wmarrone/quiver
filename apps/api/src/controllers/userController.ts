@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
-import type { UserResponse } from '@quiver/types'
+import type { AuthDomainEligibleOrgsResponse, UserResponse } from '@quiver/types'
 import {
   createUserRequestSchema,
   isPracticeOrgTypeCode,
@@ -22,6 +22,7 @@ import { parseBoolQuery } from '../util/requestQuery'
 import { applyPatchFields } from '../util/patch'
 import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
+import { listEligibleOrgsForInviteEmail } from '../services/authDomains/AuthDomainMembershipService'
 
 function parseOptionalBool(v: unknown): boolean | null | 'invalid' {
   if (v == null || v === '') {
@@ -106,12 +107,34 @@ function userToResponse(u: User, locationIds: number[]): UserResponse {
 
 export function createUserController(dataSource: DataSource): {
   list: RequestHandler
+  inviteEligibleOrgs: RequestHandler
   get: RequestHandler
   create: RequestHandler
   update: RequestHandler
   remove: RequestHandler
 } {
   return {
+    inviteEligibleOrgs: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const emailRaw = typeof req.query.email === 'string' ? req.query.email.trim() : ''
+      if (emailRaw.length === 0 || !emailRaw.includes('@')) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'email query is required',
+        )
+        return
+      }
+      const orgs = await listEligibleOrgsForInviteEmail(dataSource, emailRaw, p)
+      const body: AuthDomainEligibleOrgsResponse = { orgs }
+      res.json(body)
+    },
+
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {

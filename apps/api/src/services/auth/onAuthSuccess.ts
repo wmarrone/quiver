@@ -1,8 +1,10 @@
-import { IsNull, type DataSource } from 'typeorm'
+import type { DataSource } from 'typeorm'
 import type { VerifiedCognitoIdToken } from '../cognito/types'
 import { User } from '../../entities/User'
-import { AuthDomain } from '../../entities/AuthDomain'
-import { Org } from '../../entities/Org'
+import {
+  findActiveAuthDomainByEmailDomain,
+  resolveJitTargetOrg,
+} from '../authDomains/AuthDomainMembershipService'
 import { getAuthSystemAuditOrgId } from '../../config/env'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
 import { recordAuditEvent } from '../audit/recordAuditEvent'
@@ -135,9 +137,7 @@ export async function onAuthSuccess(
   if (user == null) {
     // Attempt JIT provisioning if the email domain has an active auth domain that opts in.
     const domain = email.slice(email.indexOf('@') + 1)
-    const authDomain = await ctx.dataSource.getRepository(AuthDomain).findOne({
-      where: { domain, deactivatedAt: IsNull(), syncStatus: 'active' },
-    })
+    const authDomain = await findActiveAuthDomainByEmailDomain(ctx.dataSource, domain)
 
     const canJit =
       authDomain != null &&
@@ -156,16 +156,21 @@ export async function onAuthSuccess(
       throw new UserNotProvisionedError()
     }
 
-    // Verify the owning org is still active.
-    const org = await ctx.dataSource.getRepository(Org).findOne({ where: { id: authDomain.orgId } })
-    if (org == null || org.deactivatedAt != null) {
+    const jitTarget = await resolveJitTargetOrg(ctx.dataSource, authDomain)
+    if (!jitTarget.ok) {
+      const reason = jitTarget.reason === 'jit_ambiguous' ? 'jit_ambiguous' : 'user_not_provisioned'
       await recordAuditEvent(auditDeps, {
         action: 'LOGIN_FAILURE',
         actorUserId: null,
         actorOrgId: getAuthSystemAuditOrgId(),
         resourceType: 'user',
         resourceId: 0,
-        details: { reason: 'user_not_provisioned', email, cause: 'org_inactive' },
+        details: {
+          reason,
+          email,
+          authDomainSlug: authDomain.slug,
+          jitResolution: jitTarget.reason,
+        },
       })
       throw new UserNotProvisionedError()
     }
@@ -179,7 +184,7 @@ export async function onAuthSuccess(
       email,
       firstName,
       lastName,
-      orgId: authDomain.orgId,
+      orgId: jitTarget.orgId,
       isAdmin: false,
       isProvider: false,
       cognitoSub: null,
@@ -216,6 +221,7 @@ export async function onAuthSuccess(
           provisionedVia: 'jit',
           authDomainSlug: authDomain.slug,
           providerType: authDomain.providerType,
+          targetOrgSlug: jitTarget.orgSlug,
         },
       })
     }
