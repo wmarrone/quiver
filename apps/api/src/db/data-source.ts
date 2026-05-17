@@ -33,9 +33,9 @@ import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/174564480000
 import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/1745644800006-RealignPlatformDomainAfterEnvFix'
 import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/1745644800007-CollapseAppLayerAndImpersonation'
 import { AuthDomainEmailOtpAndOtpAttempt1745644800008 } from '../migrations/1745644800008-AuthDomainEmailOtpAndOtpAttempt'
-import { CdrInitialSchema1745644800009 } from '../migrations/1745644800009-CdrInitialSchema'
-import { CdrPatientSunoHubFields1745644800010 } from '../migrations/1745644800010-CdrPatientSunoHubFields'
-import { OrgEhrConnectionFields1745644800011 } from '../migrations/1745644800011-OrgEhrConnectionFields'
+import { CdrInitialSchema1745644800009 } from '../migrations/1745645100001-CdrInitialSchema'
+import { CdrPatientSunoHubFields1745644800010 } from '../migrations/1745645100002-CdrPatientSunoHubFields'
+import { OrgEhrConnectionFields1745644800011 } from '../migrations/1745645100003-OrgEhrConnectionFields'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
