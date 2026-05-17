@@ -33,6 +33,12 @@ variable "api_image_tag" {
   default     = "bootstrap"
 }
 
+variable "api_version" {
+  description = "Human-readable build version (e.g. v0.1.0 or v0.1.0-12-gabc1234). The deploy workflow injects this on every run via `git describe --tags --always --dirty`. Surfaced in the SPA footer, the API X-Quiver-Version response header, and the /healthz body. Defaults to 'unknown' on first apply (before the deploy workflow has ever run)."
+  type        = string
+  default     = "unknown"
+}
+
 variable "oncall_email_addresses" {
   description = "Email addresses subscribed to the on-call SNS topic. Each subscriber confirms via the AWS-sent email after the first apply."
   type        = list(string)
