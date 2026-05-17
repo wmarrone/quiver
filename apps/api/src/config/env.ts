@@ -31,6 +31,21 @@ export function getEnvName(): string {
   return n
 }
 
+/**
+ * Human-readable build version surfaced in the `X-Quiver-Version` response
+ * header and the `/healthz` body. Set by the deploy workflow from
+ * `git describe --tags --always --dirty` and threaded through Terraform's
+ * `api_version` variable into the ECS task definition. Defaults to `dev`
+ * for local runs where the env var is unset.
+ */
+export function getAppVersion(): string {
+  const v = process.env.QUIVER_VERSION
+  if (v == null || v.length === 0) {
+    return 'dev'
+  }
+  return v
+}
+
 /** e.g. `https://your-domain.auth.region.amazoncognito.com` or `https://auth.brand.com` (no path). */
 export function getCognitoOAuthBaseUrl(): string {
   const u = process.env.COGNITO_OAUTH_BASE_URL

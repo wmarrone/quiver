@@ -1,9 +1,17 @@
 import { Router } from 'express'
+import { getAppVersion, getEnvName } from '../config/env'
 import { AppDataSource } from '../db/data-source'
 
 const router = Router()
 
-async function healthPayload(): Promise<{ status: 'ok'; db: 'up' | 'down' }> {
+type HealthPayload = {
+  status: 'ok'
+  db: 'up' | 'down'
+  version: string
+  env: string
+}
+
+async function healthPayload(): Promise<HealthPayload> {
   let dbStatus: 'up' | 'down' = 'down'
 
   try {
@@ -16,7 +24,12 @@ async function healthPayload(): Promise<{ status: 'ok'; db: 'up' | 'down' }> {
     dbStatus = 'down'
   }
 
-  return { status: 'ok', db: dbStatus }
+  return {
+    status: 'ok',
+    db: dbStatus,
+    version: getAppVersion(),
+    env: getEnvName(),
+  }
 }
 
 router.get('/health', async (_req, res) => {

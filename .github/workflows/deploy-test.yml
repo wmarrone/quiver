@@ -57,7 +57,27 @@ jobs:
       run:
         shell: bash
     steps:
+      # fetch-depth: 0 pulls full history + tags so `git describe` below
+      # can resolve the nearest annotated tag (and the count of commits past
+      # it). With the default shallow checkout, `git describe --tags` falls
+      # back to the bare SHA — useful, but loses the human-readable version.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Human-readable build version surfaced in the SPA footer and the
+      # API X-Quiver-Version response header. Format:
+      #   - on a clean tag:           v0.1.0
+      #   - past the last tag:        v0.1.0-12-gabc1234
+      #   - no tags in the repo:      abc1234         (fallback via --always)
+      # The same string flows into VITE_APP_VERSION (SPA build) and the
+      # api_version Terraform variable (ECS task env QUIVER_VERSION).
+      - name: Capture build version
+        run: |
+          set -euo pipefail
+          QUIVER_VERSION="$(git describe --tags --always --dirty)"
+          echo "QUIVER_VERSION=${QUIVER_VERSION}" >> "$GITHUB_ENV"
+          echo "Build version: ${QUIVER_VERSION}"
 
       # pnpm version is sourced from package.json `packageManager` field
       # (pnpm@10.33.2). Don't pass `version:` here — pnpm/action-setup errors
@@ -179,8 +199,15 @@ jobs:
           echo "IMAGE_URI_BY_DIGEST=${IMAGE}@${DIGEST}" >> "$GITHUB_ENV"
           echo "IMAGE_TAG=${TAG}" >> "$GITHUB_ENV"
 
-      # 6. Build SPA with VITE_API_BASE_URL baked in (set as job env above).
+      # 6. Build SPA with VITE_API_BASE_URL baked in (set as job env above),
+      #    plus the version + env name captured earlier. Vite inlines any
+      #    VITE_* env var present at build time into the bundle; we read
+      #    them via import.meta.env.VITE_APP_VERSION / VITE_APP_ENV in
+      #    apps/web/src/components/common/VersionFooter.tsx.
       - name: Build SPA
+        env:
+          VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
+          VITE_APP_ENV: test
         run: pnpm --filter @quiver/web build
 
       # 7. Sync to S3 + invalidate CloudFront.
@@ -220,6 +247,7 @@ jobs:
         run: |
           terraform apply -auto-approve -no-color \
             -var "api_image_digest=${IMAGE_DIGEST}" \
+            -var "api_version=${QUIVER_VERSION}" \
             -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
       # 10. Wait for ECS to converge on the new task definition and pass
@@ -245,6 +273,7 @@ jobs:
             echo "| field | value |"
             echo "|---|---|"
             echo "| commit | \`${GITHUB_SHA}\` |"
+            echo "| version | \`${QUIVER_VERSION:-unset}\` |"
             echo "| run | \`${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}\` |"
             echo "| image tag | \`${IMAGE_TAG:-unset}\` |"
             echo "| image digest | \`${IMAGE_DIGEST:-unset}\` |"

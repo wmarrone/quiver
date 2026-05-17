@@ -8,6 +8,7 @@ import type { DataSource } from 'typeorm'
 import passport from 'passport'
 import {
   getApiPublicBaseUrl,
+  getAppVersion,
   getCognitoAppClientId,
   getCognitoUserPoolId,
   getEnvName,
@@ -113,15 +114,29 @@ export async function createApp(
   if (trustProxy) {
     app.set('trust proxy', 1)
   }
+  // Stamp every response with the running build version and env. Cheap signal
+  // for `curl -I` debugging ("am I hitting the deploy I think I am?") and
+  // for the smoke runner. Mounted before cors() so the header is set on
+  // CORS preflight responses too. The actual values come from the QUIVER_*
+  // env vars set by Terraform on the ECS task definition.
+  const appVersion = getAppVersion()
+  app.use((_req, res, next) => {
+    res.setHeader('X-Quiver-Version', appVersion)
+    res.setHeader('X-Quiver-Env', envName)
+    next()
+  })
   // Cross-origin browser calls from the SPA (e.g. app.arwaud.com -> api.arwaud.com)
   // require explicit CORS headers. Mount before session/passport so preflight
   // OPTIONS requests short-circuit without paying the cost of session lookup.
   // `credentials: true` is required because the api-client uses
   // `fetch(..., { credentials: 'include' })` to round-trip the session cookie.
+  // exposedHeaders lets browser JS read the X-Quiver-* headers above via
+  // `fetch(...).headers.get('x-quiver-version')`.
   app.use(
     cors({
       origin: getSpaBaseUrl(),
       credentials: true,
+      exposedHeaders: ['X-Quiver-Version', 'X-Quiver-Env'],
     }),
   )
   app.use(cookieParser())
