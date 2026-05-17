@@ -1,0 +1,21 @@
+# Copy to terraform.tfvars (gitignored under infra/.gitignore) and fill in with
+# your local AWS_PROFILE names. These must be IAM Identity Center profiles with
+# active SSO sessions (`aws sso login --profile <name>`) before terraform
+# plan/apply.
+
+# Profile with permissions in AA-HIPAA-Production (419022575367). The default
+# and aws.us_east_1 providers use this for every workload resource.
+hipaa_aws_profile = "REPLACE-ME-hipaa-prod-sso"
+
+# Profile with permissions in Management (183992491952). The aws.management
+# provider uses this for cross-account Route53 access (arrowaud.io lives there).
+management_aws_profile = "REPLACE-ME-management-sso"
+
+# Email subscribers to the on-call SNS topic. Each subscriber gets an AWS
+# confirmation email after the first apply.
+oncall_email_addresses = ["quiveradminalerts@arrowaudiology.com"]
+
+# api_image_digest is left null on first apply (no prod image exists in ECR yet).
+# The release-prod workflow promotes by digest from the test repo on every
+# tag-triggered run.
+# api_image_digest = "sha256:<64-hex>"

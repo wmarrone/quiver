@@ -1,0 +1,44 @@
+locals {
+  env         = "prod"
+  name_prefix = "quiver-${local.env}"
+
+  aws_region            = "us-east-2"
+  hipaa_account_id      = "419022575367"
+  management_account_id = "183992491952"
+
+  # Central CMK in AA-Security-Audit. Workspace rule: every workload S3 / Aurora /
+  # Secrets Manager / log group encrypts with this key. Never SSE-S3.
+  central_cmk_arn = "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
+
+  # State bucket from infra/bootstrap. Used to scope the GitHub OIDC role.
+  state_bucket_name = "quiver-tfstate-mgmt-us-east-2"
+  state_bucket_arn  = "arn:aws:s3:::${local.state_bucket_name}"
+
+  # Per-env separate domains (decisions log §0.11). Prod owns arrowaud.io.
+  # Test owns arwaud.com, scoped in envs/test/main.tf.
+  zone_name  = "arrowaud.io"
+  api_domain = "api.${local.zone_name}"
+  app_domain = "app.${local.zone_name}"
+
+  # Must not overlap test's 10.20.0.0/16; tested-and-prod CIDRs need to stay
+  # disjoint in case we ever VPC-peer the two (e.g. for read-only data export).
+  vpc_cidr           = "10.30.0.0/16"
+  availability_zones = ["us-east-2a", "us-east-2b"]
+
+  ecr_repository_name = "quiver-api-${local.env}"
+
+  common_tags = {
+    project     = "quiver"
+    environment = local.env
+    managed_by  = "terraform"
+    owner       = "platform"
+  }
+}
+
+# Hosted zone for arrowaud.io lives in Management. Cross-account lookup via the
+# aws.management provider; no zone resource is created here.
+data "aws_route53_zone" "mgmt" {
+  provider     = aws.management
+  name         = local.zone_name
+  private_zone = false
+}
