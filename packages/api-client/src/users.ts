@@ -1,4 +1,13 @@
-import type { CreateUserRequest, PatchUserRequest, UserResponse } from '@quiver/types'
+import type {
+  AuthDomainEligibleOrgsResponse,
+  CreateUserOrgMembershipRequest,
+  CreateUserRequest,
+  PatchUserOrgMembershipRequest,
+  PatchUserRequest,
+  UserOrgMembershipListResponse,
+  UserOrgMembershipResponse,
+  UserResponse,
+} from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type UserListQuery = {
@@ -21,10 +30,35 @@ export type UsersApi = {
   get(slug: string, query?: UserGetQuery, xOrgContext?: string): Promise<UserResponse>
   update(slug: string, body: PatchUserRequest, xOrgContext?: string): Promise<UserResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
+  inviteEligibleOrgs(email: string, xOrgContext?: string): Promise<AuthDomainEligibleOrgsResponse>
+  listMemberships(userSlug: string, xOrgContext?: string): Promise<UserOrgMembershipListResponse>
+  createMembership(
+    userSlug: string,
+    body: CreateUserOrgMembershipRequest,
+    xOrgContext?: string,
+  ): Promise<UserOrgMembershipResponse>
+  patchMembership(
+    userSlug: string,
+    orgSlug: string,
+    body: PatchUserOrgMembershipRequest,
+    xOrgContext?: string,
+  ): Promise<UserOrgMembershipResponse>
+  removeMembership(userSlug: string, orgSlug: string, xOrgContext?: string): Promise<void>
 }
 
 export function createUsersApi(client: ApiRequester): UsersApi {
   return {
+    inviteEligibleOrgs(email, xOrgContext) {
+      return client.request<AuthDomainEligibleOrgsResponse>(
+        'GET',
+        '/api/users/invite-eligible-orgs',
+        {
+          ...ctx(xOrgContext),
+          query: { email },
+        },
+      )
+    },
+
     list(query, xOrgContext) {
       return client.request<UserResponse[]>('GET', '/api/users', {
         ...ctx(xOrgContext),
@@ -63,6 +97,38 @@ export function createUsersApi(client: ApiRequester): UsersApi {
       return client.request<undefined>(
         'DELETE',
         `/api/users/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
+    },
+
+    listMemberships(userSlug, xOrgContext) {
+      return client.request<UserOrgMembershipListResponse>(
+        'GET',
+        `/api/users/${encodeURIComponent(userSlug)}/memberships`,
+        ctx(xOrgContext),
+      )
+    },
+
+    createMembership(userSlug, body, xOrgContext) {
+      return client.request<UserOrgMembershipResponse>(
+        'POST',
+        `/api/users/${encodeURIComponent(userSlug)}/memberships`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+
+    patchMembership(userSlug, orgSlug, body, xOrgContext) {
+      return client.request<UserOrgMembershipResponse>(
+        'PATCH',
+        `/api/users/${encodeURIComponent(userSlug)}/memberships/${encodeURIComponent(orgSlug)}`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+
+    removeMembership(userSlug, orgSlug, xOrgContext) {
+      return client.request<undefined>(
+        'DELETE',
+        `/api/users/${encodeURIComponent(userSlug)}/memberships/${encodeURIComponent(orgSlug)}`,
         ctx(xOrgContext),
       )
     },

@@ -1,0 +1,160 @@
+import express from 'express'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import request from 'supertest'
+import { generateSlug } from '@quiver/types'
+import { AppDataSource } from '../../db/data-source'
+import { Org } from '../../entities/Org'
+import { OrgRelationship } from '../../entities/OrgRelationship'
+import { User } from '../../entities/User'
+import { createAuditContextMiddleware } from '../../middleware/auditContext'
+import { createOrgsRouter } from '../../routes/orgs'
+import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
+
+const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const describeOrSkip = run ? describe : describe.skip
+
+const NETWORK_TYPE = ORG_TYPE_BY_KEY.get('network')!.code
+const HOLDING = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
+
+function makeTestApp(getPrincipal: () => Principal | undefined) {
+  const app = express()
+  app.use(express.json())
+  app.use(createAuditContextMiddleware(AppDataSource))
+  app.use((req, _res, next) => {
+    const p = getPrincipal()
+    if (p != null) {
+      ;(req as express.Request & { principal?: Principal }).principal = p
+    }
+    next()
+  })
+  app.use('/api/orgs', createOrgsRouter(AppDataSource))
+  return app
+}
+
+function platformPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
+  return testPrincipal({
+    userId,
+    orgId,
+    orgSlug,
+    isAdmin: true,
+    isProvider: false,
+    roleKeys: roleKeysForUser(0, true, false),
+    orgType: 0,
+    effectiveOrgId: orgId,
+    effectiveOrgSlug: orgSlug,
+    effectiveOrgType: 0,
+    isCrossOrg: false,
+    canAccessPhi: true,
+    homeOrgType: 0,
+    homeIsAdmin: true,
+  })
+}
+
+async function makeOrg(name: string, type: number): Promise<Org> {
+  const o = new Org()
+  o.name = name
+  o.type = type
+  o.isHipaaCe = false
+  return AppDataSource.getRepository(Org).save(o)
+}
+
+async function makeRel(
+  sourceOrgId: number,
+  targetOrgId: number,
+  context: number,
+): Promise<OrgRelationship> {
+  const r = new OrgRelationship()
+  r.sourceOrgId = sourceOrgId
+  r.targetOrgId = targetOrgId
+  r.context = context
+  r.isHipaaBa = false
+  return AppDataSource.getRepository(OrgRelationship).save(r)
+}
+
+describeOrSkip('org network API', () => {
+  let platformOrg: Org
+  let platformUser: User
+  let app: ReturnType<typeof makeTestApp>
+
+  beforeAll(async () => {
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize()
+    }
+    platformOrg = await makeOrg(`Platform ${generateSlug()}`, ORG_TYPE_BY_KEY.get('platform')!.code)
+    platformUser = new User()
+    platformUser.email = `op-${generateSlug()}@ex.com`
+    platformUser.firstName = 'Op'
+    platformUser.lastName = 'Erator'
+    platformUser.orgId = platformOrg.id
+    platformUser.isAdmin = true
+    platformUser.isProvider = false
+    platformUser.cognitoSub = null
+    await AppDataSource.getRepository(User).save(platformUser)
+
+    app = makeTestApp(() => platformPrincipal(platformUser.id, platformOrg.id, platformOrg.slug))
+  })
+
+  afterAll(async () => {
+    if (AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
+  })
+
+  it('GET /api/orgs/network returns all orgs and relationships', async () => {
+    const a = await makeOrg(`Net A ${generateSlug()}`, NETWORK_TYPE)
+    const b = await makeOrg(`Net B ${generateSlug()}`, NETWORK_TYPE)
+    await makeRel(a.id, b.id, HOLDING)
+
+    const res = await request(app).get('/api/orgs/network').expect(200)
+    expect(res.body.orgs.length).toBeGreaterThanOrEqual(2)
+    expect(
+      res.body.relationships.some((r: { sourceOrgId: number }) => r.sourceOrgId === a.id),
+    ).toBe(true)
+  })
+
+  it('GET /api/orgs/:slug/network limits subgraph by depth', async () => {
+    const root = await makeOrg(`Root ${generateSlug()}`, NETWORK_TYPE)
+    const mid = await makeOrg(`Mid ${generateSlug()}`, NETWORK_TYPE)
+    const leaf = await makeOrg(`Leaf ${generateSlug()}`, NETWORK_TYPE)
+    await makeRel(root.id, mid.id, HOLDING)
+    await makeRel(mid.id, leaf.id, HOLDING)
+
+    const res = await request(app)
+      .get(`/api/orgs/${root.slug}/network`)
+      .query({ depth: 1, contexts: 'holding' })
+      .expect(200)
+
+    const ids = new Set(res.body.orgs.map((o: { id: number }) => o.id))
+    expect(ids.has(root.id)).toBe(true)
+    expect(ids.has(mid.id)).toBe(true)
+    expect(ids.has(leaf.id)).toBe(false)
+  })
+
+  it('GET /api/orgs/network rejects non-operator', async () => {
+    const practice = await makeOrg(
+      `Practice ${generateSlug()}`,
+      ORG_TYPE_BY_KEY.get('aud_practice')!.code,
+    )
+    const nonOpApp = makeTestApp(() =>
+      testPrincipal({
+        userId: 1,
+        orgId: practice.id,
+        orgSlug: practice.slug,
+        isAdmin: true,
+        isProvider: false,
+        roleKeys: roleKeysForUser(2, true, false),
+        orgType: practice.type,
+        effectiveOrgId: practice.id,
+        effectiveOrgSlug: practice.slug,
+        effectiveOrgType: practice.type,
+        isCrossOrg: false,
+        canAccessPhi: true,
+        homeOrgType: practice.type,
+        homeIsAdmin: true,
+      }),
+    )
+    await request(nonOpApp).get('/api/orgs/network').expect(403)
+  })
+})

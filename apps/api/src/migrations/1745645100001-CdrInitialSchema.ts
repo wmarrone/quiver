@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Clinical Data Repository (CDR): ingestion run, source capture, and core clinical entities.
  * All tables prefixed `cdr_`. Expand-only additive DDL.
  */
-export class CdrInitialSchema1745644800009 implements MigrationInterface {
-  name = 'CdrInitialSchema1745644800009'
+export class CdrInitialSchema1745645100001 implements MigrationInterface {
+  name = 'CdrInitialSchema1745645100001'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

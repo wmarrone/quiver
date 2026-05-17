@@ -11,10 +11,12 @@ import AdminOrgUsersRoute from '@/routes/admin/orgs/[slug]/users'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
+import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
+import { SelectOrgPage } from '@/routes/auth/SelectOrgPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { ValuationOutlet } from '@/routes/valuation/ValuationOutlet'
 import ValuationParametersRoute from '@/routes/valuation/parameters'
@@ -34,6 +36,7 @@ export default function App() {
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
             <Route path="/" element={<Navigate to="/valuation" replace />} />
             <Route element={<ProtectedRoute />}>
+              <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
                 <Route path="/valuation" element={<ValuationOutlet />}>
                   <Route index element={<ValuationSummaryRoute />} />
@@ -56,6 +59,7 @@ export default function App() {
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
+                  <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                 </Route>
               </Route>
             </Route>

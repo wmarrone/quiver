@@ -3,8 +3,8 @@ import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import type { OrgResponse } from '@quiver/types'
-import { ORG_TYPE_BY_CODE } from '@quiver/types'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ORG_TYPE_BY_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,19 +24,78 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { useState } from 'react'
+import { Stethoscope, ChevronRight } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+
+const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
+const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 
 type OrgOverviewPanelProps = {
   org: OrgResponse
   showHipaaBaBadge: boolean
+  /** Full org directory for resolving parent names in the lineage breadcrumb. */
+  orgDirectory?: OrgResponse[]
 }
 
-export function OrgOverviewPanel({ org, showHipaaBaBadge }: OrgOverviewPanelProps) {
+/** Hard ceiling for the lineage walk; matches CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH. */
+const LINEAGE_MAX_DEPTH = 5
+
+export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOverviewPanelProps) {
   const [editOpen, setEditOpen] = useState(false)
   const [deactivateOpen, setDeactivateOpen] = useState(false)
   const client = useApiClient()
   const qc = useQueryClient()
+
+  const byId = useMemo(() => {
+    const m = new Map<number, OrgResponse>()
+    for (const o of orgDirectory ?? []) {
+      m.set(o.id, o)
+    }
+    return m
+  }, [orgDirectory])
+
+  /**
+   * Map of childOrgId → first active hierarchical parent (holding or portfolio), built from a
+   * global fetch so we can walk the lineage chain past the immediate parent. The fetch is shared
+   * across panels via the `['org-relationships', 'hierarchical-parents']` cache key.
+   */
+  const parentMapQuery = useQuery({
+    queryKey: ['org-relationships', 'hierarchical-parents'],
+    staleTime: 30_000,
+    queryFn: async (): Promise<Map<number, number>> => {
+      const [holdingRows, portfolioRows] = await Promise.all([
+        client.orgRelationships.list({ context: HOLDING_CONTEXT_CODE }),
+        client.orgRelationships.list({ context: PORTFOLIO_CONTEXT_CODE }),
+      ])
+      const m = new Map<number, number>()
+      for (const r of [...holdingRows, ...portfolioRows]) {
+        if (r.deactivatedAt != null) continue
+        if (!m.has(r.targetOrgId)) {
+          m.set(r.targetOrgId, r.sourceOrgId)
+        }
+      }
+      return m
+    },
+  })
+
+  const ancestors = useMemo(() => {
+    const parentMap = parentMapQuery.data
+    if (parentMap == null) return [] as OrgResponse[]
+    const result: OrgResponse[] = []
+    const seen = new Set<number>([org.id])
+    let currentId: number | undefined = parentMap.get(org.id)
+    for (let depth = 0; depth < LINEAGE_MAX_DEPTH && currentId != null; depth++) {
+      if (seen.has(currentId)) break
+      seen.add(currentId)
+      const parent = byId.get(currentId)
+      if (parent == null) break
+      result.unshift(parent)
+      currentId = parentMap.get(currentId)
+    }
+    return result
+  }, [parentMapQuery.data, org.id, byId])
 
   const deactivateMut = useMutation({
     mutationFn: () => client.orgs.deactivate(org.slug),
@@ -73,8 +132,30 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge }: OrgOverviewPanelProp
       <Card id="org-overview" className="scroll-mt-4">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
           <div className="space-y-1">
+            {ancestors.length > 0 ? (
+              <div className="text-muted-foreground flex flex-wrap items-center gap-0.5 text-xs">
+                {ancestors.map((ancestor, i) => (
+                  <span key={ancestor.id} className="flex items-center gap-0.5">
+                    {i > 0 ? <ChevronRight className="size-3" aria-hidden /> : null}
+                    <Link
+                      to={`/admin/orgs/${encodeURIComponent(ancestor.slug)}`}
+                      className="hover:text-foreground underline-offset-2 hover:underline"
+                    >
+                      {ancestor.name}
+                    </Link>
+                  </span>
+                ))}
+                <ChevronRight className="size-3" aria-hidden />
+              </div>
+            ) : null}
             <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
               {org.name}
+              {org.isPracticeGroup ? (
+                <Badge variant="secondary" className="gap-1 text-xs font-normal">
+                  <Stethoscope className="size-3" aria-hidden />
+                  Practice group
+                </Badge>
+              ) : null}
               {showHipaaBaBadge ? <HipaaBaBadge /> : null}
             </CardTitle>
             <p className="text-muted-foreground font-mono text-sm">{org.slug}</p>

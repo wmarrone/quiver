@@ -1,6 +1,7 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { UserListQuery } from '@quiver/api-client'
+import type { CreateUserRequest } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function useUsersList(query: UserListQuery) {
@@ -27,8 +28,8 @@ export function useCreateUserMutation() {
   const qc = useQueryClient()
   const { xOrgContext } = useOrgContext()
   return useMutation({
-    mutationFn: (body: Parameters<typeof client.users.create>[0]) =>
-      client.users.create(body, xOrgContext),
+    mutationFn: ({ body, orgSlug }: { body: CreateUserRequest; orgSlug?: string }) =>
+      client.users.create(body, orgSlug ?? xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['users'] })
     },

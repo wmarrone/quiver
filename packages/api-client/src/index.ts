@@ -16,7 +16,13 @@ export type {
   RefreshTokenResponse,
   SessionResponse,
 } from './auth.js'
-export type { OrgsApi, OrgGetQuery, OrgListQuery, OrgListRelationshipsQuery } from './orgs.js'
+export type {
+  OrgsApi,
+  OrgGetQuery,
+  OrgListQuery,
+  OrgListRelationshipsQuery,
+  OrgNetworkQuery,
+} from './orgs.js'
 export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelationships.js'
 export type { AuthDomainsApi } from './authDomains.js'
 export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'

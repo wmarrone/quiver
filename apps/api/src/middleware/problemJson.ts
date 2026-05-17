@@ -12,6 +12,7 @@ export const PROBLEM_TYPES = {
   domainNotAllowed: '/problems/domain-not-allowed',
   invalidRole: '/problems/invalid-role',
   cdrOrgNotEligible: '/problems/cdr-org-not-eligible',
+  holdingCycle: '/problems/holding-cycle',
 } as const
 
 /**

@@ -35,6 +35,8 @@ describe('orgEditFormSchema', () => {
       type: 2,
       slug: 'acme1',
       isHipaaCe: false,
+      ehrPracticeId: '',
+      isPracticeGroup: false,
     })
     expect(r.success).toBe(true)
   })

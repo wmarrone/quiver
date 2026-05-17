@@ -1,5 +1,7 @@
+import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
-import type { LocationResponse } from '@quiver/types'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type { AuthDomainEligibleOrgResponse, LocationResponse } from '@quiver/types'
 import { addUserFormSchema } from '@quiver/types'
 import { ApiError } from '@quiver/api-client'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -20,10 +22,18 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 
 type AddUserFormValues = z.infer<typeof addUserFormSchema>
@@ -50,7 +60,10 @@ export function AddUserForm({
   locationOptions,
   showPracticeProvider,
 }: AddUserFormProps) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
   const createMut = useCreateUserMutation()
+  const [inviteOrgSlug, setInviteOrgSlug] = useState<string | undefined>(undefined)
   const assignableLocations = useMemo(
     () => locationOptions.filter((l) => l.deactivatedAt == null),
     [locationOptions],
@@ -60,20 +73,43 @@ export function AddUserForm({
     resolver: zodResolver(addUserFormSchema),
     defaultValues: { email: '', isAdmin: false, isProvider: false, locationIds: [] },
   })
+  const emailValue = form.watch('email')
+
+  const eligibleOrgsQuery = useQuery({
+    queryKey: ['invite-eligible-orgs', emailValue.trim().toLowerCase(), xOrgContext ?? null],
+    enabled: open && emailValue.includes('@') && emailValue.trim().length > 3,
+    queryFn: () => client.users.inviteEligibleOrgs(emailValue.trim().toLowerCase(), xOrgContext),
+  })
+  const eligibleOrgs: AuthDomainEligibleOrgResponse[] = eligibleOrgsQuery.data?.orgs ?? []
+  const showOrgPicker = eligibleOrgs.length > 1
 
   useEffect(() => {
     if (open) {
       form.reset({ email: '', isAdmin: false, isProvider: false, locationIds: [] })
+      setInviteOrgSlug(undefined)
     }
   }, [open, form])
 
+  useEffect(() => {
+    if (eligibleOrgs.length === 1) {
+      setInviteOrgSlug(eligibleOrgs[0]!.orgSlug)
+    } else if (eligibleOrgs.length > 1 && inviteOrgSlug == null) {
+      const preferred = eligibleOrgs.find((o) => o.orgSlug === xOrgContext)
+      setInviteOrgSlug(preferred?.orgSlug ?? eligibleOrgs[0]!.orgSlug)
+    }
+  }, [eligibleOrgs, inviteOrgSlug, xOrgContext])
+
   async function onSubmit(values: AddUserFormValues) {
+    const targetOrgSlug = showOrgPicker ? inviteOrgSlug : xOrgContext
     try {
       await createMut.mutateAsync({
-        email: values.email.trim().toLowerCase(),
-        isAdmin: values.isAdmin,
-        isProvider: showPracticeProvider ? values.isProvider : false,
-        locationIds: values.locationIds,
+        body: {
+          email: values.email.trim().toLowerCase(),
+          isAdmin: values.isAdmin,
+          isProvider: showPracticeProvider ? values.isProvider : false,
+          locationIds: values.locationIds,
+        },
+        orgSlug: targetOrgSlug,
       })
       toast.success(
         'User pre-provisioned. They will complete sign-in via SSO when they first sign in.',
@@ -124,6 +160,28 @@ export function AddUserForm({
                 </Field>
               )}
             />
+            {showOrgPicker ? (
+              <Field>
+                <FieldLabel>Organization</FieldLabel>
+                <FieldDescription>
+                  This email domain is shared across multiple organizations. Choose where to
+                  pre-provision the user.
+                </FieldDescription>
+                <Select value={inviteOrgSlug ?? ''} onValueChange={setInviteOrgSlug}>
+                  <SelectTrigger className="mt-2">
+                    <SelectValue placeholder="Select organization" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {eligibleOrgs.map((o) => (
+                      <SelectItem key={o.orgSlug} value={o.orgSlug}>
+                        {o.orgName}
+                        {o.isOwner ? ' (domain owner)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
             <Controller
               name="isAdmin"
               control={form.control}

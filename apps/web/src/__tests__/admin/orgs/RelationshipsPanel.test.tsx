@@ -15,6 +15,7 @@ const orgA: OrgResponse = {
   isHipaaCe: false,
   ehrSystem: null,
   ehrPracticeId: null,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -28,6 +29,7 @@ const orgB: OrgResponse = {
   isHipaaCe: false,
   ehrSystem: null,
   ehrPracticeId: null,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -41,6 +43,7 @@ const orgInv: OrgResponse = {
   isHipaaCe: false,
   ehrSystem: null,
   ehrPracticeId: null,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -106,11 +109,9 @@ describe('RelationshipsPanel', () => {
     expect(screen.getByText('Practice in portfolio')).toBeInTheDocument()
     expect(screen.getByText('Portfolio company')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Link franchisor' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Link support service provider' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Link buying group' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
   })
 

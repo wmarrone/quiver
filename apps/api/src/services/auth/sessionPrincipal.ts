@@ -5,6 +5,11 @@ import type { SessionImpersonation, SessionPrincipal, SessionResponse } from '@q
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import {
+  computeNeedsOrgSelection,
+  resolveHomeOrgForUser,
+  sessionActiveOrgId,
+} from '../users/UserOrgMembershipService'
 
 function sessionActingAs(req: Request): number | undefined {
   const s = req.session as { actingAsUserId?: number } | null | undefined
@@ -14,7 +19,7 @@ function sessionActingAs(req: Request): number | undefined {
 
 /**
  * Builds the SPA `SessionResponse` from Passport `req.user`, optional impersonation session,
- * and optional `X-Org-Context` (mirrors API principal org-context PHI rules).
+ * optional `X-Org-Context` (mirrors API principal org-context PHI rules), and active-org membership.
  */
 export async function buildSessionResponseForRequest(
   req: Request,
@@ -24,17 +29,23 @@ export async function buildSessionResponseForRequest(
     return null
   }
   const actor = req.user
-  const actorOrg = await dataSource.getRepository(Org).findOne({
-    where: { id: actor.orgId, deactivatedAt: IsNull() },
+  const actorRow = await dataSource.getRepository(User).findOne({
+    where: { id: actor.id },
+    relations: ['org'],
   })
-  if (actorOrg == null) {
+  if (actorRow == null || actorRow.org == null || actorRow.org.deactivatedAt != null) {
+    return null
+  }
+  const actorHome = await resolveHomeOrgForUser(dataSource, actorRow, sessionActiveOrgId(req))
+  if (actorHome == null) {
     return null
   }
 
-  const actorIsPlatformAdmin = actor.isAdmin === true && actorOrg.type === PLATFORM_ORG_TYPE_CODE
+  const actorIsPlatformAdmin =
+    actorHome.isAdmin === true && actorHome.orgType === PLATFORM_ORG_TYPE_CODE
 
-  let effective = actor
-  let effectiveOrg = actorOrg
+  let effective = actorRow
+  let effectiveHome = actorHome
   let impersonation: SessionImpersonation | null = null
 
   const aid = sessionActingAs(req)
@@ -50,13 +61,16 @@ export async function buildSessionResponseForRequest(
       target.org.deactivatedAt == null &&
       !(target.org.type === PLATFORM_ORG_TYPE_CODE && target.isAdmin)
     ) {
-      effective = target
-      effectiveOrg = target.org
-      impersonation = {
-        actorUserId: actor.id,
-        actorEmail: actor.email,
-        actingAsUserId: target.id,
-        actingAsEmail: target.email,
+      const targetHome = await resolveHomeOrgForUser(dataSource, target, undefined)
+      if (targetHome != null) {
+        effective = target
+        effectiveHome = targetHome
+        impersonation = {
+          actorUserId: actorRow.id,
+          actorEmail: actorRow.email,
+          actingAsUserId: target.id,
+          actingAsEmail: target.email,
+        }
       }
     }
   }
@@ -64,7 +78,7 @@ export async function buildSessionResponseForRequest(
   let canAccessPhi = true
   const rawOrgCtx = req.headers['x-org-context']
   const orgCtxSlug = typeof rawOrgCtx === 'string' ? rawOrgCtx.trim() : ''
-  if (orgCtxSlug.length > 0 && orgCtxSlug !== effectiveOrg.slug) {
+  if (orgCtxSlug.length > 0 && orgCtxSlug !== effectiveHome.orgSlug) {
     const targetCtx = await dataSource.getRepository(Org).findOne({
       where: { slug: orgCtxSlug, deactivatedAt: IsNull() },
     })
@@ -73,13 +87,18 @@ export async function buildSessionResponseForRequest(
     } else {
       const resolver = new CrossOrgAccessResolver(dataSource)
       const isPlat = actorIsPlatformAdmin && impersonation == null
-      const grants = await resolver.resolveAccess(effective.orgId, targetCtx.id, {
-        isAdmin: effective.isAdmin,
+      const grants = await resolver.resolveAccess(effectiveHome.orgId, targetCtx.id, {
+        isAdmin: effectiveHome.isAdmin,
         isPlatformAdmin: isPlat,
       })
       canAccessPhi = grants.length > 0 ? grants[0]!.canAccessPhi : false
     }
   }
+
+  const needsOrgSelection =
+    impersonation == null
+      ? await computeNeedsOrgSelection(dataSource, effective.id, sessionActiveOrgId(req))
+      : false
 
   const principal: SessionPrincipal = {
     id: effective.id,
@@ -87,16 +106,18 @@ export async function buildSessionResponseForRequest(
     email: effective.email,
     firstName: effective.firstName,
     lastName: effective.lastName,
-    orgId: effective.orgId,
-    orgType: effectiveOrg.type,
-    isAdmin: effective.isAdmin,
-    isProvider: effective.isProvider,
+    orgId: effectiveHome.orgId,
+    orgType: effectiveHome.orgType,
+    orgSlug: effectiveHome.orgSlug,
+    isAdmin: effectiveHome.isAdmin,
+    isProvider: effectiveHome.isProvider,
     cognitoSub: effective.cognitoSub,
     canAccessPhi,
-    homeUserId: actor.id,
-    homeOrgId: actor.orgId,
-    homeOrgType: actorOrg.type,
-    homeIsAdmin: actor.isAdmin,
+    homeUserId: actorRow.id,
+    homeOrgId: actorHome.orgId,
+    homeOrgType: actorHome.orgType,
+    homeIsAdmin: actorHome.isAdmin,
+    needsOrgSelection,
   }
 
   return { principal, impersonation }

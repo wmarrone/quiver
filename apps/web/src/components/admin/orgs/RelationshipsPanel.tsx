@@ -38,6 +38,7 @@ import {
 } from './relationshipCreationActions'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
 
 type RelationshipsPanelProps = {
   org: OrgResponse
@@ -108,9 +109,10 @@ export function RelationshipsPanel({
     return attachCounterparts(toRows(org, rels), org, byId)
   }, [bundle?.relationships, org, byId])
 
-  const removingPortfolio =
-    removeSlug != null &&
-    rows.some((row) => row.rel.slug === removeSlug && row.rel.context === PORTFOLIO_CONTEXT_CODE)
+  const removingRow =
+    removeSlug != null ? rows.find((row) => row.rel.slug === removeSlug) : undefined
+  const removingPortfolio = removingRow?.rel.context === PORTFOLIO_CONTEXT_CODE
+  const removingHolding = removingRow?.rel.context === HOLDING_CONTEXT_CODE
 
   const creationActions = useMemo(() => deriveRelationshipCreationActions(org.type), [org.type])
 
@@ -118,6 +120,7 @@ export function RelationshipsPanel({
     mutationFn: (slug: string) => client.orgRelationships.remove(slug),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['org-relationships'] })
+      await qc.invalidateQueries({ queryKey: ['orgNetwork'] })
       toast.success('Relationship removed.')
       setRemoveSlug(null)
     },
@@ -169,7 +172,9 @@ export function RelationshipsPanel({
             <AlertDialogDescription>
               {removingPortfolio
                 ? 'This ends the active portfolio link. The record is kept for history; you can assign a new portfolio parent afterward.'
-                : 'This cannot be undone.'}
+                : removingHolding
+                  ? 'This detaches the network from its parent network. Descendant networks and practices remain, but the parent network loses cross-org access along this path.'
+                  : 'This cannot be undone.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -39,6 +39,7 @@ export const createOrgFormSchema = z.object({
   isHipaaCe: z.boolean().optional(),
   ehrSystem: optionalEhrSystemField,
   ehrPracticeId: z.string().max(255).optional(),
+  isPracticeGroup: z.boolean().optional(),
 })
 
 export type CreateOrgFormValues = z.infer<typeof createOrgFormSchema>
@@ -54,6 +55,7 @@ export const createOrgRequestSchema = z
     isHipaaCe: z.boolean().optional(),
     ehrSystem: optionalEhrSystemFromRequest,
     ehrPracticeId: optionalEhrPracticeIdFromRequest,
+    isPracticeGroup: z.boolean().optional(),
   })
   .strict()
 
@@ -67,6 +69,7 @@ export const patchOrgFormSchema = z.object({
   isHipaaCe: z.boolean().optional(),
   ehrSystem: optionalEhrSystemField,
   ehrPracticeId: z.string().max(255).optional(),
+  isPracticeGroup: z.boolean().optional(),
 })
 
 export type PatchOrgFormValues = z.infer<typeof patchOrgFormSchema>
@@ -79,6 +82,7 @@ export const orgEditFormSchema = z.object({
   isHipaaCe: z.boolean(),
   ehrSystem: optionalEhrSystemField,
   ehrPracticeId: z.string().max(255),
+  isPracticeGroup: z.boolean(),
 })
 
 export type OrgEditFormValues = z.infer<typeof orgEditFormSchema>
@@ -92,6 +96,7 @@ export const patchOrgRequestSchema = z
     type: orgTypeField.optional(),
     slug: slugField.optional(),
     isHipaaCe: z.boolean().optional(),
+    isPracticeGroup: z.boolean().optional(),
     deactivatedAt: z.literal(null).optional(),
     ehrSystem: z.union([ehrSystemCodeField, z.null()]).optional(),
     ehrPracticeId: z.union([z.string().trim().max(255), z.null()]).optional(),

@@ -52,6 +52,7 @@ function orgToResponse(o: Org): OrgResponse {
     isHipaaCe: o.isHipaaCe,
     ehrSystem: o.ehrSystem,
     ehrPracticeId: o.ehrPracticeId,
+    isPracticeGroup: o.isPracticeGroup,
     deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
@@ -163,10 +164,13 @@ export function createOrgController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ehrCheck.message)
         return
       }
+      const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
       const o = repo.create({
         name: parsed.value.name,
         type: parsed.value.type,
         isHipaaCe: isCe,
+        isPracticeGroup:
+          parsed.value.type === networkTypeCode ? (parsed.value.isPracticeGroup ?? false) : false,
         deactivatedAt: null,
         ehrSystem,
         ehrPracticeId,
@@ -256,6 +260,12 @@ export function createOrgController(dataSource: DataSource): {
       }
       if (parsed.value.deactivatedAt === null) {
         o.deactivatedAt = null
+      }
+      const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
+      if (parsed.value.isPracticeGroup != null) {
+        o.isPracticeGroup = effectiveType === networkTypeCode ? parsed.value.isPracticeGroup : false
+      } else if (effectiveType !== networkTypeCode) {
+        o.isPracticeGroup = false
       }
       if (parsed.value.slug != null) {
         if (parsed.value.slug !== o.slug) {

@@ -36,6 +36,9 @@ export class Org {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_practice_id' })
   ehrPracticeId!: string | null
 
+  @Column({ type: 'boolean', default: false, name: 'is_practice_group' })
+  isPracticeGroup!: boolean
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

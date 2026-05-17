@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Suno Hub–oriented discrete fields on cdr_patient; plan notes on cdr_patient_policy.
  * @see docs/suno-hub-cdr-patient-sync.md
  */
-export class CdrPatientSunoHubFields1745644800010 implements MigrationInterface {
-  name = 'CdrPatientSunoHubFields1745644800010'
+export class CdrPatientSunoHubFields1745645100002 implements MigrationInterface {
+  name = 'CdrPatientSunoHubFields1745645100002'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

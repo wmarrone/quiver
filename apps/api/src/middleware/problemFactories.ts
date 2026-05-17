@@ -62,4 +62,13 @@ export const problems = {
       'Clinical data may only be stored for Audiology Practice and ENT Practice organizations.',
     )
   },
+  holdingCycle: (res: Response): void => {
+    sendProblem(
+      res,
+      409,
+      PROBLEM_TYPES.holdingCycle,
+      'Holding relationship would create a cycle',
+      'Adding this holding relationship would create a circular chain in the network hierarchy. A network cannot hold a network that already holds it (directly or indirectly).',
+    )
+  },
 } as const

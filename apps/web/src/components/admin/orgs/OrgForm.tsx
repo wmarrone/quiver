@@ -38,6 +38,7 @@ import { toast } from 'sonner'
 
 const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+const NETWORK_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 
 const EHR_NONE_VALUE = '__none__'
 
@@ -47,6 +48,10 @@ function ehrSelectValue(code: number | undefined): string {
 
 function isPracticeOrgTypeCode(typeCode: number): boolean {
   return typeCode === AUD_PRACTICE_CODE || typeCode === ENT_PRACTICE_CODE
+}
+
+function isNetworkOrgTypeCode(typeCode: number): boolean {
+  return typeCode === NETWORK_CODE
 }
 
 type OrgFormProps = {
@@ -68,6 +73,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
       slug: '',
       isHipaaCe: false,
       ehrPracticeId: '',
+      isPracticeGroup: false,
     },
   })
 
@@ -82,6 +88,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             isHipaaCe: org.isHipaaCe,
             ehrSystem: org.ehrSystem ?? undefined,
             ehrPracticeId: org.ehrPracticeId ?? '',
+            isPracticeGroup: org.isPracticeGroup,
           }
         : {
             name: '',
@@ -90,6 +97,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             isHipaaCe: false,
             ehrSystem: undefined,
             ehrPracticeId: '',
+            isPracticeGroup: false,
           },
   })
 
@@ -102,6 +110,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
         isHipaaCe: org.isHipaaCe,
         ehrSystem: org.ehrSystem ?? undefined,
         ehrPracticeId: org.ehrPracticeId ?? '',
+        isPracticeGroup: org.isPracticeGroup,
       })
     }
   }, [mode, org, editForm])
@@ -124,6 +133,8 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
 
   const createIsPractice = useMemo(() => isPracticeOrgTypeCode(createType), [createType])
   const editIsPractice = useMemo(() => isPracticeOrgTypeCode(editType), [editType])
+  const createIsNetwork = useMemo(() => isNetworkOrgTypeCode(createType), [createType])
+  const editIsNetwork = useMemo(() => isNetworkOrgTypeCode(editType), [editType])
 
   useEffect(() => {
     if (createIsPractice) {
@@ -165,6 +176,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             ...(values.ehrPracticeId != null && values.ehrPracticeId.trim() !== ''
               ? { ehrPracticeId: values.ehrPracticeId.trim() }
               : {}),
+            ...(values.isPracticeGroup === true ? { isPracticeGroup: true } : {}),
           }
           createMut.mutate(body)
         })}
@@ -306,6 +318,28 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
               ) : null}
             </div>
           </Field>
+          {createIsNetwork ? (
+            <Field orientation="horizontal">
+              <Controller
+                control={createForm.control}
+                name="isPracticeGroup"
+                render={({ field }) => (
+                  <Checkbox
+                    id="org-pg"
+                    checked={field.value === true}
+                    onCheckedChange={(c) => field.onChange(c === true)}
+                  />
+                )}
+              />
+              <div className="flex flex-col gap-1">
+                <FieldLabel htmlFor="org-pg">Practice group</FieldLabel>
+                <FieldDescription>
+                  Check when this Network groups multiple EHR instances that belong to one legal
+                  practice entity. The admin UI will display it with a practice-group indicator.
+                </FieldDescription>
+              </div>
+            </Field>
+          ) : null}
         </FieldGroup>
         <div className="flex justify-end gap-2">
           {onCancel != null ? (
@@ -341,6 +375,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             values.ehrPracticeId != null && values.ehrPracticeId.trim() !== ''
               ? values.ehrPracticeId.trim()
               : null,
+          isPracticeGroup: values.isPracticeGroup,
         }
         editMut.mutate({ slug: org.slug, body })
       })}
@@ -469,6 +504,28 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             ) : null}
           </div>
         </Field>
+        {editIsNetwork ? (
+          <Field orientation="horizontal">
+            <Controller
+              control={editForm.control}
+              name="isPracticeGroup"
+              render={({ field }) => (
+                <Checkbox
+                  id="edit-org-pg"
+                  checked={field.value === true}
+                  onCheckedChange={(c) => field.onChange(c === true)}
+                />
+              )}
+            />
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="edit-org-pg">Practice group</FieldLabel>
+              <FieldDescription>
+                Check when this Network groups multiple EHR instances that belong to one legal
+                practice entity. The admin UI will display it with a practice-group indicator.
+              </FieldDescription>
+            </div>
+          </Field>
+        ) : null}
       </FieldGroup>
       <div className="flex justify-end gap-2">
         {onCancel != null ? (

@@ -1,3 +1,4 @@
+import { AuthDomainMembershipsPanel } from '@/components/admin/authDomains/AuthDomainMembershipsPanel'
 import { AuthDomainDeleteDialog } from '@/components/admin/authDomains/AuthDomainDeleteDialog'
 import { AuthDomainEditDialog } from '@/components/admin/authDomains/AuthDomainEditDialog'
 import { DnsVerificationStep } from '@/components/admin/authDomains/DnsVerificationStep'
@@ -24,6 +25,8 @@ export type AuthDomainDetailPanelProps = {
   authDomain: AuthDomainResponse
   /** Org row for the overview "Organization" field (link on full page, plain text when embedded on that org). */
   organization: OrgResponse | null | undefined
+  /** Full org list for co-tenant membership management. */
+  orgDirectory?: OrgResponse[]
   variant: 'page' | 'embedded'
   onDeleted: () => void
 }
@@ -35,6 +38,7 @@ export type AuthDomainDetailPanelProps = {
 export function AuthDomainDetailPanel({
   authDomain,
   organization,
+  orgDirectory = [],
   variant,
   onDeleted,
 }: AuthDomainDetailPanelProps) {
@@ -188,6 +192,10 @@ export function AuthDomainDetailPanel({
           ) : null}
         </CardContent>
       </Card>
+
+      {orgDirectory.length > 0 ? (
+        <AuthDomainMembershipsPanel authDomain={authDomain} orgDirectory={orgDirectory} />
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">

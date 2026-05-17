@@ -4,6 +4,7 @@ import { PLATFORM_ORG_TYPE_CODE, roleKeysForUser } from '@quiver/types'
 import { User } from '../entities/User'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { isOperator } from '../services/authz/operatorAccess'
+import { resolveHomeOrgForUser } from '../services/users/UserOrgMembershipService'
 import type { Principal } from '../types/principal'
 
 function sessionActingAs(req: Express.Request): number | undefined {
@@ -88,33 +89,33 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         clearActingAs(req, () => next())
         return
       }
-      const o = target.org
-      if (o == null) {
+      if (target.org == null) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_org_missing')
         clearActingAs(req, () => next())
         return
       }
-      if (o.deactivatedAt != null) {
+      const home = await resolveHomeOrgForUser(dataSource, target, undefined)
+      if (home == null) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_org_deactivated')
         clearActingAs(req, () => next())
         return
       }
-      if (o.type === PLATFORM_ORG_TYPE_CODE && target.isAdmin) {
+      if (home.orgType === PLATFORM_ORG_TYPE_CODE && home.isAdmin) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_is_operator')
         clearActingAs(req, () => next())
         return
       }
-      const rk = roleKeysForUser(o.type, target.isAdmin, target.isProvider)
+      const rk = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
       p.userId = target.id
-      p.orgId = target.orgId
-      p.orgSlug = o.slug
-      p.isAdmin = target.isAdmin
-      p.isProvider = target.isProvider
+      p.orgId = home.orgId
+      p.orgSlug = home.orgSlug
+      p.isAdmin = home.isAdmin
+      p.isProvider = home.isProvider
       p.roleKeys = rk
-      p.orgType = o.type
-      p.effectiveOrgId = target.orgId
-      p.effectiveOrgSlug = o.slug
-      p.effectiveOrgType = o.type
+      p.orgType = home.orgType
+      p.effectiveOrgId = home.orgId
+      p.effectiveOrgSlug = home.orgSlug
+      p.effectiveOrgType = home.orgType
       p.isCrossOrg = false
       p.canAccessPhi = true
       p.actingAsUserId = target.id

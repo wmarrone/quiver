@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Practice org ↔ EHR instance binding (vendor system code + external practice id).
  * @see docs/identity-and-auth-operations.md §2.2
  */
-export class OrgEhrConnectionFields1745644800011 implements MigrationInterface {
-  name = 'OrgEhrConnectionFields1745644800011'
+export class OrgEhrConnectionFields1745645100003 implements MigrationInterface {
+  name = 'OrgEhrConnectionFields1745645100003'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
