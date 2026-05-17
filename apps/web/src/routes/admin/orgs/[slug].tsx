@@ -38,9 +38,12 @@ import {
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useOrgSubnetwork } from '@/hooks/useOrgNetwork'
+import { OrgNetworkGraph } from '@quiver/core-ui/components/org-network-graph'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 export default function AdminOrgDetailRoute() {
+  const navigate = useNavigate()
   const { slug: slugParam } = useParams()
   const slug = slugParam != null ? decodeURIComponent(slugParam) : undefined
   const client = useApiClient()
@@ -57,6 +60,7 @@ export default function AdminOrgDetailRoute() {
     queryFn: () => client.orgs.list({ includeDeactivated: true }),
     staleTime: 30_000,
   })
+  const subnetworkQuery = useOrgSubnetwork(orgQuery.data?.slug, { depth: 3 })
 
   if (orgQuery.isLoading || slug == null) {
     return (
@@ -117,6 +121,43 @@ export default function AdminOrgDetailRoute() {
       </div>
 
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
+
+      <Card id="org-network-graph" className="scroll-mt-4">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div className="space-y-1">
+            <CardTitle>Network graph</CardTitle>
+            <CardDescription>
+              Relationships incident to this organization (depth 3).
+            </CardDescription>
+          </div>
+          <Button type="button" variant="outline" size="sm" asChild>
+            <Link to={`/admin/org-network?focus=${encodeURIComponent(org.slug)}&depth=3`}>
+              Open full view
+              <ExternalLink className="ml-2 size-3.5" />
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {subnetworkQuery.isLoading ? (
+            <Skeleton className="h-[220px] w-full" />
+          ) : subnetworkQuery.isError || subnetworkQuery.data == null ? (
+            <p className="text-muted-foreground text-sm">Could not load network graph.</p>
+          ) : (
+            <OrgNetworkGraph
+              compact
+              showDepthControl={false}
+              orgs={subnetworkQuery.data.orgs}
+              relationships={subnetworkQuery.data.relationships}
+              focusOrgSlug={org.slug}
+              accessByOrgSlug={subnetworkQuery.data.accessByOrgSlug}
+              depth={3}
+              onSelectOrg={(o) => {
+                void navigate(`/admin/orgs/${encodeURIComponent(o.slug)}`)
+              }}
+            />
+          )}
+        </CardContent>
+      </Card>
 
       <Card id="org-relationships" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

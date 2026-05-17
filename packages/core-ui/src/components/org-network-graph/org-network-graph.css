@@ -1,0 +1,14 @@
+/* React Flow applies theme `ring` (fuchsia) on selection/focus — we use our own node chrome. */
+.org-network-graph-canvas .react-flow__node.selectable.selected,
+.org-network-graph-canvas .react-flow__node.selectable:focus,
+.org-network-graph-canvas .react-flow__node.selectable:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.org-network-graph-canvas .react-flow__node.selectable.selected .org-network-node,
+.org-network-graph-canvas .react-flow__node.selectable:focus .org-network-node,
+.org-network-graph-canvas .react-flow__node.selectable:focus-visible .org-network-node {
+  outline: none;
+  box-shadow: var(--tw-shadow-sm);
+}

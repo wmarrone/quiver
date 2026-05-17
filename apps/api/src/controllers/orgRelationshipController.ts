@@ -20,49 +20,12 @@ import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { parseBoolQuery } from '../util/requestQuery'
+import { holdingCycleWouldExist } from '../services/orgRelationships/holdingCycle'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
-
-/**
- * BFS check: returns true if adding a `holding` edge from `sourceOrgId` → `targetOrgId`
- * would create a cycle. Traverses existing active holding edges forward from `targetOrgId`;
- * if `sourceOrgId` is reachable, the new edge would close a cycle.
- */
-async function holdingCycleWouldExist(
-  dataSource: DataSource,
-  sourceOrgId: number,
-  targetOrgId: number,
-): Promise<boolean> {
-  if (sourceOrgId === targetOrgId) {
-    return true
-  }
-  const relRepo = dataSource.getRepository(OrgRelationship)
-  const visited = new Set<number>()
-  const queue: number[] = [targetOrgId]
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    if (visited.has(current)) {
-      continue
-    }
-    visited.add(current)
-    const outgoing = await relRepo.find({
-      where: { sourceOrgId: current, context: HOLDING_CONTEXT_CODE, deactivatedAt: IsNull() },
-      select: ['targetOrgId'],
-    })
-    for (const edge of outgoing) {
-      if (edge.targetOrgId === sourceOrgId) {
-        return true
-      }
-      if (!visited.has(edge.targetOrgId)) {
-        queue.push(edge.targetOrgId)
-      }
-    }
-  }
-  return false
-}
 
 function isPracticeOrgType(typeCode: number): boolean {
   return typeCode === AUD_PRACTICE_TYPE_CODE || typeCode === ENT_PRACTICE_TYPE_CODE

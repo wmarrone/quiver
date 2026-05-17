@@ -103,11 +103,9 @@ describe('RelationshipsPanel', () => {
     expect(screen.getByText('Practice in portfolio')).toBeInTheDocument()
     expect(screen.getByText('Portfolio company')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Link franchisor' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Link support service provider' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Link buying group' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
   })
 

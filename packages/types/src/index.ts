@@ -58,6 +58,12 @@ export {
 export { generateSlug } from './slug.js'
 export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.js'
 export type {
+  OrgNetworkAccessEntry,
+  OrgNetworkAccessLevel,
+  OrgNetworkResponse,
+} from './api/orgNetwork.js'
+export { holdingCycleWouldExistWithEdges } from './holdingCycle.js'
+export type {
   CreateOrgRelationshipRequest,
   OrgRelationshipResponse,
   PatchOrgRelationshipRequest,
@@ -151,6 +157,8 @@ export {
   orgRelationshipListQuerySchema,
   patchOrgRelationshipRequestSchema,
 } from './schemas/orgRelationships.js'
+export { orgNetworkContextKeysSchema, orgNetworkQuerySchema } from './schemas/orgNetwork.js'
+export type { OrgNetworkQuery } from './schemas/orgNetwork.js'
 export {
   putFeatureAccessDefaultsRequestSchema,
   putOrgFeatureAccessOverridesRequestSchema,

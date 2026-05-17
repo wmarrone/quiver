@@ -120,6 +120,7 @@ export function RelationshipsPanel({
     mutationFn: (slug: string) => client.orgRelationships.remove(slug),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['org-relationships'] })
+      await qc.invalidateQueries({ queryKey: ['orgNetwork'] })
       toast.success('Relationship removed.')
       setRemoveSlug(null)
     },

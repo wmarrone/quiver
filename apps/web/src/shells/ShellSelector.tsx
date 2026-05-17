@@ -14,6 +14,7 @@ import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
 import {
   Building2,
   Fingerprint,
+  GitBranch,
   LayoutGrid,
   MapPin,
   Settings2,
@@ -39,6 +40,11 @@ function buildShellConfig(
     const isAdminArea = pathname.startsWith('/admin')
     const navMain: AppShellConfig['navMain'] = []
     if (isAdminArea) {
+      navMain.push({
+        title: 'Org network',
+        url: '/admin/org-network',
+        icon: <GitBranch className="size-4" />,
+      })
       navMain.push({
         title: 'Organizations',
         url: '/admin/orgs',

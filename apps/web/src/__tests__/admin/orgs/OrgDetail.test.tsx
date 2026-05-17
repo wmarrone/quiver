@@ -11,6 +11,7 @@ const org = {
   name: 'Acme',
   type: 2,
   isHipaaCe: false,
+  representsPracticeBusiness: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -19,6 +20,9 @@ const org = {
 const server = setupServer(
   http.get(`${testApiBase}/api/orgs/acme`, () => HttpResponse.json(org)),
   http.get(`${testApiBase}/api/orgs/acme/relationships`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/orgs/acme/network`, () =>
+    HttpResponse.json({ orgs: [org], relationships: [] }),
+  ),
   http.get(`${testApiBase}/api/orgs/acme/auth-domains`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/org-relationships`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json([org])),
@@ -41,6 +45,7 @@ describe('AdminOrgDetailRoute', () => {
     )
     expect(screen.getByText('HIPAA covered entity')).toBeInTheDocument()
     expect(document.querySelector('#org-relationships')).not.toBeNull()
+    expect(screen.getByText('Network graph')).toBeInTheDocument()
     expect(screen.getByText('Relationships')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument(),

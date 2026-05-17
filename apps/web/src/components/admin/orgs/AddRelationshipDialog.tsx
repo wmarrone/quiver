@@ -8,6 +8,10 @@ import {
   relationshipOtherPartyRoleLabel,
   validatePairing,
 } from '@quiver/types'
+import {
+  holdingCycleWouldExistWithEdges,
+  OrgNetworkGraph,
+} from '@quiver/core-ui/components/org-network-graph'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
@@ -25,6 +29,7 @@ import type { RelationshipCreationPreset } from './relationshipCreationActions'
 
 const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
 const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -157,6 +162,56 @@ export function AddRelationshipDialog({
     otherPartyRole.length > 0 ? `${otherPartyRole} organization` : 'Other organization'
 
   const [cycleError, setCycleError] = useState(false)
+  const isHoldingPreset = preset?.contextCode === HOLDING_CONTEXT_CODE
+
+  const allRelsForCycleQuery = useQuery({
+    queryKey: ['org-relationships', 'holding-cycle-preview'],
+    enabled: open && isHoldingPreset,
+    queryFn: () => client.orgRelationships.list(),
+  })
+
+  const proposedHoldingEdge = useMemo(() => {
+    if (preset == null || counterpartId == null || !isHoldingPreset) {
+      return null
+    }
+    if (preset.direction === 'outgoing') {
+      return { sourceOrgId: currentOrg.id, targetOrgId: counterpartId }
+    }
+    return { sourceOrgId: counterpartId, targetOrgId: currentOrg.id }
+  }, [preset, counterpartId, currentOrg.id, isHoldingPreset])
+
+  const clientSideCycle = useMemo(() => {
+    if (proposedHoldingEdge == null) {
+      return false
+    }
+    const holdingEdges = (allRelsForCycleQuery.data ?? [])
+      .filter((r) => r.context === HOLDING_CONTEXT_CODE && r.deactivatedAt == null)
+      .map((r) => ({ sourceOrgId: r.sourceOrgId, targetOrgId: r.targetOrgId }))
+    return holdingCycleWouldExistWithEdges(
+      holdingEdges,
+      proposedHoldingEdge.sourceOrgId,
+      proposedHoldingEdge.targetOrgId,
+    )
+  }, [allRelsForCycleQuery.data, proposedHoldingEdge])
+
+  const cyclePreviewGraph = useMemo(() => {
+    if (proposedHoldingEdge == null) {
+      return null
+    }
+    const holdingRels = (allRelsForCycleQuery.data ?? []).filter(
+      (r) => r.context === HOLDING_CONTEXT_CODE && r.deactivatedAt == null,
+    )
+    const orgIds = new Set<number>([
+      proposedHoldingEdge.sourceOrgId,
+      proposedHoldingEdge.targetOrgId,
+    ])
+    for (const r of holdingRels) {
+      orgIds.add(r.sourceOrgId)
+      orgIds.add(r.targetOrgId)
+    }
+    const orgs = orgDirectory.filter((o) => orgIds.has(o.id))
+    return { orgs, relationships: holdingRels, highlightCycle: proposedHoldingEdge }
+  }, [allRelsForCycleQuery.data, orgDirectory, proposedHoldingEdge])
 
   useEffect(() => {
     if (!open) {
@@ -191,6 +246,7 @@ export function AddRelationshipDialog({
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['org-relationships'] })
+      await qc.invalidateQueries({ queryKey: ['orgNetwork'] })
       toast.success('Relationship created.')
       onOpenChange(false)
       setCounterpartId(null)
@@ -294,12 +350,22 @@ export function AddRelationshipDialog({
                 </Label>
               </div>
             ) : null}
-            {cycleError ? (
+            {clientSideCycle || cycleError ? (
               <p className="text-destructive bg-destructive/10 rounded-md px-3 py-2 text-sm">
                 This holding relationship would create a cycle in the network hierarchy. A network
                 cannot hold a network that already holds it, directly or indirectly. Choose a
                 different organization or remove the conflicting relationship first.
               </p>
+            ) : null}
+            {clientSideCycle && cyclePreviewGraph != null ? (
+              <OrgNetworkGraph
+                compact
+                showDepthControl={false}
+                orgs={cyclePreviewGraph.orgs}
+                relationships={cyclePreviewGraph.relationships}
+                highlightCycle={cyclePreviewGraph.highlightCycle}
+                contexts={['holding']}
+              />
             ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -307,7 +373,7 @@ export function AddRelationshipDialog({
               </Button>
               <Button
                 type="button"
-                disabled={counterpartId == null || createMut.isPending}
+                disabled={counterpartId == null || createMut.isPending || clientSideCycle}
                 onClick={() => createMut.mutate()}
               >
                 {createMut.isPending ? 'Saving…' : 'Add'}
