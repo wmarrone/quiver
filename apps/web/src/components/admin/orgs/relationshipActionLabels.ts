@@ -21,6 +21,10 @@ const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
     outgoing: 'Add portfolio organization',
     incoming: 'Grant investor visibility',
   },
+  holding: {
+    outgoing: 'Add child network',
+    incoming: 'Set parent network',
+  },
 }
 
 export function relationshipActionTitle(

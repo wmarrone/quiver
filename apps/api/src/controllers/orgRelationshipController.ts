@@ -20,8 +20,10 @@ import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { parseBoolQuery } from '../util/requestQuery'
+import { holdingCycleWouldExist } from '../services/orgRelationships/holdingCycle'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -202,6 +204,31 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             },
           )
           problems.practiceAlreadyHasPortfolioParent(res)
+          return
+        }
+      }
+      if (parsed.value.context === HOLDING_CONTEXT_CODE) {
+        const hasCycle = await holdingCycleWouldExist(
+          dataSource,
+          parsed.value.sourceOrgId,
+          parsed.value.targetOrgId,
+        )
+        if (hasCycle) {
+          await recordAuditEvent(
+            { dataSource, request: req, principal: p },
+            {
+              action: 'ACCESS_DENIED',
+              resourceType: 'org_relationship',
+              resourceId: 0,
+              details: {
+                reason: 'holding_cycle',
+                sourceOrgId: parsed.value.sourceOrgId,
+                targetOrgId: parsed.value.targetOrgId,
+                context: parsed.value.context,
+              },
+            },
+          )
+          problems.holdingCycle(res)
           return
         }
       }

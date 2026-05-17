@@ -6,6 +6,7 @@ import {
   createAuthDomainController,
   type AuthDomainControllerDeps,
 } from '../controllers/authDomainController'
+import { createAuthDomainMembershipController } from '../controllers/authDomainMembershipController'
 import { createFeatureAccessInternalController } from '../controllers/featureAccessInternalController'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
@@ -40,12 +41,17 @@ export function createAuthDomainsApiRouter(
 ): ReturnType<typeof Router> {
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
+  const mc = createAuthDomainMembershipController(d.dataSource)
   const operator = requireOperator()
   r.use(operator)
   /** Smoke / health: list endpoint reserved for future pagination. */
   r.get('/', (_req, res) => {
     res.status(200).json([])
   })
+  r.get('/:slug/memberships', mc.list)
+  r.post('/:slug/memberships', mc.create)
+  r.patch('/:slug/memberships/:orgSlug', mc.patch)
+  r.delete('/:slug/memberships/:orgSlug', mc.remove)
   r.get('/:slug', c.getBySlug)
   r.patch('/:slug', c.patchBySlug)
   r.delete('/:slug', c.deleteBySlug)

@@ -58,6 +58,12 @@ export {
 export { generateSlug } from './slug.js'
 export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.js'
 export type {
+  OrgNetworkAccessEntry,
+  OrgNetworkAccessLevel,
+  OrgNetworkResponse,
+} from './api/orgNetwork.js'
+export { holdingCycleWouldExistWithEdges } from './holdingCycle.js'
+export type {
   CreateOrgRelationshipRequest,
   OrgRelationshipResponse,
   PatchOrgRelationshipRequest,
@@ -72,7 +78,24 @@ export type {
   PatchAuthDomainRequest,
   PostVerifyResponse,
 } from './api/authDomains.js'
+export type {
+  AuthDomainEligibleOrgResponse,
+  AuthDomainEligibleOrgsResponse,
+  AuthDomainMembershipListResponse,
+  AuthDomainMembershipResponse,
+  CreateAuthDomainMembershipRequest,
+  PatchAuthDomainMembershipRequest,
+} from './api/authDomainMemberships.js'
 export type { CreateUserRequest, PatchUserRequest, UserResponse } from './api/users.js'
+export type {
+  CreateUserOrgMembershipRequest,
+  MyOrgMembershipResponse,
+  MyOrgsResponse,
+  PatchUserOrgMembershipRequest,
+  SetActiveOrgRequest,
+  UserOrgMembershipListResponse,
+  UserOrgMembershipResponse,
+} from './api/userOrgMemberships.js'
 export type {
   CreateLocationRequest,
   LocationResponse,
@@ -110,6 +133,15 @@ export {
   type EditAuthDomainFormValues,
 } from './schemas/authDomains.js'
 export {
+  createAuthDomainMembershipRequestSchema,
+  patchAuthDomainMembershipRequestSchema,
+} from './schemas/authDomainMemberships.js'
+export {
+  createUserOrgMembershipRequestSchema,
+  patchUserOrgMembershipRequestSchema,
+  setActiveOrgRequestSchema,
+} from './schemas/userOrgMemberships.js'
+export {
   addUserFormSchema,
   createUserRequestSchema,
   editUserFormSchema,
@@ -125,6 +157,8 @@ export {
   orgRelationshipListQuerySchema,
   patchOrgRelationshipRequestSchema,
 } from './schemas/orgRelationships.js'
+export { orgNetworkContextKeysSchema, orgNetworkQuerySchema } from './schemas/orgNetwork.js'
+export type { OrgNetworkQuery } from './schemas/orgNetwork.js'
 export {
   putFeatureAccessDefaultsRequestSchema,
   putOrgFeatureAccessOverridesRequestSchema,

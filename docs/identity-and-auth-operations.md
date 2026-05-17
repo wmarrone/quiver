@@ -63,12 +63,13 @@ NOTE: There is **no EHR vendor or external practice id column on `org` yet**; th
 
 ### 2.3 Networks
 
-The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays two related roles:
+The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
 
 - **MSO / holding / brand grouping** — multiple legally distinct practices under shared governance.
-- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one.
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one. These Networks may be flagged as a **practice group** (the `is_practice_group` field) to indicate to the admin UI and reporting layer that this Network should be treated like a single practice entity rather than a multi-clinic group.
+- **Regional or national tiers** — a parent Network can hold a child Network using a **Holding** relationship (see relationship types below), enabling structures like mega-holding → national → regional → wrapper network → practices. Cross-org access traverses these chains up to five hops (see §4).
 
-Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, franchise, buying group, support service, stakeholder) instead of repeating edges to every clinic row.
+Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, franchise, buying group, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
 
 ### 2.4 Administrative org types — financial investment in a network or practice
 
@@ -90,13 +91,14 @@ Orgs connect through **relationships** (next subsection). The admin UI and API e
 
 Each relationship has a **type** and a direction: one org is the **leading** party (listed first) and the other is the **receiving** party. Cross-org access follows the **leading → receiving** direction along that edge (the reverse is not granted by that edge alone):
 
-| Relationship type | Roles (leading → receiving)              | Typical example                                                                  |
-| ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (holding) holds Acme Audiology in its portfolio.                    |
-| Franchise         | Franchisor → Franchised network          | Acme Franchisor franchises North Hills Network (brand + contract oversight).     |
-| Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network. |
-| Buying Group      | Buying group → Covered network           | Acme Buying Group covers North Hills Network for purchasing.                     |
-| Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note). |
+| Relationship type | Roles (leading → receiving)              | Typical example                                                                                                                                                                        |
+| ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (MSO) holds Acme Audiology in its portfolio.                                                                                                                              |
+| Franchise         | Franchisor → Franchised network          | Acme Franchisor franchises North Hills Network (brand + contract oversight).                                                                                                           |
+| Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network.                                                                                                       |
+| Buying Group      | Buying group → Covered network           | Acme Buying Group covers North Hills Network for purchasing.                                                                                                                           |
+| Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note).                                                                                                       |
+| Holding           | Parent network → Child network           | Acme National holds Northeast Region Network, which holds Acme Audiology Network. Enables regional tiers and national roll-ups. Cycles (A holds B holds A) are rejected at write time. |
 
 **Portfolio vs franchise vs support service:** **Portfolio** is equity / legal control of a **practice** by a **network** (MSO / holding). **Franchise** is contractual / brand control of a **network** (the franchisor does not own the underlying clinics). **Support service** is delegated operations under contract (RCM, IT, billing) without brand or equity authority.
 
@@ -236,7 +238,7 @@ When an admin from one org tries to act in another org, the system computes how 
 | **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                 |
 | **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship is flagged as a HIPAA Business Associate.                              |
 
-The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most three hops. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
+The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most **five hops**. The five-hop ceiling accommodates real-world Network-of-Networks chains such as: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream Stakeholder edge (5 hops total). When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
 
 **PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
@@ -281,11 +283,11 @@ What a customer's user actually sees:
 3. **No route found.** The user sees a generic "no identity route found" message. This happens when nobody has set up an auth domain for their email's domain, or when the auth domain is not yet fully active.
 4. **Route found.** The browser is redirected to AWS Cognito's Managed Login. Cognito immediately forwards the user to whichever identity provider was configured (Google Workspace, Entra, an OIDC issuer, a SAML IdP) — or, for Quiver-hosted accounts, shows Cognito's own username/password page. The user authenticates there.
 5. **Cognito redirects back.** The browser comes back to Quiver carrying an authorization code. Quiver exchanges that code for tokens, verifies the ID token, finds the local user record by email, marks first-login if necessary, and creates a session cookie.
-6. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, lasts up to 24 hours, and is HttpOnly + Secure + SameSite=Lax.
-7. **Session refresh.** The browser silently refreshes Cognito tokens via `POST /auth/token/refresh` while the session is alive; users do not see this happen unless their refresh token has been revoked.
-8. **Session expiry.** When the session cookie expires (or the refresh fails), the next API call returns `401`. The SPA redirects the user to the email page, where they sign in again.
-
-Things the user **never** sees:
+6. **Organization picker (multi-org users only).** If the account has more than one active org membership, Quiver sends them to `/auth/select-org` to choose which organization to use for this session. A single-membership account skips this step; the API sets `session.activeOrgId` automatically.
+7. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, lasts up to 24 hours, and is HttpOnly + Secure + SameSite=Lax. Users with multiple memberships can switch orgs later from the header switcher without signing out.
+8. **Session refresh.** The browser silently refreshes Cognito tokens via `POST /auth/token/refresh` while the session is alive; users do not see this happen unless their refresh token has been revoked.
+9. **Session expiry.** When the session cookie expires (or the refresh fails), the next API call returns `401`. The SPA redirects the user to the email page, where they sign in again.
+   Things the user **never** sees:
 
 - ID tokens, access tokens, or refresh tokens — they never leave the API.
 - Their domain's identity-provider name in Cognito — the SPA only ever has the rendered redirect URL.
@@ -303,14 +305,15 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 
 ### 6.2 What a JIT-provisioned account looks like
 
-| Field          | Value                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| `is_admin`     | `false` — always invite-only to elevate                                                           |
-| `first_name`   | From the IdP's `given_name` claim; empty string if the claim is absent                            |
-| `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent |
-| `location_ids` | Empty list — must be assigned manually by an org admin                                            |
-| `org_id`       | The org that owns the `auth_domain` row for the email's domain                                    |
-| `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                          |
+| Field          | Value                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_admin`     | `false` — always invite-only to elevate                                                                                                        |
+| `first_name`   | From the IdP's `given_name` claim; empty string if the claim is absent                                                                         |
+| `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
+| `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
+| `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
+| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false)                                                           |
+| `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
 
 ### 6.3 Enabling JIT for an auth domain
 
@@ -338,7 +341,8 @@ Every JIT-created user emits a `USER_CREATED` audit row with:
     "email": "alice@acme.com",
     "provisionedVia": "jit",
     "authDomainSlug": "acme-google",
-    "providerType": "google_workspace"
+    "providerType": "google_workspace",
+    "targetOrgSlug": "acme-practice"
   }
 }
 ```
@@ -348,6 +352,20 @@ This is immediately followed by `COGNITO_SUB_LINKED` and `LOGIN_SUCCESS` audit r
 ### 6.6 Disabling JIT after it was on
 
 Turning `allowJitProvisioning` off on an auth domain does not affect users already created via JIT — they keep working until explicitly deactivated. New first-time logins from that domain will receive `auth_error=not_provisioned` and need to be invited manually.
+
+### 6.7 Shared domains and multiple organizations
+
+Some customers operate more than one Quiver org under the same email domain (for example a franchisor org and a buying-group org). Each auth domain still has **one owning org** (DNS + Cognito lifecycle). Additional orgs are **co-tenants** linked in the **Eligible organizations** section on the auth-domain admin page.
+
+| Concept            | Meaning                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Owner              | The org that created the auth domain; always listed; cannot be removed from eligibility                    |
+| Co-tenant          | Another org allowed to invite users `@domain` and (optionally) receive JIT sign-ins                        |
+| Primary JIT target | Exactly one co-tenant (or the owner) marked **Primary JIT** — first-time SSO users are created in that org |
+
+**Invites:** when you add a user whose domain is shared, the invite form offers an organization picker if more than one eligible org applies.
+
+**Ambiguous JIT:** if JIT is enabled on multiple memberships but none is primary, first-time login fails (audited as `jit_ambiguous`). Mark one membership as primary before enabling JIT on a second org.
 
 ---
 
@@ -463,6 +481,10 @@ The API returns a verification record on creation. The wizard ([DnsVerificationS
 
 Send these to the customer with instructions to publish the TXT record at their DNS provider. Once the customer confirms it's published, click **"I've added it — verify"**. Quiver's API does the DNS lookup synchronously (5-second timeout, up to 3 retries) and reports back. Audit rows: `DOMAIN_VERIFY_ATTEMPTED`, then either `DOMAIN_VERIFIED` (success) or `DOMAIN_VERIFY_FAILED` (with the records observed).
 
+**3d — Add co-tenant organizations (optional).**
+
+On the auth-domain detail page, use **Eligible organizations** → **Add organization** when the same email domain should serve users in more than one Quiver org. Set **JIT** and **Primary JIT** per row when first-time SSO should land in a specific org. The owning org's JIT toggle (auth-domain edit dialog) stays the master switch and keeps the owner membership in sync.
+
 ### Step 4 — Sync to Cognito (automatic on verify)
 
 On a successful DNS verification, Quiver immediately tries to provision the matching identity provider in Cognito (or, for `cognito_native`, just marks the row active). For federated providers it also **enables that IdP on the central Cognito app client** (`SupportedIdentityProviders`), so Managed Login accepts `identity_provider=<cognitoIdpName>` without a manual console step. The status visible in the admin UI follows this progression — see [SyncStatusBadge](../apps/web/src/components/admin/authDomains/SyncStatusBadge.tsx):
@@ -485,7 +507,7 @@ For each end user the customer needs:
 
 1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx).
 2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations.
-3. The API enforces that the user's email domain matches an **active** auth domain for their org (unless the org is the Platform org). If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list (unless the org is the Platform org). For shared domains, pick the correct org in the invite dialog when prompted. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
 
 For locations: [`/admin/orgs/:slug/locations`](../apps/web/src/routes/admin/orgs/[slug]/locations.tsx). Each location has a name, a type (`physical` or `virtual`), and optional address/phone fields.
 
@@ -738,11 +760,15 @@ No. Both `domain` and `provider_type` are immutable on PATCH. To change either, 
 
 ### 13.9 "How many relationships can be chained for cross-organization access?"
 
-Three hops. All relationship types in use are hierarchical for traversal purposes.
+Five hops. All relationship types in use are hierarchical for traversal purposes. The five-hop ceiling accommodates Network-of-Networks chains such as mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge.
 
 ### 13.10 "How do I see who deleted a relationship?"
 
 The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. There is no other persistent record of the relationship after deletion.
+
+### 13.11 "I tried to add a Holding relationship and got a 'cycle' error."
+
+A **Holding** relationship between two Networks is rejected at write time if it would create a circular chain (A holds B that already holds A, directly or indirectly). Pick a different parent, or end the conflicting existing **Holding** edge first. The rejected attempt is captured in `audit_log` as `ACCESS_DENIED` with `details.reason = 'holding_cycle'`.
 
 ---
 

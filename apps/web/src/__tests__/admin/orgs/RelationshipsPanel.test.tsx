@@ -13,6 +13,7 @@ const orgA: OrgResponse = {
   name: 'Acme',
   type: 2,
   isHipaaCe: false,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -24,6 +25,7 @@ const orgB: OrgResponse = {
   name: 'Holdco',
   type: 1,
   isHipaaCe: false,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -35,6 +37,7 @@ const orgInv: OrgResponse = {
   name: 'Fund',
   type: 7,
   isHipaaCe: false,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -100,11 +103,9 @@ describe('RelationshipsPanel', () => {
     expect(screen.getByText('Practice in portfolio')).toBeInTheDocument()
     expect(screen.getByText('Portfolio company')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Link franchisor' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Link support service provider' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Link buying group' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
   })
 

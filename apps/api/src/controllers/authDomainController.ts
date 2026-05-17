@@ -22,6 +22,10 @@ import type { AuthDomainSyncService } from '../services/authDomainSync/AuthDomai
 import { verifyAuthDomainTxtRecord } from '../services/authDomainSync/DnsVerifier'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import {
+  seedOwnerMembership,
+  syncOwnerMembershipJitFlags,
+} from '../services/authDomains/AuthDomainMembershipService'
 
 function isOidcLike(providerType: string): boolean {
   return (
@@ -163,7 +167,10 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         parsed.value.providerType === 'cognito_native' && parsed.value.emailOtpLoginEnabled === true
       ad.deactivatedAt = null
       try {
-        await d.dataSource.getRepository(AuthDomain).save(ad)
+        await d.dataSource.transaction(async (em) => {
+          await em.getRepository(AuthDomain).save(ad)
+          await seedOwnerMembership(em, ad)
+        })
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -267,6 +274,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
           current.providerConfig = nextConfig
           if (parsed.value.allowJitProvisioning != null) {
             current.allowJitProvisioning = parsed.value.allowJitProvisioning
+            await syncOwnerMembershipJitFlags(m, current.id, parsed.value.allowJitProvisioning)
           }
           if (parsed.value.emailOtpLoginEnabled != null) {
             current.emailOtpLoginEnabled = parsed.value.emailOtpLoginEnabled

@@ -1,6 +1,7 @@
 import type {
   CreateOrgRequest,
   OrgFeatureAccessOverridesPayload,
+  OrgNetworkResponse,
   OrgRelationshipResponse,
   OrgResponse,
   PatchOrgRequest,
@@ -21,6 +22,35 @@ export type OrgListRelationshipsQuery = {
   includeDeactivated?: boolean
 }
 
+export type OrgNetworkQuery = {
+  depth?: number
+  /** Comma-separated relationship context keys (e.g. `portfolio,holding`). */
+  contexts?: string
+  perspective?: string
+  includeDeactivated?: boolean
+  hipaaBaOnly?: boolean
+}
+
+function buildOrgNetworkQuery(q: OrgNetworkQuery): Record<string, string | number | boolean> {
+  const query: Record<string, string | number | boolean> = {}
+  if (q.depth != null) {
+    query.depth = q.depth
+  }
+  if (q.contexts != null) {
+    query.contexts = q.contexts
+  }
+  if (q.perspective != null) {
+    query.perspective = q.perspective
+  }
+  if (q.includeDeactivated === true) {
+    query.includeDeactivated = true
+  }
+  if (q.hipaaBaOnly === true) {
+    query.hipaaBaOnly = true
+  }
+  return query
+}
+
 function orgOpts(xOrgContext?: string, extra?: RequestOptions): RequestOptions | undefined {
   const base: RequestOptions = { ...(extra ?? {}) }
   if (xOrgContext != null) {
@@ -38,6 +68,12 @@ export type OrgsApi = {
     query?: OrgListRelationshipsQuery,
     xOrgContext?: string,
   ): Promise<OrgRelationshipResponse[]>
+  getNetwork(query?: OrgNetworkQuery, xOrgContext?: string): Promise<OrgNetworkResponse>
+  getOrgNetwork(
+    orgSlug: string,
+    query?: OrgNetworkQuery,
+    xOrgContext?: string,
+  ): Promise<OrgNetworkResponse>
   create(body: CreateOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   update(slug: string, body: PatchOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   deactivate(slug: string, xOrgContext?: string): Promise<void>
@@ -85,6 +121,26 @@ export function createOrgsApi(client: ApiRequester): OrgsApi {
         orgOpts(xOrgContext, {
           query: q.includeDeactivated === true ? { includeDeactivated: true } : undefined,
         }),
+      )
+    },
+
+    getNetwork(query, xOrgContext) {
+      const q = query ?? {}
+      return client.request<OrgNetworkResponse>('GET', '/api/orgs/network', {
+        ...orgOpts(xOrgContext),
+        query: buildOrgNetworkQuery(q),
+      })
+    },
+
+    getOrgNetwork(orgSlug, query, xOrgContext) {
+      const q = query ?? {}
+      return client.request<OrgNetworkResponse>(
+        'GET',
+        `/api/orgs/${encodeURIComponent(orgSlug)}/network`,
+        {
+          ...orgOpts(xOrgContext),
+          query: buildOrgNetworkQuery(q),
+        },
       )
     },
 

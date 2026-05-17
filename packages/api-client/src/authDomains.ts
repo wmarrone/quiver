@@ -1,7 +1,11 @@
 import type {
+  AuthDomainMembershipListResponse,
+  AuthDomainMembershipResponse,
   AuthDomainReconcileResponse,
   AuthDomainResponse,
+  CreateAuthDomainMembershipRequest,
   CreateAuthDomainRequest,
+  PatchAuthDomainMembershipRequest,
   PatchAuthDomainRequest,
   PostVerifyResponse,
 } from '@quiver/types'
@@ -27,6 +31,19 @@ export type AuthDomainsApi = {
   delete(slug: string, xOrgContext?: string): Promise<void>
   verify(slug: string, xOrgContext?: string): Promise<PostVerifyResponse>
   reconcile(xOrgContext?: string): Promise<AuthDomainReconcileResponse>
+  listMemberships(slug: string, xOrgContext?: string): Promise<AuthDomainMembershipListResponse>
+  createMembership(
+    slug: string,
+    body: CreateAuthDomainMembershipRequest,
+    xOrgContext?: string,
+  ): Promise<AuthDomainMembershipResponse>
+  patchMembership(
+    slug: string,
+    orgSlug: string,
+    body: PatchAuthDomainMembershipRequest,
+    xOrgContext?: string,
+  ): Promise<AuthDomainMembershipResponse>
+  deleteMembership(slug: string, orgSlug: string, xOrgContext?: string): Promise<void>
 }
 
 export function createAuthDomainsApi(client: ApiRequester): AuthDomainsApi {
@@ -83,6 +100,38 @@ export function createAuthDomainsApi(client: ApiRequester): AuthDomainsApi {
       return client.request<AuthDomainReconcileResponse>(
         'POST',
         '/api/internal/auth-domains/reconcile',
+        ctx(xOrgContext),
+      )
+    },
+
+    listMemberships(slug, xOrgContext) {
+      return client.request<AuthDomainMembershipListResponse>(
+        'GET',
+        `/api/auth-domains/${encodeURIComponent(slug)}/memberships`,
+        ctx(xOrgContext),
+      )
+    },
+
+    createMembership(slug, body, xOrgContext) {
+      return client.request<AuthDomainMembershipResponse>(
+        'POST',
+        `/api/auth-domains/${encodeURIComponent(slug)}/memberships`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+
+    patchMembership(slug, orgSlug, body, xOrgContext) {
+      return client.request<AuthDomainMembershipResponse>(
+        'PATCH',
+        `/api/auth-domains/${encodeURIComponent(slug)}/memberships/${encodeURIComponent(orgSlug)}`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+
+    deleteMembership(slug, orgSlug, xOrgContext) {
+      return client.request<undefined>(
+        'DELETE',
+        `/api/auth-domains/${encodeURIComponent(slug)}/memberships/${encodeURIComponent(orgSlug)}`,
         ctx(xOrgContext),
       )
     },

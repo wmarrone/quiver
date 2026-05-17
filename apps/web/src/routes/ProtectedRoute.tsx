@@ -19,5 +19,13 @@ export function ProtectedRoute() {
     return <Navigate to="/auth/initiate" replace state={{ from: location }} />
   }
 
+  if (
+    data.principal.needsOrgSelection === true &&
+    !location.pathname.startsWith('/auth/select-org')
+  ) {
+    const next = `${location.pathname}${location.search}`
+    return <Navigate to={`/auth/select-org?next=${encodeURIComponent(next)}`} replace />
+  }
+
   return <Outlet />
 }

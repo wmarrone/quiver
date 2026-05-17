@@ -107,13 +107,30 @@ Represents an authenticated identity. The local row is **provisioned by an admin
 | `slug`                    | varchar(24), unique           |                                                                                                                                |
 | `email`                   | varchar(255), unique          | Used for Cognito linking and auth-domain routing                                                                               |
 | `first_name`, `last_name` | varchar(100)                  | Initial values are placeholders (`"Pending"`, `"User"`); replaced on first login from OIDC `given_name` / `family_name` claims |
-| `org_id`                  | int FK → `org`                | RESTRICT on delete (orgs are soft-deleted)                                                                                     |
-| `is_admin`                | bool                          | Org admin flag; combined with org type for platform admin                                                                      |
+| `org_id`                  | int FK → `org`                | **Default org** (`default_org_id`) — home org when no `session.activeOrgId`; kept in sync with the default-org membership row  |
+| `is_admin`                | bool                          | Denormalized admin flag for the **default org** membership; combined with org type for platform admin                          |
+| `is_provider`             | bool                          | Denormalized provider flag for the **default org** membership (practice orgs only)                                             |
 | `cognito_sub`             | varchar(255), unique nullable | Bound on first successful login; immutable thereafter                                                                          |
 | `last_login_at`           | datetime nullable             | Updated on `/auth/callback` and `/auth/token/refresh`                                                                          |
 | `deactivated_at`          | datetime nullable             | Soft-delete                                                                                                                    |
 
 **Source:** [apps/api/src/entities/User.ts](../apps/api/src/entities/User.ts).
+
+### 2.2.1 `user_org_membership` — multi-org users
+
+Users may belong to more than one org. Each row is one membership; role flags are **per org**.
+
+| Column           | Type               | Notes                                        |
+| ---------------- | ------------------ | -------------------------------------------- |
+| `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
+| `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
+| `is_admin`       | bool               | Org admin in this membership                 |
+| `is_provider`    | bool               | Clinical provider in this membership         |
+| `deactivated_at` | datetime nullable  | Soft-remove membership without deleting user |
+
+Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org.
+
+**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts).
 
 ### 2.3 `location` and `user_location`
 
@@ -143,22 +160,38 @@ Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` 
 
 One row per email-domain → identity-provider binding. Each row owns the lifecycle (verification, sync to Cognito, drift detection) for one customer's SSO link.
 
-| Column                   | Notes                                                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org_id`                 | Owning org                                                                                                                                                      |
-| `domain`                 | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                                                                          |
-| `provider_type`          | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic`                                                   |
-| `cognito_idp_name`       | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                                                                          |
-| `provider_config`        | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)                                                                 |
-| `verification_token`     | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                                                                           |
-| `verified_at`            | datetime nullable                                                                                                                                               |
-| `sync_status`            | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                                                                             |
-| `allow_jit_provisioning` | bool (default `false`) — when `true`, users whose email matches this domain are auto-created on first SSO login. Always `false` for `cognito_native` providers. |
-| `deactivated_at`         | datetime nullable                                                                                                                                               |
+| Column                   | Notes                                                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org_id`                 | Owning org                                                                                                                                                          |
+| `domain`                 | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                                                                              |
+| `provider_type`          | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic`                                                       |
+| `cognito_idp_name`       | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                                                                              |
+| `provider_config`        | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)                                                                     |
+| `verification_token`     | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                                                                               |
+| `verified_at`            | datetime nullable                                                                                                                                                   |
+| `sync_status`            | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                                                                                 |
+| `allow_jit_provisioning` | bool (default `false`) — master switch: when `true`, JIT may run for this domain (subject to membership rows below). Always `false` for `cognito_native` providers. |
+| `deactivated_at`         | datetime nullable                                                                                                                                                   |
+
+`org_id` is the **owning org** (Cognito + DNS lifecycle, shown first in admin UI). Additional orgs that may invite users or receive JIT sign-ins are linked via `auth_domain_org_membership` (§2.5.1).
 
 OIDC `client_secret` values are **never** stored in `provider_config`. They are written to AWS Secrets Manager and the row keeps only the secret ARN (key `oidc_client_secret_secret_arn`). See §7.4.
 
 **Source:** [apps/api/src/entities/AuthDomain.ts](../apps/api/src/entities/AuthDomain.ts).
+
+### 2.5.1 `auth_domain_org_membership`
+
+Join table: which organizations may use an auth domain for invites and JIT. One Cognito IdP per domain; multiple org tenants share the DNS binding.
+
+| Column               | Notes                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| `auth_domain_id`     | FK → `auth_domain` (composite PK)                                                                 |
+| `org_id`             | FK → `org` (composite PK)                                                                         |
+| `is_owner`           | `true` for the row seeded from `auth_domain.org_id` — cannot be removed                           |
+| `jit_enabled`        | This org may receive JIT-provisioned users for the domain                                         |
+| `is_primary_for_jit` | When JIT runs, new users land in this org; at most one `true` per `auth_domain_id` (app-enforced) |
+
+**Source:** [apps/api/src/entities/AuthDomainOrgMembership.ts](../apps/api/src/entities/AuthDomainOrgMembership.ts).
 
 ### 2.6 `audit_log`
 
@@ -229,17 +262,18 @@ The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain th
 
 ### 3.2 `RELATIONSHIP_CONTEXTS`
 
-| Code | Key               | Hierarchical | Description                                                                                  |
-| ---- | ----------------- | ------------ | -------------------------------------------------------------------------------------------- |
-| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)            |
-| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network) |
-| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network             |
-| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                           |
-| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path               |
+| Code | Key               | Hierarchical | Description                                                                                                                                             |
+| ---- | ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)                                                                       |
+| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network)                                                            |
+| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network                                                                        |
+| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                                                                                      |
+| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path                                                                          |
+| 7    | `holding`         | yes          | Parent-network governance: `network` → `network` only. Enables regional tiers and multi-EHR wrapper networks. Cycles rejected at write time (see §6.4). |
 
 Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
 
-`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to three hops.
+`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to **five** hops.
 
 **Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **franchise** and **buying_group** edges target **`network`** orgs only).
 
@@ -284,7 +318,7 @@ sequenceDiagram
     Cookie->>Session: SID lookup in express_session
     Session->>Passport: Restore user.id
     Passport->>Principal: req.user = User row
-    Principal->>Principal: Reload User+Org from DB, set home* + base principal
+    Principal->>Principal: Reload User; resolve home org from session.activeOrgId or default_org_id
     Principal->>Imp: req.principal = Principal
     Imp->>Imp: If session.actingAsUserId, rebuild effective user/org/roles
     Imp->>OrgCtx: principal.userId = effective user
@@ -328,7 +362,7 @@ type Principal = {
 }
 ```
 
-`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches User and Org from the database on every request**, so deactivation takes effect on the next call without waiting for the session to expire. Any failure (no session, deactivated user, deactivated org) returns `401` with a Problem JSON body of type `/problems/auth-required`.
+`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches the user and resolves the active home org** on every request: when `session.activeOrgId` points at an active `user_org_membership`, `orgId` / `orgSlug` / `isAdmin` / `isProvider` / `roleKeys` come from that membership; otherwise they fall back to `user.org_id` (default org) and the denormalized user-row flags. Deactivation of the user or the resolved org returns `401` with `/problems/auth-required`.
 
 [createImpersonationMiddleware](../apps/api/src/middleware/impersonation.ts) runs next: when `req.session.actingAsUserId` is set for a **platform operator** session, it reloads the target user and org and **replaces** the effective identity fields (`userId`, `orgId`, `roleKeys`, `isAdmin`, `isProvider`, `orgType`, …) while leaving `home*` pointing at the operator.
 
@@ -415,11 +449,13 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
    - Finds local user by lowercased email.
    - If local user is **not found** (unknown email):
      - Looks up the `auth_domain` row for the email's domain with `syncStatus = 'active'` and `deactivatedAt IS NULL`.
-     - **JIT path** (if `auth_domain` is found AND `allow_jit_provisioning = true` AND `providerType != 'cognito_native'` AND owning org is active):
-       - Derives `firstName` / `lastName` from `given_name` / `family_name` claims (falls back to empty first name and email local-part as last name when claims are absent).
-       - Inserts a new `user` row with `is_admin = false` and no location assignments.
+     - **JIT path** (if `auth_domain` is found AND `allow_jit_provisioning = true` AND `providerType != 'cognito_native'`):
+       - Resolves target org via `auth_domain_org_membership`: the single row with `is_primary_for_jit = true` and `jit_enabled = true`, or the sole `jit_enabled` membership when only one exists.
+       - If multiple `jit_enabled` memberships exist and none is primary → audit `LOGIN_FAILURE` with `reason: jit_ambiguous`, fail closed.
+       - Verifies the target org is active, then derives names from ID token claims and inserts `user` in that org.
        - Handles duplicate-key races: re-fetches the row if a concurrent callback already inserted it.
-       - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
+       - Inserts matching `user_org_membership` in the target org.
+       - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
      - **Non-JIT path** (no active auth domain, JIT disabled, or `cognito_native`): audit `LOGIN_FAILURE` (reason `user_not_provisioned`), redirect with `auth_error=not_provisioned`.
    - Rejects deactivated user → audit `LOGIN_REJECTED_DEACTIVATED`.
    - Rejects `cognito_sub` mismatch (an email is bound to a different Cognito user than last time) → audit `LOGIN_FAILURE` (reason `cognito_sub_conflict`).
@@ -427,7 +463,8 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
    - Updates `first_name` / `last_name` from `given_name` / `family_name` claims (placeholder rows always overwrite; non-placeholder rows update only when the claim is non-empty).
    - Updates `last_login_at` and emits `LOGIN_SUCCESS`.
 5. Calls `req.login(user)` to write the Passport session, then stores `cognitoRefreshToken` and `cognitoUsername` on `req.session` (server-side; never leaves the API).
-6. Redirects to the (already validated) `next`.
+6. **Active org:** if the user has exactly one active membership, sets `session.activeOrgId` to that org. If they have multiple memberships, leaves `activeOrgId` unset and redirects to `/auth/select-org?next=...` so the SPA can call `POST /api/me/active-org`.
+7. Redirects to the (already validated) `next` (or the select-org URL from step 6).
 
 Errors map to clean redirect-back signals (`auth_error=deactivated`, `auth_error=not_provisioned`, `auth_error=account_mismatch`, `auth_error=login_failed`) so the SPA can render appropriate copy without seeing token internals.
 
@@ -523,20 +560,22 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 **Algorithm:** bounded BFS from `principalOrgId` to `targetOrgId`.
 
-- Maximum chain depth: 3 edges (`MAX_HIERARCHICAL_DEPTH`). All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
+- Maximum chain depth: **5 edges** (`MAX_HIERARCHICAL_DEPTH = 5`). This accommodates the deepest realistic Network-of-Networks chain: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge (e.g. stakeholder → mega-holding = 5 hops). All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
 - For each edge, [accessAlongEdge](../apps/api/src/services/authz/crossOrgPolicy.ts) determines the level that hop confers.
 - Multi-hop paths take the **least permissive** hop (weakest link) as the cumulative access for that path.
 - Across paths, the **most permissive** cumulative access wins.
 - Each completed path also computes **`canAccessPhi`**: `false` if **any** edge on that path uses the `stakeholder` context; otherwise `true`. The resolver returns `canAccessPhi = true` iff **at least one** completed path avoids stakeholder edges (logical **OR** across **all** completed paths, regardless of access rank). BFS pruning is Pareto over `(rank, pathContainsStakeholder)` so a non-stakeholder alternative cannot be silently dropped by a same-rank stakeholder path that arrived earlier.
 - Platform admins receive a synthetic `full` grant with `canAccessPhi: true` to any active org without traversal.
 
+**Holding-subgraph cycle guard:** Before persisting any `holding` edge, the controller performs a BFS over existing active `holding` edges forward from the proposed target. If the proposed source is reachable, the write is rejected with `409 /problems/holding-cycle`. Self-edges (`A → A`) are also caught here (in addition to the existing source/target distinctness check).
+
 **Per-edge rules** (principal must be the **source** of the edge to traverse forward into the target; backward traversal is denied for all contexts except symmetric legacy data — there is none today):
 
-| Context                                                     | Forward HIPAA BA | Non-admin    | Admin        |
-| ----------------------------------------------------------- | ---------------- | ------------ | ------------ |
-| `portfolio`, `franchise`, `support_service`, `buying_group` | yes              | `restricted` | `restricted` |
-| `portfolio`, `franchise`, `support_service`, `buying_group` | no               | `read`       | `full`       |
-| `stakeholder`                                               | (disallowed)     | `read`       | `read`       |
+| Context                                                                | Forward HIPAA BA | Non-admin    | Admin        |
+| ---------------------------------------------------------------------- | ---------------- | ------------ | ------------ |
+| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | yes              | `restricted` | `restricted` |
+| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | no               | `read`       | `full`       |
+| `stakeholder`                                                          | (disallowed)     | `read`       | `read`       |
 
 `stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
 
@@ -557,7 +596,7 @@ There is **no persisted "app" layer** — capabilities are feature keys only. **
 
 ### 6.6 Email-domain enforcement on user creation
 
-When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain has an **active** `auth_domain` row owned by that org. The check is **skipped** when the org is the platform org, so platform admins can be invited by email regardless of registered auth domains. Failures return `422` with type `/problems/domain-not-allowed`.
+When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). The check is **skipped** for the platform org. Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` and `X-Org-Context` when multiple memberships apply. Failures return `422` with type `/problems/domain-not-allowed`.
 
 ---
 
@@ -684,9 +723,11 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Authorization: `AUTHZ_FORBIDDEN`, `ACCESS_DENIED`, `CROSS_ORG_DENIED`.
 - Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`.
 - Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`.
-- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, and `providerType`.
+- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
+- Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
+- Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`).
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
-- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`.
+- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
 
@@ -723,37 +764,44 @@ All `/api/*` routes are mounted behind the **principal → impersonation → org
 
 All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
 
-| Method | Path                             | Purpose                                                                  |
-| ------ | -------------------------------- | ------------------------------------------------------------------------ |
-| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner |
-| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context          |
-| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                  |
-| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field   |
-| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                    |
+| Method | Path                             | Purpose                                                                      |
+| ------ | -------------------------------- | ---------------------------------------------------------------------------- |
+| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner     |
+| GET    | `/api/me/orgs`                   | Caller's active org memberships (org switcher / login picker)                |
+| POST   | `/api/me/active-org`             | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
+| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context              |
+| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                      |
+| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field       |
+| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                        |
 
 ### 9.3 Org administration (`requireFeatureOrOperator` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
-| Method               | Path                   | Purpose                                   |
-| -------------------- | ---------------------- | ----------------------------------------- |
-| GET / POST           | `/api/users`           | List / invite users in `effectiveOrg`     |
-| GET / PATCH / DELETE | `/api/users/:slug`     | Read / update / soft-delete a user        |
-| GET / POST           | `/api/locations`       | List / create locations in `effectiveOrg` |
-| GET / PATCH / DELETE | `/api/locations/:slug` | Read / update / soft-delete a location    |
+| Method               | Path                                    | Purpose                                                         |
+| -------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| GET                  | `/api/users/invite-eligible-orgs`       | Orgs eligible for invite by email domain (shared auth domains)  |
+| GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
+| GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
+| GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership                          |
+| GET / POST           | `/api/locations`                        | List / create locations in `effectiveOrg`                       |
+| GET / PATCH / DELETE | `/api/locations/:slug`                  | Read / update / soft-delete a location                          |
 
 ### 9.4 Platform operator routes (`requireOperator`)
 
 These routes require a **platform operator** (see §6.1). They are **not** gated by customer feature keys.
 
-| Method               | Path                              | Purpose                               |
-| -------------------- | --------------------------------- | ------------------------------------- |
-| GET / POST           | `/api/orgs`                       | List / create orgs                    |
-| GET / PATCH / DELETE | `/api/orgs/:slug`                 | Read / update / soft-delete           |
-| GET                  | `/api/orgs/:slug/relationships`   | Edges incident to this org            |
-| GET / POST           | `/api/orgs/:orgSlug/auth-domains` | List / create auth domains for an org |
-| GET / PATCH / DELETE | `/api/auth-domains/:slug`         | Read / update / soft-delete           |
-| POST                 | `/api/auth-domains/:slug/verify`  | DNS-verify and provision              |
-| GET / POST           | `/api/org-relationships`          | List / create relationships           |
-| GET / PATCH / DELETE | `/api/org-relationships/:slug`    | Read / update / **hard delete**       |
+| Method               | Path                                           | Purpose                               |
+| -------------------- | ---------------------------------------------- | ------------------------------------- |
+| GET / POST           | `/api/orgs`                                    | List / create orgs                    |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete           |
+| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org            |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete           |
+| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships  |
+| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant   |
+| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision              |
+| GET / POST           | `/api/org-relationships`                       | List / create relationships           |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / **hard delete**       |
 
 `GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
 
@@ -847,8 +895,9 @@ All structured error responses are RFC 7807 Problem Details JSON. The full type 
 | `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back                        |
 | `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains                 |
 | `/problems/invalid-role`           | 422          | e.g. `is_provider` set for a non-practice home org on user create/patch |
+| `/problems/holding-cycle`          | 409          | Proposed `holding` edge would create a cycle in the network hierarchy   |
 
-Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`).
+Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`, `problems.holdingCycle`).
 
 The `Content-Type` of every problem response is `application/problem+json`.
 

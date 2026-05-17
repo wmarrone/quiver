@@ -20,6 +20,7 @@ vi.mock('@/hooks/useSession', () => ({
         firstName: 'A',
         lastName: 'B',
         orgId: 10,
+        orgSlug: 'practice',
         orgType: 2,
         isAdmin: true,
         isProvider: false,
@@ -35,6 +36,11 @@ vi.mock('@/hooks/useSession', () => ({
     isLoading: false,
     isError: false,
   }),
+}))
+
+vi.mock('@/hooks/useMyOrgs', () => ({
+  useMyOrgsQuery: () => ({ data: { orgs: [] }, isLoading: false, isError: false }),
+  useSetActiveOrgMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
 vi.mock('@/hooks/useFeatureAccess', () => ({

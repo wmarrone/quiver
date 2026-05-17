@@ -26,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Building2 } from 'lucide-react'
+import { Building2, Stethoscope } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -190,7 +190,16 @@ function OrgRow({
       role="link"
       aria-label={`Open organization ${org.name}`}
     >
-      <TableCell className="font-medium">{org.name}</TableCell>
+      <TableCell className="font-medium">
+        <span className="flex items-center gap-1.5">
+          {org.name}
+          {org.isPracticeGroup ? (
+            <span title="Practice group">
+              <Stethoscope className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
+            </span>
+          ) : null}
+        </span>
+      </TableCell>
       <TableCell className="text-muted-foreground font-mono text-sm">{org.slug}</TableCell>
       <TableCell>{typeName}</TableCell>
       <TableCell>

@@ -27,6 +27,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
@@ -36,11 +37,14 @@ import {
   type RelationshipCreationPreset,
 } from '@/components/admin/orgs/relationshipCreationActions'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, Maximize2 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useOrgSubnetwork } from '@/hooks/useOrgNetwork'
+import { OrgNetworkGraph } from '@quiver/core-ui/components/org-network-graph'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 export default function AdminOrgDetailRoute() {
+  const navigate = useNavigate()
   const { slug: slugParam } = useParams()
   const slug = slugParam != null ? decodeURIComponent(slugParam) : undefined
   const client = useApiClient()
@@ -49,6 +53,7 @@ export default function AdminOrgDetailRoute() {
   const relQuery = useOrgRelationships(orgQuery.data?.slug)
   const authDomainsQuery = useAuthDomainsList({ orgSlug: orgQuery.data?.slug })
   const [createAuthDomainOpen, setCreateAuthDomainOpen] = useState(false)
+  const [networkGraphOpen, setNetworkGraphOpen] = useState(false)
   const [relCreationPreset, setRelCreationPreset] = useState<RelationshipCreationPreset | null>(
     null,
   )
@@ -57,6 +62,7 @@ export default function AdminOrgDetailRoute() {
     queryFn: () => client.orgs.list({ includeDeactivated: true }),
     staleTime: 30_000,
   })
+  const subnetworkQuery = useOrgSubnetwork(orgQuery.data?.slug, { depth: 3 })
 
   if (orgQuery.isLoading || slug == null) {
     return (
@@ -116,7 +122,48 @@ export default function AdminOrgDetailRoute() {
         </Button>
       </div>
 
-      <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} />
+      <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
+
+      <Card id="org-network-graph" className="scroll-mt-4">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div className="space-y-1">
+            <CardTitle>Network graph</CardTitle>
+            <CardDescription>
+              Relationships incident to this organization (depth 3).
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setNetworkGraphOpen(true)}
+            disabled={subnetworkQuery.isLoading || subnetworkQuery.isError}
+          >
+            Open full view
+            <Maximize2 className="ml-2 size-3.5" />
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {subnetworkQuery.isLoading ? (
+            <Skeleton className="h-[220px] w-full" />
+          ) : subnetworkQuery.isError || subnetworkQuery.data == null ? (
+            <p className="text-muted-foreground text-sm">Could not load network graph.</p>
+          ) : (
+            <OrgNetworkGraph
+              compact
+              showDepthControl={false}
+              orgs={subnetworkQuery.data.orgs}
+              relationships={subnetworkQuery.data.relationships}
+              focusOrgSlug={org.slug}
+              accessByOrgSlug={subnetworkQuery.data.accessByOrgSlug}
+              depth={3}
+              onSelectOrg={(o) => {
+                void navigate(`/admin/orgs/${encodeURIComponent(o.slug)}`)
+              }}
+            />
+          )}
+        </CardContent>
+      </Card>
 
       <Card id="org-relationships" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -186,6 +233,7 @@ export default function AdminOrgDetailRoute() {
                   variant="embedded"
                   authDomain={row}
                   organization={row.org ?? org}
+                  orgDirectory={orgDirectory}
                   onDeleted={() => {
                     void qc.invalidateQueries({ queryKey: ['auth-domains'] })
                   }}
@@ -195,6 +243,37 @@ export default function AdminOrgDetailRoute() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={networkGraphOpen} onOpenChange={setNetworkGraphOpen}>
+        <DialogContent className="flex max-h-[min(92vh,900px)] min-h-0 max-w-[min(96vw,1100px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+          <DialogHeader className="shrink-0 space-y-1.5 px-6 pt-6">
+            <DialogTitle>Network graph — {org.name}</DialogTitle>
+            <DialogDescription>
+              Relationships incident to this organization (depth 3).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-hidden px-6 pb-6">
+            {subnetworkQuery.isLoading ? (
+              <Skeleton className="h-[min(70vh,640px)] w-full" />
+            ) : subnetworkQuery.isError || subnetworkQuery.data == null ? (
+              <p className="text-muted-foreground text-sm">Could not load network graph.</p>
+            ) : (
+              <OrgNetworkGraph
+                showDepthControl={false}
+                orgs={subnetworkQuery.data.orgs}
+                relationships={subnetworkQuery.data.relationships}
+                focusOrgSlug={org.slug}
+                accessByOrgSlug={subnetworkQuery.data.accessByOrgSlug}
+                depth={3}
+                onSelectOrg={(o) => {
+                  setNetworkGraphOpen(false)
+                  void navigate(`/admin/orgs/${encodeURIComponent(o.slug)}`)
+                }}
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createAuthDomainOpen} onOpenChange={setCreateAuthDomainOpen}>
         <DialogContent className="max-w-xl">

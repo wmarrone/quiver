@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm'
 import {
   AuditLog,
   AuthDomain,
+  AuthDomainOrgMembership,
   AuthOtpAttempt,
   ExpressSession,
   FeatureDefault,
@@ -14,6 +15,7 @@ import {
   OrgRelationship,
   User,
   UserLocation,
+  UserOrgMembership,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -24,6 +26,10 @@ import { FixPlatformDomainPerEnv1745644800005 } from '../migrations/174564480000
 import { RealignPlatformDomainAfterEnvFix1745644800006 } from '../migrations/1745644800006-RealignPlatformDomainAfterEnvFix'
 import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/1745644800007-CollapseAppLayerAndImpersonation'
 import { AuthDomainEmailOtpAndOtpAttempt1745644800008 } from '../migrations/1745644800008-AuthDomainEmailOtpAndOtpAttempt'
+import { OrgRepresentsPracticeBusinessAndHoldingContext1745644800009 } from '../migrations/1745644800009-OrgRepresentsPracticeBusinessAndHoldingContext'
+import { AuthDomainOrgMembership1745644800010 } from '../migrations/1745644800010-AuthDomainOrgMembership'
+import { UserOrgMembership1745644800011 } from '../migrations/1745644800011-UserOrgMembership'
+import { OrgIsPracticeGroup1745644800012 } from '../migrations/1745644800012-OrgIsPracticeGroup'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -53,9 +59,11 @@ export const AppDataSource = new DataSource({
     FeatureDefault,
     OrgFeatureOverride,
     AuthDomain,
+    AuthDomainOrgMembership,
     AuthOtpAttempt,
     User,
     UserLocation,
+    UserOrgMembership,
     Location,
     AuditLog,
     ExpressSession,
@@ -70,6 +78,10 @@ export const AppDataSource = new DataSource({
     RealignPlatformDomainAfterEnvFix1745644800006,
     CollapseAppLayerAndImpersonation1745644800007,
     AuthDomainEmailOtpAndOtpAttempt1745644800008,
+    OrgRepresentsPracticeBusinessAndHoldingContext1745644800009,
+    AuthDomainOrgMembership1745644800010,
+    UserOrgMembership1745644800011,
+    OrgIsPracticeGroup1745644800012,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

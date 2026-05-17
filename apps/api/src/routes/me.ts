@@ -8,6 +8,8 @@ export function createMeRouter(dataSource: DataSource): ReturnType<typeof Expres
   const c = createMeController(dataSource)
   const imp = createImpersonationController(dataSource)
   r.get('/', c.me)
+  r.get('/orgs', c.listOrgs)
+  r.post('/active-org', c.setActiveOrg)
   r.get('/feature-access', c.featureAccess)
   r.get('/impersonate/candidates', imp.listCandidates)
   r.post('/impersonate', imp.start)

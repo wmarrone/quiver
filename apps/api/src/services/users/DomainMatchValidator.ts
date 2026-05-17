@@ -1,8 +1,7 @@
-import { IsNull } from 'typeorm'
 import type { DataSource } from 'typeorm'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
-import { AuthDomain } from '../../entities/AuthDomain'
 import { Org } from '../../entities/Org'
+import { orgHasAuthDomainMembership } from '../authDomains/AuthDomainMembershipService'
 
 export class DomainNotAllowedError extends Error {
   readonly name = 'DomainNotAllowedError'
@@ -36,15 +35,8 @@ export async function assertEmailMatchesOrgAuthDomain(
   if (domain.length === 0) {
     throw new DomainNotAllowedError('Invalid email')
   }
-  const hit = await dataSource.getRepository(AuthDomain).findOne({
-    where: {
-      orgId,
-      domain,
-      syncStatus: 'active',
-      deactivatedAt: IsNull(),
-    },
-  })
-  if (hit == null) {
+  const hit = await orgHasAuthDomainMembership(dataSource, orgId, domain)
+  if (!hit) {
     throw new DomainNotAllowedError('Email domain is not allowed for this organization')
   }
 }

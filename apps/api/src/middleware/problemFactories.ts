@@ -53,4 +53,13 @@ export const problems = {
       'This practice already has an active portfolio relationship with another network. Remove or end the existing portfolio relationship before assigning a new one.',
     )
   },
+  holdingCycle: (res: Response): void => {
+    sendProblem(
+      res,
+      409,
+      PROBLEM_TYPES.holdingCycle,
+      'Holding relationship would create a cycle',
+      'Adding this holding relationship would create a circular chain in the network hierarchy. A network cannot hold a network that already holds it (directly or indirectly).',
+    )
+  },
 } as const
