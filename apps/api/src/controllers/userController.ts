@@ -395,9 +395,9 @@ export function createUserController(dataSource: DataSource): {
       ) {
         sendProblem(
           res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Conflict',
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Unprocessable',
           'isAdmin/isProvider edits in a non-default org context must use PATCH /api/users/:slug/memberships/:orgSlug',
         )
         return

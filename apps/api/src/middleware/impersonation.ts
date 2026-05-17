@@ -89,13 +89,18 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         clearActingAs(req, () => next())
         return
       }
+      if (target.org == null) {
+        await terminateImpersonation(dataSource, req, p, aid, 'target_org_missing')
+        clearActingAs(req, () => next())
+        return
+      }
       const home = await resolveHomeOrgForUser(dataSource, target, undefined)
       if (home == null) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_org_deactivated')
         clearActingAs(req, () => next())
         return
       }
-      if (home.orgType === PLATFORM_ORG_TYPE_CODE && target.isAdmin) {
+      if (home.orgType === PLATFORM_ORG_TYPE_CODE && home.isAdmin) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_is_operator')
         clearActingAs(req, () => next())
         return

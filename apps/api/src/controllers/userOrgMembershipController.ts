@@ -20,6 +20,10 @@ import {
 } from '../services/users/DomainMatchValidator'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 
+class LastMembershipError extends Error {
+  override readonly name = 'LastMembershipError'
+}
+
 function auditW(req: Request): AuditLogWriter {
   return (req as Request & { audit: AuditLogWriter }).audit
 }
@@ -149,6 +153,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         problems.invalidRole(res)
         return
       }
+      const isReactivation = existing != null
       const saved = await dataSource.transaction(async (em) => {
         const repo = em.getRepository(UserOrgMembership)
         let row = existing
@@ -168,10 +173,16 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         return em.save(row)
       })
       await auditW(req).log({
-        action: 'MEMBERSHIP_ADDED',
+        action: isReactivation ? 'MEMBERSHIP_UPDATED' : 'MEMBERSHIP_ADDED',
         resourceType: 'user',
         resourceId: user.id,
-        details: { userSlug: user.slug, orgSlug: org.slug, isAdmin, isProvider },
+        details: {
+          userSlug: user.slug,
+          orgSlug: org.slug,
+          isAdmin,
+          isProvider,
+          ...(isReactivation ? { reactivated: true } : {}),
+        },
       })
       res.status(201).json(toResponse(saved, org))
     },
@@ -295,21 +306,30 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Membership not found')
         return
       }
-      const activeCount = await dataSource.getRepository(UserOrgMembership).count({
-        where: { userId: user.id, deactivatedAt: IsNull() },
-      })
-      if (activeCount <= 1) {
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Conflict',
-          'Cannot remove the user’s only active organization membership',
-        )
-        return
+      try {
+        await dataSource.transaction(async (em) => {
+          const activeCount = await em.getRepository(UserOrgMembership).count({
+            where: { userId: user.id, deactivatedAt: IsNull() },
+          })
+          if (activeCount <= 1) {
+            throw new LastMembershipError()
+          }
+          row.deactivatedAt = new Date()
+          await em.getRepository(UserOrgMembership).save(row)
+        })
+      } catch (e) {
+        if (e instanceof LastMembershipError) {
+          sendProblem(
+            res,
+            409,
+            PROBLEM_TYPES.conflict,
+            'Conflict',
+            'Cannot remove the user’s only active organization membership',
+          )
+          return
+        }
+        throw e
       }
-      row.deactivatedAt = new Date()
-      await dataSource.getRepository(UserOrgMembership).save(row)
       await auditW(req).log({
         action: 'MEMBERSHIP_REMOVED',
         resourceType: 'user',

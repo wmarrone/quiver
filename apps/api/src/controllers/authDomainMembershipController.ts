@@ -202,7 +202,9 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
       if (ad == null) {
         return
       }
-      const org = await dataSource.getRepository(Org).findOne({ where: { slug: orgSlugParsed } })
+      const org = await dataSource.getRepository(Org).findOne({
+        where: { slug: orgSlugParsed, deactivatedAt: IsNull() },
+      })
       if (org == null) {
         problems.orgNotFound(res)
         return
@@ -271,9 +273,9 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
         if (e instanceof OwnerMembershipImmutableError) {
           sendProblem(
             res,
-            409,
-            PROBLEM_TYPES.conflict,
-            'Conflict',
+            422,
+            PROBLEM_TYPES.badRequest,
+            'Unprocessable',
             'Owner JIT flags are controlled by the auth domain master switch (allowJitProvisioning)',
           )
           return

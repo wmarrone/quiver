@@ -6,6 +6,7 @@ import type { Principal } from '../types/principal'
 import {
   resolveHomeOrgForUser,
   sessionActiveOrgId,
+  setSessionActiveOrgId,
 } from '../services/users/UserOrgMembershipService'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 
@@ -53,6 +54,18 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
         'The organization for this user is missing or has been deactivated.',
       )
       return
+    }
+    const requestedActiveOrgId = sessionActiveOrgId(req)
+    if (requestedActiveOrgId != null && requestedActiveOrgId !== home.orgId) {
+      setSessionActiveOrgId(req, null)
+      if (typeof req.session.save === 'function') {
+        void new Promise<void>((resolve, reject) => {
+          req.session.save((err) => {
+            if (err) reject(err)
+            else resolve()
+          })
+        })
+      }
     }
     const roleKeys = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
     const p: Principal = {

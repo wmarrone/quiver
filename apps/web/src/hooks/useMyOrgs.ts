@@ -17,7 +17,7 @@ export function useSetActiveOrgMutation() {
   return useMutation({
     mutationFn: (orgSlug: string) => client.me.setActiveOrg({ orgSlug }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['session'] })
+      await qc.refetchQueries({ queryKey: ['session'] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
       await qc.invalidateQueries({ queryKey: ['myOrgs'] })
     },

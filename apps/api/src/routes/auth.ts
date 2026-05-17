@@ -44,7 +44,10 @@ import {
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { buildSessionResponseForRequest } from '../services/auth/sessionPrincipal'
-import { resolvePostLoginNextUrl } from '../services/users/UserOrgMembershipService'
+import {
+  NoActiveMembershipsError,
+  resolvePostLoginNextUrl,
+} from '../services/users/UserOrgMembershipService'
 import { clientIpFromRequest } from '../util/request'
 import {
   extractTokensFromAuthResult,
@@ -251,7 +254,11 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
       await repo.delete({ id: attempt.id })
       res.status(200).json({ ok: true as const, next: postLoginNext })
     } catch (e) {
-      if (e instanceof UserDeactivatedError || e instanceof UserNotProvisionedError) {
+      if (
+        e instanceof UserDeactivatedError ||
+        e instanceof UserNotProvisionedError ||
+        e instanceof NoActiveMembershipsError
+      ) {
         res.status(401).json({ error: 'otp_verify_failed' })
         return
       }
@@ -344,7 +351,7 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         res.redirect(appendQuery(nextFromState, { auth_error: 'deactivated' }))
         return
       }
-      if (e instanceof UserNotProvisionedError) {
+      if (e instanceof UserNotProvisionedError || e instanceof NoActiveMembershipsError) {
         res.redirect(appendQuery(nextFromState, { auth_error: 'not_provisioned' }))
         return
       }

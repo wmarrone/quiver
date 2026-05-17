@@ -191,8 +191,10 @@ export function createMeController(dataSource: DataSource): {
           resourceType: 'organization',
           resourceId: org.id,
           details: {
-            previousOrgId,
-            orgSlug: org.slug,
+            fromOrgId: previousOrgId,
+            fromOrgSlug: p.orgSlug,
+            toOrgId: org.id,
+            toOrgSlug: org.slug,
           },
         },
       )

@@ -347,11 +347,16 @@ describe('createMeController.setActiveOrg', () => {
     const auditCall = mockRecordAuditEvent.mock.calls[0]![1] as {
       action: string
       resourceId: number
-      details: { orgSlug: string; previousOrgId: number }
+      details: {
+        fromOrgId: number
+        fromOrgSlug: string
+        toOrgId: number
+        toOrgSlug: string
+      }
     }
     expect(auditCall.action).toBe('ACTIVE_ORG_CHANGED')
     expect(auditCall.resourceId).toBe(200)
-    expect(auditCall.details.orgSlug).toBe('beta')
-    expect(auditCall.details.previousOrgId).toBe(100)
+    expect(auditCall.details.toOrgSlug).toBe('beta')
+    expect(auditCall.details.fromOrgId).toBe(100)
   })
 })

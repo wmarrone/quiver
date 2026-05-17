@@ -123,12 +123,23 @@ export async function resolveHomeOrgForUser(
   const defaultMembership = await membershipRepo.findOne({
     where: { userId: user.id, orgId: user.orgId, deactivatedAt: IsNull() },
   })
+  if (defaultMembership == null) {
+    return null
+  }
   return {
     orgId: defaultOrg.id,
     orgSlug: defaultOrg.slug,
     orgType: defaultOrg.type,
-    isAdmin: defaultMembership?.isAdmin ?? user.isAdmin,
-    isProvider: defaultMembership?.isProvider ?? user.isProvider,
+    isAdmin: defaultMembership.isAdmin,
+    isProvider: defaultMembership.isProvider,
+  }
+}
+
+export class NoActiveMembershipsError extends Error {
+  override readonly name = 'NoActiveMembershipsError'
+
+  constructor() {
+    super('User has no active org memberships')
   }
 }
 
@@ -173,31 +184,6 @@ export async function seedMembershipForUser(
   )
 }
 
-/** Keeps default-org membership row aligned with denormalized user columns. */
-export async function syncDefaultMembershipFromUser(
-  em: EntityManager,
-  user: Pick<User, 'id' | 'orgId' | 'isAdmin' | 'isProvider'>,
-): Promise<void> {
-  const repo = em.getRepository(UserOrgMembership)
-  let row = await repo.findOne({ where: { userId: user.id, orgId: user.orgId } })
-  if (row == null) {
-    row = repo.create({
-      userId: user.id,
-      orgId: user.orgId,
-      isAdmin: user.isAdmin,
-      isProvider: user.isProvider,
-      deactivatedAt: null,
-    })
-  } else {
-    row.isAdmin = user.isAdmin
-    row.isProvider = user.isProvider
-    if (row.deactivatedAt != null) {
-      row.deactivatedAt = null
-    }
-  }
-  await repo.save(row)
-}
-
 export async function syncMembershipFlagsForOrg(
   em: EntityManager,
   userId: number,
@@ -232,7 +218,7 @@ export async function resolvePostLoginNextUrl(
 ): Promise<string> {
   const memberships = await listActiveMembershipsForUser(dataSource, userId)
   if (memberships.length === 0) {
-    return nextUrl
+    throw new NoActiveMembershipsError()
   }
   if (memberships.length === 1) {
     session.activeOrgId = memberships[0]!.orgId

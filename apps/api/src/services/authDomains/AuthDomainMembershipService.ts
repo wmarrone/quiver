@@ -39,8 +39,12 @@ export async function syncOwnerMembershipJitFlags(
   }
   owner.jitEnabled = allowJitProvisioning
   if (allowJitProvisioning) {
-    await clearPrimaryForJit(em, authDomainId, owner.orgId)
-    owner.isPrimaryForJit = true
+    const existingPrimary = await repo.findOne({
+      where: { authDomainId, isPrimaryForJit: true },
+    })
+    if (existingPrimary == null) {
+      owner.isPrimaryForJit = true
+    }
   } else if (owner.isPrimaryForJit) {
     owner.isPrimaryForJit = false
   }

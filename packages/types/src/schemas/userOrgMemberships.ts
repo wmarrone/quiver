@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const setActiveOrgRequestSchema = z.object({
-  orgSlug: z.string().min(1).max(64),
+  orgSlug: z.string().min(1).max(24),
 })
 
 export const createUserOrgMembershipRequestSchema = z.object({

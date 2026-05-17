@@ -451,7 +451,7 @@ describe('auth domain membership HTTP handlers', () => {
       expect(updated?.details.changed).toContain('jitEnabled')
     })
 
-    it('rejects modifying the owner membership with 409', async () => {
+    it('rejects modifying the owner membership with 422', async () => {
       const ad = makeAuthDomain()
       const owner = makeOrg(10, 'acme')
       const { dataSource, memberships } = makeStore({
@@ -471,7 +471,7 @@ describe('auth domain membership HTTP handlers', () => {
       const res = await request(app)
         .patch('/auth-domains/adacme/memberships/acme')
         .send({ jitEnabled: false })
-      expect(res.status).toBe(409)
+      expect(res.status).toBe(422)
       expect(memberships[0]!.jitEnabled).toBe(true)
     })
 

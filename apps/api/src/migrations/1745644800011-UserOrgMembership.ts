@@ -15,6 +15,7 @@ export class UserOrgMembership1745644800011 implements MigrationInterface {
         \`deactivated_at\` datetime(3) NULL,
         PRIMARY KEY (\`user_id\`, \`org_id\`),
         KEY \`IX_user_org_membership_org_active\` (\`org_id\`, \`deactivated_at\`),
+        KEY \`IX_user_org_membership_user_active\` (\`user_id\`, \`deactivated_at\`),
         CONSTRAINT \`FK_user_org_membership_user\`
           FOREIGN KEY (\`user_id\`) REFERENCES \`user\` (\`id\`)
           ON DELETE CASCADE ON UPDATE CASCADE,
