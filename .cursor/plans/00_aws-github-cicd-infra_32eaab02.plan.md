@@ -33,7 +33,7 @@ todos:
     content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers. See §12.7 for the as-built operator checklist (the test build refined several steps the original plan glossed over).
     status: pending
   - id: release-prod-workflow
-    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut v0.1.0.
+    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut a first calver tag (e.g. v2026.05.16.1 via `pnpm release`).
     status: pending
   - id: runbooks
     content: Author docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md.
@@ -97,7 +97,7 @@ These decisions came out of the 2026-05-03 plan review and govern the rest of th
 
 | Aspect | Choice |
 |---|---|
-| Branch model | Trunk-based on `master`; release tags `vX.Y.Z` for prod. |
+| Branch model | Trunk-based on `master`; calver release tags `vYYYY.MM.DD.N` for prod (e.g. `v2026.05.16.1`). `N` is the day-counter — the second release on the same day is `.2`, etc. `pnpm release` (script at `scripts/release/tag.sh`) computes the next tag and creates it. |
 | Day-1 strategy | Rolling ECS/Fargate (`minimumHealthyPercent=100`, `maximumPercent=200`, `healthCheckGracePeriodSeconds=60`). |
 | Health check | ALB target group hits `/healthz`; ECS uses HTTP `/healthz` for container health. |
 | Migrations | Run as a **separate one-off Fargate task** (same image, command override) **before** the ECS service is updated to the new task definition. Never on container boot. |
@@ -179,7 +179,7 @@ Per-env components (test and prod):
 |---|---|---|---|
 | `ci-pr.yml` | `pull_request` to `master` | Lint, typecheck, unit tests, integration tests (MySQL service), build, migration-lint, terraform fmt/validate/plan (read-only against test) | `github-actions-pr-plan` (read-only on test, no apply, no ECR push) |
 | `deploy-test.yml` | `push` to `master` | Build + push API image, sync web bundle, run migration task, ECS rolling update, smoke | `github-actions-deploy-test` |
-| `release-prod.yml` | `push` of tag `v*` | Promote already-built image digest to prod, run prod migrations, ECS prod rolling update, smoke | `github-actions-deploy-prod` (requires reviewer approval via `production` GitHub environment) |
+| `release-prod.yml` | `push` of tag `v*` (calver `vYYYY.MM.DD.N`) | Promote already-built image digest to prod, run prod migrations, ECS prod rolling update, smoke | `github-actions-deploy-prod` (requires reviewer approval via `production` GitHub environment) |
 
 `migration-lint` is a job inside `ci-pr.yml` (no AWS access needed).
 
@@ -293,9 +293,9 @@ jobs:
 
 ### 6.4 Prod release (`release-prod.yml`)
 
-Triggered on tags `v*`. Same shape as test except:
+Triggered on tags `v*` (calver `vYYYY.MM.DD.N`, e.g. `v2026.05.16.1`). Same shape as test except:
 
-- Uses `github-actions-deploy-prod` role (assumed only when ref matches `refs/tags/v*`).
+- Uses `github-actions-deploy-prod` role. **Trust is bound to the GitHub environment, not the tag pattern**: `sub_claims = ["repo:arrow-audiology/quiver:environment:production"]`. The "only `v*` tags can deploy to prod" guarantee comes from the workflow's `on: push: tags: ['v*']` filter (layer 1), not from OIDC trust (layer 4). GitHub overrides the sub claim to `:environment:production` whenever a job declares `environment:`, so a trust pinned to `refs/tags/v*` would never match — the env-bound claim is what the token actually carries.
 - The `production` GitHub environment has **required reviewers** and a 5-minute wait timer.
 - The image is **promoted by digest** from the test ECR repo's `sha-<sha>` tag (re-tagged in the prod ECR repo); the workflow does not rebuild from source. This eliminates master-vs-tag drift.
 - Migrations run against the prod cluster.
@@ -573,7 +573,7 @@ module "observability" {
 |---|---|---|
 | `github-actions-pr-plan` (test only) | `terraform plan` against test, no apply | OIDC, `repo:arrow-audiology/quiver:pull_request` |
 | `github-actions-deploy-test` | full test deploy + ECR push + state writes | OIDC, `repo:arrow-audiology/quiver:ref:refs/heads/master` |
-| `github-actions-deploy-prod` (prod only) | full prod deploy + ECR pull/promote + state writes | OIDC, `repo:arrow-audiology/quiver:ref:refs/tags/v*`, gated by `production` GitHub env |
+| `github-actions-deploy-prod` (prod only) | full prod deploy + ECR pull/promote + state writes | OIDC, `repo:arrow-audiology/quiver:environment:production` (the GitHub env override forces the env sub claim regardless of tag — match what the token actually sends, not what we'd like it to say). Tag enforcement is done in the workflow's `on: push: tags: ['v*']` filter, not in OIDC trust. Gated by `production` GitHub env (required reviewers). |
 | `quiver-api-task` | API runtime task role | ECS task assume; permissions = [docs/iam/api-task-role.policy.json](/Users/mark/code/quiver/docs/iam/api-task-role.policy.json) |
 | `quiver-api-execution` | ECS task execution role | ECS task execution; ECR pull + Secrets Manager `GetSecretValue` for the four env secrets + CloudWatch Logs write |
 | `quiver-api-migrate-task` | Migration runner task role | Same as api-task minus Cognito IdP CRUD; can be the same role to start |
@@ -707,7 +707,7 @@ This is the sequence to execute when running this plan. Each step is a small rev
    6. **GitHub `production` environment**: required reviewers (`@arrow-audiology/maintainers` or equivalent), 5-minute wait timer. Repo vars: `AWS_DEPLOY_PROD_ROLE_ARN`. (Bucket / distribution ids are read from `terraform output` at workflow time, same as deploy-test.)
 8. **Release pipeline**
    1. `.github/workflows/release-prod.yml`.
-   2. Cut `v0.1.0` from green master; walk it through approval; smoke against `https://api.arrowaud.io`.
+   2. From green master, cut the first calver tag via `pnpm release` (runs `scripts/release/tag.sh`, which queries existing `vYYYY.MM.DD.*` tags, computes the next `N`, creates an annotated tag, and prints the `git push` command). Push the tag, approve in GitHub, smoke against `https://api.arrowaud.io`.
 9. **Runbooks**
    1. Author the four `docs/runbooks/*.md` files in parallel with the build steps above; finalize after the first green prod release so the procedures match what shipped.
 
