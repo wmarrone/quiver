@@ -7,7 +7,7 @@ const org = (id: number, slug: string) => ({
   name: slug,
   type: 1,
   isHipaaCe: false,
-  representsPracticeBusiness: false,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '',
   updatedAt: '',

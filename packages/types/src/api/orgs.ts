@@ -6,11 +6,11 @@ export type OrgResponse = {
   type: number
   isHipaaCe: boolean
   /**
-   * When true, this Network org represents a single legal practice that operates on multiple EHR
-   * instances. The SPA renders it with a practice-style indicator rather than a generic network tile.
+   * When true, this Network org is a practice group: one legal practice operating on multiple EHR
+   * instances. The SPA renders it with a practice-group indicator rather than a generic network tile.
    * Only meaningful for Network-typed orgs; always false for other org types.
    */
-  representsPracticeBusiness: boolean
+  isPracticeGroup: boolean
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -21,7 +21,7 @@ export type CreateOrgRequest = {
   type: number
   slug?: string
   isHipaaCe?: boolean
-  representsPracticeBusiness?: boolean
+  isPracticeGroup?: boolean
 }
 
 export type PatchOrgRequest = {
@@ -29,7 +29,7 @@ export type PatchOrgRequest = {
   type?: number
   slug?: string
   isHipaaCe?: boolean
-  representsPracticeBusiness?: boolean
+  isPracticeGroup?: boolean
   /** Set to `null` to reactivate a deactivated organization. */
   deactivatedAt?: string | null
 }

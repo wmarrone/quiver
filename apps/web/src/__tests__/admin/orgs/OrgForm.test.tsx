@@ -16,7 +16,7 @@ const platformOrg = {
   name: 'Platform',
   type: ORG_TYPE_BY_KEY.get('platform')!.code,
   isHipaaCe: false,
-  representsPracticeBusiness: false,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',

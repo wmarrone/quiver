@@ -51,9 +51,9 @@ export function OrgNetworkDetailDrawer({
             </div>
             <div>
               <dt className="text-muted-foreground mb-1 text-xs font-medium uppercase tracking-wide">
-                Represents practice business
+                Practice group
               </dt>
-              <dd>{org.representsPracticeBusiness ? 'Yes' : 'No'}</dd>
+              <dd>{org.isPracticeGroup ? 'Yes' : 'No'}</dd>
             </div>
             {org.deactivatedAt != null ? (
               <div>

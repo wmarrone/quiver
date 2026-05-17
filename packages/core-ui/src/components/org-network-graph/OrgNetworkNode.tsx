@@ -17,7 +17,7 @@ export function OrgNetworkNode({ data }: NodeProps) {
     org.name,
     typeDef?.name ?? 'Organization',
     org.isHipaaCe ? 'HIPAA covered entity' : null,
-    org.representsPracticeBusiness ? 'Represents practice business' : null,
+    org.isPracticeGroup ? 'Practice group' : null,
     deactivated ? 'Deactivated' : null,
     access != null ? `Access ${access.accessLevel}` : null,
     access != null && !access.canAccessPhi ? 'PHI blocked' : null,
@@ -49,9 +49,9 @@ export function OrgNetworkNode({ data }: NodeProps) {
             HIPAA CE
           </Badge>
         ) : null}
-        {org.representsPracticeBusiness ? (
+        {org.isPracticeGroup ? (
           <Badge variant="outline" className="text-[10px]">
-            Practice biz
+            Practice group
           </Badge>
         ) : null}
         {deactivated ? (

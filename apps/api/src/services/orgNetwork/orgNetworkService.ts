@@ -20,7 +20,7 @@ function orgToResponse(o: Org): OrgResponse {
     name: o.name,
     type: o.type,
     isHipaaCe: o.isHipaaCe,
-    representsPracticeBusiness: o.representsPracticeBusiness,
+    isPracticeGroup: o.isPracticeGroup,
     deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),

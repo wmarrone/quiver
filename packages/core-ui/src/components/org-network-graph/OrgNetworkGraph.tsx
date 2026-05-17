@@ -1,7 +1,14 @@
-import { Background, Controls, ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
+import {
+  Background,
+  Controls,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Node,
+} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import './org-network-graph.css'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { OrgResponse } from '@quiver/types'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
@@ -19,6 +26,17 @@ const edgeTypes = { orgNetwork: OrgNetworkEdge }
 
 const SOFT_NODE_CAP = 200
 const HARD_NODE_CAP = 1000
+
+function FitViewOnLayout({ layoutKey }: { layoutKey: string }) {
+  const { fitView } = useReactFlow()
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      void fitView({ padding: 0.14, duration: 0 })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [layoutKey, fitView])
+  return null
+}
 
 function OrgNetworkGraphInner({
   orgs,
@@ -94,8 +112,8 @@ function OrgNetworkGraphInner({
       })
       .filter((e): e is { id: string; source: string; target: string } => e != null)
 
-    return layoutOrgNetwork(nodes, edges, filters.layout)
-  }, [filtered.orgs, filtered.relationships, filters.layout, layoutKey])
+    return layoutOrgNetwork(nodes, edges, filters.layout, { compact })
+  }, [filtered.orgs, filtered.relationships, filters.layout, layoutKey, compact])
 
   const { nodes, edges, orgById } = useMemo(
     () =>
@@ -190,6 +208,7 @@ function OrgNetworkGraphInner({
             onNodeClick={handleNodeClick}
             proOptions={{ hideAttribution: true }}
           >
+            <FitViewOnLayout layoutKey={layoutKey} />
             <Background />
             {!compact ? <Controls /> : null}
           </ReactFlow>

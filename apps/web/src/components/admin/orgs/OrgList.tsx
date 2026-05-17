@@ -193,8 +193,8 @@ function OrgRow({
       <TableCell className="font-medium">
         <span className="flex items-center gap-1.5">
           {org.name}
-          {org.representsPracticeBusiness ? (
-            <span title="Represents a single practice business">
+          {org.isPracticeGroup ? (
+            <span title="Practice group">
               <Stethoscope className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
             </span>
           ) : null}

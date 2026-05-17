@@ -11,7 +11,7 @@ const org = {
   name: 'Acme',
   type: 2,
   isHipaaCe: false,
-  representsPracticeBusiness: false,
+  isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -46,6 +46,7 @@ describe('AdminOrgDetailRoute', () => {
     expect(screen.getByText('HIPAA covered entity')).toBeInTheDocument()
     expect(document.querySelector('#org-relationships')).not.toBeNull()
     expect(screen.getByText('Network graph')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /open full view/i })).toBeInTheDocument()
     expect(screen.getByText('Relationships')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument(),

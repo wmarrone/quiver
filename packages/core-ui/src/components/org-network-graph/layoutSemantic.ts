@@ -11,10 +11,36 @@ const BAND_TOP = 0
 const BAND_MIDDLE = 1
 const BAND_BOTTOM = 2
 
-const BAND_Y: Record<number, number> = {
+const FULL_ROW_GAP = 252
+const COMPACT_ROW_GAP = 100
+const FULL_START_Y = 48
+const COMPACT_START_Y = 16
+
+/** Legacy fixed positions when all three bands are populated (full graph). */
+const LEGACY_BAND_Y: Record<number, number> = {
   [BAND_TOP]: 48,
   [BAND_MIDDLE]: 300,
   [BAND_BOTTOM]: 552,
+}
+
+function buildBandYMap(nodes: SemanticLayoutNode[], compact: boolean): Map<number, number> {
+  const bandsUsed = new Set<number>()
+  for (const n of nodes) {
+    bandsUsed.add(orgTypeVerticalBand(n.orgTypeKey))
+  }
+  const sorted = [...bandsUsed].sort((a, b) => a - b)
+  if (sorted.length === 3 && !compact) {
+    return new Map(
+      (Object.entries(LEGACY_BAND_Y) as [string, number][]).map(([k, v]) => [Number(k), v]),
+    )
+  }
+  const rowGap = compact ? COMPACT_ROW_GAP : FULL_ROW_GAP
+  const startY = compact ? COMPACT_START_Y : FULL_START_Y
+  const map = new Map<number, number>()
+  sorted.forEach((band, i) => {
+    map.set(band, startY + i * rowGap)
+  })
+  return map
 }
 
 export type SemanticLayoutNode = LayoutNodeInput & {
@@ -55,11 +81,13 @@ function spreadBandHorizontally(
   out: Map<string, LayoutPosition>,
   bandNodes: SemanticLayoutNode[],
   startX: number,
+  bandY: Map<number, number>,
 ): void {
   const sorted = [...bandNodes].sort((a, b) => a.id.localeCompare(b.id))
   let x = startX
   for (const n of sorted) {
-    const y = BAND_Y[orgTypeVerticalBand(n.orgTypeKey)] ?? BAND_Y[BAND_TOP]!
+    const band = orgTypeVerticalBand(n.orgTypeKey)
+    const y = bandY.get(band) ?? bandY.get(BAND_TOP) ?? FULL_START_Y
     out.set(n.id, { x, y })
     x += NODE_WIDTH + H_GAP
   }
@@ -72,10 +100,13 @@ function spreadBandHorizontally(
 export function applySemanticPositions(
   base: Map<string, LayoutPosition>,
   nodes: SemanticLayoutNode[],
+  options?: { compact?: boolean },
 ): Map<string, LayoutPosition> {
   if (nodes.length === 0) {
     return base
   }
+
+  const bandY = buildBandYMap(nodes, options?.compact ?? false)
 
   let minX = Infinity
   let maxX = -Infinity
@@ -123,13 +154,13 @@ export function applySemanticPositions(
 
   for (const n of top) {
     const p = base.get(n.id)
-    const y = BAND_Y[BAND_TOP]!
+    const y = bandY.get(BAND_TOP) ?? FULL_START_Y
     const x = p != null ? centerX + (p.x - centerX) * 0.75 : centerX
     out.set(n.id, { x, y })
   }
   for (const n of bottom) {
     const p = base.get(n.id)
-    const y = BAND_Y[BAND_BOTTOM]!
+    const y = bandY.get(BAND_BOTTOM) ?? bandY.get(BAND_TOP) ?? FULL_START_Y
     const x = p != null ? centerX + (p.x - centerX) * 0.75 : centerX
     out.set(n.id, { x, y })
   }
@@ -137,12 +168,12 @@ export function applySemanticPositions(
     const p = base.get(n.id)
     out.set(n.id, {
       x: p?.x ?? centerX,
-      y: BAND_Y[BAND_MIDDLE]!,
+      y: bandY.get(BAND_MIDDLE) ?? bandY.get(BAND_TOP) ?? FULL_START_Y,
     })
   }
 
-  spreadBandHorizontally(out, supportLeft, 32)
-  spreadBandHorizontally(out, supportRight, rightWingX)
+  spreadBandHorizontally(out, supportLeft, 32, bandY)
+  spreadBandHorizontally(out, supportRight, rightWingX, bandY)
 
   // Orphans in top/bottom/middle that only had semantic Y — re-spread if overlapping
   for (const group of [top, bottom, middle] as const) {
@@ -151,7 +182,7 @@ export function applySemanticPositions(
     }
     const xs = group.map((n) => out.get(n.id)?.x ?? 0)
     const minGx = Math.min(...xs)
-    spreadBandHorizontally(out, group, minGx)
+    spreadBandHorizontally(out, group, minGx, bandY)
   }
 
   return out
@@ -161,7 +192,8 @@ export function layoutOrgNetwork(
   nodes: SemanticLayoutNode[],
   edges: LayoutEdgeInput[],
   mode: 'hierarchical' | 'force',
+  options?: { compact?: boolean },
 ): Map<string, LayoutPosition> {
   const base = mode === 'force' ? layoutForce(nodes, edges) : layoutHierarchical(nodes, edges)
-  return applySemanticPositions(base, nodes)
+  return applySemanticPositions(base, nodes, options)
 }

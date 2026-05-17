@@ -150,10 +150,10 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
             ) : null}
             <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
               {org.name}
-              {org.representsPracticeBusiness ? (
+              {org.isPracticeGroup ? (
                 <Badge variant="secondary" className="gap-1 text-xs font-normal">
                   <Stethoscope className="size-3" aria-hidden />
-                  Practice business
+                  Practice group
                 </Badge>
               ) : null}
               {showHipaaBaBadge ? <HipaaBaBadge /> : null}

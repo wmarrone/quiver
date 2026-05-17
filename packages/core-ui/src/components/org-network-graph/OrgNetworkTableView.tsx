@@ -59,7 +59,7 @@ export function OrgNetworkTableView({
                 <TableCell className="text-xs">
                   {[
                     o.isHipaaCe && 'HIPAA CE',
-                    o.representsPracticeBusiness && 'Practice biz',
+                    o.isPracticeGroup && 'Practice group',
                     o.deactivatedAt && 'Deactivated',
                   ]
                     .filter(Boolean)

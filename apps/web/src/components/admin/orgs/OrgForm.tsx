@@ -63,7 +63,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
       type: ORG_TYPES.find((t) => t.key === 'aud_practice')?.code ?? 2,
       slug: '',
       isHipaaCe: false,
-      representsPracticeBusiness: false,
+      isPracticeGroup: false,
     },
   })
 
@@ -76,14 +76,14 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             type: org.type,
             slug: org.slug,
             isHipaaCe: org.isHipaaCe,
-            representsPracticeBusiness: org.representsPracticeBusiness,
+            isPracticeGroup: org.isPracticeGroup,
           }
         : {
             name: '',
             type: 0,
             slug: '',
             isHipaaCe: false,
-            representsPracticeBusiness: false,
+            isPracticeGroup: false,
           },
   })
 
@@ -94,7 +94,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
         type: org.type,
         slug: org.slug,
         isHipaaCe: org.isHipaaCe,
-        representsPracticeBusiness: org.representsPracticeBusiness,
+        isPracticeGroup: org.isPracticeGroup,
       })
     }
   }, [mode, org, editForm])
@@ -156,9 +156,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             type: values.type,
             ...(values.slug != null && values.slug.length > 0 ? { slug: values.slug } : {}),
             ...(values.isHipaaCe != null ? { isHipaaCe: values.isHipaaCe } : {}),
-            ...(values.representsPracticeBusiness === true
-              ? { representsPracticeBusiness: true }
-              : {}),
+            ...(values.isPracticeGroup === true ? { isPracticeGroup: true } : {}),
           }
           createMut.mutate(body)
         })}
@@ -247,20 +245,20 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             <Field orientation="horizontal">
               <Controller
                 control={createForm.control}
-                name="representsPracticeBusiness"
+                name="isPracticeGroup"
                 render={({ field }) => (
                   <Checkbox
-                    id="org-rpb"
+                    id="org-pg"
                     checked={field.value === true}
                     onCheckedChange={(c) => field.onChange(c === true)}
                   />
                 )}
               />
               <div className="flex flex-col gap-1">
-                <FieldLabel htmlFor="org-rpb">Represents a single practice business</FieldLabel>
+                <FieldLabel htmlFor="org-pg">Practice group</FieldLabel>
                 <FieldDescription>
                   Check when this Network groups multiple EHR instances that belong to one legal
-                  practice entity. The admin UI will display it with a practice-style indicator.
+                  practice entity. The admin UI will display it with a practice-group indicator.
                 </FieldDescription>
               </div>
             </Field>
@@ -295,7 +293,7 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
           ...(!isPlatformOrg ? { type: values.type } : {}),
           slug: values.slug,
           isHipaaCe: values.isHipaaCe,
-          representsPracticeBusiness: values.representsPracticeBusiness,
+          isPracticeGroup: values.isPracticeGroup,
         }
         editMut.mutate({ slug: org.slug, body })
       })}
@@ -374,20 +372,20 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
           <Field orientation="horizontal">
             <Controller
               control={editForm.control}
-              name="representsPracticeBusiness"
+              name="isPracticeGroup"
               render={({ field }) => (
                 <Checkbox
-                  id="edit-org-rpb"
+                  id="edit-org-pg"
                   checked={field.value === true}
                   onCheckedChange={(c) => field.onChange(c === true)}
                 />
               )}
             />
             <div className="flex flex-col gap-1">
-              <FieldLabel htmlFor="edit-org-rpb">Represents a single practice business</FieldLabel>
+              <FieldLabel htmlFor="edit-org-pg">Practice group</FieldLabel>
               <FieldDescription>
                 Check when this Network groups multiple EHR instances that belong to one legal
-                practice entity. The admin UI will display it with a practice-style indicator.
+                practice entity. The admin UI will display it with a practice-group indicator.
               </FieldDescription>
             </div>
           </Field>

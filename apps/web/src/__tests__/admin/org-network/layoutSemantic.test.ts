@@ -13,6 +13,21 @@ describe('orgTypeVerticalBand', () => {
 })
 
 describe('applySemanticPositions', () => {
+  it('compresses vertical spacing when only top and bottom bands are used', () => {
+    const nodes = [
+      { id: 'net-a', orgTypeKey: 'network' },
+      { id: 'prac-a', orgTypeKey: 'ent_practice' },
+    ]
+    const base = new Map([
+      ['net-a', { x: 300, y: 100 }],
+      ['prac-a', { x: 300, y: 400 }],
+    ])
+    const out = applySemanticPositions(base, nodes, { compact: true })
+    const netY = out.get('net-a')!.y
+    const pracY = out.get('prac-a')!.y
+    expect(pracY - netY).toBeLessThan(200)
+  })
+
   it('places support services on opposite horizontal wings', () => {
     const nodes = [
       { id: 'net-a', orgTypeKey: 'network' },
