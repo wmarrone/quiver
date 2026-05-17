@@ -34,25 +34,25 @@ todos:
     status: completed
   - id: p3-user-membership
     content: "Phase 3: create user_org_membership; keep user.org_id as default_org_id with sync hook"
-    status: pending
+    status: completed
   - id: p3-principal-session
     content: "Phase 3: add session.activeOrgId; update principal + impersonation middleware to source home from active membership"
-    status: pending
+    status: completed
   - id: p3-login-picker
     content: "Phase 3: add /auth/select-org SPA route + POST /api/me/active-org wiring after callback"
-    status: pending
+    status: completed
   - id: p3-membership-endpoints
     content: "Phase 3: add GET /api/me/orgs and /api/users/:slug/memberships CRUD endpoints"
-    status: pending
+    status: completed
   - id: p3-spa-switcher
     content: "Phase 3: build in-app active-org switcher in the global header"
-    status: pending
+    status: completed
   - id: p3-audit
     content: "Phase 3: add ACTIVE_ORG_CHANGED + MEMBERSHIP_* audit actions to canonical list and writer"
-    status: pending
+    status: completed
   - id: p3-docs
     content: "Phase 3: update architecture + operations docs for multi-org users and active-org session"
-    status: pending
+    status: completed
   - id: cross-tests
     content: Add integration coverage in tests/integration/ for each phase's flows
     status: pending

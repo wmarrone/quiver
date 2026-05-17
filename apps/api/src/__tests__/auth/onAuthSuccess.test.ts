@@ -6,6 +6,7 @@ import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import { Org } from '../../entities/Org'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { onAuthSuccess, UserNotProvisionedError } from '../../services/auth/onAuthSuccess'
 import type { VerifiedCognitoIdToken } from '../../services/cognito/types'
 
@@ -68,7 +69,8 @@ function makeJitDataSource(opts: {
   memberships?: Partial<AuthDomainOrgMembership>[]
 }) {
   let nextId = 100
-  return {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ds: any = {
     getRepository: (e: EntityTarget<object>) => {
       if (e === User) {
         return {
@@ -142,9 +144,29 @@ function makeJitDataSource(opts: {
           find: async () => rows as AuthDomainOrgMembership[],
         }
       }
+      if (e === UserOrgMembership) {
+        return {
+          findOne: async () => null,
+          save: async (row: UserOrgMembership) => row,
+          create: (data: Partial<UserOrgMembership>) =>
+            Object.assign(new UserOrgMembership(), data),
+        }
+      }
       return { findOne: async () => null, find: async () => [] }
     },
-  } as unknown as DataSource
+    transaction: async (
+      fn: (em: {
+        save: (entity: User) => Promise<User>
+        getRepository: (target: EntityTarget<object>) => ReturnType<typeof ds.getRepository>
+      }) => Promise<unknown>,
+    ) => {
+      return fn({
+        save: (entity) => ds.getRepository(User).save(entity),
+        getRepository: (target) => ds.getRepository(target),
+      })
+    },
+  }
+  return ds as unknown as DataSource
 }
 
 function makeActiveAuthDomain(overrides: Partial<AuthDomain> = {}): Partial<AuthDomain> {
@@ -498,7 +520,8 @@ describe('onAuthSuccess', () => {
       let findCalls = 0
       let saveAttempts = 0
 
-      const ds = {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const dsInner: any = {
         getRepository: (e: EntityTarget<object>) => {
           if (e === User) {
             return {
@@ -561,9 +584,30 @@ describe('onAuthSuccess', () => {
               ],
             }
           }
+          if (e === UserOrgMembership) {
+            return {
+              findOne: async () => null,
+              save: async (row: UserOrgMembership) => row,
+              create: (data: Partial<UserOrgMembership>) =>
+                Object.assign(new UserOrgMembership(), data),
+            }
+          }
           return { findOne: async () => null, find: async () => [] }
         },
-      } as unknown as DataSource
+        transaction: async (
+          fn: (em: {
+            save: (entity: User) => Promise<User>
+            getRepository: (
+              target: EntityTarget<object>,
+            ) => ReturnType<typeof dsInner.getRepository>
+          }) => Promise<unknown>,
+        ) =>
+          fn({
+            save: (entity) => dsInner.getRepository(User).save(entity),
+            getRepository: (t) => dsInner.getRepository(t),
+          }),
+      }
+      const ds = dsInner as unknown as DataSource
 
       const result = await onAuthSuccess(idToken(email, 'sub-race', { given_name: 'Racer' }), {
         dataSource: ds,

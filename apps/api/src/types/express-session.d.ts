@@ -6,5 +6,9 @@ declare module 'express-session' {
     cognitoRefreshToken?: string
     /** `cognito:username` for `REFRESH_TOKEN_AUTH` with confidential clients. */
     cognitoUsername?: string
+    /** Active org membership for multi-org users (see docs/identity-and-auth-architecture.md §4). */
+    activeOrgId?: number
+    /** Platform operator impersonation target user id. */
+    actingAsUserId?: number
   }
 }

@@ -1,13 +1,36 @@
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { createMeController } from '../../controllers/meController'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
+import type * as UserOrgMembershipServiceModule from '../../services/users/UserOrgMembershipService'
 
 const mockGetAccess = vi.fn()
+
+const mockListActiveMembershipsForUser = vi.fn()
+const mockUserHasActiveMembership = vi.fn()
+const mockSetSessionActiveOrgId = vi.fn()
+
+vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) => {
+  const actual = await importOriginal<typeof UserOrgMembershipServiceModule>()
+  return {
+    ...actual,
+    computeNeedsOrgSelection: vi.fn().mockResolvedValue(false),
+    listActiveMembershipsForUser: (...args: unknown[]) => mockListActiveMembershipsForUser(...args),
+    userHasActiveMembership: (...args: unknown[]) => mockUserHasActiveMembership(...args),
+    setSessionActiveOrgId: (...args: unknown[]) => mockSetSessionActiveOrgId(...args),
+    sessionActiveOrgId: () => undefined,
+  }
+})
+
+const mockRecordAuditEvent = vi.fn().mockResolvedValue(undefined)
+vi.mock('../../services/audit/recordAuditEvent', () => ({
+  recordAuditEvent: (...args: unknown[]) => mockRecordAuditEvent(...args),
+}))
 
 vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
   FeatureAccessResolver: vi.fn().mockImplementation(() => ({
@@ -28,6 +51,12 @@ function makeRes(): { res: Response; bag: { body?: unknown; status?: number } } 
     },
     json(b: unknown) {
       bag.body = b
+      return this
+    },
+    send(b?: unknown) {
+      if (b !== undefined) {
+        bag.body = b
+      }
       return this
     },
   } as unknown as Response
@@ -171,5 +200,158 @@ describe('createMeController.featureAccess', () => {
     const { res, bag } = makeRes()
     await c.featureAccess({ principal: undefined } as unknown as Request, res, vi.fn())
     expect(bag.status).toBe(401)
+  })
+})
+
+function makeOrgsDs(orgs: Map<string, { id: number; slug: string }>): DataSource {
+  return {
+    getRepository: (e: object) => {
+      if (e === Org) {
+        return {
+          findOne: async ({ where }: { where: { slug: string } }) => orgs.get(where.slug) ?? null,
+        }
+      }
+      return { findOne: async () => null }
+    },
+  } as unknown as DataSource
+}
+
+describe('createMeController.listOrgs', () => {
+  beforeEach(() => {
+    mockListActiveMembershipsForUser.mockReset()
+    mockUserHasActiveMembership.mockReset()
+    mockSetSessionActiveOrgId.mockReset()
+    mockRecordAuditEvent.mockClear()
+  })
+
+  it('401 when principal missing', async () => {
+    const c = createMeController({} as DataSource)
+    const { res, bag } = makeRes()
+    await c.listOrgs({ principal: undefined } as unknown as Request, res, vi.fn())
+    expect(bag.status).toBe(401)
+  })
+
+  it('returns the caller’s active memberships', async () => {
+    mockListActiveMembershipsForUser.mockResolvedValueOnce([
+      {
+        orgId: 200,
+        orgSlug: 'alpha',
+        orgName: 'Alpha',
+        orgType: 2,
+        isAdmin: true,
+        isProvider: false,
+      },
+    ])
+    const c = createMeController({} as DataSource)
+    const { res, bag } = makeRes()
+    await c.listOrgs(
+      { principal: testPrincipal({ userId: 7, orgId: 200 }) } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(bag.body).toEqual({
+      orgs: [
+        {
+          orgId: 200,
+          orgSlug: 'alpha',
+          orgName: 'Alpha',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+        },
+      ],
+    })
+    expect(mockListActiveMembershipsForUser).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createMeController.setActiveOrg', () => {
+  beforeEach(() => {
+    mockListActiveMembershipsForUser.mockReset()
+    mockUserHasActiveMembership.mockReset()
+    mockSetSessionActiveOrgId.mockReset()
+    mockRecordAuditEvent.mockClear()
+  })
+
+  function makeReq(overrides: Partial<Record<string, unknown>>): Request {
+    return {
+      principal: testPrincipal({ userId: 7, orgId: 100, homeOrgId: 100 }),
+      body: { orgSlug: 'beta' },
+      session: {},
+      ...overrides,
+    } as unknown as Request
+  }
+
+  it('401 when principal missing', async () => {
+    const c = createMeController({} as DataSource)
+    const { res, bag } = makeRes()
+    await c.setActiveOrg(
+      { principal: undefined, body: {}, session: {} } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(bag.status).toBe(401)
+  })
+
+  it('403 when impersonating', async () => {
+    const c = createMeController({} as DataSource)
+    const { res, bag } = makeRes()
+    await c.setActiveOrg(
+      makeReq({
+        principal: testPrincipal({
+          userId: 7,
+          orgId: 100,
+          actingAsUserId: 8,
+          homeUserId: 7,
+        }),
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(bag.status).toBe(403)
+  })
+
+  it('400 when body invalid', async () => {
+    const c = createMeController({} as DataSource)
+    const { res, bag } = makeRes()
+    await c.setActiveOrg(makeReq({ body: {} }), res, vi.fn())
+    expect(bag.status).toBe(400)
+  })
+
+  it('404 when org not found', async () => {
+    const c = createMeController(makeOrgsDs(new Map()))
+    const { res, bag } = makeRes()
+    await c.setActiveOrg(makeReq({}), res, vi.fn())
+    expect(bag.status).toBe(404)
+  })
+
+  it('403 when user has no active membership in target org', async () => {
+    const orgs = new Map([['beta', { id: 200, slug: 'beta' }]])
+    mockUserHasActiveMembership.mockResolvedValueOnce(false)
+    const c = createMeController(makeOrgsDs(orgs))
+    const { res, bag } = makeRes()
+    await c.setActiveOrg(makeReq({}), res, vi.fn())
+    expect(bag.status).toBe(403)
+  })
+
+  it('204 sets session.activeOrgId and audits ACTIVE_ORG_CHANGED', async () => {
+    const orgs = new Map([['beta', { id: 200, slug: 'beta' }]])
+    mockUserHasActiveMembership.mockResolvedValueOnce(true)
+    const c = createMeController(makeOrgsDs(orgs))
+    const { res, bag } = makeRes()
+    const req = makeReq({})
+    await c.setActiveOrg(req, res, vi.fn())
+    expect(bag.status).toBe(204)
+    expect(mockSetSessionActiveOrgId).toHaveBeenCalledWith(req, 200)
+    expect(mockRecordAuditEvent).toHaveBeenCalledTimes(1)
+    const auditCall = mockRecordAuditEvent.mock.calls[0]![1] as {
+      action: string
+      resourceId: number
+      details: { orgSlug: string; previousOrgId: number }
+    }
+    expect(auditCall.action).toBe('ACTIVE_ORG_CHANGED')
+    expect(auditCall.resourceId).toBe(200)
+    expect(auditCall.details.orgSlug).toBe('beta')
+    expect(auditCall.details.previousOrgId).toBe(100)
   })
 })

@@ -283,11 +283,11 @@ What a customer's user actually sees:
 3. **No route found.** The user sees a generic "no identity route found" message. This happens when nobody has set up an auth domain for their email's domain, or when the auth domain is not yet fully active.
 4. **Route found.** The browser is redirected to AWS Cognito's Managed Login. Cognito immediately forwards the user to whichever identity provider was configured (Google Workspace, Entra, an OIDC issuer, a SAML IdP) — or, for Quiver-hosted accounts, shows Cognito's own username/password page. The user authenticates there.
 5. **Cognito redirects back.** The browser comes back to Quiver carrying an authorization code. Quiver exchanges that code for tokens, verifies the ID token, finds the local user record by email, marks first-login if necessary, and creates a session cookie.
-6. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, lasts up to 24 hours, and is HttpOnly + Secure + SameSite=Lax.
-7. **Session refresh.** The browser silently refreshes Cognito tokens via `POST /auth/token/refresh` while the session is alive; users do not see this happen unless their refresh token has been revoked.
-8. **Session expiry.** When the session cookie expires (or the refresh fails), the next API call returns `401`. The SPA redirects the user to the email page, where they sign in again.
-
-Things the user **never** sees:
+6. **Organization picker (multi-org users only).** If the account has more than one active org membership, Quiver sends them to `/auth/select-org` to choose which organization to use for this session. A single-membership account skips this step; the API sets `session.activeOrgId` automatically.
+7. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, lasts up to 24 hours, and is HttpOnly + Secure + SameSite=Lax. Users with multiple memberships can switch orgs later from the header switcher without signing out.
+8. **Session refresh.** The browser silently refreshes Cognito tokens via `POST /auth/token/refresh` while the session is alive; users do not see this happen unless their refresh token has been revoked.
+9. **Session expiry.** When the session cookie expires (or the refresh fails), the next API call returns `401`. The SPA redirects the user to the email page, where they sign in again.
+   Things the user **never** sees:
 
 - ID tokens, access tokens, or refresh tokens — they never leave the API.
 - Their domain's identity-provider name in Cognito — the SPA only ever has the rendered redirect URL.
@@ -312,6 +312,7 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 | `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
 | `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
 | `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
+| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false)                                                           |
 | `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
 
 ### 6.3 Enabling JIT for an auth domain

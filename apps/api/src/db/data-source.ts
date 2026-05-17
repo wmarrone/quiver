@@ -15,6 +15,7 @@ import {
   OrgRelationship,
   User,
   UserLocation,
+  UserOrgMembership,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -27,6 +28,7 @@ import { CollapseAppLayerAndImpersonation1745644800007 } from '../migrations/174
 import { AuthDomainEmailOtpAndOtpAttempt1745644800008 } from '../migrations/1745644800008-AuthDomainEmailOtpAndOtpAttempt'
 import { OrgRepresentsPracticeBusinessAndHoldingContext1745644800009 } from '../migrations/1745644800009-OrgRepresentsPracticeBusinessAndHoldingContext'
 import { AuthDomainOrgMembership1745644800010 } from '../migrations/1745644800010-AuthDomainOrgMembership'
+import { UserOrgMembership1745644800011 } from '../migrations/1745644800011-UserOrgMembership'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -60,6 +62,7 @@ export const AppDataSource = new DataSource({
     AuthOtpAttempt,
     User,
     UserLocation,
+    UserOrgMembership,
     Location,
     AuditLog,
     ExpressSession,
@@ -76,6 +79,7 @@ export const AppDataSource = new DataSource({
     AuthDomainEmailOtpAndOtpAttempt1745644800008,
     OrgRepresentsPracticeBusinessAndHoldingContext1745644800009,
     AuthDomainOrgMembership1745644800010,
+    UserOrgMembership1745644800011,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

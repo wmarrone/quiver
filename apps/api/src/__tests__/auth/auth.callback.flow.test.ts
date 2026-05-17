@@ -10,6 +10,7 @@ import { createAuthRouter } from '../../routes/auth'
 import { createSignedOAuthState } from '../../services/auth/oauthState'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuditLog } from '../../entities/AuditLog'
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
@@ -45,11 +46,23 @@ const revoked: string[] = []
 const userHolder: { u: User } = { u: new User() }
 
 function makeDataSource(u: User, audit: unknown[]): DataSource {
+  const org = { id: u.orgId, slug: 'acme', name: 'Acme', type: 0, deactivatedAt: null } as Org
+  u.org = org
+  const membershipRow = {
+    userId: u.id,
+    orgId: u.orgId,
+    isAdmin: u.isAdmin,
+    isProvider: u.isProvider ?? false,
+    deactivatedAt: null,
+  }
   return {
     getRepository: (e: EntityTarget<object>) => {
       if (e === User) {
         return {
-          findOne: async (opts: { where: { email?: string; id?: number } }) => {
+          findOne: async (opts: {
+            where: { email?: string; id?: number }
+            relations?: string[]
+          }) => {
             if (opts?.where?.email && opts.where.email === u.email) {
               return u
             }
@@ -82,12 +95,42 @@ function makeDataSource(u: User, audit: unknown[]): DataSource {
       }
       if (e === Org) {
         return {
-          findOne: async (opts: { where: { id?: number } }) => {
-            if (opts?.where?.id === u.orgId) {
-              return { type: 0 } as Org
+          findOne: async (opts: {
+            where: { id?: number; slug?: string; deactivatedAt?: null }
+          }) => {
+            if (opts?.where?.id === u.orgId || opts?.where?.slug === org.slug) {
+              return org
             }
             return null
           },
+        }
+      }
+      if (e === UserOrgMembership) {
+        return {
+          findOne: async () => membershipRow,
+          createQueryBuilder: () => ({
+            innerJoin: () => ({
+              select: () => ({
+                where: () => ({
+                  andWhere: () => ({
+                    orderBy: () => ({
+                      getRawMany: async () => [
+                        {
+                          orgId: org.id,
+                          orgSlug: org.slug,
+                          orgName: org.name,
+                          orgType: org.type,
+                          isAdmin: membershipRow.isAdmin,
+                          isProvider: membershipRow.isProvider,
+                        },
+                      ],
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+          count: async () => 1,
         }
       }
       return { findOne: async () => null }

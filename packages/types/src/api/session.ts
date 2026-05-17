@@ -6,6 +6,8 @@ export type SessionPrincipal = {
   firstName: string
   lastName: string
   orgId: number
+  /** Active home organization slug (membership-selected or default). */
+  orgSlug: string
   /** Organization type code (see `ORG_TYPES` in `@quiver/types`). */
   orgType: number
   isAdmin: boolean
@@ -26,6 +28,11 @@ export type SessionPrincipal = {
   homeOrgId: number
   homeOrgType: number
   homeIsAdmin: boolean
+  /**
+   * When true, the user has multiple active org memberships and must pick an active org
+   * (`POST /api/me/active-org`) before using the product.
+   */
+  needsOrgSelection?: boolean
 }
 
 /** When the signed-in operator is impersonating a customer user; otherwise null on the response. */

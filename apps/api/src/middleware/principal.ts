@@ -3,10 +3,14 @@ import type { DataSource } from 'typeorm'
 import { User } from '../entities/User'
 import { roleKeysForUser } from '@quiver/types'
 import type { Principal } from '../types/principal'
+import {
+  resolveHomeOrgForUser,
+  sessionActiveOrgId,
+} from '../services/users/UserOrgMembershipService'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 
 /**
- * After Passport session: reload `User` + `Org` from the DB; attach `req.principal`
+ * After Passport session: reload `User` + active home org from the DB; attach `req.principal`
  * (see docs/identity-and-auth-architecture.md §4).
  * Responds 401 for missing session, deactivated user, or deactivated org.
  * Impersonation is applied by `createImpersonationMiddleware` (runs after this).
@@ -39,8 +43,8 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       )
       return
     }
-    const org = u.org
-    if (org == null || org.deactivatedAt != null) {
+    const home = await resolveHomeOrgForUser(dataSource, u, sessionActiveOrgId(req))
+    if (home == null) {
       sendProblem(
         res,
         401,
@@ -50,27 +54,26 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       )
       return
     }
-    const orgType = org.type
-    const roleKeys = roleKeysForUser(orgType, u.isAdmin, u.isProvider)
+    const roleKeys = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
     const p: Principal = {
       userId: u.id,
-      orgId: u.orgId,
-      orgSlug: org.slug,
-      isAdmin: u.isAdmin,
-      isProvider: u.isProvider,
+      orgId: home.orgId,
+      orgSlug: home.orgSlug,
+      isAdmin: home.isAdmin,
+      isProvider: home.isProvider,
       roleKeys,
-      orgType,
-      effectiveOrgId: u.orgId,
-      effectiveOrgSlug: org.slug,
-      effectiveOrgType: orgType,
+      orgType: home.orgType,
+      effectiveOrgId: home.orgId,
+      effectiveOrgSlug: home.orgSlug,
+      effectiveOrgType: home.orgType,
       isCrossOrg: false,
       canAccessPhi: true,
       homeUserId: u.id,
-      homeOrgId: u.orgId,
-      homeOrgSlug: org.slug,
-      homeOrgType: orgType,
-      homeIsAdmin: u.isAdmin,
-      homeIsProvider: u.isProvider,
+      homeOrgId: home.orgId,
+      homeOrgSlug: home.orgSlug,
+      homeOrgType: home.orgType,
+      homeIsAdmin: home.isAdmin,
+      homeIsProvider: home.isProvider,
       homeRoleKeys: roleKeys,
       actingAsUserId: null,
     }

@@ -4,10 +4,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AuditLog } from '../../entities/AuditLog'
 import { createImpersonationMiddleware } from '../../middleware/impersonation'
-import { User } from '../../entities/User'
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
+import { User } from '../../entities/User'
+import type * as UserOrgMembershipServiceModule from '../../services/users/UserOrgMembershipService'
+
+vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) => {
+  const actual = await importOriginal<typeof UserOrgMembershipServiceModule>()
+  return {
+    ...actual,
+    sessionActiveOrgId: () => undefined,
+    resolveHomeOrgForUser: async (_ds: unknown, user: User) => {
+      const o = user.org
+      if (o == null || o.deactivatedAt != null) {
+        return null
+      }
+      return {
+        orgId: o.id,
+        orgSlug: o.slug,
+        orgType: o.type,
+        isAdmin: user.isAdmin,
+        isProvider: user.isProvider,
+      }
+    },
+  }
+})
 
 type SessionLike = { actingAsUserId?: number; save: (cb: (err?: Error) => void) => void }
 

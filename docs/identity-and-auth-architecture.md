@@ -107,13 +107,30 @@ Represents an authenticated identity. The local row is **provisioned by an admin
 | `slug`                    | varchar(24), unique           |                                                                                                                                |
 | `email`                   | varchar(255), unique          | Used for Cognito linking and auth-domain routing                                                                               |
 | `first_name`, `last_name` | varchar(100)                  | Initial values are placeholders (`"Pending"`, `"User"`); replaced on first login from OIDC `given_name` / `family_name` claims |
-| `org_id`                  | int FK → `org`                | RESTRICT on delete (orgs are soft-deleted)                                                                                     |
-| `is_admin`                | bool                          | Org admin flag; combined with org type for platform admin                                                                      |
+| `org_id`                  | int FK → `org`                | **Default org** (`default_org_id`) — home org when no `session.activeOrgId`; kept in sync with the default-org membership row  |
+| `is_admin`                | bool                          | Denormalized admin flag for the **default org** membership; combined with org type for platform admin                          |
+| `is_provider`             | bool                          | Denormalized provider flag for the **default org** membership (practice orgs only)                                             |
 | `cognito_sub`             | varchar(255), unique nullable | Bound on first successful login; immutable thereafter                                                                          |
 | `last_login_at`           | datetime nullable             | Updated on `/auth/callback` and `/auth/token/refresh`                                                                          |
 | `deactivated_at`          | datetime nullable             | Soft-delete                                                                                                                    |
 
 **Source:** [apps/api/src/entities/User.ts](../apps/api/src/entities/User.ts).
+
+### 2.2.1 `user_org_membership` — multi-org users
+
+Users may belong to more than one org. Each row is one membership; role flags are **per org**.
+
+| Column           | Type               | Notes                                        |
+| ---------------- | ------------------ | -------------------------------------------- |
+| `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
+| `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
+| `is_admin`       | bool               | Org admin in this membership                 |
+| `is_provider`    | bool               | Clinical provider in this membership         |
+| `deactivated_at` | datetime nullable  | Soft-remove membership without deleting user |
+
+Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org.
+
+**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts).
 
 ### 2.3 `location` and `user_location`
 
@@ -301,7 +318,7 @@ sequenceDiagram
     Cookie->>Session: SID lookup in express_session
     Session->>Passport: Restore user.id
     Passport->>Principal: req.user = User row
-    Principal->>Principal: Reload User+Org from DB, set home* + base principal
+    Principal->>Principal: Reload User; resolve home org from session.activeOrgId or default_org_id
     Principal->>Imp: req.principal = Principal
     Imp->>Imp: If session.actingAsUserId, rebuild effective user/org/roles
     Imp->>OrgCtx: principal.userId = effective user
@@ -345,7 +362,7 @@ type Principal = {
 }
 ```
 
-`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches User and Org from the database on every request**, so deactivation takes effect on the next call without waiting for the session to expire. Any failure (no session, deactivated user, deactivated org) returns `401` with a Problem JSON body of type `/problems/auth-required`.
+`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches the user and resolves the active home org** on every request: when `session.activeOrgId` points at an active `user_org_membership`, `orgId` / `orgSlug` / `isAdmin` / `isProvider` / `roleKeys` come from that membership; otherwise they fall back to `user.org_id` (default org) and the denormalized user-row flags. Deactivation of the user or the resolved org returns `401` with `/problems/auth-required`.
 
 [createImpersonationMiddleware](../apps/api/src/middleware/impersonation.ts) runs next: when `req.session.actingAsUserId` is set for a **platform operator** session, it reloads the target user and org and **replaces** the effective identity fields (`userId`, `orgId`, `roleKeys`, `isAdmin`, `isProvider`, `orgType`, …) while leaving `home*` pointing at the operator.
 
@@ -437,6 +454,7 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
        - If multiple `jit_enabled` memberships exist and none is primary → audit `LOGIN_FAILURE` with `reason: jit_ambiguous`, fail closed.
        - Verifies the target org is active, then derives names from ID token claims and inserts `user` in that org.
        - Handles duplicate-key races: re-fetches the row if a concurrent callback already inserted it.
+       - Inserts matching `user_org_membership` in the target org.
        - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
      - **Non-JIT path** (no active auth domain, JIT disabled, or `cognito_native`): audit `LOGIN_FAILURE` (reason `user_not_provisioned`), redirect with `auth_error=not_provisioned`.
    - Rejects deactivated user → audit `LOGIN_REJECTED_DEACTIVATED`.
@@ -445,7 +463,8 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
    - Updates `first_name` / `last_name` from `given_name` / `family_name` claims (placeholder rows always overwrite; non-placeholder rows update only when the claim is non-empty).
    - Updates `last_login_at` and emits `LOGIN_SUCCESS`.
 5. Calls `req.login(user)` to write the Passport session, then stores `cognitoRefreshToken` and `cognitoUsername` on `req.session` (server-side; never leaves the API).
-6. Redirects to the (already validated) `next`.
+6. **Active org:** if the user has exactly one active membership, sets `session.activeOrgId` to that org. If they have multiple memberships, leaves `activeOrgId` unset and redirects to `/auth/select-org?next=...` so the SPA can call `POST /api/me/active-org`.
+7. Redirects to the (already validated) `next` (or the select-org URL from step 6).
 
 Errors map to clean redirect-back signals (`auth_error=deactivated`, `auth_error=not_provisioned`, `auth_error=account_mismatch`, `auth_error=login_failed`) so the SPA can render appropriate copy without seeing token internals.
 
@@ -705,6 +724,8 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`.
 - Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`.
 - User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
+- Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
+- Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`).
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
@@ -743,23 +764,27 @@ All `/api/*` routes are mounted behind the **principal → impersonation → org
 
 All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
 
-| Method | Path                             | Purpose                                                                  |
-| ------ | -------------------------------- | ------------------------------------------------------------------------ |
-| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner |
-| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context          |
-| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                  |
-| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field   |
-| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                    |
+| Method | Path                             | Purpose                                                                      |
+| ------ | -------------------------------- | ---------------------------------------------------------------------------- |
+| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner     |
+| GET    | `/api/me/orgs`                   | Caller's active org memberships (org switcher / login picker)                |
+| POST   | `/api/me/active-org`             | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
+| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context              |
+| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                      |
+| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field       |
+| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                        |
 
 ### 9.3 Org administration (`requireFeatureOrOperator` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
-| Method               | Path                              | Purpose                                                        |
-| -------------------- | --------------------------------- | -------------------------------------------------------------- |
-| GET                  | `/api/users/invite-eligible-orgs` | Orgs eligible for invite by email domain (shared auth domains) |
-| GET / POST           | `/api/users`                      | List / invite users in `effectiveOrg`                          |
-| GET / PATCH / DELETE | `/api/users/:slug`                | Read / update / soft-delete a user                             |
-| GET / POST           | `/api/locations`                  | List / create locations in `effectiveOrg`                      |
-| GET / PATCH / DELETE | `/api/locations/:slug`            | Read / update / soft-delete a location                         |
+| Method               | Path                                    | Purpose                                                         |
+| -------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| GET                  | `/api/users/invite-eligible-orgs`       | Orgs eligible for invite by email domain (shared auth domains)  |
+| GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
+| GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
+| GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership                          |
+| GET / POST           | `/api/locations`                        | List / create locations in `effectiveOrg`                       |
+| GET / PATCH / DELETE | `/api/locations/:slug`                  | Read / update / soft-delete a location                          |
 
 ### 9.4 Platform operator routes (`requireOperator`)
 

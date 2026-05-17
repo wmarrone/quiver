@@ -1,34 +1,64 @@
 import type { RequestHandler } from 'express'
-import { type DataSource } from 'typeorm'
+import { IsNull, type DataSource } from 'typeorm'
 import type {
   FeatureAccessResponse,
+  MyOrgsResponse,
   SessionImpersonation,
   SessionPrincipal,
   SessionResponse,
 } from '@quiver/types'
+import { setActiveOrgRequestSchema } from '@quiver/types'
+import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
+import { recordAuditEvent } from '../services/audit/recordAuditEvent'
+import {
+  computeNeedsOrgSelection,
+  listActiveMembershipsForUser,
+  sessionActiveOrgId,
+  setSessionActiveOrgId,
+  userHasActiveMembership,
+} from '../services/users/UserOrgMembershipService'
 import type { Principal } from '../types/principal'
+import { parseBody } from '../util/zodBody'
 
-function principalToSessionPrincipal(p: Principal): SessionPrincipal {
+function principalToSessionPrincipal(
+  p: Principal,
+  extras: Partial<SessionPrincipal>,
+): SessionPrincipal {
   return {
     id: p.userId,
-    slug: p.orgSlug,
-    email: '',
-    firstName: '',
-    lastName: '',
+    slug: extras.slug ?? '',
+    email: extras.email ?? '',
+    firstName: extras.firstName ?? '',
+    lastName: extras.lastName ?? '',
     orgId: p.orgId,
+    orgSlug: p.orgSlug,
     orgType: p.orgType,
     isAdmin: p.isAdmin,
     isProvider: p.isProvider,
-    cognitoSub: null,
+    cognitoSub: extras.cognitoSub ?? null,
     canAccessPhi: p.canAccessPhi,
     homeUserId: p.homeUserId,
     homeOrgId: p.homeOrgId,
     homeOrgType: p.homeOrgType,
     homeIsAdmin: p.homeIsAdmin,
+    needsOrgSelection: extras.needsOrgSelection,
   }
+}
+
+function saveSession(req: Express.Request): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof req.session.save !== 'function') {
+      resolve()
+      return
+    }
+    req.session.save((err) => {
+      if (err) reject(err)
+      else resolve()
+    })
+  })
 }
 
 /**
@@ -39,6 +69,8 @@ function principalToSessionPrincipal(p: Principal): SessionPrincipal {
 export function createMeController(dataSource: DataSource): {
   me: RequestHandler
   featureAccess: RequestHandler
+  listOrgs: RequestHandler
+  setActiveOrg: RequestHandler
 } {
   return {
     me: async (req, res) => {
@@ -67,13 +99,20 @@ export function createMeController(dataSource: DataSource): {
         }
       }
 
+      const needsOrgSelection =
+        p.actingAsUserId == null
+          ? await computeNeedsOrgSelection(dataSource, p.userId, sessionActiveOrgId(req))
+          : false
+
       const principal: SessionPrincipal = {
-        ...principalToSessionPrincipal(p),
-        email: effective.email,
-        firstName: effective.firstName,
-        lastName: effective.lastName,
-        slug: effective.slug,
-        cognitoSub: effective.cognitoSub,
+        ...principalToSessionPrincipal(p, {
+          email: effective.email,
+          firstName: effective.firstName,
+          lastName: effective.lastName,
+          slug: effective.slug,
+          cognitoSub: effective.cognitoSub,
+          needsOrgSelection,
+        }),
       }
 
       const body: SessionResponse = { principal, impersonation }
@@ -90,6 +129,74 @@ export function createMeController(dataSource: DataSource): {
       const { features } = await resolver.getAccess()
       const body: FeatureAccessResponse = { features }
       res.json(body)
+    },
+
+    listOrgs: async (req, res) => {
+      const p = req.principal
+      if (p == null) {
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+        return
+      }
+      const orgs = await listActiveMembershipsForUser(dataSource, p.userId)
+      const body: MyOrgsResponse = { orgs }
+      res.json(body)
+    },
+
+    setActiveOrg: async (req, res) => {
+      const p = req.principal
+      if (p == null) {
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+        return
+      }
+      if (p.actingAsUserId != null) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Forbidden',
+          'Cannot change active organization while impersonating',
+        )
+        return
+      }
+      const parsed = parseBody(req.body, setActiveOrgRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const org = await dataSource.getRepository(Org).findOne({
+        where: { slug: parsed.value.orgSlug, deactivatedAt: IsNull() },
+      })
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const hasMembership = await userHasActiveMembership(dataSource, p.userId, org.id)
+      if (!hasMembership) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Forbidden',
+          'You do not have an active membership in this organization',
+        )
+        return
+      }
+      const previousOrgId = sessionActiveOrgId(req) ?? p.homeOrgId
+      setSessionActiveOrgId(req, org.id)
+      await saveSession(req)
+      await recordAuditEvent(
+        { dataSource, request: req, principal: p },
+        {
+          action: 'ACTIVE_ORG_CHANGED',
+          resourceType: 'organization',
+          resourceId: org.id,
+          details: {
+            previousOrgId,
+            orgSlug: org.slug,
+          },
+        },
+      )
+      res.status(204).send()
     },
   }
 }

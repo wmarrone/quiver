@@ -15,6 +15,7 @@ import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
+import { SelectOrgPage } from '@/routes/auth/SelectOrgPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { ValuationOutlet } from '@/routes/valuation/ValuationOutlet'
 import ValuationParametersRoute from '@/routes/valuation/parameters'
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
             <Route path="/" element={<Navigate to="/valuation" replace />} />
             <Route element={<ProtectedRoute />}>
+              <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
                 <Route path="/valuation" element={<ValuationOutlet />}>
                   <Route index element={<ValuationSummaryRoute />} />

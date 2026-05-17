@@ -1,4 +1,5 @@
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
+import { OrgSwitcherBanner } from '@/components/org/OrgSwitcherBanner'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
@@ -189,6 +190,7 @@ export function ShellSelector() {
   return (
     <>
       <ImpersonationBanner impersonation={impersonation} />
+      <OrgSwitcherBanner />
       <AppShell
         config={shellConfig}
         title={title}

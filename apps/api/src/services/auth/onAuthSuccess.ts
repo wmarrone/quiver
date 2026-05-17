@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm'
 import type { VerifiedCognitoIdToken } from '../cognito/types'
 import { User } from '../../entities/User'
+import { seedMembershipForUser } from '../users/UserOrgMembershipService'
 import {
   findActiveAuthDomainByEmailDomain,
   resolveJitTargetOrg,
@@ -193,7 +194,10 @@ export async function onAuthSuccess(
     })
 
     try {
-      await userRepo.save(newUser)
+      await ctx.dataSource.transaction(async (em) => {
+        await em.save(newUser)
+        await seedMembershipForUser(em, newUser)
+      })
     } catch (e) {
       if (isMysqlDuplicateKeyError(e)) {
         // Race: another concurrent callback created this user first — re-fetch and continue.

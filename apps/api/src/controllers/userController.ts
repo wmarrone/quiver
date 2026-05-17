@@ -10,6 +10,11 @@ import { Location } from '../entities/Location'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserLocation } from '../entities/UserLocation'
+import { UserOrgMembership } from '../entities/UserOrgMembership'
+import {
+  seedMembershipForUser,
+  syncMembershipFlagsForOrg,
+} from '../services/users/UserOrgMembershipService'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseBody, userCreateBodyLegacyKeys, userPatchBodyLegacyKeys } from '../util/zodBody'
 import {
@@ -168,7 +173,12 @@ export function createUserController(dataSource: DataSource): {
       const qb = dataSource
         .getRepository(User)
         .createQueryBuilder('u')
-        .where('u.orgId = :orgId', { orgId })
+        .innerJoin(
+          UserOrgMembership,
+          'm',
+          'm.userId = u.id AND m.orgId = :orgId AND m.deactivatedAt IS NULL',
+          { orgId },
+        )
         .orderBy('u.id', 'ASC')
 
       if (!includeDeactivated) {
@@ -205,7 +215,15 @@ export function createUserController(dataSource: DataSource): {
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const u = await dataSource
         .getRepository(User)
-        .findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
+        .createQueryBuilder('u')
+        .innerJoin(
+          UserOrgMembership,
+          'm',
+          'm.userId = u.id AND m.orgId = :orgId AND m.deactivatedAt IS NULL',
+          { orgId: p.effectiveOrgId },
+        )
+        .where('u.slug = :slug', { slug: slugParsed })
+        .getOne()
       if (u == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return
@@ -276,6 +294,7 @@ export function createUserController(dataSource: DataSource): {
       try {
         await dataSource.transaction(async (em) => {
           await em.save(u)
+          await seedMembershipForUser(em, u)
           for (const locationId of parsed.value.locationIds) {
             await em.insert(UserLocation, { userId: u.id, locationId })
           }
@@ -329,8 +348,17 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
-      const userRepo = dataSource.getRepository(User)
-      const u = await userRepo.findOne({ where: { slug: slugParsed, orgId } })
+      const u = await dataSource
+        .getRepository(User)
+        .createQueryBuilder('u')
+        .innerJoin(
+          UserOrgMembership,
+          'm',
+          'm.userId = u.id AND m.orgId = :orgId AND m.deactivatedAt IS NULL',
+          { orgId },
+        )
+        .where('u.slug = :slug', { slug: slugParsed })
+        .getOne()
       if (u == null || u.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return
@@ -360,6 +388,20 @@ export function createUserController(dataSource: DataSource): {
         u.email = parsed.value.email
         changed.push('email')
       }
+      const isDefaultOrgContext = orgId === u.orgId
+      if (
+        !isDefaultOrgContext &&
+        (parsed.value.isAdmin != null || parsed.value.isProvider != null)
+      ) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Conflict',
+          'isAdmin/isProvider edits in a non-default org context must use PATCH /api/users/:slug/memberships/:orgSlug',
+        )
+        return
+      }
       applyPatchFields(
         u,
         parsed.value,
@@ -382,8 +424,14 @@ export function createUserController(dataSource: DataSource): {
         changed.push('locationIds')
       }
 
+      const roleFieldsChanged = changed.includes('isAdmin') || changed.includes('isProvider')
       try {
-        await userRepo.save(u)
+        await dataSource.transaction(async (em) => {
+          await em.save(u)
+          if (roleFieldsChanged) {
+            await syncMembershipFlagsForOrg(em, u.id, orgId, u.isAdmin, u.isProvider, u.orgId)
+          }
+        })
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           problems.duplicateEmail(res)
@@ -421,7 +469,17 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const userRepo = dataSource.getRepository(User)
-      const u = await userRepo.findOne({ where: { slug: slugParsed, orgId } })
+      const u = await dataSource
+        .getRepository(User)
+        .createQueryBuilder('u')
+        .innerJoin(
+          UserOrgMembership,
+          'm',
+          'm.userId = u.id AND m.orgId = :orgId AND m.deactivatedAt IS NULL',
+          { orgId },
+        )
+        .where('u.slug = :slug', { slug: slugParsed })
+        .getOne()
       if (u == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return

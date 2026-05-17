@@ -1,11 +1,33 @@
 import type { Request, Response } from 'express'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createPrincipalMiddleware } from '../../middleware/principal'
 import { User } from '../../entities/User'
 import { Org } from '../../entities/Org'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import { ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
+import type * as UserOrgMembershipServiceModule from '../../services/users/UserOrgMembershipService'
+
+vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) => {
+  const actual = await importOriginal<typeof UserOrgMembershipServiceModule>()
+  return {
+    ...actual,
+    sessionActiveOrgId: () => undefined,
+    resolveHomeOrgForUser: async (_ds: unknown, user: User) => {
+      const o = user.org
+      if (o == null || o.deactivatedAt != null) {
+        return null
+      }
+      return {
+        orgId: o.id,
+        orgSlug: o.slug,
+        orgType: o.type,
+        isAdmin: user.isAdmin,
+        isProvider: user.isProvider,
+      }
+    },
+  }
+})
 
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 

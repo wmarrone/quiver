@@ -82,6 +82,15 @@ export type {
 } from './api/authDomainMemberships.js'
 export type { CreateUserRequest, PatchUserRequest, UserResponse } from './api/users.js'
 export type {
+  CreateUserOrgMembershipRequest,
+  MyOrgMembershipResponse,
+  MyOrgsResponse,
+  PatchUserOrgMembershipRequest,
+  SetActiveOrgRequest,
+  UserOrgMembershipListResponse,
+  UserOrgMembershipResponse,
+} from './api/userOrgMemberships.js'
+export type {
   CreateLocationRequest,
   LocationResponse,
   PatchLocationRequest,
@@ -121,6 +130,11 @@ export {
   createAuthDomainMembershipRequestSchema,
   patchAuthDomainMembershipRequestSchema,
 } from './schemas/authDomainMemberships.js'
+export {
+  createUserOrgMembershipRequestSchema,
+  patchUserOrgMembershipRequestSchema,
+  setActiveOrgRequestSchema,
+} from './schemas/userOrgMemberships.js'
 export {
   addUserFormSchema,
   createUserRequestSchema,
