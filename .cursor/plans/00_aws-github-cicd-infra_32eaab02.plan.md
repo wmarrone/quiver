@@ -25,12 +25,12 @@ todos:
     status: completed
   - id: github-deploy-test-workflow
     content: Add .github/workflows/deploy-test.yml using OIDC, including ECS one-off migration task before service update and pnpm test:smoke at the end.
-    status: in_progress
+    status: completed
   - id: first-test-deploy
     content: Apply test env Terraform with SSO, populate Secrets Manager values out-of-band, run deploy-test.yml from master, verify pnpm test:smoke passes against api.arwaud.com.
-    status: pending
+    status: completed
   - id: tf-prod-env
-    content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers.
+    content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers. See §12.7 for the as-built operator checklist (the test build refined several steps the original plan glossed over).
     status: pending
   - id: release-prod-workflow
     content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut v0.1.0.
@@ -577,6 +577,7 @@ module "observability" {
 | `quiver-api-task` | API runtime task role | ECS task assume; permissions = [docs/iam/api-task-role.policy.json](/Users/mark/code/quiver/docs/iam/api-task-role.policy.json) |
 | `quiver-api-execution` | ECS task execution role | ECS task execution; ECR pull + Secrets Manager `GetSecretValue` for the four env secrets + CloudWatch Logs write |
 | `quiver-api-migrate-task` | Migration runner task role | Same as api-task minus Cognito IdP CRUD; can be the same role to start |
+| `quiver-deploy-management` (Management acct) | Cross-account role assumed by HIPAA-Production deploy roles for Route53 ops in Management (added 2026-05-09). Local dev bypasses this via a second SSO profile; CI assumes it via `sts:AssumeRole`. | Trust = `arn:aws:iam::419022575367:role/github-actions-deploy-test` (and later …`-deploy-prod`); inline `route53:Get*` / `route53:List*` / `route53:ChangeResourceRecordSets` on `*`. Created by [infra/bootstrap/cross_account_role.tf](/Users/mark/code/quiver/infra/bootstrap/cross_account_role.tf). |
 
 Trust statement skeleton (for the deploy-test role):
 
@@ -681,10 +682,29 @@ This is the sequence to execute when running this plan. Each step is a small rev
 6. **Smoke + iteration**
    1. Confirm `pnpm test:smoke` green against `https://api.arwaud.com`.
    2. Resolve any sharp edges in the migration-task pattern.
-7. **Prod env**
-   1. `infra/envs/prod/` (clone of test) with provisioned Aurora, separate domains (`app.arrowaud.io` / `api.arrowaud.io`), 3 ECS tasks, separate Cognito, separate hosted zone (`arrowaud.io`).
-   2. Apply with SSO; populate prod secrets.
-   3. Configure `production` GitHub environment with required reviewers.
+7. **Prod env** (as-built playbook — refines the original sketch with test-build learnings)
+   1. Scaffold `infra/envs/prod/` as a near-clone of `infra/envs/test/` (same 22 files), diffing only:
+      - `local.env = "prod"`, `local.name_prefix = "quiver-prod"`, `local.zone_name = "arrowaud.io"` (api/app derived).
+      - `local.vpc_cidr = "10.30.0.0/16"` (must not overlap `10.20.0.0/16` test).
+      - `local.ecr_repository_name = "quiver-api-prod"`.
+      - `backend.hcl`: `key = "envs/prod/terraform.tfstate"`.
+      - `cognito.tf`: identical shape, log_retention_days = 365.
+      - `ses.tf`: same module, now resolving `arrowaud.io`. (One SES production-access case covers both arwaud.com and arrowaud.io — no second case.)
+      - `network.tf`: flip `single_nat_gateway = false` for AZ-failure-tolerant egress (HA cost ≈ +1 NAT/month).
+      - `aurora.tf`: `engine_mode = "provisioned"`, `instance_class = "db.r6g.large"`, `instance_count = 2` (writer + reader, Multi-AZ), `backup_retention_period = 35`, `deletion_protection = true`, `skip_final_snapshot = false`. Keep `manage_master_user_password = false` + secret-mirror — same auth path as test.
+      - `ecs_service.tf`: `desired_count = 3`; same cpu/memory as test unless load testing says otherwise.
+      - `observability.tf`: `log_retention_days = 365`, raise `aurora_max_connections` to the provisioned-instance default.
+      - `ecs_alb.tf`: `deletion_protection = true`.
+      - `iam_github.tf`: **do not** invoke `iam_oidc_github` (singleton already exists from test). Use the data source pattern from [infra/modules/iam_oidc_github/README.md](/Users/mark/code/quiver/infra/modules/iam_oidc_github/README.md). Define one role only: `github-actions-deploy-prod` with `sub_claims = ["repo:arrow-audiology/quiver:environment:production"]` (match the env-bound pattern test uses — the GitHub `production` environment's required-reviewer gate becomes the real auth control). Skip a prod `pr-plan` role: PR CI plans against test only.
+      - `outputs.tf`: same shape; the prod deploy workflow reads them just like test.
+   2. **Bootstrap re-apply (one-time, before first prod apply).** From a Management SSO session, add the new deploy-prod role ARN to both lists in `infra/bootstrap/terraform.tfvars`:
+      - `cross_account_principal_arns += "arn:aws:iam::419022575367:role/github-actions-deploy-prod"` (state-bucket cross-account access).
+      - `deploy_management_role_principals += "arn:aws:iam::419022575367:role/github-actions-deploy-prod"` (Route53 cross-account role).
+      Re-apply. Same chicken-and-egg pattern as test: the role doesn't exist until step 3 below, so step 2 actually happens *after* step 3 the first time. Subsequent re-applies hit a no-op.
+   3. **First Terraform apply** from a developer SSO session (CI cannot bootstrap its own role). Expect 10–15 min; possible **staged apply** like test (network/ECR/secrets/cognito/IAM/ACM/ALB/observability/ECS/CloudFront/DNS first, then aurora, then alarms) if Terraform balks on `(known after apply)` values in `count`/`for_each`. **No `infra/security-audit/` change** — the existing CMK policy already covers any HIPAA-Prod via-service workload regardless of env.
+   4. **Populate operator secrets**: `quiver/prod/session-secret` (`openssl rand -base64 36`), `quiver/prod/cognito-app-client` (from `terraform output -raw cognito_app_client_secret`). The `quiver/prod/db-credentials` value is module-owned.
+   5. **Bootstrap admin user** in the new Cognito pool: `aws cognito-idp admin-create-user --user-pool-id <prod-pool> --username admin@arrowaud.io`. Confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` resolved `QUIVER_ENV=prod` → `arrowaud.io` against the prod DB before logging in (the migrate task definition already passes `QUIVER_ENV`, fixed during test rollout).
+   6. **GitHub `production` environment**: required reviewers (`@arrow-audiology/maintainers` or equivalent), 5-minute wait timer. Repo vars: `AWS_DEPLOY_PROD_ROLE_ARN`. (Bucket / distribution ids are read from `terraform output` at workflow time, same as deploy-test.)
 8. **Release pipeline**
    1. `.github/workflows/release-prod.yml`.
    2. Cut `v0.1.0` from green master; walk it through approval; smoke against `https://api.arrowaud.io`.
@@ -858,6 +878,14 @@ Tracked here so they don't get lost — none of these gate the test-env OTP roll
 - **2026-05-09 (CORS middleware added for cross-origin SPA→API fetch)** — First login attempt from `https://app.arwaud.com` failed at `POST https://api.arwaud.com/auth/initiate` with a CORS preflight error. The express app in `apps/api/src/app.ts` had no CORS middleware mounted at all — it was relying on tests using same-origin supertest and on local dev being either same-origin or bridged by the Vite dev proxy, neither of which holds in deployed envs where the SPA and API live on separate hostnames. Fix: added `cors` (+`@types/cors`) to `@quiver/api`, mounted `cors({ origin: getSpaBaseUrl(), credentials: true })` immediately after `trust proxy` and before `cookieParser` / session / passport so OPTIONS preflights return 204 without paying for session lookup. `credentials: true` is required because `packages/api-client` issues `fetch(..., { credentials: 'include' })` to round-trip the session cookie. The single allowed origin is sourced from `SPA_BASE_URL`, which `infra/envs/test/ecs_service.tf` already wires to `https://${local.app_domain}` (= `https://app.arwaud.com` for test, `https://app.arrowaud.io` for prod once that env exists), so no new env knob was needed. If a future preview/staging deploy needs multiple origins we can extend the helper to accept a comma-separated `CORS_ALLOWED_ORIGINS` override; not added yet to avoid speculative config.
 
 - **2026-05-09 (bootstrap admin email aligned with per-env-separate-domain decision)** — Logging in for the first time exposed a stale assumption in `apps/api/src/migrations/1745644800001-BootstrapArrowAudiology.ts`: its `platformDomain()` returned `<env>.arwaud.com` for non-prod and `arwaud.com` for prod, predating the decision (recorded earlier in this changelog) that test owns `arwaud.com` and prod owns `arrowaud.io` as separate apex domains rather than subdomains of one zone. As a result, the test DB seeded `auth_domain.domain = test.arwaud.com` and `user.email = admin@test.arwaud.com`, while the actual deployed Cognito user pool authenticates emails like `admin@arwaud.com`. `services/auth/onAuthSuccess` looks the user up by exact lowercased email and the auth domain is `cognito_native` (which deliberately disables JIT provisioning), so a Cognito admin login was guaranteed to throw `UserNotProvisionedError` — no DB row matched. Editing migration 1 in-place doesn't help because TypeORM tracks migrations by name, so it never re-runs on test once recorded in `typeorm_migrations`. Fix: added `apps/api/src/migrations/1745644800005-FixPlatformDomainPerEnv.ts`, which idempotently UPDATEs the bootstrap rows (matched by their fixed slugs `arrowaudiologyauthdom001` / `arrowaudiologyadmin00001`) to the correct per-env mapping — `prod → arrowaud.io`, `test → arwaud.com`, anything else → `<env>.arwaud.com`. Registered the migration in `apps/api/src/db/data-source.ts`. Once the deploy applies, the test admin row reads `admin@arwaud.com` and the auth_domain matches `arwaud.com`, so creating that user in the test Cognito pool (`us-east-2_lb7Zm78Ns`, `--profile quiver-hipaa-dev`) lets onAuthSuccess find the row, link `cognito_sub`, and complete login. The original bootstrap migration is left untouched on purpose: it's append-only history, and the new migration is idempotent enough to land the right state on prod's first apply too (where bootstrap will still seed `arwaud.com` per its old mapping, then this migration corrects it to `arrowaud.io`).
+
+- **2026-05-16 (test env stable; plan synced; prod env still pending)** — Several weeks of feature work have shipped on top of the test env without infra regressions: email OTP login, impersonation, organization features, multi-tenancy with org memberships, auth-domain membership management, multi-org auth, CI workflow hardening. Multiple deploy-test runs per day with no broken merges. Test env is the daily-driver path. Plan housekeeping:
+  1. Marked `github-deploy-test-workflow` and `first-test-deploy` `completed` in the frontmatter — both have been live for >1 week with the as-built workflow at [.github/workflows/deploy-test.yml](/Users/mark/code/quiver/.github/workflows/deploy-test.yml).
+  2. Added the `quiver-deploy-management` row to §8.5 (the cross-account Route53 role landed during the 2026-05-09 deploy fixes but was never added to the role inventory).
+  3. Rewrote §12.7 as an as-built operator playbook for prod composition — distills the test-build learnings (singleton OIDC reuse via data source, env-bound OIDC trust beats branch/tag trust because the GitHub environment's reviewer gate becomes the auth boundary, bootstrap re-apply chicken-and-egg, no second SES case needed, no security-audit change needed, NAT-HA flip, Aurora provisioned shape, etc.) into a step-by-step recipe instead of the original "(clone of test)" sketch.
+  4. Did **not** touch §15 — the SES production-access case (§15.1) is still pending and now also blocks prod email OTP at first use; the prod composition's `ses_identity` apply will fail closed until the case lands, so file the case opportunistically before the first prod apply if possible.
+
+  Remaining infra todos in scope of this plan: `tf-prod-env`, `release-prod-workflow`, `runbooks`, `ses-production-access`, `dev-otp-mode`. None block ongoing test development.
 
 - **2026-05-11 (email OTP wired into test env — infra harmonised with CICD plan)** — Merged the email-OTP feature branch (app layer was clean; five infra issues needed correction before apply). Changes:
 
