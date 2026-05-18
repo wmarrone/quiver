@@ -33,8 +33,8 @@ todos:
     content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers. See §12.7 for the as-built operator playbook. Code scaffold landed 2026-05-16 ([infra/envs/prod](/Users/mark/code/quiver/infra/envs/prod)); first apply landed 2026-05-17 — 139 resources, plan is a no-op, operator secrets + admin user populated, bootstrap re-applied with deploy-prod role ARN in both cross-account lists. The only piece still gated on a separate todo is the GitHub `production` environment wiring (required-reviewer config + repo vars), which belongs with `release-prod-workflow`.
     status: completed
   - id: release-prod-workflow
-    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut a first calver tag (e.g. v2026.05.16.1 via `pnpm release`).
-    status: pending
+    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut a first calver tag (e.g. v2026.05.17.1 via `pnpm release`). Workflow + ci-pr.yml prod terraform-check matrix landed on feature/release-prod-workflow 2026-05-17; first calver tag push still pending operator action (cut from green master once this branch merges + the `production` GitHub Environment vars are wired).
+    status: in_progress
   - id: runbooks
     content: Author docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md.
     status: pending
@@ -194,7 +194,7 @@ Jobs, all on `ubuntu-latest`, Node 24, pnpm 10:
 
 ### 6.3 Test deploy (`deploy-test.yml`) — high-level
 
-Skeleton; the actual file lives in `.github/workflows/deploy-test.yml` once built.
+Skeleton; the actual file lives in [.github/workflows/deploy-test.yml](/Users/mark/code/quiver/.github/workflows/deploy-test.yml). One material divergence from the sketch below: the as-built sources every per-env identifier (bucket, distribution id, ECR url, cluster/service names, task/execution role ARNs, subnets, task SG) from `terraform output` after `terraform init`, not from `vars.WEB_BUCKET_TEST` / `vars.CLOUDFRONT_TEST` etc. The role ARN stays as a repo var (it has to — it's needed *before* OIDC auth happens); everything else lives in Terraform state to avoid a second source of truth. See the as-built file's header comment for the rationale.
 
 ```yaml
 name: deploy-test
@@ -293,14 +293,17 @@ jobs:
 
 ### 6.4 Prod release (`release-prod.yml`)
 
-Triggered on tags `v*` (calver `vYYYY.MM.DD.N`, e.g. `v2026.05.16.1`). Same shape as test except:
+As-built at [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml). Triggered on tag push matching `v*` (workflow itself validates the full calver shape `vYYYY.MM.DD.N` and fails closed on anything else, so `git push origin v0.1` can't sneak through the glob). Same overall shape as `deploy-test.yml` except:
 
-- Uses `github-actions-deploy-prod` role. **Trust is bound to the GitHub environment, not the tag pattern**: `sub_claims = ["repo:arrow-audiology/quiver:environment:production"]`. The "only `v*` tags can deploy to prod" guarantee comes from the workflow's `on: push: tags: ['v*']` filter (layer 1), not from OIDC trust (layer 4). GitHub overrides the sub claim to `:environment:production` whenever a job declares `environment:`, so a trust pinned to `refs/tags/v*` would never match — the env-bound claim is what the token actually carries.
-- The `production` GitHub environment has **required reviewers** and a 5-minute wait timer.
-- The image is **promoted by digest** from the test ECR repo's `sha-<sha>` tag (re-tagged in the prod ECR repo); the workflow does not rebuild from source. This eliminates master-vs-tag drift.
-- Migrations run against the prod cluster.
-- SPA build uses `VITE_API_BASE_URL=https://api.arrowaud.io`.
+- Uses `github-actions-deploy-prod` role. **Trust is bound to the GitHub environment, not the tag pattern**: `sub_claims = ["repo:arrow-audiology/quiver:environment:production"]`. The "only calver tags can deploy to prod" guarantee comes from layered defenses: the `on: push: tags: ['v*']` filter (layer 1), the in-workflow regex check (layer 1b), the required-reviewer rule on the `production` GitHub Environment (layer 2), and the OIDC trust matching the env-bound sub claim that GitHub overrides into the token when `environment:` is declared (layer 4). GitHub overrides the sub claim regardless of which ref triggered the run, so a trust pinned to `refs/tags/v*` would never match — the env-bound claim is what the token actually carries.
+- The `production` GitHub environment has **required reviewers** + 5-minute wait timer + deployment-branches-and-tags restricted to `v*` (so the env can't be selected from a `workflow_dispatch` against master).
+- The image is **promoted by digest, never rebuilt.** The workflow runs `aws ecr describe-images --repository-name quiver-api-test` to find the image whose tag matches `sha-<tag-commit>-*` (the format deploy-test stamps every push with), then `docker pull` / `docker tag` / `docker push` re-tags it as the calver tag in `quiver-api-prod`. Fails closed if no test image exists for the commit — operator has to ship to test first (typical flow: merge to master → deploy-test → smoke → `pnpm release` → tag push → reviewer approval → release-prod).
+- The deploy-prod role can pull from `quiver-api-test` because it currently holds `AdministratorAccess` (plan §8.5 acknowledges the temporary broad grant). When we tighten to least-privilege, that role will need explicit `ecr:BatchGetImage` / `ecr:GetDownloadUrlForLayer` on the test repo ARN.
+- Source of truth for non-bootstrap values: `terraform output` against `infra/envs/prod` (everything per-env) + `aws ecr describe-repositories --repository-names quiver-api-test` (the test ECR url, which the prod state can't expose because the deploy-prod role's state access is scoped to `envs/prod/`).
+- Migrations run against the prod cluster via the same `scripts/cd/run-migration-task.sh` + `scripts/cd/migrate-taskdef.template.json` test uses — only the env name (`prod`) and the resolved per-env env vars differ.
+- SPA build uses `VITE_API_BASE_URL=https://api.arrowaud.io` and `VITE_APP_ENV=prod`.
 - Smoke runs against `https://api.arrowaud.io`.
+- `concurrency.group: release-prod` + `cancel-in-progress: false` — never abort an in-flight prod release; half-applied state is worse than waiting in line.
 
 ### 6.5 Deployment safety gates
 
@@ -645,7 +648,7 @@ CMD ["node", "dist/index.js"]
 - GitHub environments:
   - **`test`**: no required reviewers, used by `deploy-test.yml`.
   - **`production`**: required reviewers (`@arrow-audiology/maintainers`), 5-minute wait timer, used by `release-prod.yml`. Tags must be GPG-signed; the workflow rejects unsigned tags.
-- Repository **vars** (not secrets) hold non-sensitive per-env values: `AWS_DEPLOY_TEST_ROLE_ARN`, `AWS_DEPLOY_PROD_ROLE_ARN`, `WEB_BUCKET_TEST`, `WEB_BUCKET_PROD`, `CLOUDFRONT_TEST`, `CLOUDFRONT_PROD`.
+- Repository **vars** (not secrets) hold the **role ARNs only**: `AWS_DEPLOY_TEST_ROLE_ARN`, `AWS_PR_PLAN_ROLE_ARN`, `AWS_DEPLOY_PROD_ROLE_ARN`. Every other per-env identifier (bucket names, distribution ids, ECR repo url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is sourced from `terraform output` at workflow time so there's no second source of truth to drift — see the header comment in [.github/workflows/deploy-test.yml](/Users/mark/code/quiver/.github/workflows/deploy-test.yml). The role ARN is the only thing that has to live as a repo var because it's needed *before* the OIDC handshake authenticates the runner to AWS.
 - No long-lived AWS keys in GitHub.
 
 ## 11. Runbooks (to author with the build)
@@ -865,7 +868,7 @@ Tracked here so they don't get lost — none of these gate the test-env OTP roll
   2. **First Terraform apply** from a developer SSO session (CI cannot bootstrap its own role). Expect 10–15 min; possible staged apply if Terraform balks on `(known after apply)` values in `count` / `for_each` (same pattern as test's first apply, fall-back command documented in the README).
   3. **Populate operator secrets**: `quiver/prod/session-secret` (`openssl rand -base64 36`) and `quiver/prod/cognito-app-client` (from `terraform output -raw cognito_app_client_secret`). `quiver/prod/db-credentials` is module-owned.
   4. **Bootstrap admin user** in the new Cognito pool: `aws cognito-idp admin-create-user --user-pool-id <prod-pool> --username admin@arrowaud.io`.
-  5. **GitHub `production` environment**: required reviewers, 5-min wait timer, deployment-tag pattern `v*`. Repo vars: `AWS_DEPLOY_PROD_ROLE_ARN`, `WEB_BUCKET_PROD`, `CLOUDFRONT_PROD`, etc.
+  5. **GitHub `production` environment**: required reviewers, 5-min wait timer, deployment-tag pattern `v*`. Repo var: `AWS_DEPLOY_PROD_ROLE_ARN` only — every other per-env identifier is sourced from `terraform output` inside the workflow (same pattern as deploy-test; see `.github/workflows/deploy-test.yml:22-24`).
   6. **SES production access** (plan §15.1) — file opportunistically before first apply if not already granted. Account-scoped, so the test-env case covers arrowaud.io too.
 
   After those land, the `release-prod-workflow` todo (next infra item) can be the actual `.github/workflows/release-prod.yml` — promoting image digests from the test ECR repo into the prod ECR repo on calver tag push, with reviewer-gated GitHub Environment approval.
@@ -943,7 +946,28 @@ Tracked here so they don't get lost — none of these gate the test-env OTP roll
   Bootstrap re-apply was non-destructive — 2 resources changed, 0 added, 0 destroyed: `aws_s3_bucket_policy.tfstate` (state bucket now grants the deploy-prod role read+write on `envs/prod/`) and `aws_iam_role.deploy_management` (trust policy now lists both deploy-test and deploy-prod). No `infra/security-audit/` change needed — the central CMK policy is account-scoped via `kms:ViaService` and `aws:SourceAccount`, not env-scoped, so prod workloads inherit access from the existing `AllowHipaaProdWorkloads` and `AllowCloudWatchLogsEncryptForWorkloadAccounts` statements that landed for test on 2026-05-08.
 
   Two follow-up items deliberately deferred out of this commit:
-  - **GitHub `production` environment wiring.** Required-reviewer config + the six repo vars (`AWS_DEPLOY_PROD_ROLE_ARN`, `WEB_BUCKET_PROD`, `CLOUDFRONT_PROD`, `API_ECR_REPOSITORY_URL_PROD`, `ECS_CLUSTER_PROD`, `ECS_SERVICE_PROD`). Doing it now without `release-prod.yml` existing makes the env reviewer-gated for a workflow that doesn't exist; doing it as part of the `release-prod-workflow` todo keeps the wiring and the consumer in one reviewable change.
+  - **GitHub `production` environment wiring.** Required-reviewer config + the single `AWS_DEPLOY_PROD_ROLE_ARN` repo var on that environment (everything else gets read from `terraform output` at workflow time, same as deploy-test — see `.github/workflows/deploy-test.yml:22-24`). Doing it now without `release-prod.yml` existing makes the env reviewer-gated for a workflow that doesn't exist; doing it as part of the `release-prod-workflow` todo keeps the wiring and the consumer in one reviewable change.
   - **First prod release / `release-prod.yml`.** The ECS service is currently scheduled on the bootstrap tag with no real image; tasks are flapping on health checks (expected). The release workflow promotes by digest from the test ECR repo and is the first thing that will put a real image in front of the ALB. Tracked under the existing `release-prod-workflow` todo.
 
   No new module changes, no new SCP changes, no new bootstrap or security-audit code changes beyond the role-ARN list updates. `tf-prod-env` todo is closed.
+
+- **2026-05-17 (release-prod.yml + ci-pr prod terraform-check matrix)** — Added the prod release workflow on `feature/release-prod-workflow`. Wires up the digest-promotion path the plan has been describing since §6.4 was first written: tag push (`v*`) triggers, the `production` GitHub Environment reviewer rule fires before any step runs, then the workflow promotes the test image by digest, runs prod migrations, applies Terraform with the digest pin + calver version, waits for ECS stability, and smokes against `https://api.arrowaud.io`.
+
+  Source-of-truth contract matches deploy-test: only `AWS_DEPLOY_PROD_ROLE_ARN` lives as a repo/env var (it has to — it's needed before OIDC auth happens). Everything else is sourced live: `terraform output` against prod state for per-env values, `aws ecr describe-repositories --repository-names quiver-api-test` for the cross-env test ECR url (the deploy-prod role's state access is scoped to `envs/prod/`, so it can't `terraform output` against test state).
+
+  Three design choices worth flagging:
+
+  1. **In-workflow calver-shape check.** The `on: push: tags: ['v*']` filter is a glob, so `v0.1` would otherwise match. The workflow's first real step regexes the tag against `^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$` and fails closed otherwise. Belt + braces with `scripts/release/tag.sh`, which is the only sanctioned tag-creation path.
+
+  2. **Promote-by-digest is JMESPath-via-jq, not pure AWS CLI.** `aws ecr describe-images --query` on a nested filter (find images whose `imageTags` array contains an entry starting with `sha-<commit>-`, sorted by `imagePushedAt`, take the latest) is technically expressible in JMESPath but reads like APL. The workflow pipes `--output json` through `jq` instead — readable and easy to extend if we add tag-based discovery for other purposes (e.g. matching the test digest in a rollback workflow). Tradeoff: one more command in the chain; on the upside, jq has been on `ubuntu-latest` forever.
+
+  3. **No `ecr:BatchGetImage` grant added to the deploy-prod role.** The role currently holds `AdministratorAccess` (plan §8.5's documented temporary broad grant), which subsumes the cross-repo pull permission. When that grant tightens, the prod role will need explicit pull access to `arn:aws:ecr:us-east-2:419022575367:repository/quiver-api-test`. Filed implicitly via the §8.5 tightening note; no action right now.
+
+  Also generalized [ci-pr.yml](/Users/mark/code/quiver/.github/workflows/ci-pr.yml) `terraform-check` to a `matrix: env: [test, prod]` job so PR-time fmt/validate gating now covers both compositions. Was overdue — the prod composition has been validate-clean since it was scaffolded, but nothing in CI was enforcing it. `fail-fast: false` so a test-only or prod-only issue surfaces independently.
+
+  Operator path from here:
+  1. Merge `feature/release-prod-workflow` to master.
+  2. Confirm the GitHub `production` environment has `AWS_DEPLOY_PROD_ROLE_ARN` set as a **variable** (not a secret); reviewer + 5-min wait timer + tag-pattern restriction in place.
+  3. From green master, `pnpm release` → push the printed tag → approve the reviewer prompt → watch the run.
+
+  First green release closes the `release-prod-workflow` todo. Until then it's `in_progress`: the workflow exists in master but hasn't been exercised against a real tag.

@@ -117,19 +117,14 @@ aws secretsmanager put-secret-value \
 
 ## Wiring the GitHub deploy workflow
 
-After the first apply, copy these outputs into the repo's GitHub Actions vars:
+After the first apply, set exactly two repo-level vars (Settings → Environments → test → Variables; or the equivalent for `pr-plan`):
 
 ```bash
 terraform output deploy_test_role_arn       # → AWS_DEPLOY_TEST_ROLE_ARN
 terraform output pr_plan_role_arn           # → AWS_PR_PLAN_ROLE_ARN
-terraform output web_bucket_name            # → WEB_BUCKET_TEST
-terraform output cloudfront_distribution_id # → CLOUDFRONT_TEST
-terraform output ecr_repository_url         # → API_ECR_REPOSITORY_URL_TEST
-terraform output ecs_cluster_name           # → ECS_CLUSTER_TEST
-terraform output ecs_service_name           # → ECS_SERVICE_TEST
 ```
 
-These all live as **vars**, not secrets — none of them are sensitive on their own.
+Both are **vars**, not secrets — neither is sensitive. Every other per-env value the workflow needs (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside `deploy-test.yml` after the OIDC handshake — see the header comment at `.github/workflows/deploy-test.yml:22-24`. The role ARN is the only thing that _must_ be a repo var because it's needed _before_ AWS auth has happened; everything else can be sourced from Terraform state at run time so there's no second source of truth to drift.
 
 ## Deploy-time updates from CI
 
