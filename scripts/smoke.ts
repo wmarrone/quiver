@@ -45,10 +45,33 @@ async function main(): Promise<void> {
 
   const rHealthz = await fetch(`${baseUrl}/healthz`)
   await expectStatus('GET /healthz', rHealthz, 200)
-  const hz = (await rHealthz.json()) as { status?: string }
+  const hz = (await rHealthz.json()) as { status?: string; version?: string; env?: string }
   if (hz.status !== 'ok') {
     fail(`GET /healthz: expected body.status ok, got ${JSON.stringify(hz)}`)
   }
+
+  // Version surfaces — fail loud if missing, since this is the signal we use
+  // to confirm "the deploy that finished is actually the deploy that's serving".
+  const headerVersion = rHealthz.headers.get('x-quiver-version') ?? ''
+  const headerEnv = rHealthz.headers.get('x-quiver-env') ?? ''
+  if (headerVersion === '') {
+    fail('GET /healthz: missing X-Quiver-Version response header')
+  }
+  if (headerEnv === '') {
+    fail('GET /healthz: missing X-Quiver-Env response header')
+  }
+  if (hz.version == null || hz.version === '') {
+    fail(`GET /healthz: missing body.version (got ${JSON.stringify(hz)})`)
+  }
+  if (hz.env == null || hz.env === '') {
+    fail(`GET /healthz: missing body.env (got ${JSON.stringify(hz)})`)
+  }
+  if (hz.version !== headerVersion) {
+    fail(
+      `Version mismatch: header X-Quiver-Version=${headerVersion} but body.version=${hz.version}`,
+    )
+  }
+  console.log(`[smoke] version=${headerVersion} env=${headerEnv}`)
 
   const rSessAnon = await fetch(`${baseUrl}/auth/session`)
   await expectStatus('GET /auth/session (anonymous)', rSessAnon, 401)

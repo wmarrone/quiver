@@ -1,4 +1,5 @@
 import { ShellSelector } from '@/shells/ShellSelector'
+import { VersionFooter } from '@/components/common/VersionFooter'
 import { getApiBaseUrl } from '@/lib/env'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { AppQueryClientProvider } from '@/providers/AppQueryClientProvider'
@@ -66,6 +67,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/valuation" replace />} />
           </Routes>
           <Toaster richColors closeButton />
+          <VersionFooter />
         </AppQueryClientProvider>
       </ApiClientProvider>
     </BrowserRouter>

@@ -77,13 +77,16 @@ jobs:
       - run: pnpm migration:lint
 
   terraform-check:
-    name: terraform fmt & validate
+    name: terraform fmt & validate (${{ matrix.env }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: hashFiles('infra/envs/test/**/*.tf') != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [test, prod]
     defaults:
       run:
-        working-directory: infra/envs/test
+        working-directory: infra/envs/${{ matrix.env }}
     steps:
       - uses: actions/checkout@v5
       - uses: hashicorp/setup-terraform@v4
