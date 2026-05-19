@@ -178,9 +178,18 @@ Confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` resolved `QUI
 
 Configure the GitHub `production` environment itself (Settings → Environments → production):
 
-- **Required reviewers**: `@arrow-audiology/maintainers` (or equivalent).
-- **Wait timer**: 5 minutes.
+- **Required reviewers**: yourself (single approver — solo-dev posture; see "Operating posture" below).
+- **Wait timer**: `0` (disabled — see "Operating posture" below).
 - **Deployment branches and tags**: restrict to tag pattern `v*` so the env can't accidentally be selected from a manual workflow_dispatch from master.
+
+#### Operating posture (revisit when the team grows)
+
+Two protection levers are deliberately set to the minimum-friction position right now:
+
+- **Wait timer = 0**, not 5 minutes. The wait timer is an abort window between "approve" and "AWS API calls start"; with a single approver releasing several times a day to a tiny prod user base, the friction outweighs the safety value. Bump to 5 min when a second developer joins (someone could approve on autopilot and need a window to abort) or when the user base grows enough that a half-applied release would meaningfully hurt people.
+- **No branch protection on `master`.** Direct-merge-to-master is the current workflow; `ci-pr.yml` only runs when a PR happens to be opened. The N-1 contract is still enforced because `deploy-test.yml` re-runs `pnpm migration:lint` on every push (added 2026-05-18 specifically as the belt-and-braces for this posture). When a second developer joins, turn on Settings → Branches → require pull request before merging, and `ci-pr.yml` becomes the actual gate.
+
+Keep the single self-required-reviewer setting on the `production` env regardless of team size — it's a "yes I really meant to push that tag" confirmation that catches accidental `git push --tags` and costs nothing.
 
 Under that environment's **Variables** tab (not Secrets — it isn't sensitive), set exactly one:
 

@@ -296,7 +296,7 @@ jobs:
 As-built at [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml). Triggered on tag push matching `v*` (workflow itself validates the full calver shape `vYYYY.MM.DD.N` and fails closed on anything else, so `git push origin v0.1` can't sneak through the glob). Same overall shape as `deploy-test.yml` except:
 
 - Uses `github-actions-deploy-prod` role. **Trust is bound to the GitHub environment, not the tag pattern**: `sub_claims = ["repo:arrow-audiology/quiver:environment:production"]`. The "only calver tags can deploy to prod" guarantee comes from layered defenses: the `on: push: tags: ['v*']` filter (layer 1), the in-workflow regex check (layer 1b), the required-reviewer rule on the `production` GitHub Environment (layer 2), and the OIDC trust matching the env-bound sub claim that GitHub overrides into the token when `environment:` is declared (layer 4). GitHub overrides the sub claim regardless of which ref triggered the run, so a trust pinned to `refs/tags/v*` would never match — the env-bound claim is what the token actually carries.
-- The `production` GitHub environment has **required reviewers** + 5-minute wait timer + deployment-branches-and-tags restricted to `v*` (so the env can't be selected from a `workflow_dispatch` against master).
+- The `production` GitHub environment is reviewer-gated; current solo-dev posture is single self-reviewer + wait timer 0 + deployment-branches-and-tags restricted to `v*` (so the env can't be selected from a `workflow_dispatch` against master). See §10.1 for the trigger to tighten to external reviewer + 5-min timer when team headcount grows.
 - The image is **promoted by digest, never rebuilt.** The workflow runs `aws ecr describe-images --repository-name quiver-api-test` to find the image whose tag matches `sha-<tag-commit>-*` (the format deploy-test stamps every push with), then `docker pull` / `docker tag` / `docker push` re-tags it as the calver tag in `quiver-api-prod`. Fails closed if no test image exists for the commit — operator has to ship to test first (typical flow: merge to master → deploy-test → smoke → `pnpm release` → tag push → reviewer approval → release-prod).
 - The deploy-prod role can pull from `quiver-api-test` because it currently holds `AdministratorAccess` (plan §8.5 acknowledges the temporary broad grant). When we tighten to least-privilege, that role will need explicit `ecr:BatchGetImage` / `ecr:GetDownloadUrlForLayer` on the test repo ARN.
 - Source of truth for non-bootstrap values: `terraform output` against `infra/envs/prod` (everything per-env) + `aws ecr describe-repositories --repository-names quiver-api-test` (the test ECR url, which the prod state can't expose because the deploy-prod role's state access is scoped to `envs/prod/`).
@@ -644,12 +644,30 @@ CMD ["node", "dist/index.js"]
 
 ## 10. GitHub environment and protection
 
-- Branch protection on `master`: require `ci-pr.yml` jobs, linear history, no force pushes, signed commits.
+- Branch protection on `master`: **deferred** while solo-dev (see "Solo-dev operating posture" below). Target state when the team grows: require `ci-pr.yml` jobs, linear history, no force pushes, signed commits.
 - GitHub environments:
   - **`test`**: no required reviewers, used by `deploy-test.yml`.
-  - **`production`**: required reviewers (`@arrow-audiology/maintainers`), 5-minute wait timer, used by `release-prod.yml`. Tags must be GPG-signed; the workflow rejects unsigned tags.
+  - **`production`**: required reviewer = self (solo-dev), wait timer = 0 (solo-dev), deployment branches/tags restricted to `v*`, used by `release-prod.yml`. Future tightening: external required reviewers, 5-minute wait timer, GPG-signed tags.
 - Repository **vars** (not secrets) hold the **role ARNs only**: `AWS_DEPLOY_TEST_ROLE_ARN`, `AWS_PR_PLAN_ROLE_ARN`, `AWS_DEPLOY_PROD_ROLE_ARN`. Every other per-env identifier (bucket names, distribution ids, ECR repo url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is sourced from `terraform output` at workflow time so there's no second source of truth to drift — see the header comment in [.github/workflows/deploy-test.yml](/Users/mark/code/quiver/.github/workflows/deploy-test.yml). The role ARN is the only thing that has to live as a repo var because it's needed *before* the OIDC handshake authenticates the runner to AWS.
 - No long-lived AWS keys in GitHub.
+
+### 10.1 Solo-dev operating posture (revisit when team grows)
+
+Two protection levers are intentionally relaxed while the project has one developer and a tiny prod user base:
+
+| Lever | Target (team mode) | Current (solo mode) | Trigger to flip |
+|---|---|---|---|
+| `production` env wait timer | 5 min | 0 | Second human in the approval loop. The timer exists so an approver who clicked "Approve" on autopilot has a window to abort; with a single approver who's already paying attention, the friction outweighs the safety value. |
+| Branch protection on `master` (require PR + `ci-pr.yml` green) | on | off | Second developer who can act as the reviewer. Until then PRs would self-approve, which isn't real review. The N-1 contract still gets enforced on the deploy path because `deploy-test.yml` re-runs `pnpm migration:lint` on every push (added 2026-05-18 as the belt-and-braces for this posture). |
+| `production` env required reviewer | external (`@arrow-audiology/maintainers`) | self | Same trigger as branch protection. Keep self-reviewer on regardless — it's a single-click "yes I really meant to push that tag" confirmation that catches accidental `git push --tags` for zero cost. |
+
+Things that stay tight regardless of headcount:
+
+- Deployment branches/tags restriction on `production` env (`v*` only) — prevents `workflow_dispatch` from master accidentally selecting prod.
+- ECR `imageTagMutability = IMMUTABLE` — no in-place image swaps.
+- `deletion_protection = true` on prod Aurora, ALB, Cognito; `skip_final_snapshot = false` on Aurora.
+- All AWS access via OIDC + IAM roles (no long-lived keys), `kms:ViaService`-scoped CMK use.
+- Migration-lint runs on both `ci-pr.yml` (when PRs happen) and `deploy-test.yml` (always).
 
 ## 11. Runbooks (to author with the build)
 
@@ -967,7 +985,27 @@ Tracked here so they don't get lost — none of these gate the test-env OTP roll
 
   Operator path from here:
   1. Merge `feature/release-prod-workflow` to master.
-  2. Confirm the GitHub `production` environment has `AWS_DEPLOY_PROD_ROLE_ARN` set as a **variable** (not a secret); reviewer + 5-min wait timer + tag-pattern restriction in place.
+  2. Confirm the GitHub `production` environment has `AWS_DEPLOY_PROD_ROLE_ARN` set as a **variable** (not a secret); single self-reviewer + tag-pattern restriction in place (no wait timer per §10.1 solo-dev posture).
   3. From green master, `pnpm release` → push the printed tag → approve the reviewer prompt → watch the run.
 
   First green release closes the `release-prod-workflow` todo. Until then it's `in_progress`: the workflow exists in master but hasn't been exercised against a real tag.
+
+- **2026-05-18 (PR CI catches first-merge gap; solo-dev operating posture documented)** — Opening the first-ever PR (`feature/release-prod-workflow`) triggered `ci-pr.yml` on master for the first time and surfaced two latent issues that direct-merge-to-master had been silently bypassing:
+
+  1. **Migration 7 was unannotated contract-phase DDL.** `1745644800007-CollapseAppLayerAndImpersonation.ts` drops `org_app_override` and `app_default` in `up()` but had no `@migration-phase: contract` annotation, so `pnpm migration:lint` failed the PR. Fixed by adding the standard annotation block per §7.4 retroactively — the migration had already shipped to test weeks ago and the app code that referenced those tables was removed in the same PR that introduced it, so this is paperwork catching up to behavior. Prod is unaffected (it runs the same forward sequence from scratch on first apply, net schema identical to test).
+
+  2. **`deploy-test.yml` re-gated lint/typecheck/test/build on every push but skipped `pnpm migration:lint`.** With direct-merge-to-master as the current workflow and `ci-pr.yml` only running on PRs (which we rarely opened), there was no path that ran migration-lint against every commit headed for test. Added `pnpm migration:lint` to the `deploy-test.yml` re-gate so contract-phase DDL can't slip into a deploy regardless of whether a PR was opened — see the new comment block on the gate-steps section that explains the bypass concern.
+
+  Both fixes landed on `feature/release-prod-workflow` since they were discovered while pushing it; not worth splitting into a separate PR.
+
+  At the same time, **documented the solo-dev operating posture explicitly** (§10.1) so the gap between what the plan said ("required reviewers", "5-min wait timer", "branch protection on master") and what's actually live (self-reviewer, wait timer 0, no branch protection) stops looking like drift and starts looking like a deliberate, time-limited choice with a clear trigger to flip. Levers tied to "more than one human in the loop":
+
+  - `production` env wait timer: target 5 min, current 0. Flip when a second developer joins.
+  - Branch protection on master (require PR + green `ci-pr.yml`): target on, current off. Flip when a second developer joins.
+  - `production` env required reviewer: target external team (e.g. `@arrow-audiology/maintainers`), current self. Flip when a second developer joins.
+
+  Things that stay tight regardless: `v*` deployment-tag restriction on prod env, immutable ECR tags, deletion protection on Aurora/ALB/Cognito, OIDC-only AWS access, `kms:ViaService`-scoped CMK use, migration-lint on the deploy path. The solo-dev posture relaxes "who has to click yes" — it does not relax any data-plane or blast-radius controls.
+
+  Updated places: §6.4 sketch + §10 GitHub envs + the new §10.1 "Solo-dev operating posture" subsection in the plan, plus the prod env README's `Wire the GitHub Actions release workflow` step which now shows the current setting plus a "revisit when team grows" note alongside the actual configuration values. The README is the operator-facing one; the plan is the design-intent one.
+
+  No infra or workflow code change beyond the migration annotation and the one-line `pnpm migration:lint` step add. No closed todos.
