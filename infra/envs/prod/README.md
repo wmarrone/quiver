@@ -212,7 +212,8 @@ Release contract:
 2. **Tag push fires `release-prod.yml`.** GitHub pauses the job at the reviewer gate. Approve.
 3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild — the bytes that shipped to test are exactly the bytes that ship to prod.
 4. **Migrations run on a one-off Fargate task** (`scripts/cd/run-migration-task.sh prod ...`), gated on exit code before the live service is touched.
-5. **`terraform apply` re-registers the API task definition** with the new digest + version:
+5. **Cognito OTP lambda bundle** — `pnpm build:cognito-otp-lambda` (gitignored `packages/cognito-email-otp-lambda/dist/`; Terraform `archive_file` needs it during apply, same as `deploy-test.yml`).
+6. **`terraform apply` re-registers the API task definition** with the new digest + version:
 
    ```bash
    terraform apply -auto-approve \
@@ -221,8 +222,8 @@ Release contract:
      -var "management_assume_role_arn=arn:aws:iam::183992491952:role/quiver-deploy-management"
    ```
 
-6. **`aws ecs wait services-stable`** confirms rolling deploy + target-group health.
-7. **Smoke** — `pnpm test:smoke` against `https://api.arrowaud.io`.
+7. **`aws ecs wait services-stable`** confirms rolling deploy + target-group health.
+8. **Smoke** — `pnpm test:smoke` against `https://api.arrowaud.io`.
 
 If step 3 fails because no matching test image exists, the operator hasn't shipped this commit to test. Fix by triggering a `workflow_dispatch` of `deploy-test.yml` against the same master commit (or re-tag a commit test has already deployed); re-tagging cleans up after itself because the `pnpm release` preflight rejects HEAD if it's already tagged.
 
