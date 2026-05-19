@@ -176,36 +176,55 @@ Confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` resolved `QUI
 
 ### 6. Wire the GitHub Actions release workflow
 
-After the first apply, copy these outputs into the repo's GitHub Actions vars on the `production` environment (not the repo-wide vars):
-
-```bash
-terraform output deploy_prod_role_arn        # → AWS_DEPLOY_PROD_ROLE_ARN
-terraform output web_bucket_name             # → WEB_BUCKET_PROD
-terraform output cloudfront_distribution_id  # → CLOUDFRONT_PROD
-terraform output ecr_repository_url          # → API_ECR_REPOSITORY_URL_PROD
-terraform output ecs_cluster_name            # → ECS_CLUSTER_PROD
-terraform output ecs_service_name            # → ECS_SERVICE_PROD
-```
-
-These all live as **vars**, not secrets — none of them are sensitive on their own.
-
 Configure the GitHub `production` environment itself (Settings → Environments → production):
 
-- **Required reviewers**: `@arrow-audiology/maintainers` (or equivalent).
-- **Wait timer**: 5 minutes.
+- **Required reviewers**: yourself (single approver — solo-dev posture; see "Operating posture" below).
+- **Wait timer**: `0` (disabled — see "Operating posture" below).
 - **Deployment branches and tags**: restrict to tag pattern `v*` so the env can't accidentally be selected from a manual workflow_dispatch from master.
+
+#### Operating posture (revisit when the team grows)
+
+Two protection levers are deliberately set to the minimum-friction position right now:
+
+- **Wait timer = 0**, not 5 minutes. The wait timer is an abort window between "approve" and "AWS API calls start"; with a single approver releasing several times a day to a tiny prod user base, the friction outweighs the safety value. Bump to 5 min when a second developer joins (someone could approve on autopilot and need a window to abort) or when the user base grows enough that a half-applied release would meaningfully hurt people.
+- **No branch protection on `master`.** Direct-merge-to-master is the current workflow; `ci-pr.yml` only runs when a PR happens to be opened. The N-1 contract is still enforced because `deploy-test.yml` re-runs `pnpm migration:lint` on every push (added 2026-05-18 specifically as the belt-and-braces for this posture). When a second developer joins, turn on Settings → Branches → require pull request before merging, and `ci-pr.yml` becomes the actual gate.
+
+Keep the single self-required-reviewer setting on the `production` env regardless of team size — it's a "yes I really meant to push that tag" confirmation that catches accidental `git push --tags` and costs nothing.
+
+Under that environment's **Variables** tab (not Secrets — it isn't sensitive), set exactly one:
+
+```bash
+terraform output deploy_prod_role_arn   # → AWS_DEPLOY_PROD_ROLE_ARN
+```
+
+That's the only repo/env-level var `release-prod.yml` needs — same shape as `deploy-test.yml` (see the comment at `.github/workflows/deploy-test.yml:22-24`). Everything else (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside the workflow after the OIDC handshake. Two reasons:
+
+1. The role ARN has to exist as a repo var because you need it _before_ you can authenticate to AWS — there's no "look it up from state" path until OIDC has minted a session.
+2. Everything else can be sourced from state at run time, so there's no second source of truth to drift. Rename an ECR repo or recreate a CloudFront distribution and the next workflow run picks up the new value automatically; no GitHub-vars panel to update in lockstep.
 
 ## Deploy-time updates from CI
 
-Subsequent applies are run by `.github/workflows/release-prod.yml` (added with the `release-prod-workflow` todo) via the `github-actions-deploy-prod` role. The workflow injects the new image digest and version:
+Subsequent applies are run by [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml) via the `github-actions-deploy-prod` role, triggered on `push` of a calver tag (`vYYYY.MM.DD.N`) and gated by the `production` GitHub Environment's required-reviewer rule.
 
-```bash
-terraform apply -auto-approve \
-  -var "api_image_digest=sha256:<hex>" \
-  -var "api_version=v2026.05.16.1"
-```
+Release contract:
 
-The digest is promoted **from the test ECR repo**, not rebuilt from source — this eliminates master-vs-tag drift. Run `pnpm release` from a green master to cut the next calver tag, push it, approve in GitHub.
+1. **Cut the tag from green master.** `pnpm release` runs `scripts/release/tag.sh`, which refuses to tag unless local master is up to date with origin/master, the working tree is clean, and HEAD isn't already tagged. It creates the annotated tag locally and prints the `git push origin <tag>` command — pushing is a separate operator step because that's what triggers the deploy.
+2. **Tag push fires `release-prod.yml`.** GitHub pauses the job at the reviewer gate. Approve.
+3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild — the bytes that shipped to test are exactly the bytes that ship to prod.
+4. **Migrations run on a one-off Fargate task** (`scripts/cd/run-migration-task.sh prod ...`), gated on exit code before the live service is touched.
+5. **`terraform apply` re-registers the API task definition** with the new digest + version:
+
+   ```bash
+   terraform apply -auto-approve \
+     -var "api_image_digest=sha256:<hex>" \
+     -var "api_version=vYYYY.MM.DD.N" \
+     -var "management_assume_role_arn=arn:aws:iam::183992491952:role/quiver-deploy-management"
+   ```
+
+6. **`aws ecs wait services-stable`** confirms rolling deploy + target-group health.
+7. **Smoke** — `pnpm test:smoke` against `https://api.arrowaud.io`.
+
+If step 3 fails because no matching test image exists, the operator hasn't shipped this commit to test. Fix by triggering a `workflow_dispatch` of `deploy-test.yml` against the same master commit (or re-tag a commit test has already deployed); re-tagging cleans up after itself because the `pnpm release` preflight rejects HEAD if it's already tagged.
 
 ## Costs (rough order of magnitude, light prod traffic)
 

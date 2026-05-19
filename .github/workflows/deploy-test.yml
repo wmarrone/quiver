@@ -96,10 +96,16 @@ jobs:
       - uses: docker/setup-buildx-action@v4
 
       # 1. Gate — repeat the cheap PR checks against the merged commit.
+      #    migration:lint enforces the N-1 expand-only contract; without it
+      #    on this path, a direct-merge-to-master that bypasses ci-pr.yml
+      #    (e.g. an admin force-merge, or any push before branch protection
+      #    is enforced) could ship contract-phase DDL silently. Cheap to run
+      #    on every deploy.
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm migration:lint
       - run: pnpm build
 
       # Build the Cognito OTP Lambda bundle (esbuild → packages/cognito-email-otp-lambda/dist/).

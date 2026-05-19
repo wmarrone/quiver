@@ -1,0 +1,319 @@
+name: release-prod
+
+# Tag-triggered deploy to the prod env in AA-HIPAA-Production us-east-2.
+#
+# Contract (plan §6.4):
+#   1. Trigger on calver tag push (vYYYY.MM.DD.N — see scripts/release/tag.sh).
+#      The tag is the only on:push.tags filter; the workflow itself rejects
+#      anything that doesn't match the calver shape so a typo'd `v0.1` can't
+#      sneak through.
+#   2. Pause for the `production` GitHub Environment's required-reviewer gate
+#      BEFORE any step runs (GitHub semantics — env gating fires at job start).
+#   3. Assume the deploy-prod role via OIDC. Trust is bound to
+#      `repo:arrow-audiology/quiver:environment:production`; that claim is only
+#      ever issued for jobs declaring `environment: production`, and the
+#      reviewer rule on that environment is the actual auth boundary.
+#   4. Find the test ECR image whose tag matches `sha-<tag-commit>-*` and
+#      capture its digest. Fails closed if no test image exists for the commit
+#      being released — deploy-test must have shipped this commit first. That
+#      ordering is the whole point of "promote by digest, never rebuild":
+#      the bytes that ship to prod are the bytes that passed test smoke.
+#   5. Pull from quiver-api-test, re-tag with the calver tag, push to
+#      quiver-api-prod. Capture the prod-side manifest digest post-push.
+#   6. Build the SPA pinned to https://api.arrowaud.io, sync to the prod web
+#      bucket, invalidate CloudFront.
+#   7. Run a one-off ECS Fargate migration task on the prod cluster, gated on
+#      exit code BEFORE touching the live service (plan §2).
+#   8. terraform apply with the digest pin + calver version → ECS rolling
+#      update on the prod service.
+#   9. Wait for ECS service stability (services-stable acks healthy targets).
+#  10. Smoke pnpm test:smoke against https://api.arrowaud.io.
+#
+# The only env-level var the workflow needs is AWS_DEPLOY_PROD_ROLE_ARN —
+# everything else (test+prod ECR urls, bucket, distribution id, ECS cluster/
+# service names, task/execution role ARNs, subnets, task SG) comes from
+# `terraform output` (prod composition) or `aws ecr describe-repositories`
+# (test composition, which this role can't read state for). Same anti-drift
+# pattern as deploy-test.yml — see that file's header for the rationale.
+
+on:
+  push:
+    tags: ['v*']
+
+# Serialize prod deploys. Never cancel an in-flight prod release — half-applied
+# state is worse than waiting.
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  release:
+    name: release to prod
+    runs-on: ubuntu-latest
+    # Reviewer gate fires here, before any step runs. Required reviewers +
+    # 5-min wait timer are configured on the GitHub environment itself.
+    environment: production
+    timeout-minutes: 40
+    env:
+      AWS_REGION: us-east-2
+      TF_INPUT: 'false'
+      TF_IN_AUTOMATION: 'true'
+      # Pinned at build time into the SPA bundle.
+      VITE_API_BASE_URL: https://api.arrowaud.io
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # fetch-depth: 0 pulls full history + tags so the tag-shape check and
+      # any future git-describe substitutions have what they need. The
+      # checkout ref is the tag itself; GITHUB_SHA is the commit the tag
+      # points to.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Reject anything that isn't `vYYYY.MM.DD.N`. The `on: push.tags: ['v*']`
+      # filter is a glob, not a regex — a stray `v0.1` would otherwise sneak
+      # through and end up as QUIVER_VERSION inside the SPA / X-Quiver-Version
+      # header. Calver is the only contract this workflow accepts.
+      - name: Validate calver tag shape
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
+            echo "::error::tag '$TAG' does not match calver vYYYY.MM.DD.N"
+            exit 1
+          fi
+          echo "QUIVER_VERSION=${TAG}" >> "$GITHUB_ENV"
+          echo "Release version: ${TAG}"
+          echo "Tag commit: ${GITHUB_SHA}"
+
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.10.0'
+
+      - uses: docker/setup-buildx-action@v4
+
+      - run: pnpm install --frozen-lockfile
+
+      # AWS via OIDC. Trust binds this to `environment: production` — the
+      # reviewer rule on that env (above) is the real authorization gate.
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_PROD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      # 1. Init Terraform once. Used for `terraform output` (next step) and
+      #    the digest-pin apply later.
+      - name: Terraform init
+        working-directory: infra/envs/prod
+        run: terraform init -backend-config=backend.hcl -input=false -no-color
+
+      # 2. Pull every per-env id from prod state. Same pattern as deploy-test:
+      #    state is the source of truth, no repo vars to drift.
+      - name: Capture prod infra outputs
+        working-directory: infra/envs/prod
+        run: |
+          set -euo pipefail
+          out() { terraform output -raw "$1"; }
+
+          ECR_REPO_URL="$(out ecr_repository_url)"
+          ECS_CLUSTER="$(out ecs_cluster_name)"
+          ECS_SERVICE="$(out ecs_service_name)"
+          API_TASK_FAMILY="$(out api_task_definition_family)"
+          TASK_ROLE_ARN="$(out api_task_role_arn)"
+          EXECUTION_ROLE_ARN="$(out api_execution_role_arn)"
+          TASK_SG_ID="$(out task_security_group_id)"
+          WEB_BUCKET="$(out web_bucket_name)"
+          CLOUDFRONT_ID="$(out cloudfront_distribution_id)"
+          API_URL="$(out api_url)"
+          SUBNET_IDS="$(terraform output -json private_subnet_ids | jq -r 'join(",")')"
+
+          # Same hardcoded-name pattern deploy-test uses (and for the same
+          # reason): a brand-new terraform output only lands in state on the
+          # *next* apply, so the workflow can't depend on terraform-output
+          # for any value that has to exist on the very first run.
+          DB_CREDENTIALS_SECRET_ARN="$(aws secretsmanager describe-secret \
+            --secret-id quiver/prod/db-credentials \
+            --query ARN --output text)"
+
+          {
+            echo "ECR_REPO_URL=${ECR_REPO_URL}"
+            echo "ECS_CLUSTER=${ECS_CLUSTER}"
+            echo "ECS_SERVICE=${ECS_SERVICE}"
+            echo "API_TASK_FAMILY=${API_TASK_FAMILY}"
+            echo "TASK_ROLE_ARN=${TASK_ROLE_ARN}"
+            echo "EXECUTION_ROLE_ARN=${EXECUTION_ROLE_ARN}"
+            echo "TASK_SG_ID=${TASK_SG_ID}"
+            echo "WEB_BUCKET=${WEB_BUCKET}"
+            echo "CLOUDFRONT_ID=${CLOUDFRONT_ID}"
+            echo "API_URL=${API_URL}"
+            echo "DB_CREDENTIALS_SECRET_ARN=${DB_CREDENTIALS_SECRET_ARN}"
+            echo "SUBNET_IDS=${SUBNET_IDS}"
+            echo "MIGRATE_LOG_GROUP=/aws/ecs/quiver-prod/migrations"
+          } >> "$GITHUB_ENV"
+
+      # 3. Look up the test ECR repo URL via the AWS API (the deploy-prod role
+      #    can't `terraform output` against envs/test — its state access is
+      #    scoped to envs/prod/). The repo URL format is deterministic from
+      #    account+region+repo-name, but going through describe-repositories
+      #    fails loudly if the repo doesn't exist instead of silently producing
+      #    a malformed URI later.
+      - name: Resolve test ECR repository url
+        run: |
+          set -euo pipefail
+          TEST_ECR_REPO_URL="$(aws ecr describe-repositories \
+            --repository-names quiver-api-test \
+            --query 'repositories[0].repositoryUri' --output text)"
+          echo "TEST_ECR_REPO_URL=${TEST_ECR_REPO_URL}" >> "$GITHUB_ENV"
+          echo "Test ECR: ${TEST_ECR_REPO_URL}"
+
+      # 4. Find the test image whose tag was stamped with this commit. The
+      #    deploy-test workflow tags every push as `sha-${GITHUB_SHA}-r<id>.<n>`
+      #    (deploy-test.yml:191), so this commit's image is unambiguously
+      #    discoverable as long as test ever shipped it.
+      #
+      #    If multiple matches (e.g. test deploy was re-run), pick the most
+      #    recently pushed — same bytes from the same commit, doesn't matter
+      #    which we promote.
+      #
+      #    Fails closed if zero matches: never promote a commit test hasn't
+      #    actually deployed. The error message tells the operator how to
+      #    unblock.
+      - name: Find test image digest for this commit
+        run: |
+          set -euo pipefail
+          TEST_DIGEST="$(aws ecr describe-images \
+            --repository-name quiver-api-test \
+            --output json \
+            | jq -r --arg sha "$GITHUB_SHA" '
+                .imageDetails
+                | map(select(.imageTags // [] | any(startswith("sha-\($sha)-"))))
+                | sort_by(.imagePushedAt) | last | .imageDigest // empty
+              ')"
+          if [ -z "$TEST_DIGEST" ]; then
+            echo "::error::no test image found in quiver-api-test for commit ${GITHUB_SHA}"
+            echo "::error::deploy-test must ship a commit before release-prod can promote it"
+            echo "::error::either trigger deploy-test on master (workflow_dispatch) or re-tag a commit"
+            echo "::error::that test has already shipped (\`git log --oneline\` on master + check ECR)"
+            exit 1
+          fi
+          echo "TEST_IMAGE_URI=${TEST_ECR_REPO_URL}@${TEST_DIGEST}" >> "$GITHUB_ENV"
+          echo "Promoting test image: ${TEST_ECR_REPO_URL}@${TEST_DIGEST}"
+
+      # 5. Pull from test, re-tag with the calver tag, push to prod. The
+      #    manifest digest is content-addressable and survives the promotion;
+      #    we still re-inspect the prod side post-push because the registry
+      #    can in principle normalize a manifest (it doesn't, in practice,
+      #    but the contract we want is "use whatever digest is now in prod
+      #    ECR" — not "trust the test digest is what landed in prod").
+      #
+      #    `docker push` only uploads layers the target repo doesn't already
+      #    have, so re-releases after the first one are fast.
+      - name: Promote image to prod ECR
+        run: |
+          set -euo pipefail
+          PROD_IMAGE_URI_TAG="${ECR_REPO_URL}:${GITHUB_REF_NAME}"
+          docker pull "${TEST_IMAGE_URI}"
+          docker tag "${TEST_IMAGE_URI}" "${PROD_IMAGE_URI_TAG}"
+          docker push "${PROD_IMAGE_URI_TAG}"
+          PROD_DIGEST="$(docker buildx imagetools inspect "${PROD_IMAGE_URI_TAG}" \
+            --format '{{.Manifest.Digest}}')"
+          echo "IMAGE_DIGEST=${PROD_DIGEST}" >> "$GITHUB_ENV"
+          echo "IMAGE_URI_BY_DIGEST=${ECR_REPO_URL}@${PROD_DIGEST}" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+
+      # 6. Build SPA with VITE_API_BASE_URL baked in (job env above), plus
+      #    the calver version + env name. Vite inlines any VITE_* env var
+      #    present at build time; the SPA reads them via import.meta.env.
+      - name: Build SPA
+        env:
+          VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
+          VITE_APP_ENV: prod
+        run: pnpm --filter @quiver/web build
+
+      # 7. Sync SPA bundle to the prod web bucket + invalidate CloudFront.
+      - name: Deploy web bundle
+        run: |
+          set -euo pipefail
+          aws s3 sync apps/web/dist/ "s3://${WEB_BUCKET}/" \
+            --delete \
+            --cache-control "public, max-age=300, s-maxage=86400"
+          aws cloudfront create-invalidation \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --paths '/*' \
+            >/dev/null
+
+      # 8. Migrations on a one-off Fargate task. Gates the rolling deploy:
+      #    if exit code != 0, the workflow halts here and the live service is
+      #    untouched. Same script and template as deploy-test — the only
+      #    difference is the env name passed positionally.
+      - name: Run migrations (one-off Fargate task)
+        env:
+          TASK_FAMILY: ${{ env.API_TASK_FAMILY }}-migrate
+          SECURITY_GROUP_IDS: ${{ env.TASK_SG_ID }}
+          LOG_GROUP: ${{ env.MIGRATE_LOG_GROUP }}
+        run: scripts/cd/run-migration-task.sh prod "${IMAGE_URI_BY_DIGEST}"
+
+      # 9. Apply Terraform with the new digest + calver version. Re-registers
+      #    the API task definition revision; ECS rolling deploy follows.
+      #
+      #    `management_assume_role_arn` switches the aws.management provider
+      #    from "use a second local SSO profile" (the local-dev path) to
+      #    sts:AssumeRole into `quiver-deploy-management`. The role's trust
+      #    policy was extended to include deploy-prod when bootstrap was
+      #    re-applied on 2026-05-17.
+      - name: Terraform apply (digest pin)
+        working-directory: infra/envs/prod
+        env:
+          MANAGEMENT_ASSUME_ROLE_ARN: arn:aws:iam::183992491952:role/quiver-deploy-management
+        run: |
+          terraform apply -auto-approve -no-color \
+            -var "api_image_digest=${IMAGE_DIGEST}" \
+            -var "api_version=${QUIVER_VERSION}" \
+            -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
+
+      # 10. Wait for ECS to converge on the new task definition and pass
+      #     target-group health checks. With 3 prod tasks across 2 AZs and
+      #     a 100/200 rolling-deploy config this is ~3-5 min in the common case.
+      - name: Wait for ECS service stability
+        run: |
+          aws ecs wait services-stable \
+            --cluster "${ECS_CLUSTER}" \
+            --services "${ECS_SERVICE}"
+
+      # 11. Smoke. SMOKE_BASE_URL is api.arrowaud.io via terraform output.
+      - name: Smoke
+        env:
+          SMOKE_BASE_URL: ${{ env.API_URL }}
+        run: pnpm test:smoke
+
+      - name: Release summary
+        if: always()
+        run: |
+          {
+            echo "## release-prod"
+            echo
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| tag | \`${GITHUB_REF_NAME}\` |"
+            echo "| commit | \`${GITHUB_SHA}\` |"
+            echo "| run | \`${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}\` |"
+            echo "| promoted from | \`${TEST_IMAGE_URI:-unset}\` |"
+            echo "| prod digest | \`${IMAGE_DIGEST:-unset}\` |"
+            echo "| api | <${API_URL:-https://api.arrowaud.io}> |"
+            echo "| status | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
