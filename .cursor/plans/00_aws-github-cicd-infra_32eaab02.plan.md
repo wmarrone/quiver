@@ -30,11 +30,11 @@ todos:
     content: Apply test env Terraform with SSO, populate Secrets Manager values out-of-band, run deploy-test.yml from master, verify pnpm test:smoke passes against api.arwaud.com.
     status: completed
   - id: tf-prod-env
-    content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers. See §12.7 for the as-built operator playbook. Code scaffold landed 2026-05-16 ([infra/envs/prod](/Users/mark/code/quiver/infra/envs/prod)); first apply landed 2026-05-17 — 139 resources, plan is a no-op, operator secrets + admin user populated, bootstrap re-applied with deploy-prod role ARN in both cross-account lists. The only piece still gated on a separate todo is the GitHub `production` environment wiring (required-reviewer config + repo vars), which belongs with `release-prod-workflow`.
+    content: Clone infra/envs/test → infra/envs/prod with Multi-AZ provisioned Aurora, separate Cognito pool, prod domains, GitHub `production` environment with required reviewers. See §12.7 for the as-built operator playbook. Code scaffold landed 2026-05-16 ([infra/envs/prod](/Users/mark/code/quiver/infra/envs/prod)); first apply landed 2026-05-17 — 139 resources, plan is a no-op, operator secrets + admin user populated, bootstrap re-applied with deploy-prod role ARN in both cross-account lists. GitHub `production` environment wired (self-reviewer, `AWS_DEPLOY_PROD_ROLE_ARN` only, `v*` tag restriction) as part of the first release on 2026-05-18.
     status: completed
   - id: release-prod-workflow
-    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut a first calver tag (e.g. v2026.05.17.1 via `pnpm release`). Workflow + ci-pr.yml prod terraform-check matrix landed on feature/release-prod-workflow 2026-05-17; first calver tag push still pending operator action (cut from green master once this branch merges + the `production` GitHub Environment vars are wired).
-    status: in_progress
+    content: Add .github/workflows/release-prod.yml triggered on v* tags with manual approval gate, then cut a first calver tag via `pnpm release`. Merged to master 2026-05-18 (PR #1); first green release `v2026.05.18.1` — digest promotion from test ECR, prod migrations, terraform apply, ECS stable, smoke green; operator login at https://app.arrowaud.io verified. Follow-up fix same day — `pnpm build:cognito-otp-lambda` added to release-prod.yml (parity with deploy-test; first run failed on missing gitignored lambda dist during apply).
+    status: completed
   - id: runbooks
     content: Author docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md.
     status: pending
@@ -293,7 +293,7 @@ jobs:
 
 ### 6.4 Prod release (`release-prod.yml`)
 
-As-built at [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml). Triggered on tag push matching `v*` (workflow itself validates the full calver shape `vYYYY.MM.DD.N` and fails closed on anything else, so `git push origin v0.1` can't sneak through the glob). Same overall shape as `deploy-test.yml` except:
+As-built at [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml). **First green release:** `v2026.05.18.1` on 2026-05-18 — smoke green, operator login at `https://app.arrowaud.io` verified. Triggered on tag push matching `v*` (workflow itself validates the full calver shape `vYYYY.MM.DD.N` and fails closed on anything else, so `git push origin v0.1` can't sneak through the glob). Same overall shape as `deploy-test.yml` except:
 
 - Uses `github-actions-deploy-prod` role. **Trust is bound to the GitHub environment, not the tag pattern**: `sub_claims = ["repo:arrow-audiology/quiver:environment:production"]`. The "only calver tags can deploy to prod" guarantee comes from layered defenses: the `on: push: tags: ['v*']` filter (layer 1), the in-workflow regex check (layer 1b), the required-reviewer rule on the `production` GitHub Environment (layer 2), and the OIDC trust matching the env-bound sub claim that GitHub overrides into the token when `environment:` is declared (layer 4). GitHub overrides the sub claim regardless of which ref triggered the run, so a trust pinned to `refs/tags/v*` would never match — the env-bound claim is what the token actually carries.
 - The `production` GitHub environment is reviewer-gated; current solo-dev posture is single self-reviewer + wait timer 0 + deployment-branches-and-tags restricted to `v*` (so the env can't be selected from a `workflow_dispatch` against master). See §10.1 for the trigger to tighten to external reviewer + 5-min timer when team headcount grows.
@@ -301,6 +301,7 @@ As-built at [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github
 - The deploy-prod role can pull from `quiver-api-test` because it currently holds `AdministratorAccess` (plan §8.5 acknowledges the temporary broad grant). When we tighten to least-privilege, that role will need explicit `ecr:BatchGetImage` / `ecr:GetDownloadUrlForLayer` on the test repo ARN.
 - Source of truth for non-bootstrap values: `terraform output` against `infra/envs/prod` (everything per-env) + `aws ecr describe-repositories --repository-names quiver-api-test` (the test ECR url, which the prod state can't expose because the deploy-prod role's state access is scoped to `envs/prod/`).
 - Migrations run against the prod cluster via the same `scripts/cd/run-migration-task.sh` + `scripts/cd/migrate-taskdef.template.json` test uses — only the env name (`prod`) and the resolved per-env env vars differ.
+- **`pnpm build:cognito-otp-lambda` before terraform apply** — same as deploy-test; the OTP bundle under `packages/cognito-email-otp-lambda/dist/` is gitignored and required by `archive_file` during apply (added 2026-05-18 after the first release run failed without it).
 - SPA build uses `VITE_API_BASE_URL=https://api.arrowaud.io` and `VITE_APP_ENV=prod`.
 - Smoke runs against `https://api.arrowaud.io`.
 - `concurrency.group: release-prod` + `cancel-in-progress: false` — never abort an in-flight prod release; half-applied state is worse than waiting in line.
@@ -726,11 +727,9 @@ This is the sequence to execute when running this plan. Each step is a small rev
    4. **Populate operator secrets**: `quiver/prod/session-secret` (`openssl rand -base64 36`), `quiver/prod/cognito-app-client` (from `terraform output -raw cognito_app_client_secret`). The `quiver/prod/db-credentials` value is module-owned.
    5. **Bootstrap admin user** in the new Cognito pool: `aws cognito-idp admin-create-user --user-pool-id <prod-pool> --username admin@arrowaud.io`. Confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` resolved `QUIVER_ENV=prod` → `arrowaud.io` against the prod DB before logging in (the migrate task definition already passes `QUIVER_ENV`, fixed during test rollout).
    6. **GitHub `production` environment**: required reviewers (`@arrow-audiology/maintainers` or equivalent), 5-minute wait timer. Repo vars: `AWS_DEPLOY_PROD_ROLE_ARN`. (Bucket / distribution ids are read from `terraform output` at workflow time, same as deploy-test.)
-8. **Release pipeline**
-   1. `.github/workflows/release-prod.yml`.
-   2. From green master, cut the first calver tag via `pnpm release` (runs `scripts/release/tag.sh`, which queries existing `vYYYY.MM.DD.*` tags, computes the next `N`, creates an annotated tag, and prints the `git push` command). Push the tag, approve in GitHub, smoke against `https://api.arrowaud.io`.
+8. **Release pipeline** — **done (2026-05-18).** `release-prod.yml` merged; first calver tag `v2026.05.18.1` shipped via digest promotion; smoke + operator login verified. See changelog entry 2026-05-18 (first green prod release).
 9. **Runbooks**
-   1. Author the four `docs/runbooks/*.md` files in parallel with the build steps above; finalize after the first green prod release so the procedures match what shipped.
+   1. Author the four `docs/runbooks/*.md` files — **next up** now that the first green prod release has landed; procedures should match what shipped.
 
 ## 13. Risks and mitigations
 
@@ -935,7 +934,7 @@ Tracked here so they don't get lost — none of these gate the test-env OTP roll
   3. Rewrote §12.7 as an as-built operator playbook for prod composition — distills the test-build learnings (singleton OIDC reuse via data source, env-bound OIDC trust beats branch/tag trust because the GitHub environment's reviewer gate becomes the auth boundary, bootstrap re-apply chicken-and-egg, no second SES case needed, no security-audit change needed, NAT-HA flip, Aurora provisioned shape, etc.) into a step-by-step recipe instead of the original "(clone of test)" sketch.
   4. Did **not** touch §15 — the SES production-access case (§15.1) is still pending and now also blocks prod email OTP at first use; the prod composition's `ses_identity` apply will fail closed until the case lands, so file the case opportunistically before the first prod apply if possible.
 
-  Remaining infra todos in scope of this plan: `tf-prod-env`, `release-prod-workflow`, `runbooks`, `ses-production-access`, `dev-otp-mode`. None block ongoing test development.
+  Remaining infra todos in scope of this plan: `runbooks`, `ses-production-access`, `dev-otp-mode`. None block ongoing test or prod development.
 
 - **2026-05-11 (email OTP wired into test env — infra harmonised with CICD plan)** — Merged the email-OTP feature branch (app layer was clean; five infra issues needed correction before apply). Changes:
 
@@ -1009,3 +1008,13 @@ Tracked here so they don't get lost — none of these gate the test-env OTP roll
   Updated places: §6.4 sketch + §10 GitHub envs + the new §10.1 "Solo-dev operating posture" subsection in the plan, plus the prod env README's `Wire the GitHub Actions release workflow` step which now shows the current setting plus a "revisit when team grows" note alongside the actual configuration values. The README is the operator-facing one; the plan is the design-intent one.
 
   No infra or workflow code change beyond the migration annotation and the one-line `pnpm migration:lint` step add. No closed todos.
+
+- **2026-05-18 (first green prod release — `v2026.05.18.1`)** — Closed `release-prod-workflow`. Operator path: merge `feature/release-prod-workflow` → master (PR #1), wire GitHub `production` environment (`AWS_DEPLOY_PROD_ROLE_ARN` variable, self-reviewer, `v*` deployment-tag restriction, wait timer 0 per §10.1), `pnpm release` → `git push origin v2026.05.18.1` → approve environment gate → watch `release-prod.yml`.
+
+  **First run** failed at `Terraform apply (digest pin)` with `archive creation error: could not archive missing directory: …/packages/cognito-email-otp-lambda/dist`. Root cause: `release-prod.yml` omitted `pnpm build:cognito-otp-lambda`, which `deploy-test.yml` has had since 2026-05-11 — the OTP bundle is gitignored and Terraform's `archive_file` data source reads it during every apply. Earlier steps on that run (digest promotion, SPA sync to `quiver-prod-web-*`, prod migration task) likely completed; operator re-ran after the fix landed on master.
+
+  **Fix:** added `Build Cognito OTP lambda bundle` step to [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml) immediately before the digest-pin apply (same placement rationale as deploy-test). Documented in [infra/envs/prod/README.md](/Users/mark/code/quiver/infra/envs/prod/README.md) release contract and [infra/modules/cognito/README.md](/Users/mark/code/quiver/infra/modules/cognito/README.md).
+
+  **Second run (re-run or post-fix tag push)** completed the full contract: promote test image `sha-e780870…` by digest to `quiver-api-prod` as `v2026.05.18.1`, migrations, terraform apply with `api_image_digest` + `api_version` + `management_assume_role_arn`, `aws ecs wait services-stable`, `pnpm test:smoke` against `https://api.arrowaud.io`. Operator confirmed login at `https://app.arrowaud.io` (bootstrap admin `admin@arrowaud.io` in prod Cognito pool + DB rows from forward migrations).
+
+  **Milestone:** trunk-based deploy path is now end-to-end — `master` → test (`deploy-test.yml`), calver tag → prod (`release-prod.yml`). Remaining plan todos: `runbooks`, `ses-production-access`, `dev-otp-mode`.
