@@ -67,7 +67,7 @@ shred -u /tmp/cid /tmp/csecret
 ## Email OTP (custom auth)
 
 1. Stand up the SES domain identity via the `ses_identity` sibling module (`infra/modules/ses_identity/`) — it codifies the SES domain, DKIM CNAMEs, and MAIL FROM in Terraform; verification TXT and DKIM records publish into the Management Route53 zone via the `aws.management` provider alias. Must be the **same region** as the user pool (HIPAA: `us-east-2` or `us-west-2` only).
-2. Build the Lambda bundle: `pnpm build:cognito-otp-lambda` (turbo, builds `@quiver/email-branding` first, writes to `packages/cognito-email-otp-lambda/dist/`). CI runs this automatically in `deploy-test.yml`.
+2. Build the Lambda bundle: `pnpm build:cognito-otp-lambda` (turbo, builds `@quiver/email-branding` first, writes to `packages/cognito-email-otp-lambda/dist/`). CI runs this automatically in `deploy-test.yml` and `release-prod.yml`.
 3. Set on the module (see `lambda_otp.tf`):
    - `email_otp_challenge_enabled = true`
    - `otp_ses_from_address = module.ses_identity.from_address`

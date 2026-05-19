@@ -24,6 +24,9 @@ name: release-prod
 #      bucket, invalidate CloudFront.
 #   7. Run a one-off ECS Fargate migration task on the prod cluster, gated on
 #      exit code BEFORE touching the live service (plan §2).
+#   7b. Build Cognito OTP lambda bundle (`pnpm build:cognito-otp-lambda`) before
+#      apply — dist/ is gitignored; Terraform's archive_file reads it during
+#      apply (same as deploy-test.yml).
 #   8. terraform apply with the digest pin + calver version → ECS rolling
 #      update on the prod service.
 #   9. Wait for ECS service stability (services-stable acks healthy targets).
@@ -268,7 +271,12 @@ jobs:
           LOG_GROUP: ${{ env.MIGRATE_LOG_GROUP }}
         run: scripts/cd/run-migration-task.sh prod "${IMAGE_URI_BY_DIGEST}"
 
-      # 9. Apply Terraform with the new digest + calver version. Re-registers
+      # 9. Cognito OTP Lambdas are zipped by archive_file during apply; dist/ is
+      #    gitignored and must exist on the runner (deploy-test.yml builds it too).
+      - name: Build Cognito OTP lambda bundle
+        run: pnpm build:cognito-otp-lambda
+
+      # 10. Apply Terraform with the new digest + calver version. Re-registers
       #    the API task definition revision; ECS rolling deploy follows.
       #
       #    `management_assume_role_arn` switches the aws.management provider
@@ -286,7 +294,7 @@ jobs:
             -var "api_version=${QUIVER_VERSION}" \
             -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
-      # 10. Wait for ECS to converge on the new task definition and pass
+      # 11. Wait for ECS to converge on the new task definition and pass
       #     target-group health checks. With 3 prod tasks across 2 AZs and
       #     a 100/200 rolling-deploy config this is ~3-5 min in the common case.
       - name: Wait for ECS service stability
@@ -295,7 +303,7 @@ jobs:
             --cluster "${ECS_CLUSTER}" \
             --services "${ECS_SERVICE}"
 
-      # 11. Smoke. SMOKE_BASE_URL is api.arrowaud.io via terraform output.
+      # 12. Smoke. SMOKE_BASE_URL is api.arrowaud.io via terraform output.
       - name: Smoke
         env:
           SMOKE_BASE_URL: ${{ env.API_URL }}

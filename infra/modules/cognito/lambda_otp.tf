@@ -1,7 +1,7 @@
 # Email OTP custom auth (optional).
 # Build artifacts: run `pnpm build:cognito-otp-lambda` (or `turbo run build
 # --filter=@quiver/cognito-email-otp-lambda...`) before `terraform apply`.
-# CI handles this automatically — see deploy-test.yml.
+# CI handles this automatically — see deploy-test.yml and release-prod.yml.
 
 locals {
   otp_bundle_dir = "${path.module}/../../../packages/cognito-email-otp-lambda/dist"
