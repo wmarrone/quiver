@@ -33,6 +33,18 @@ describe('projectCdrPatientFromSunoV1', () => {
     expect(p.preferredClinicEhrId).toBe('2358')
     expect(p.preferredProviderEhrId).toBe('9130')
     expect(p.deactivatedAt).toBeNull()
+    expect(p.ehrUpdatedAt).toBeUndefined()
+  })
+
+  it('maps ehr_updated_at from updated_at when present', () => {
+    const row = {
+      id: 1,
+      first_name: 'Jane',
+      last_name: 'Doe',
+      updated_at: '2026-03-15T10:00:00.000Z',
+    }
+    const p = projectCdrPatientFromSunoV1(row)
+    expect(p.ehrUpdatedAt?.toISOString()).toBe('2026-03-15T10:00:00.000Z')
   })
 })
 
@@ -44,7 +56,6 @@ describe('mergeCdrPatientFromSunoApiOverlay', () => {
       do_not_message: true,
       crm_segment: 3,
       unread_inbound_message_count: 4,
-      last_accessed: '2026-01-02T12:00:00.000Z',
       referral_source: { id: 22268, name: 'Hear.com' },
       sub_referral_source: null,
       primary_care_physician: { full_name: 'Dr Pat Lee' },
@@ -56,10 +67,17 @@ describe('mergeCdrPatientFromSunoApiOverlay', () => {
     expect(p.doNotMessage).toBe(true)
     expect(p.crmSegment).toBe(3)
     expect(p.unreadInboundMessageCount).toBe(4)
-    expect(p.lastAccessedAt?.toISOString()).toBe('2026-01-02T12:00:00.000Z')
+    expect(p.ehrUpdatedAt).toBeUndefined()
     expect(p.referralSourceEhrId).toBe('22268')
     expect(p.referralSourceName).toBe('Hear.com')
     expect(p.primaryCarePhysicianName).toBe('Dr Pat Lee')
+  })
+
+  it('maps ehr_updated_at from overlay updated_at', () => {
+    const p = mergeCdrPatientFromSunoApiOverlay({
+      updated_at: '2026-01-02T12:00:00.000Z',
+    })
+    expect(p.ehrUpdatedAt?.toISOString()).toBe('2026-01-02T12:00:00.000Z')
   })
 })
 

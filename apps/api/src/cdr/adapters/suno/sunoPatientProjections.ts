@@ -20,6 +20,17 @@ function parseIsoDateTime(v: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** Vendor record last-updated; excluded from dedup hash (see sunoPatientHashRecipe). */
+const EHR_UPDATED_AT_KEYS = ['updated_at', 'modified_at', 'modified_on'] as const
+
+function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
+  for (const key of EHR_UPDATED_AT_KEYS) {
+    const parsed = parseIsoDateTime(payload[key])
+    if (parsed) return parsed
+  }
+  return null
+}
+
 /**
  * Maps a Suno `/v1/patients/` patient object into `cdr_patient` discrete fields (no overlay).
  */
@@ -65,6 +76,11 @@ export function projectCdrPatientFromSunoV1(payload: unknown): Partial<CdrPatien
     out.deactivatedAt = deactivatedAt
   }
 
+  const ehrUpdatedAt = parseEhrUpdatedAt(payload)
+  if (ehrUpdatedAt) {
+    out.ehrUpdatedAt = ehrUpdatedAt
+  }
+
   return out
 }
 
@@ -93,7 +109,11 @@ export function mergeCdrPatientFromSunoApiOverlay(payload: unknown): Partial<Cdr
       typeof payload.unread_inbound_message_count === 'number'
         ? payload.unread_inbound_message_count
         : null,
-    lastAccessedAt: parseIsoDateTime(payload.last_accessed),
+  }
+
+  const ehrUpdatedAt = parseEhrUpdatedAt(payload)
+  if (ehrUpdatedAt) {
+    out.ehrUpdatedAt = ehrUpdatedAt
   }
 
   if (isRecord(referral)) {

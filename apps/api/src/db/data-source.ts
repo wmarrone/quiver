@@ -40,8 +40,7 @@ import { AuthDomainOrgMembership1745644800010 } from '../migrations/174564480001
 import { UserOrgMembership1745644800011 } from '../migrations/1745644800011-UserOrgMembership'
 import { OrgIsPracticeGroup1745644800012 } from '../migrations/1745644800012-OrgIsPracticeGroup'
 import { CdrInitialSchema1745645100001 } from '../migrations/1745645100001-CdrInitialSchema'
-import { CdrPatientSunoHubFields1745645100002 } from '../migrations/1745645100002-CdrPatientSunoHubFields'
-import { OrgEhrConnectionFields1745645100003 } from '../migrations/1745645100003-OrgEhrConnectionFields'
+import { OrgEhrConnectionFields1745645100003 } from '../migrations/1745645100002-OrgEhrConnectionFields'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -104,7 +103,6 @@ export const AppDataSource = new DataSource({
     UserOrgMembership1745644800011,
     OrgIsPracticeGroup1745644800012,
     CdrInitialSchema1745645100001,
-    CdrPatientSunoHubFields1745645100002,
     OrgEhrConnectionFields1745645100003,
   ],
   subscribers: [],

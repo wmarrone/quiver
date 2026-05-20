@@ -20,20 +20,21 @@ Per plan §0 — **not** modeled as discrete columns, **not** primary Suno exten
 
 ## Frozen discrete column allowlist (first build)
 
-Mapped into schema by migration `CdrPatientSunoHubFields1745644800010` and [`apps/api/src/cdr/adapters/suno/`](../apps/api/src/cdr/adapters/suno/).
+Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/src/cdr/adapters/suno/`](../apps/api/src/cdr/adapters/suno/).
 
 ### `cdr_patient` (additive)
 
-| Column                                                                      | Source (conceptual)                                                        |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `middle_name`, `preferred_name`, `display_full_name`                        | v1 name fields / `full_name`                                               |
-| `gender`                                                                    | v1 `gender` (+ `gender_other` merged in adapter when needed)               |
-| `address_line1`, `address_line2`, `city`, `state`, `country`, `postal_code` | v1 primary address                                                         |
-| `preferred_clinic_ehr_id`, `preferred_provider_ehr_id`                      | v1 `preferred_clinic.id`, `preferred_provider` id                          |
-| `preferred_communication_method`, `do_not_email`, `do_not_message`          | `/api` overlay or future v1                                                |
-| `photo_url`                                                                 | `/api` or future v1 `photo`                                                |
-| Referral + PCP columns                                                      | `/api` or future v1 (`referral_source`, `sub_referral_source`, physicians) |
-| `crm_segment`, `unread_inbound_message_count`, `last_accessed_at`           | `/api` or future v1                                                        |
+| Column                                                                      | Source (conceptual)                                                                                                                                                                    |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `middle_name`, `preferred_name`, `display_full_name`                        | v1 name fields / `full_name`                                                                                                                                                           |
+| `gender`                                                                    | v1 `gender` (+ `gender_other` merged in adapter when needed)                                                                                                                           |
+| `address_line1`, `address_line2`, `city`, `state`, `country`, `postal_code` | v1 primary address                                                                                                                                                                     |
+| `preferred_clinic_ehr_id`, `preferred_provider_ehr_id`                      | v1 `preferred_clinic.id`, `preferred_provider` id                                                                                                                                      |
+| `preferred_communication_method`, `do_not_email`, `do_not_message`          | `/api` overlay or future v1                                                                                                                                                            |
+| `photo_url`                                                                 | `/api` or future v1 `photo`                                                                                                                                                            |
+| Referral + PCP columns                                                      | `/api` or future v1 (`referral_source`, `sub_referral_source`, physicians)                                                                                                             |
+| `crm_segment`, `unread_inbound_message_count`                               | `/api` or future v1                                                                                                                                                                    |
+| `ehr_updated_at`                                                            | Suno patient `updated_at` (or confirmed name) on v1 and/or `/api` overlay; **pending Suno partner API** — not Hub `last_accessed` (chart open time); distinct from Quiver `updated_at` |
 
 `deactivated_at` continues to reflect vendor inactive state (e.g. v1 `is_active === false`).
 

@@ -131,8 +131,8 @@ export class CdrPatient {
   @Column({ type: 'int', unsigned: true, nullable: true, name: 'unread_inbound_message_count' })
   unreadInboundMessageCount!: number | null
 
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'last_accessed_at' })
-  lastAccessedAt!: Date | null
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
+  ehrUpdatedAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
