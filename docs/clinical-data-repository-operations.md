@@ -8,6 +8,8 @@
 
 This guide explains **what** the CDR stores, **who** may have clinical data, and **how** imports relate to runs and captures. For table columns and indexes, use the architectural reference.
 
+**V1 scope:** patients and insurance policies (via ingest). Visits, invoices, line items, devices, and audiologic measures are designed but not migrated yet — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md).
+
 ---
 
 ## Table of contents
@@ -95,11 +97,16 @@ Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see 
 - **Discrete columns on fact tables:** Quiver-normalized fields plus optional `ehr_*` mirrors of vendor-specific columns.
 - **`data` on `cdr_patient_measure`:** structured **Quiver** payload for that measure type/version — not the same as `raw_payload`.
 
+### Vendor code sets vs Quiver vocabularies
+
+Some EHR vendors hand us **fixed numeric ids** for things like phone type, honorific, marital status, preferred contact channel, and lifecycle segment (Suno: `phone_type`, `title`, `marital_status`, `preferred_communication_method`, `crm_segment`). Those are **vendor namespaces** — different vendors will reuse the same numbers with different meanings — so the adapter translates them to Quiver-normalized codes before writing. The CDR column on `cdr_patient` always holds a **Quiver** code (see [`PHONE_TYPES`](../packages/types/src/phoneTypes.ts), [`PERSON_TITLES`](../packages/types/src/personTitles.ts), [`MARITAL_STATUSES`](../packages/types/src/maritalStatuses.ts), [`COMMUNICATION_METHODS`](../packages/types/src/communicationMethods.ts), [`CRM_SEGMENTS`](../packages/types/src/crmSegments.ts)), while the original vendor integer remains on the capture's `raw_payload`. Suno's exact mapping table lives in [Suno Hub — CDR patient sync](./suno-hub-cdr-patient-sync.md#suno-code-sets).
+
 ---
 
 ## 8. Adding a new EHR vendor or measure type
 
 - **New EHR:** add one entry to `EHR_SYSTEMS` in [`packages/types/src/ehrSystems.ts`](../packages/types/src/ehrSystems.ts) with the next numeric `code`. No string literals like `'suno'` in services — import the map.
+- **New vendor code set:** when a new EHR exposes its own numeric enumeration for a column already modeled in `cdr_patient` (phone type, title, marital status, contact preference, CRM segment, …), create a `<vendor>CodeSets.ts` alongside its adapter that maps vendor codes to the existing Quiver vocabulary keys. Extend the Quiver vocabulary in `@quiver/types` first if the vendor has a value Quiver does not yet model.
 - **New import channel:** extend `CDR_IMPORT_MECHANISMS` if you introduce a mechanism beyond file / API / manual.
 - **New measure class or modality:** extend `MEASURE_CLASSES` or `MEASURE_TYPES` in `@quiver/types`. DB already stores 4-char codes; add Zod schemas beside adapters when you implement ingest.
 

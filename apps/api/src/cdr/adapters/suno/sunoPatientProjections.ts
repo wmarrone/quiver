@@ -1,6 +1,17 @@
 import type { CdrPatient } from '../../../entities/CdrPatient'
 import type { CdrPatientPolicy } from '../../../entities/CdrPatientPolicy'
 import { isRecord } from './guards'
+import {
+  sunoCommunicationMethodToQuiverCode,
+  sunoCoverageTypeToQuiverCode,
+  sunoCrmSegmentToQuiverCode,
+  sunoMaritalStatusToQuiverCode,
+  sunoPersonTitleToQuiverCode,
+  sunoPhoneTypeToQuiverCode,
+  sunoPolicyholderRelationshipToQuiverCode,
+  sunoPolicyRankToQuiverCode,
+  sunoPolicyTypeToQuiverCode,
+} from './sunoCodeSets'
 
 function trim(s: unknown): string | null {
   if (typeof s !== 'string') return null
@@ -31,6 +42,14 @@ function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
   return null
 }
 
+/** Parses Suno decimal money strings (e.g. `"0.00"`) to integer cents for bigint columns. */
+function parseMoneyStringToCents(v: unknown): string | null {
+  if (typeof v !== 'string' || v.trim().length === 0) return null
+  const n = Number(v)
+  if (!Number.isFinite(n)) return null
+  return String(Math.round(n * 100))
+}
+
 /**
  * Maps a Suno `/v1/patients/` patient object into `cdr_patient` discrete fields (no overlay).
  */
@@ -57,11 +76,16 @@ export function projectCdrPatientFromSunoV1(payload: unknown): Partial<CdrPatien
     middleName: trim(payload.middle_name),
     preferredName: trim(payload.preferred_name),
     displayFullName: trim(payload.full_name) ?? trim(payload.name),
+    title: sunoPersonTitleToQuiverCode(payload.title),
     dateOfBirth: trim(payload.birthdate) as string | null,
     sex: trim(payload.sex),
     gender,
+    maritalStatus: sunoMaritalStatusToQuiverCode(payload.marital_status),
     email: trim(payload.email) ?? trim(payload.effective_email),
     phone: trim(payload.phone),
+    phoneType: sunoPhoneTypeToQuiverCode(payload.phone_type),
+    secondaryPhone: trim(payload.secondary_phone),
+    secondaryPhoneType: sunoPhoneTypeToQuiverCode(payload.secondary_phone_type),
     addressLine1: trim(payload.street_address_1),
     addressLine2: trim(payload.street_address_2),
     city: trim(payload.city),
@@ -97,14 +121,13 @@ export function mergeCdrPatientFromSunoApiOverlay(payload: unknown): Partial<Cdr
   const referring = payload.referring_physician
 
   const out: Partial<CdrPatient> = {
-    preferredCommunicationMethod:
-      typeof payload.preferred_communication_method === 'number'
-        ? payload.preferred_communication_method
-        : null,
+    preferredCommunicationMethod: sunoCommunicationMethodToQuiverCode(
+      payload.preferred_communication_method,
+    ),
     doNotEmail: payload.do_not_email === true,
     doNotMessage: payload.do_not_message === true,
     photoUrl: trim(payload.photo),
-    crmSegment: typeof payload.crm_segment === 'number' ? payload.crm_segment : null,
+    crmSegment: sunoCrmSegmentToQuiverCode(payload.crm_segment),
     unreadInboundMessageCount:
       typeof payload.unread_inbound_message_count === 'number'
         ? payload.unread_inbound_message_count
@@ -142,6 +165,70 @@ export function mergeCdrPatientFromSunoApiOverlay(payload: unknown): Partial<Cdr
   const prefClinic = payload.preferred_clinic
   if (isRecord(prefClinic)) {
     out.preferredClinicEhrId = numIdToString(prefClinic.id)
+  }
+
+  return out
+}
+
+/**
+ * Maps a Suno `/v1/insurance-policies/` record into `cdr_patient_policy` discrete fields.
+ *
+ * Suno field naming: `policy_type` = plan type (POLICY_TYPES); `type` = coverage rank
+ * (POLICY_RANKS). Do not swap these when projecting.
+ */
+export function projectCdrPatientPolicyFromSunoInsuranceV1(
+  payload: unknown,
+): Partial<CdrPatientPolicy> {
+  if (!isRecord(payload)) return {}
+
+  const insurer = payload.insurer
+
+  let deactivatedAt: Date | null | undefined
+  if (payload.is_active === false) {
+    deactivatedAt = new Date()
+  } else if (payload.is_active === true) {
+    deactivatedAt = null
+  }
+
+  const out: Partial<CdrPatientPolicy> = {
+    ehrId: numIdToString(payload.id),
+    planName: trim(payload.plan_name),
+    planNotes: typeof payload.notes === 'string' ? payload.notes : null,
+    memberId: trim(payload.policyholder_member_id),
+    groupNumber: trim(payload.policyholder_group_number),
+    effectiveDate: trim(payload.effective_date) as string | null,
+    expirationDate: trim(payload.expiration_date) as string | null,
+    hearingBenefitAmountCents: parseMoneyStringToCents(payload.hearing_benefit),
+    deductibleAmountCents: parseMoneyStringToCents(payload.deductible),
+    copayAmountCents: parseMoneyStringToCents(payload.copay),
+    hasHearingAidBenefit: payload.has_hearing_aid === true,
+    policyType: sunoPolicyTypeToQuiverCode(payload.policy_type),
+    policyRank: sunoPolicyRankToQuiverCode(payload.type),
+    coverageType: sunoCoverageTypeToQuiverCode(payload.coverage_type),
+    policyholderRelationship: sunoPolicyholderRelationshipToQuiverCode(
+      payload.policyholder_relationship,
+    ),
+    carrierName: isRecord(insurer) ? trim(insurer.name) : null,
+    payerId: isRecord(insurer) ? trim(insurer.payer_id) : null,
+    ehrCarrierId: isRecord(insurer) ? numIdToString(insurer.id) : null,
+  }
+
+  if (deactivatedAt !== undefined) {
+    out.deactivatedAt = deactivatedAt
+  }
+
+  const ehrUpdatedAt = parseEhrUpdatedAt(payload)
+  if (ehrUpdatedAt) {
+    out.ehrUpdatedAt = ehrUpdatedAt
+  }
+
+  // verified is tri-state on Suno: true (verified), false (explicitly not verified),
+  // null/missing (never asked). Persist a real Date when true, clear when false; leave
+  // existing value untouched only when Suno omits the field entirely.
+  if (payload.verified === true) {
+    out.verifiedAt = ehrUpdatedAt ?? new Date()
+  } else if (payload.verified === false || payload.verified === null) {
+    out.verifiedAt = null
   }
 
   return out

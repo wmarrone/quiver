@@ -1,6 +1,6 @@
 # Suno Hub — CDR patient sync
 
-> Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md). Implements the Cursor plan **CDR patient Suno fields** ([`../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md`](../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md)).
+> Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) and [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md). Implements the Cursor plans **CDR patient Suno fields** ([`../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md`](../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md)) and **CDR patient policy Suno fields** ([`../.cursor/plans/cdr-patient-policy-suno-fields_67a9a989.plan.md`](../.cursor/plans/cdr-patient-policy-suno-fields_67a9a989.plan.md)).
 
 ## Deferred scope (first build)
 
@@ -11,6 +11,7 @@ Per plan §0 — **not** modeled as discrete columns, **not** primary Suno exten
 | Surface           | Example                         | Role                                                                                       |
 | ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
 | Partner REST (v1) | `GET …/v1/patients/`            | Default roster/demographics source.                                                        |
+| Partner REST (v1) | `GET …/v1/insurance-policies/`  | **Canonical** source for `cdr_patient_policy` (full policy rows).                          |
 | Internal-style    | `GET …/api/patients/?query={…}` | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it. |
 
 **Checklist for Suno (confirm before production ingest):**
@@ -27,13 +28,16 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 | Column                                                                      | Source (conceptual)                                                                                                                                                                    |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `middle_name`, `preferred_name`, `display_full_name`                        | v1 name fields / `full_name`                                                                                                                                                           |
+| `title`                                                                     | v1 `title` (Suno fixed code set — translated to Quiver `PERSON_TITLES`; see [§ Suno code sets](#suno-code-sets))                                                                       |
 | `gender`                                                                    | v1 `gender` (+ `gender_other` merged in adapter when needed)                                                                                                                           |
+| `marital_status`                                                            | v1 `marital_status` (Suno fixed code set — translated to Quiver `MARITAL_STATUSES`)                                                                                                    |
+| `phone_type`, `secondary_phone`, `secondary_phone_type`                     | v1 `phone_type`, `secondary_phone`, `secondary_phone_type` (Suno fixed code set — translated to Quiver `PHONE_TYPES`)                                                                  |
 | `address_line1`, `address_line2`, `city`, `state`, `country`, `postal_code` | v1 primary address                                                                                                                                                                     |
 | `preferred_clinic_ehr_id`, `preferred_provider_ehr_id`                      | v1 `preferred_clinic.id`, `preferred_provider` id                                                                                                                                      |
-| `preferred_communication_method`, `do_not_email`, `do_not_message`          | `/api` overlay or future v1                                                                                                                                                            |
+| `preferred_communication_method`, `do_not_email`, `do_not_message`          | `/api` overlay or future v1 (Suno fixed code set on `preferred_communication_method` — translated to Quiver `COMMUNICATION_METHODS`)                                                   |
 | `photo_url`                                                                 | `/api` or future v1 `photo`                                                                                                                                                            |
 | Referral + PCP columns                                                      | `/api` or future v1 (`referral_source`, `sub_referral_source`, physicians)                                                                                                             |
-| `crm_segment`, `unread_inbound_message_count`                               | `/api` or future v1                                                                                                                                                                    |
+| `crm_segment`, `unread_inbound_message_count`                               | `/api` or future v1 (Suno fixed code set on `crm_segment` — translated to Quiver `CRM_SEGMENTS`)                                                                                       |
 | `ehr_updated_at`                                                            | Suno patient `updated_at` (or confirmed name) on v1 and/or `/api` overlay; **pending Suno partner API** — not Hub `last_accessed` (chart open time); distinct from Quiver `updated_at` |
 
 `deactivated_at` continues to reflect vendor inactive state (e.g. v1 `is_active === false`).
@@ -42,13 +46,63 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 
 ### `cdr_patient_policy`
 
-| Column       | Source                         |
-| ------------ | ------------------------------ |
-| `plan_notes` | Suno managed care plan `notes` |
+**Canonical source:** Suno `/v1/insurance-policies/` via `projectCdrPatientPolicyFromSunoInsuranceV1`. The Hub `/api/patients` `managed_care_plan` overlay (`projectManagedCarePolicyFromSunoApi`) is a **degraded fallback** when only plan id/name/notes/carrier are available.
 
-Existing `carrier_name` / `plan_name` / `ehr_id` map from `managed_care_provider.name`, plan `name`, plan `id` in the adapter when overlay is present.
+| Column                         | Source (Suno `/v1/insurance-policies/`)                                         |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `ehr_id`                       | `id`                                                                            |
+| `carrier_name`                 | `insurer.name`                                                                  |
+| `plan_name`                    | `plan_name`                                                                     |
+| `plan_notes`                   | `notes`                                                                         |
+| `member_id`                    | `policyholder_member_id`                                                        |
+| `group_number`                 | `policyholder_group_number`                                                     |
+| `effective_date`               | `effective_date`                                                                |
+| `expiration_date`              | `expiration_date`                                                               |
+| `payer_id`                     | `insurer.payer_id`                                                              |
+| `hearing_benefit_amount_cents` | `hearing_benefit` (decimal string → cents)                                      |
+| `deductible_amount_cents`      | `deductible`                                                                    |
+| `copay_amount_cents`           | `copay`                                                                         |
+| `has_hearing_aid_benefit`      | `has_hearing_aid`                                                               |
+| `policy_type`                  | `policy_type` → Quiver `POLICY_TYPES` (see [§ Suno code sets](#suno-code-sets)) |
+| `policy_rank`                  | `type` → Quiver `POLICY_RANKS` (**not** `policy_type`)                          |
+| `coverage_type`                | `coverage_type` → Quiver `COVERAGE_TYPES`                                       |
+| `policyholder_relationship`    | `policyholder_relationship` → Quiver `POLICYHOLDER_RELATIONSHIPS`               |
+| `verified_at`                  | `verified` (true → `ehr_updated_at` or ingest time)                             |
+| `ehr_updated_at`               | `updated_at` / `modified_at` / `modified_on`                                    |
+| `ehr_carrier_id`               | `insurer.id`                                                                    |
+| `deactivated_at`               | `is_active === false`                                                           |
+
+**Deferred to `raw_payload` (no column):** all `policyholder_*` PII beyond relationship code, insurer address/contact fields beyond `payer_id`/`id`, `insurance_card_*`, embedded `patient` object.
+
+**Overlay fallback** (`managed_care_plan` on `/api/patients`): `ehr_id`, `plan_name`, `plan_notes`, `carrier_name` from plan id/name/notes and `managed_care_provider.name`.
 
 ## Adapter and deduplication
 
-- **Projections:** `projectCdrPatientFromSunoV1`, `mergeCdrPatientFromSunoApiOverlay`, `projectManagedCarePolicyFromSunoApi` in [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts).
-- **Hash:** `buildSunoPatientV1HashInput` + `hashSunoPatientV1Payload` in [`sunoPatientHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientHashRecipe.ts). Recipe **excludes** `emergency_*` and `tertiary_emergency_*` top-level keys from the hash input (version **1**) so deferred emergency data does not drive dedup churn; full payload remains in `raw_payload` when stored.
+- **Projections:** `projectCdrPatientFromSunoV1`, `mergeCdrPatientFromSunoApiOverlay`, `projectCdrPatientPolicyFromSunoInsuranceV1`, `projectManagedCarePolicyFromSunoApi` in [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts).
+- **Hash (patient):** `buildSunoPatientV1HashInput` + `hashSunoPatientV1Payload` in [`sunoPatientHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientHashRecipe.ts). Recipe **excludes** `emergency_*` and `tertiary_emergency_*` top-level keys from the hash input (version **1**) so deferred emergency data does not drive dedup churn; full payload remains in `raw_payload` when stored.
+- **Hash (policy):** `buildSunoInsurancePolicyV1HashInput` + `hashSunoInsurancePolicyV1Payload` in [`sunoInsurancePolicyHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoInsurancePolicyHashRecipe.ts) for `ehr_record_kind = patient_policy`. Prunes `insurer` to `{id, name, payer_id}`; excludes embedded `patient`, card image URLs, and vendor timestamps.
+- **Code translation:** Suno's numeric code sets (see below) are translated to Quiver-normalized codes at projection time via helpers in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) — CDR rows never store a raw Suno code. Unknown vendor values project to `NULL`.
+
+## Suno code sets
+
+Suno serves the following fields as **bare integers** referencing fixed, **non-clinic-modifiable** enumerations. They are vendor namespaces — different EHR vendors will collide on the same integers with different meanings — so the adapter translates them to Quiver-normalized vocabularies in `@quiver/types` before writing to `cdr_patient`. Reference table:
+
+| Suno field                         | Suno code → label                                                                                                                                  | Quiver vocabulary (DB target)                                                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `phone_type`                       | 1=Mobile · 2=Landline · 3=Work                                                                                                                     | [`PHONE_TYPES`](../packages/types/src/phoneTypes.ts) → `cdr_patient.phone_type`                                                     |
+| `secondary_phone_type`             | _same as `phone_type`_                                                                                                                             | [`PHONE_TYPES`](../packages/types/src/phoneTypes.ts) → `cdr_patient.secondary_phone_type`                                           |
+| `title`                            | 1=Dr · 2=Mr · 3=Mrs · 4=Ms                                                                                                                         | [`PERSON_TITLES`](../packages/types/src/personTitles.ts) → `cdr_patient.title`                                                      |
+| `marital_status`                   | 1=Single · 2=Married · 3=Divorced · 4=Domestic Partner · 5=Legally Separated · 6=Widowed · 99=Other                                                | [`MARITAL_STATUSES`](../packages/types/src/maritalStatuses.ts) → `cdr_patient.marital_status`                                       |
+| `preferred_communication_method`   | 1=Text/SMS · 2=Email · 3=Voice Call · 4=Direct Mail · 5=Do Not Contact · 6=Fax                                                                     | [`COMMUNICATION_METHODS`](../packages/types/src/communicationMethods.ts) → `cdr_patient.preferred_communication_method`             |
+| `crm_segment`                      | 1=Prospect · 2=Not Converted · 3=HA User · 4=End of Warranty                                                                                       | [`CRM_SEGMENTS`](../packages/types/src/crmSegments.ts) → `cdr_patient.crm_segment`                                                  |
+| `policy_type` (insurance policy)   | 1=Commercial · 2=PPO · 3=HMO · 4=EPO · 5=POS · 6=SNP · 7=Medicaid · 8=Workers Compensation · 9=Third Party · 10=Medicare · 11=Supplement · 12=HDHP | [`POLICY_TYPES`](../packages/types/src/policyTypes.ts) → `cdr_patient_policy.policy_type`                                           |
+| `type` (insurance policy)          | 1=Primary · 2=Secondary · 3=Tertiary · 99=Other                                                                                                    | [`POLICY_RANKS`](../packages/types/src/policyRanks.ts) → `cdr_patient_policy.policy_rank`                                           |
+| `coverage_type` (insurance policy) | 99=Other (provisional; extend when Suno publishes full set)                                                                                        | [`COVERAGE_TYPES`](../packages/types/src/coverageTypes.ts) → `cdr_patient_policy.coverage_type`                                     |
+| `policyholder_relationship`        | 0=Self (provisional; extend when Suno publishes full set)                                                                                          | [`POLICYHOLDER_RELATIONSHIPS`](../packages/types/src/policyholderRelationships.ts) → `cdr_patient_policy.policyholder_relationship` |
+
+Implementation notes:
+
+- Source-of-truth tables and Suno → Quiver helpers live in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) (`SUNO_PHONE_TYPES`, `SUNO_PERSON_TITLES`, `SUNO_MARITAL_STATUSES`, `SUNO_COMMUNICATION_METHODS`, `SUNO_CRM_SEGMENTS`, `SUNO_POLICY_TYPES`, `SUNO_POLICY_RANKS`, `SUNO_COVERAGE_TYPES`, `SUNO_POLICYHOLDER_RELATIONSHIPS`, plus `sunoXxxToQuiverCode` / `sunoXxxToQuiverKey`). `SUNO_CODE_SET_VERSION` is **2** after adding insurance-policy mappings.
+- The Quiver codes are stable and **owned by Quiver**; they intentionally do not mirror Suno's numbering. `marital_status` Suno `99` (Other) maps to Quiver code `7` (`other`); all other Suno codes happen to share their numeric value with the seeded Quiver code today but **must not** be assumed equal — always go through the helper.
+- The `raw_payload` on the matching `cdr_source_capture` row keeps the original Suno integer, so any future translation issue is recoverable by re-projecting.
+- Bump `SUNO_CODE_SET_VERSION` and review the projection when Suno publishes a new value (or moves an existing one). When adding a value with no Quiver equivalent, extend the Quiver vocabulary first, then the Suno table.

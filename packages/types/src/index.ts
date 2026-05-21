@@ -78,6 +78,78 @@ export {
   type EarSideKey,
 } from './earSides.js'
 export {
+  PHONE_TYPES,
+  PHONE_TYPE_BY_CODE,
+  PHONE_TYPE_BY_KEY,
+  isPhoneTypeKey,
+  type PhoneTypeDefinition,
+  type PhoneTypeKey,
+} from './phoneTypes.js'
+export {
+  PERSON_TITLES,
+  PERSON_TITLE_BY_CODE,
+  PERSON_TITLE_BY_KEY,
+  isPersonTitleKey,
+  type PersonTitleDefinition,
+  type PersonTitleKey,
+} from './personTitles.js'
+export {
+  MARITAL_STATUSES,
+  MARITAL_STATUS_BY_CODE,
+  MARITAL_STATUS_BY_KEY,
+  isMaritalStatusKey,
+  type MaritalStatusDefinition,
+  type MaritalStatusKey,
+} from './maritalStatuses.js'
+export {
+  COMMUNICATION_METHODS,
+  COMMUNICATION_METHOD_BY_CODE,
+  COMMUNICATION_METHOD_BY_KEY,
+  isCommunicationMethodKey,
+  type CommunicationMethodDefinition,
+  type CommunicationMethodKey,
+} from './communicationMethods.js'
+export {
+  CRM_SEGMENTS,
+  CRM_SEGMENT_BY_CODE,
+  CRM_SEGMENT_BY_KEY,
+  isCrmSegmentKey,
+  type CrmSegmentDefinition,
+  type CrmSegmentKey,
+} from './crmSegments.js'
+export {
+  POLICY_TYPES,
+  POLICY_TYPE_BY_CODE,
+  POLICY_TYPE_BY_KEY,
+  isPolicyTypeKey,
+  type PolicyTypeDefinition,
+  type PolicyTypeKey,
+} from './policyTypes.js'
+export {
+  POLICY_RANKS,
+  POLICY_RANK_BY_CODE,
+  POLICY_RANK_BY_KEY,
+  isPolicyRankKey,
+  type PolicyRankDefinition,
+  type PolicyRankKey,
+} from './policyRanks.js'
+export {
+  COVERAGE_TYPES,
+  COVERAGE_TYPE_BY_CODE,
+  COVERAGE_TYPE_BY_KEY,
+  isCoverageTypeKey,
+  type CoverageTypeDefinition,
+  type CoverageTypeKey,
+} from './coverageTypes.js'
+export {
+  POLICYHOLDER_RELATIONSHIPS,
+  POLICYHOLDER_RELATIONSHIP_BY_CODE,
+  POLICYHOLDER_RELATIONSHIP_BY_KEY,
+  isPolicyholderRelationshipKey,
+  type PolicyholderRelationshipDefinition,
+  type PolicyholderRelationshipKey,
+} from './policyholderRelationships.js'
+export {
   FEATURES,
   FEATURES_BY_SET,
   FEATURE_KEYS,

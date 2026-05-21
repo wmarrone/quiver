@@ -10,18 +10,18 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import { Org } from './Org'
-import { CdrPatient } from './CdrPatient'
-import { CdrSourceCapture } from './CdrSourceCapture'
+import { Org } from '../Org'
+import { CdrInvoice } from './CdrInvoice'
+import { CdrSourceCapture } from '../CdrSourceCapture'
 
-@Entity('cdr_patient_device')
-@Index('IX_cdr_patient_device_org_deactivated', ['orgId', 'deactivatedAt'])
-@Index('IX_cdr_patient_device_org_created', ['orgId', 'createdAt'])
-@Index('IX_cdr_patient_device_patient', ['orgId', 'patientId'])
-@Index('UQ_cdr_patient_device_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
-export class CdrPatientDevice {
-  @PrimaryGeneratedColumn()
-  id!: number
+@Entity('cdr_line_item')
+@Index('IX_cdr_line_item_org_deactivated', ['orgId', 'deactivatedAt'])
+@Index('IX_cdr_line_item_org_created', ['orgId', 'createdAt'])
+@Index('IX_cdr_line_item_invoice', ['orgId', 'invoiceId'])
+@Index('UQ_cdr_line_item_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
+export class CdrLineItem {
+  @PrimaryGeneratedColumn({ type: 'bigint' })
+  id!: string
 
   @Column({ type: 'int', name: 'org_id' })
   orgId!: number
@@ -29,8 +29,8 @@ export class CdrPatientDevice {
   @Column({ type: 'varchar', length: 24, unique: true })
   slug!: string
 
-  @Column({ type: 'int', name: 'patient_id' })
-  patientId!: number
+  @Column({ type: 'bigint', name: 'invoice_id' })
+  invoiceId!: string
 
   @Column({ type: 'bigint', nullable: true, name: 'source_capture_id' })
   sourceCaptureId!: string | null
@@ -41,14 +41,17 @@ export class CdrPatientDevice {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
-  @Column({ type: 'varchar', length: 128, nullable: true, name: 'serial_number' })
-  serialNumber!: string | null
-
   @Column({ type: 'varchar', length: 255, nullable: true })
-  model!: string | null
+  description!: string | null
 
-  @Column({ type: 'tinyint', unsigned: true, nullable: true })
-  ear!: number | null
+  @Column({ type: 'decimal', precision: 12, scale: 3, nullable: true })
+  quantity!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'unit_amount_cents' })
+  unitAmountCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'total_amount_cents' })
+  totalAmountCents!: string | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
@@ -63,9 +66,9 @@ export class CdrPatientDevice {
   @JoinColumn({ name: 'org_id' })
   org!: Org
 
-  @ManyToOne(() => CdrPatient, { onDelete: 'RESTRICT' })
-  @JoinColumn({ name: 'patient_id' })
-  patient!: CdrPatient
+  @ManyToOne(() => CdrInvoice, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'invoice_id' })
+  invoice!: CdrInvoice
 
   @ManyToOne(() => CdrSourceCapture, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'source_capture_id' })

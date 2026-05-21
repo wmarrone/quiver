@@ -4,11 +4,26 @@
  * `slug` identifiers inside `details`, never in the primary resource id field.
  */
 export const CDR_AUDIT_ACTIONS = {
+  /** Phase 1 — tables in 1745645100001-CdrInitialSchema */
   patient: {
     create: 'cdr_patient.create',
     update: 'cdr_patient.update',
     deactivate: 'cdr_patient.deactivate',
   },
+  patientPolicy: {
+    create: 'cdr_patient_policy.create',
+    update: 'cdr_patient_policy.update',
+    deactivate: 'cdr_patient_policy.deactivate',
+  },
+  ingestionRun: {
+    start: 'cdr_ingestion_run.start',
+    finish: 'cdr_ingestion_run.finish',
+  },
+  sourceCapture: {
+    archive: 'cdr_source_capture.archive',
+  },
+
+  /** Phase 2 — tables deferred; see docs/cdr-deferred-clinical-entities.md */
   visit: {
     create: 'cdr_visit.create',
     update: 'cdr_visit.update',
@@ -24,11 +39,6 @@ export const CDR_AUDIT_ACTIONS = {
     update: 'cdr_patient_device.update',
     deactivate: 'cdr_patient_device.deactivate',
   },
-  patientPolicy: {
-    create: 'cdr_patient_policy.create',
-    update: 'cdr_patient_policy.update',
-    deactivate: 'cdr_patient_policy.deactivate',
-  },
   patientMeasure: {
     create: 'cdr_patient_measure.create',
     update: 'cdr_patient_measure.update',
@@ -38,13 +48,6 @@ export const CDR_AUDIT_ACTIONS = {
     create: 'cdr_line_item.create',
     update: 'cdr_line_item.update',
     deactivate: 'cdr_line_item.deactivate',
-  },
-  ingestionRun: {
-    start: 'cdr_ingestion_run.start',
-    finish: 'cdr_ingestion_run.finish',
-  },
-  sourceCapture: {
-    archive: 'cdr_source_capture.archive',
   },
 } as const
 

@@ -8,6 +8,15 @@
 
 This document describes the Clinical Data Repository **as implemented in the repository**. If the code disagrees with the prose, the code wins.
 
+### Implementation status
+
+| Phase            | Tables                                                                                   | Migration / entities                                                                                                                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1 (live)**     | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy`           | [`1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts); active `Cdr*` entities in [`entities/`](../apps/api/src/entities/)                                                                                                                                          |
+| **2 (deferred)** | `cdr_patient_device`, `cdr_visit`, `cdr_invoice`, `cdr_line_item`, `cdr_patient_measure` | DDL in [`migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts`](../apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts); entities in [`entities/deferred/`](../apps/api/src/entities/deferred/) — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md) |
+
+Sections below describe the **full target model**; phase-2 tables are spec-only until that migration runs.
+
 ---
 
 ## Table of contents
@@ -33,8 +42,8 @@ This document describes the Clinical Data Repository **as implemented in the rep
 The CDR stores **org-scoped clinical and billing facts** (patients, visits, invoices, devices, policies, audiologic measures) plus a **two-level provenance** model for external ingestion: an ingestion **run** (one file, one API sync, or one manual session) and many **source captures** (one row per unique payload version of a vendor record).
 
 - **Database:** MySQL-compatible (Aurora MySQL in production), accessed via TypeORM ([`apps/api/src/db/data-source.ts`](../apps/api/src/db/data-source.ts)).
-- **Tables:** All clinical repository tables are prefixed `cdr_` ([`apps/api/src/migrations/1745644800009-CdrInitialSchema.ts`](../apps/api/src/migrations/1745644800009-CdrInitialSchema.ts)).
-- **Entities:** [`apps/api/src/entities/`](../apps/api/src/entities/) — `Cdr*` classes mirror the migration.
+- **Tables:** All clinical repository tables are prefixed `cdr_`. Phase 1: [`1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts).
+- **Entities:** [`apps/api/src/entities/`](../apps/api/src/entities/) — active `Cdr*` classes mirror phase-1 tables; phase-2 entities are quarantined under [`entities/deferred/`](../apps/api/src/entities/deferred/).
 
 ```mermaid
 flowchart TB
@@ -127,15 +136,15 @@ One row per **unique payload version** of a vendor record (dedup key includes `p
 
 ### 2.3 Clinical fact tables
 
-| Table                 | PK     | `source_capture_id` | Notes                                                                                                                        |
-| --------------------- | ------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `cdr_patient`         | int    | **NOT NULL**        | Demographics + Suno Hub discrete fields ([suno-hub-cdr-patient-sync.md](./suno-hub-cdr-patient-sync.md)); `ehr_id` vendor id |
-| `cdr_visit`           | bigint | **NOT NULL**        | Optional `location_id` → `location`                                                                                          |
-| `cdr_invoice`         | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                                                                      |
-| `cdr_line_item`       | bigint | nullable            | `quantity` decimal(12,3); cents columns                                                                                      |
-| `cdr_patient_policy`  | int    | nullable            | Payer fields (`carrier_name`, `plan_name`, `plan_notes`, …)                                                                  |
-| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint; codes from `EAR_SIDES` in `@quiver/types`)                                         |
-| `cdr_patient_measure` | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`                                                       |
+| Table                 | Phase | PK     | `source_capture_id` | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | ----- | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cdr_patient`         | **1** | int    | **NOT NULL**        | Demographics + Suno Hub discrete fields ([suno-hub-cdr-patient-sync.md](./suno-hub-cdr-patient-sync.md)); `ehr_id` vendor id                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `cdr_patient_policy`  | **1** | int    | nullable            | Payer fields (`carrier_name`, `plan_name`, `plan_notes`, `member_id`, `group_number`), benefit money in cents (`hearing_benefit_amount_cents`, `deductible_amount_cents`, `copay_amount_cents`, `has_hearing_aid_benefit`), normalized enum codes (`policy_type`, `policy_rank`, `coverage_type`, `policyholder_relationship`), dates (`effective_date`, `expiration_date`, `verified_at`, `ehr_updated_at`), `payer_id` (X12), `ehr_carrier_id`. Full Suno mapping: [suno-hub-cdr-patient-sync.md](./suno-hub-cdr-patient-sync.md). |
+| `cdr_visit`           | **2** | bigint | **NOT NULL**        | Optional `location_id` → `location`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `cdr_invoice`         | **2** | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `cdr_line_item`       | **2** | bigint | nullable            | `quantity` decimal(12,3); cents columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `cdr_patient_device`  | **2** | int    | nullable            | `serial_number`, `model`, `ear` (tinyint; codes from `EAR_SIDES` in `@quiver/types`)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `cdr_patient_measure` | **2** | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for manual rows), `deactivated_at` (soft delete), `created_at`, `updated_at`.
 
@@ -191,15 +200,36 @@ Schema reserves `archived_at` and `archive_uri` on **runs** and **captures**. Pl
 
 ## 7. Type & enum vocabulary
 
-| Vocabulary              | Location                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------- |
-| `EHR_SYSTEMS`           | [`packages/types/src/ehrSystems.ts`](../packages/types/src/ehrSystems.ts)                   |
-| `CDR_IMPORT_MECHANISMS` | [`packages/types/src/cdrImportMechanisms.ts`](../packages/types/src/cdrImportMechanisms.ts) |
-| `MEASURE_CLASSES`       | [`packages/types/src/measureClasses.ts`](../packages/types/src/measureClasses.ts)           |
-| `MEASURE_TYPES`         | [`packages/types/src/measureTypes.ts`](../packages/types/src/measureTypes.ts)               |
-| `EAR_SIDES`             | [`packages/types/src/earSides.ts`](../packages/types/src/earSides.ts)                       |
+| Vocabulary                   | Location                                                                                                | Used by                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `EHR_SYSTEMS`                | [`packages/types/src/ehrSystems.ts`](../packages/types/src/ehrSystems.ts)                               | `cdr_*.ehr_system`, `cdr_ingestion_run`, `org.ehr_system`                                      |
+| `CDR_IMPORT_MECHANISMS`      | [`packages/types/src/cdrImportMechanisms.ts`](../packages/types/src/cdrImportMechanisms.ts)             | `cdr_ingestion_run.import_mechanism`                                                           |
+| `MEASURE_CLASSES`            | [`packages/types/src/measureClasses.ts`](../packages/types/src/measureClasses.ts)                       | `cdr_patient_measure.class_code` (char 4)                                                      |
+| `MEASURE_TYPES`              | [`packages/types/src/measureTypes.ts`](../packages/types/src/measureTypes.ts)                           | `cdr_patient_measure.type_code` (char 4)                                                       |
+| `EAR_SIDES`                  | [`packages/types/src/earSides.ts`](../packages/types/src/earSides.ts)                                   | `cdr_patient_device.ear`                                                                       |
+| `PHONE_TYPES`                | [`packages/types/src/phoneTypes.ts`](../packages/types/src/phoneTypes.ts)                               | `cdr_patient.phone_type`, `cdr_patient.secondary_phone_type`                                   |
+| `PERSON_TITLES`              | [`packages/types/src/personTitles.ts`](../packages/types/src/personTitles.ts)                           | `cdr_patient.title`                                                                            |
+| `MARITAL_STATUSES`           | [`packages/types/src/maritalStatuses.ts`](../packages/types/src/maritalStatuses.ts)                     | `cdr_patient.marital_status`                                                                   |
+| `COMMUNICATION_METHODS`      | [`packages/types/src/communicationMethods.ts`](../packages/types/src/communicationMethods.ts)           | `cdr_patient.preferred_communication_method`                                                   |
+| `CRM_SEGMENTS`               | [`packages/types/src/crmSegments.ts`](../packages/types/src/crmSegments.ts)                             | `cdr_patient.crm_segment`                                                                      |
+| `POLICY_TYPES`               | [`packages/types/src/policyTypes.ts`](../packages/types/src/policyTypes.ts)                             | `cdr_patient_policy.policy_type`                                                               |
+| `POLICY_RANKS`               | [`packages/types/src/policyRanks.ts`](../packages/types/src/policyRanks.ts)                             | `cdr_patient_policy.policy_rank` (primary / secondary / tertiary / other)                      |
+| `COVERAGE_TYPES`             | [`packages/types/src/coverageTypes.ts`](../packages/types/src/coverageTypes.ts)                         | `cdr_patient_policy.coverage_type` (provisional seed; pending Suno reference)                  |
+| `POLICYHOLDER_RELATIONSHIPS` | [`packages/types/src/policyholderRelationships.ts`](../packages/types/src/policyholderRelationships.ts) | `cdr_patient_policy.policyholder_relationship` (X12 convention from the patient's perspective) |
 
-**DB storage:** `ehr_system` and `import_mechanism` use **numeric codes** from these tables. Measure `class_code` / `type_code` are stored as **4-character codes** in the database. `cdr_patient_device.ear` stores a **numeric code** from `EAR_SIDES`.
+**DB storage:** `ehr_system` and `import_mechanism` use **numeric codes** from these tables. Measure `class_code` / `type_code` are stored as **4-character codes** in the database. `cdr_patient_device.ear`, `cdr_patient.title`, `cdr_patient.marital_status`, `cdr_patient.phone_type`, `cdr_patient.secondary_phone_type`, `cdr_patient.preferred_communication_method`, `cdr_patient.crm_segment`, `cdr_patient_policy.policy_type`, `cdr_patient_policy.policy_rank`, `cdr_patient_policy.coverage_type`, and `cdr_patient_policy.policyholder_relationship` each store a **numeric Quiver code** from the vocabulary in the right-hand column above.
+
+### 7.1 Vendor-fixed code sets (Suno today)
+
+Some EHR vendors expose **non-clinic-modifiable** enumerations as bare numeric ids on patient and policy payloads (e.g. Suno's `phone_type`, `title`, `marital_status`, `preferred_communication_method`, `crm_segment`, `policy_type`, `type` (rank), `coverage_type`, `policyholder_relationship`). These are **vendor namespaces**, not Quiver vocabularies; we must not persist a vendor's numbering directly in CDR columns because (a) different EHR vendors will collide on the same numbers with incompatible meanings, and (b) if a vendor renumbers later, history silently corrupts.
+
+**Rule:** vendor code sets live in the vendor adapter and are translated to Quiver keys/codes at projection time.
+
+- Suno's frozen code sets and their Suno → Quiver mappings: [`apps/api/src/cdr/adapters/suno/sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts). Each entry carries `{ sunoCode, label, quiverKey }`; convenience helpers (`sunoXxxToQuiverCode`) return the numeric Quiver code ready to write. `SUNO_CODE_SET_VERSION` is `2` (bumped when insurance-policy mappings were added).
+- The adapter uses these helpers from [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts). Unknown Suno values project to `NULL` rather than leak through.
+- New vendors (CounselEAR, Blueprint, Sycle) get their own `<vendor>CodeSets.ts` and fan into the same Quiver vocabularies.
+- When Suno (or any vendor) publishes a new value, the adapter's code set is updated **and** `SUNO_CODE_SET_VERSION` is bumped so the change is auditable. If the new value has no Quiver equivalent, extend the Quiver vocabulary first.
+- **Provisional mappings:** Suno's `coverage_type` and `policyholder_relationship` ship with single-row UI/sample-derived entries pending official documentation — see "Weak Suno code-set mappings" in [`.cursor/plans/clinical_cdr_foundation_bb04e58c.plan.md`](../.cursor/plans/clinical_cdr_foundation_bb04e58c.plan.md) for the running confirmation list.
 
 ---
 

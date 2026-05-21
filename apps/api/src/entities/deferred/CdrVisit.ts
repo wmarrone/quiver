@@ -10,16 +10,17 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import { Org } from './Org'
-import { CdrPatient } from './CdrPatient'
-import { CdrSourceCapture } from './CdrSourceCapture'
+import { Location } from '../Location'
+import { Org } from '../Org'
+import { CdrPatient } from '../CdrPatient'
+import { CdrSourceCapture } from '../CdrSourceCapture'
 
-@Entity('cdr_invoice')
-@Index('IX_cdr_invoice_org_deactivated', ['orgId', 'deactivatedAt'])
-@Index('IX_cdr_invoice_org_created', ['orgId', 'createdAt'])
-@Index('IX_cdr_invoice_patient', ['orgId', 'patientId'])
-@Index('UQ_cdr_invoice_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
-export class CdrInvoice {
+@Entity('cdr_visit')
+@Index('IX_cdr_visit_org_deactivated', ['orgId', 'deactivatedAt'])
+@Index('IX_cdr_visit_org_created', ['orgId', 'createdAt'])
+@Index('IX_cdr_visit_patient', ['orgId', 'patientId'])
+@Index('UQ_cdr_visit_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
+export class CdrVisit {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string
 
@@ -32,6 +33,9 @@ export class CdrInvoice {
   @Column({ type: 'int', name: 'patient_id' })
   patientId!: number
 
+  @Column({ type: 'int', nullable: true, name: 'location_id' })
+  locationId!: number | null
+
   @Column({ type: 'bigint', name: 'source_capture_id' })
   sourceCaptureId!: string
 
@@ -41,14 +45,14 @@ export class CdrInvoice {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'issued_at' })
-  issuedAt!: Date | null
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'scheduled_at' })
+  scheduledAt!: Date | null
 
-  @Column({ type: 'bigint', nullable: true, name: 'total_amount_cents' })
-  totalAmountCents!: string | null
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'started_at' })
+  startedAt!: Date | null
 
-  @Column({ type: 'char', length: 3, default: 'USD' })
-  currency!: string
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ended_at' })
+  endedAt!: Date | null
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   status!: string | null
@@ -69,6 +73,10 @@ export class CdrInvoice {
   @ManyToOne(() => CdrPatient, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'patient_id' })
   patient!: CdrPatient
+
+  @ManyToOne(() => Location, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'location_id' })
+  location!: Location | null
 
   @ManyToOne(() => CdrSourceCapture, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'source_capture_id' })

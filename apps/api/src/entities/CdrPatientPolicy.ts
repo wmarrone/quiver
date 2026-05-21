@@ -56,6 +56,70 @@ export class CdrPatientPolicy {
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'group_number' })
   groupNumber!: string | null
 
+  @Column({ type: 'date', nullable: true, name: 'effective_date' })
+  effectiveDate!: string | null
+
+  @Column({ type: 'date', nullable: true, name: 'expiration_date' })
+  expirationDate!: string | null
+
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'payer_id' })
+  payerId!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'hearing_benefit_amount_cents' })
+  hearingBenefitAmountCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'deductible_amount_cents' })
+  deductibleAmountCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'copay_amount_cents' })
+  copayAmountCents!: string | null
+
+  @Column({ type: 'boolean', default: false, name: 'has_hearing_aid_benefit' })
+  hasHearingAidBenefit!: boolean
+
+  /**
+   * Quiver-normalized plan/product type code; see POLICY_TYPES in `@quiver/types`.
+   * Suno `policy_type` is translated in the EHR adapter before write.
+   */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'policy_type' })
+  policyType!: number | null
+
+  /**
+   * Quiver-normalized coverage rank code; see POLICY_RANKS in `@quiver/types`.
+   * Suno `type` is translated in the EHR adapter before write.
+   */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'policy_rank' })
+  policyRank!: number | null
+
+  /**
+   * Quiver-normalized coverage/network type code; see COVERAGE_TYPES in
+   * `@quiver/types`. Suno `coverage_type` is translated in the EHR adapter before write.
+   */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'coverage_type' })
+  coverageType!: number | null
+
+  /**
+   * Quiver-normalized policyholder relationship code; see POLICYHOLDER_RELATIONSHIPS
+   * in `@quiver/types`. Suno `policyholder_relationship` is translated in the EHR
+   * adapter before write.
+   */
+  @Column({
+    type: 'tinyint',
+    unsigned: true,
+    nullable: true,
+    name: 'policyholder_relationship',
+  })
+  policyholderRelationship!: number | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'verified_at' })
+  verifiedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
+  ehrUpdatedAt!: Date | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'ehr_carrier_id' })
+  ehrCarrierId!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

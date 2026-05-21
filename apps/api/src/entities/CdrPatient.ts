@@ -51,6 +51,10 @@ export class CdrPatient {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'display_full_name' })
   displayFullName!: string | null
 
+  /** Quiver-normalized honorific code; see PERSON_TITLES in `@quiver/types`. */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true })
+  title!: number | null
+
   @Column({ type: 'date', nullable: true, name: 'date_of_birth' })
   dateOfBirth!: string | null
 
@@ -60,11 +64,26 @@ export class CdrPatient {
   @Column({ type: 'varchar', length: 64, nullable: true })
   gender!: string | null
 
+  /** Quiver-normalized marital status code; see MARITAL_STATUSES in `@quiver/types`. */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'marital_status' })
+  maritalStatus!: number | null
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   email!: string | null
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   phone!: string | null
+
+  /** Quiver-normalized phone-type code; see PHONE_TYPES in `@quiver/types`. */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'phone_type' })
+  phoneType!: number | null
+
+  @Column({ type: 'varchar', length: 20, nullable: true, name: 'secondary_phone' })
+  secondaryPhone!: string | null
+
+  /** Quiver-normalized phone-type code; see PHONE_TYPES in `@quiver/types`. */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'secondary_phone_type' })
+  secondaryPhoneType!: number | null
 
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'address_line1' })
   addressLine1!: string | null
@@ -90,6 +109,11 @@ export class CdrPatient {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'preferred_provider_ehr_id' })
   preferredProviderEhrId!: string | null
 
+  /**
+   * Quiver-normalized channel-preference code; see COMMUNICATION_METHODS in
+   * `@quiver/types`. Vendor codes (e.g. Suno's numeric `preferred_communication_method`)
+   * are translated to a Quiver code in the EHR adapter before write.
+   */
   @Column({
     type: 'tinyint',
     unsigned: true,
@@ -125,6 +149,11 @@ export class CdrPatient {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'referring_physician_name' })
   referringPhysicianName!: string | null
 
+  /**
+   * Quiver-normalized CRM-segment code; see CRM_SEGMENTS in `@quiver/types`.
+   * Vendor lifecycle codes (e.g. Suno's numeric `crm_segment`) are translated
+   * to a Quiver code in the EHR adapter before write.
+   */
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'crm_segment' })
   crmSegment!: number | null
 

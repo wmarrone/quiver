@@ -10,9 +10,9 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import { Org } from './Org'
-import { CdrPatient } from './CdrPatient'
-import { CdrSourceCapture } from './CdrSourceCapture'
+import { Org } from '../Org'
+import { CdrPatient } from '../CdrPatient'
+import { CdrSourceCapture } from '../CdrSourceCapture'
 import { CdrVisit } from './CdrVisit'
 
 @Entity('cdr_patient_measure')
