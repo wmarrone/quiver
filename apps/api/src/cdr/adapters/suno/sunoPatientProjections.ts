@@ -3,7 +3,7 @@ import type { CdrPatientPolicy } from '../../../entities/CdrPatientPolicy'
 import { isRecord } from './guards'
 import {
   sunoCommunicationMethodToQuiverCode,
-  sunoCoverageTypeToQuiverCode,
+  sunoPayerTypeToQuiverCode,
   sunoCrmSegmentToQuiverCode,
   sunoMaritalStatusToQuiverCode,
   sunoPersonTitleToQuiverCode,
@@ -204,7 +204,7 @@ export function projectCdrPatientPolicyFromSunoInsuranceV1(
     hasHearingAidBenefit: payload.has_hearing_aid === true,
     policyType: sunoPolicyTypeToQuiverCode(payload.policy_type),
     policyRank: sunoPolicyRankToQuiverCode(payload.type),
-    coverageType: sunoCoverageTypeToQuiverCode(payload.coverage_type),
+    payerType: sunoPayerTypeToQuiverCode(payload.coverage_type),
     policyholderRelationship: sunoPolicyholderRelationshipToQuiverCode(
       payload.policyholder_relationship,
     ),

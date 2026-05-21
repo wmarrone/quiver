@@ -1,17 +1,21 @@
 import {
+  APPOINTMENT_STATUS_BY_KEY,
   COMMUNICATION_METHOD_BY_KEY,
-  COVERAGE_TYPE_BY_KEY,
+  CONTACT_RELATIONSHIP_BY_KEY,
   CRM_SEGMENT_BY_KEY,
   MARITAL_STATUS_BY_KEY,
+  PAYER_TYPE_BY_KEY,
   PERSON_TITLE_BY_KEY,
   PHONE_TYPE_BY_KEY,
   POLICYHOLDER_RELATIONSHIP_BY_KEY,
   POLICY_RANK_BY_KEY,
   POLICY_TYPE_BY_KEY,
+  type AppointmentStatusKey,
   type CommunicationMethodKey,
-  type CoverageTypeKey,
+  type ContactRelationshipKey,
   type CrmSegmentKey,
   type MaritalStatusKey,
+  type PayerTypeKey,
   type PersonTitleKey,
   type PhoneTypeKey,
   type PolicyholderRelationshipKey,
@@ -20,23 +24,18 @@ import {
 } from '@quiver/types'
 
 /**
- * Vendor-fixed numeric code sets that Suno serves on patient payloads (Hub
- * `/api/patients` overlay and partner `/v1/patients`). These are **not**
- * clinic-modifiable in Suno, so we treat them as a stable lookup and translate
- * to Quiver-normalized keys at ingest time. CDR fact tables store the Quiver
- * code (see `packages/types/src/{phoneTypes,personTitles,maritalStatuses,
- * communicationMethods,crmSegments}.ts`) — never the Suno id.
+ * Vendor-fixed numeric code sets that Suno serves on patient and policy payloads.
+ * Translated to Quiver-normalized keys/codes at ingest — CDR fact tables never
+ * store raw Suno integers.
  *
- * Source: Suno integration notes, confirmed during patient-sync work; bump
- * `SUNO_CODE_SET_VERSION` when Suno publishes a new value so adapter changes
- * remain auditable.
+ * Source: Suno code-set reference (May 2026). Bump `SUNO_CODE_SET_VERSION` when
+ * Suno publishes a new value.
  *
- * Insurance-policy code sets (`policy_type`, `type`, `coverage_type`,
- * `policyholder_relationship`) are documented in the CDR patient-policy Suno
- * plan; provisional Hub UI captures are marked in comments below.
+ * Suno field `coverage_type` on insurance policies maps to Quiver `payer_type`
+ * (misleading vendor name — see PAYER_TYPES).
  */
 
-export const SUNO_CODE_SET_VERSION = 2
+export const SUNO_CODE_SET_VERSION = 3
 
 export interface SunoCodeEntry<Key extends string> {
   readonly sunoCode: number
@@ -99,7 +98,7 @@ export const SUNO_CRM_SEGMENTS: readonly SunoCodeEntry<CrmSegmentKey>[] = [
 ]
 export const SUNO_CRM_SEGMENT_BY_CODE = indexBySunoCode(SUNO_CRM_SEGMENTS)
 
-/** `policy_type` — plan/product type (Hub UI: policy-type). Provisional Apr 2026 UI capture. */
+/** `policy_type` — plan/product type. */
 export const SUNO_POLICY_TYPES: readonly SunoCodeEntry<PolicyTypeKey>[] = [
   { sunoCode: 1, label: 'Commercial', quiverKey: 'commercial' },
   { sunoCode: 2, label: 'PPO', quiverKey: 'ppo' },
@@ -116,7 +115,7 @@ export const SUNO_POLICY_TYPES: readonly SunoCodeEntry<PolicyTypeKey>[] = [
 ]
 export const SUNO_POLICY_TYPE_BY_CODE = indexBySunoCode(SUNO_POLICY_TYPES)
 
-/** `type` — coverage rank (Hub UI: type). Provisional Apr 2026 UI capture. */
+/** `type` — coverage rank (primary / secondary / tertiary). */
 export const SUNO_POLICY_RANKS: readonly SunoCodeEntry<PolicyRankKey>[] = [
   { sunoCode: 1, label: 'Primary', quiverKey: 'primary' },
   { sunoCode: 2, label: 'Secondary', quiverKey: 'secondary' },
@@ -125,18 +124,64 @@ export const SUNO_POLICY_RANKS: readonly SunoCodeEntry<PolicyRankKey>[] = [
 ]
 export const SUNO_POLICY_RANK_BY_CODE = indexBySunoCode(SUNO_POLICY_RANKS)
 
-/** `coverage_type` — pending Suno code-set confirmation. */
-export const SUNO_COVERAGE_TYPES: readonly SunoCodeEntry<CoverageTypeKey>[] = [
+/** Suno `coverage_type` → Quiver payer program category (`payer_type` column). */
+export const SUNO_PAYER_TYPES: readonly SunoCodeEntry<PayerTypeKey>[] = [
+  { sunoCode: 1, label: 'Medicare', quiverKey: 'medicare' },
+  { sunoCode: 2, label: 'Medicaid', quiverKey: 'medicaid' },
+  { sunoCode: 3, label: 'TRICARE', quiverKey: 'tricare' },
+  { sunoCode: 4, label: 'CHAMPVA', quiverKey: 'champva' },
+  { sunoCode: 5, label: 'Group Health Plan', quiverKey: 'group_health_plan' },
+  { sunoCode: 6, label: 'FECA Black Lung', quiverKey: 'feca_black_lung' },
   { sunoCode: 99, label: 'Other', quiverKey: 'other' },
 ]
-export const SUNO_COVERAGE_TYPE_BY_CODE = indexBySunoCode(SUNO_COVERAGE_TYPES)
+export const SUNO_PAYER_TYPE_BY_CODE = indexBySunoCode(SUNO_PAYER_TYPES)
 
-/** `policyholder_relationship` — pending Suno code-set confirmation. */
+/** `policyholder_relationship` — 0-based on insurance policies. */
 export const SUNO_POLICYHOLDER_RELATIONSHIPS: readonly SunoCodeEntry<PolicyholderRelationshipKey>[] =
-  [{ sunoCode: 0, label: 'Self', quiverKey: 'self' }]
+  [
+    { sunoCode: 0, label: 'Self', quiverKey: 'self' },
+    { sunoCode: 1, label: 'Spouse', quiverKey: 'spouse' },
+    { sunoCode: 2, label: 'Sibling', quiverKey: 'sibling' },
+    { sunoCode: 3, label: 'Parent', quiverKey: 'parent' },
+    { sunoCode: 4, label: 'Child', quiverKey: 'child' },
+    { sunoCode: 5, label: 'Partner', quiverKey: 'partner' },
+    { sunoCode: 6, label: 'Caregiver', quiverKey: 'caregiver' },
+    { sunoCode: 99, label: 'Other', quiverKey: 'other' },
+  ]
 export const SUNO_POLICYHOLDER_RELATIONSHIP_BY_CODE = indexBySunoCode(
   SUNO_POLICYHOLDER_RELATIONSHIPS,
 )
+
+/** `contact_relationship` — emergency / responsible party (superset of policyholder). */
+export const SUNO_CONTACT_RELATIONSHIPS: readonly SunoCodeEntry<ContactRelationshipKey>[] = [
+  { sunoCode: 0, label: 'Self', quiverKey: 'self' },
+  { sunoCode: 1, label: 'Spouse', quiverKey: 'spouse' },
+  { sunoCode: 2, label: 'Sibling', quiverKey: 'sibling' },
+  { sunoCode: 3, label: 'Parent', quiverKey: 'parent' },
+  { sunoCode: 4, label: 'Child', quiverKey: 'child' },
+  { sunoCode: 5, label: 'Partner', quiverKey: 'partner' },
+  { sunoCode: 6, label: 'Caregiver', quiverKey: 'caregiver' },
+  { sunoCode: 7, label: 'Friend', quiverKey: 'friend' },
+  { sunoCode: 8, label: 'Grandchild', quiverKey: 'grandchild' },
+  { sunoCode: 9, label: 'Guardian', quiverKey: 'guardian' },
+  { sunoCode: 10, label: 'Relative', quiverKey: 'relative' },
+  { sunoCode: 99, label: 'Other', quiverKey: 'other' },
+]
+export const SUNO_CONTACT_RELATIONSHIP_BY_CODE = indexBySunoCode(SUNO_CONTACT_RELATIONSHIPS)
+
+/** Appointment `status` — 0-based; maps to `cdr_visit.status` string keys. */
+export const SUNO_APPOINTMENT_STATUSES: readonly SunoCodeEntry<AppointmentStatusKey>[] = [
+  { sunoCode: 0, label: 'Draft', quiverKey: 'draft' },
+  { sunoCode: 1, label: 'Unconfirmed', quiverKey: 'unconfirmed' },
+  { sunoCode: 2, label: 'Confirmed', quiverKey: 'confirmed' },
+  { sunoCode: 3, label: 'Canceled', quiverKey: 'canceled' },
+  { sunoCode: 4, label: 'No Show', quiverKey: 'no_show' },
+  { sunoCode: 5, label: 'Arrived', quiverKey: 'arrived' },
+  { sunoCode: 6, label: 'Ready', quiverKey: 'ready' },
+  { sunoCode: 7, label: 'Rescheduled', quiverKey: 'rescheduled' },
+  { sunoCode: 99, label: 'Completed', quiverKey: 'completed' },
+]
+export const SUNO_APPOINTMENT_STATUS_BY_CODE = indexBySunoCode(SUNO_APPOINTMENT_STATUSES)
 
 function lookupQuiverKey<Key extends string>(
   table: ReadonlyMap<number, SunoCodeEntry<Key>>,
@@ -167,21 +212,21 @@ export function sunoPolicyTypeToQuiverKey(raw: unknown): PolicyTypeKey | null {
 export function sunoPolicyRankToQuiverKey(raw: unknown): PolicyRankKey | null {
   return lookupQuiverKey(SUNO_POLICY_RANK_BY_CODE, raw)
 }
-export function sunoCoverageTypeToQuiverKey(raw: unknown): CoverageTypeKey | null {
-  return lookupQuiverKey(SUNO_COVERAGE_TYPE_BY_CODE, raw)
+export function sunoPayerTypeToQuiverKey(raw: unknown): PayerTypeKey | null {
+  return lookupQuiverKey(SUNO_PAYER_TYPE_BY_CODE, raw)
 }
 export function sunoPolicyholderRelationshipToQuiverKey(
   raw: unknown,
 ): PolicyholderRelationshipKey | null {
   return lookupQuiverKey(SUNO_POLICYHOLDER_RELATIONSHIP_BY_CODE, raw)
 }
+export function sunoContactRelationshipToQuiverKey(raw: unknown): ContactRelationshipKey | null {
+  return lookupQuiverKey(SUNO_CONTACT_RELATIONSHIP_BY_CODE, raw)
+}
+export function sunoAppointmentStatusToQuiverKey(raw: unknown): AppointmentStatusKey | null {
+  return lookupQuiverKey(SUNO_APPOINTMENT_STATUS_BY_CODE, raw)
+}
 
-/**
- * Convenience helpers returning the **numeric Quiver code** that should be
- * written to the corresponding `cdr_patient` column. The projection layer
- * persists the Quiver code so vendor-specific numbering never leaks past the
- * adapter boundary.
- */
 export function sunoPhoneTypeToQuiverCode(raw: unknown): number | null {
   const key = sunoPhoneTypeToQuiverKey(raw)
   return key ? (PHONE_TYPE_BY_KEY.get(key)?.code ?? null) : null
@@ -210,11 +255,21 @@ export function sunoPolicyRankToQuiverCode(raw: unknown): number | null {
   const key = sunoPolicyRankToQuiverKey(raw)
   return key ? (POLICY_RANK_BY_KEY.get(key)?.code ?? null) : null
 }
-export function sunoCoverageTypeToQuiverCode(raw: unknown): number | null {
-  const key = sunoCoverageTypeToQuiverKey(raw)
-  return key ? (COVERAGE_TYPE_BY_KEY.get(key)?.code ?? null) : null
+export function sunoPayerTypeToQuiverCode(raw: unknown): number | null {
+  const key = sunoPayerTypeToQuiverKey(raw)
+  return key ? (PAYER_TYPE_BY_KEY.get(key)?.code ?? null) : null
 }
 export function sunoPolicyholderRelationshipToQuiverCode(raw: unknown): number | null {
   const key = sunoPolicyholderRelationshipToQuiverKey(raw)
   return key ? (POLICYHOLDER_RELATIONSHIP_BY_KEY.get(key)?.code ?? null) : null
+}
+export function sunoContactRelationshipToQuiverCode(raw: unknown): number | null {
+  const key = sunoContactRelationshipToQuiverKey(raw)
+  return key ? (CONTACT_RELATIONSHIP_BY_KEY.get(key)?.code ?? null) : null
+}
+
+/** Returns Quiver status key for `cdr_visit.status` (varchar), not a numeric code. */
+export function sunoAppointmentStatusToVisitStatusKey(raw: unknown): AppointmentStatusKey | null {
+  const key = sunoAppointmentStatusToQuiverKey(raw)
+  return key && APPOINTMENT_STATUS_BY_KEY.has(key) ? key : null
 }

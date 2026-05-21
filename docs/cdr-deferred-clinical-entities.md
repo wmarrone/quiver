@@ -86,6 +86,8 @@ These ship in `@quiver/types` without phase-2 tables:
 
 - `MEASURE_CLASSES`, `MEASURE_TYPES` — `cdr_patient_measure` columns
 - `EAR_SIDES` — `cdr_patient_device.ear`
+- `APPOINTMENT_STATUSES` — `cdr_visit.status` stores Quiver **string keys** (e.g. `confirmed`); Suno appointment `status` integers map via `sunoAppointmentStatusToVisitStatusKey`
+- `CONTACT_RELATIONSHIPS` — for future emergency / responsible-party columns (distinct from `POLICYHOLDER_RELATIONSHIPS`)
 - `EHR_SYSTEMS`, `CDR_IMPORT_MECHANISMS` — used by provenance and all fact rows
 
 ## Further reading

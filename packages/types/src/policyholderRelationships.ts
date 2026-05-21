@@ -17,9 +17,8 @@ export interface PolicyholderRelationshipDefinition {
  * `apps/api/src/cdr/adapters/suno/sunoCodeSets.ts`. Codes are Quiver-owned and
  * deliberately do **not** mirror any vendor's numbering.
  *
- * TODO(suno-codes): extend entries when Suno policyholder_relationship code set
- * is confirmed (see "Weak Suno code-set mappings" in
- * `.cursor/plans/clinical_cdr_foundation_bb04e58c.plan.md`).
+ * Distinct from patient `contact_relationship` (emergency / responsible party);
+ * see CONTACT_RELATIONSHIPS in `@quiver/types`.
  */
 export const POLICYHOLDER_RELATIONSHIPS: readonly PolicyholderRelationshipDefinition[] = [
   {
@@ -45,6 +44,30 @@ export const POLICYHOLDER_RELATIONSHIPS: readonly PolicyholderRelationshipDefini
     key: 'other',
     name: 'Other',
     description: 'Other relationship between the patient and the policyholder.',
+  },
+  {
+    code: 5,
+    key: 'sibling',
+    name: 'Sibling',
+    description: 'Patient is a sibling of the policyholder.',
+  },
+  {
+    code: 6,
+    key: 'parent',
+    name: 'Parent',
+    description: 'Patient is a parent of the policyholder.',
+  },
+  {
+    code: 7,
+    key: 'partner',
+    name: 'Partner',
+    description: 'Patient is the partner of the policyholder.',
+  },
+  {
+    code: 8,
+    key: 'caregiver',
+    name: 'Caregiver',
+    description: 'Patient is a caregiver on the policyholder plan.',
   },
 ] as const
 

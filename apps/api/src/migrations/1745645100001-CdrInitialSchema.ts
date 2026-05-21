@@ -164,7 +164,7 @@ export class CdrInitialSchema1745645100001 implements MigrationInterface {
         \`has_hearing_aid_benefit\` tinyint(1) NOT NULL DEFAULT 0,
         \`policy_type\` tinyint unsigned NULL,
         \`policy_rank\` tinyint unsigned NULL,
-        \`coverage_type\` tinyint unsigned NULL,
+        \`payer_type\` tinyint unsigned NULL COMMENT 'CMS payer program category; Suno API field is coverage_type',
         \`policyholder_relationship\` tinyint unsigned NULL,
         \`verified_at\` datetime(3) NULL,
         \`ehr_updated_at\` datetime(3) NULL,

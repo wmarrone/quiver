@@ -48,29 +48,29 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 
 **Canonical source:** Suno `/v1/insurance-policies/` via `projectCdrPatientPolicyFromSunoInsuranceV1`. The Hub `/api/patients` `managed_care_plan` overlay (`projectManagedCarePolicyFromSunoApi`) is a **degraded fallback** when only plan id/name/notes/carrier are available.
 
-| Column                         | Source (Suno `/v1/insurance-policies/`)                                         |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `ehr_id`                       | `id`                                                                            |
-| `carrier_name`                 | `insurer.name`                                                                  |
-| `plan_name`                    | `plan_name`                                                                     |
-| `plan_notes`                   | `notes`                                                                         |
-| `member_id`                    | `policyholder_member_id`                                                        |
-| `group_number`                 | `policyholder_group_number`                                                     |
-| `effective_date`               | `effective_date`                                                                |
-| `expiration_date`              | `expiration_date`                                                               |
-| `payer_id`                     | `insurer.payer_id`                                                              |
-| `hearing_benefit_amount_cents` | `hearing_benefit` (decimal string → cents)                                      |
-| `deductible_amount_cents`      | `deductible`                                                                    |
-| `copay_amount_cents`           | `copay`                                                                         |
-| `has_hearing_aid_benefit`      | `has_hearing_aid`                                                               |
-| `policy_type`                  | `policy_type` → Quiver `POLICY_TYPES` (see [§ Suno code sets](#suno-code-sets)) |
-| `policy_rank`                  | `type` → Quiver `POLICY_RANKS` (**not** `policy_type`)                          |
-| `coverage_type`                | `coverage_type` → Quiver `COVERAGE_TYPES`                                       |
-| `policyholder_relationship`    | `policyholder_relationship` → Quiver `POLICYHOLDER_RELATIONSHIPS`               |
-| `verified_at`                  | `verified` (true → `ehr_updated_at` or ingest time)                             |
-| `ehr_updated_at`               | `updated_at` / `modified_at` / `modified_on`                                    |
-| `ehr_carrier_id`               | `insurer.id`                                                                    |
-| `deactivated_at`               | `is_active === false`                                                           |
+| Column                         | Source (Suno `/v1/insurance-policies/`)                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `ehr_id`                       | `id`                                                                                  |
+| `carrier_name`                 | `insurer.name`                                                                        |
+| `plan_name`                    | `plan_name`                                                                           |
+| `plan_notes`                   | `notes`                                                                               |
+| `member_id`                    | `policyholder_member_id`                                                              |
+| `group_number`                 | `policyholder_group_number`                                                           |
+| `effective_date`               | `effective_date`                                                                      |
+| `expiration_date`              | `expiration_date`                                                                     |
+| `payer_id`                     | `insurer.payer_id`                                                                    |
+| `hearing_benefit_amount_cents` | `hearing_benefit` (decimal string → cents)                                            |
+| `deductible_amount_cents`      | `deductible`                                                                          |
+| `copay_amount_cents`           | `copay`                                                                               |
+| `has_hearing_aid_benefit`      | `has_hearing_aid`                                                                     |
+| `policy_type`                  | `policy_type` → Quiver `POLICY_TYPES` (see [§ Suno code sets](#suno-code-sets))       |
+| `policy_rank`                  | `type` → Quiver `POLICY_RANKS` (**not** `policy_type`)                                |
+| `payer_type`                   | Suno `coverage_type` → Quiver `PAYER_TYPES` (see [§ Suno code sets](#suno-code-sets)) |
+| `policyholder_relationship`    | `policyholder_relationship` → Quiver `POLICYHOLDER_RELATIONSHIPS`                     |
+| `verified_at`                  | `verified` (true → `ehr_updated_at` or ingest time)                                   |
+| `ehr_updated_at`               | `updated_at` / `modified_at` / `modified_on`                                          |
+| `ehr_carrier_id`               | `insurer.id`                                                                          |
+| `deactivated_at`               | `is_active === false`                                                                 |
 
 **Deferred to `raw_payload` (no column):** all `policyholder_*` PII beyond relationship code, insurer address/contact fields beyond `payer_id`/`id`, `insurance_card_*`, embedded `patient` object.
 
@@ -97,12 +97,16 @@ Suno serves the following fields as **bare integers** referencing fixed, **non-c
 | `crm_segment`                      | 1=Prospect · 2=Not Converted · 3=HA User · 4=End of Warranty                                                                                       | [`CRM_SEGMENTS`](../packages/types/src/crmSegments.ts) → `cdr_patient.crm_segment`                                                  |
 | `policy_type` (insurance policy)   | 1=Commercial · 2=PPO · 3=HMO · 4=EPO · 5=POS · 6=SNP · 7=Medicaid · 8=Workers Compensation · 9=Third Party · 10=Medicare · 11=Supplement · 12=HDHP | [`POLICY_TYPES`](../packages/types/src/policyTypes.ts) → `cdr_patient_policy.policy_type`                                           |
 | `type` (insurance policy)          | 1=Primary · 2=Secondary · 3=Tertiary · 99=Other                                                                                                    | [`POLICY_RANKS`](../packages/types/src/policyRanks.ts) → `cdr_patient_policy.policy_rank`                                           |
-| `coverage_type` (insurance policy) | 99=Other (provisional; extend when Suno publishes full set)                                                                                        | [`COVERAGE_TYPES`](../packages/types/src/coverageTypes.ts) → `cdr_patient_policy.coverage_type`                                     |
-| `policyholder_relationship`        | 0=Self (provisional; extend when Suno publishes full set)                                                                                          | [`POLICYHOLDER_RELATIONSHIPS`](../packages/types/src/policyholderRelationships.ts) → `cdr_patient_policy.policyholder_relationship` |
+| `coverage_type` (insurance policy) | 1=Medicare · 2=Medicaid · 3=TRICARE · 4=CHAMPVA · 5=Group Health Plan · 6=FECA Black Lung · 99=Other                                               | [`PAYER_TYPES`](../packages/types/src/payerTypes.ts) → `cdr_patient_policy.payer_type` (Suno field name is misleading)              |
+| `policyholder_relationship`        | 0=Self · 1=Spouse · 2=Sibling · 3=Parent · 4=Child · 5=Partner · 6=Caregiver · 99=Other                                                            | [`POLICYHOLDER_RELATIONSHIPS`](../packages/types/src/policyholderRelationships.ts) → `cdr_patient_policy.policyholder_relationship` |
+| `contact_relationship` (patient)   | policyholder set plus 7=Friend · 8=Grandchild · 9=Guardian · 10=Relative · 99=Other                                                                | [`CONTACT_RELATIONSHIPS`](../packages/types/src/contactRelationships.ts) — no `cdr_patient` column yet (deferred)                   |
+| `status` (appointment)             | 0=Draft · 1=Unconfirmed · 2=Confirmed · 3=Canceled · 4=No Show · 5=Arrived · 6=Ready · 7=Rescheduled · 99=Completed                                | [`APPOINTMENT_STATUSES`](../packages/types/src/appointmentStatuses.ts) → future `cdr_visit.status` (varchar key)                    |
+
+**Insurance field disambiguation:** `policy_type` = plan product (PPO, HMO, …); `policy_rank` ← Suno `type`; `payer_type` ← Suno `coverage_type` (payer program category, not network shape).
 
 Implementation notes:
 
-- Source-of-truth tables and Suno → Quiver helpers live in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) (`SUNO_PHONE_TYPES`, `SUNO_PERSON_TITLES`, `SUNO_MARITAL_STATUSES`, `SUNO_COMMUNICATION_METHODS`, `SUNO_CRM_SEGMENTS`, `SUNO_POLICY_TYPES`, `SUNO_POLICY_RANKS`, `SUNO_COVERAGE_TYPES`, `SUNO_POLICYHOLDER_RELATIONSHIPS`, plus `sunoXxxToQuiverCode` / `sunoXxxToQuiverKey`). `SUNO_CODE_SET_VERSION` is **2** after adding insurance-policy mappings.
+- Source-of-truth tables and Suno → Quiver helpers live in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) (`SUNO_PHONE_TYPES`, `SUNO_PERSON_TITLES`, `SUNO_MARITAL_STATUSES`, `SUNO_COMMUNICATION_METHODS`, `SUNO_CRM_SEGMENTS`, `SUNO_POLICY_TYPES`, `SUNO_POLICY_RANKS`, `SUNO_PAYER_TYPES`, `SUNO_POLICYHOLDER_RELATIONSHIPS`, `SUNO_CONTACT_RELATIONSHIPS`, `SUNO_APPOINTMENT_STATUSES`, plus `sunoXxxToQuiverCode` / `sunoXxxToQuiverKey`). `SUNO_CODE_SET_VERSION` is **3** (May 2026 Suno code-set reference).
 - The Quiver codes are stable and **owned by Quiver**; they intentionally do not mirror Suno's numbering. `marital_status` Suno `99` (Other) maps to Quiver code `7` (`other`); all other Suno codes happen to share their numeric value with the seeded Quiver code today but **must not** be assumed equal — always go through the helper.
 - The `raw_payload` on the matching `cdr_source_capture` row keeps the original Suno integer, so any future translation issue is recoverable by re-projecting.
 - Bump `SUNO_CODE_SET_VERSION` and review the projection when Suno publishes a new value (or moves an existing one). When adding a value with no Quiver equivalent, extend the Quiver vocabulary first, then the Suno table.

@@ -134,13 +134,13 @@ export {
   type PolicyRankKey,
 } from './policyRanks.js'
 export {
-  COVERAGE_TYPES,
-  COVERAGE_TYPE_BY_CODE,
-  COVERAGE_TYPE_BY_KEY,
-  isCoverageTypeKey,
-  type CoverageTypeDefinition,
-  type CoverageTypeKey,
-} from './coverageTypes.js'
+  PAYER_TYPES,
+  PAYER_TYPE_BY_CODE,
+  PAYER_TYPE_BY_KEY,
+  isPayerTypeKey,
+  type PayerTypeDefinition,
+  type PayerTypeKey,
+} from './payerTypes.js'
 export {
   POLICYHOLDER_RELATIONSHIPS,
   POLICYHOLDER_RELATIONSHIP_BY_CODE,
@@ -149,6 +149,21 @@ export {
   type PolicyholderRelationshipDefinition,
   type PolicyholderRelationshipKey,
 } from './policyholderRelationships.js'
+export {
+  CONTACT_RELATIONSHIPS,
+  CONTACT_RELATIONSHIP_BY_CODE,
+  CONTACT_RELATIONSHIP_BY_KEY,
+  isContactRelationshipKey,
+  type ContactRelationshipDefinition,
+  type ContactRelationshipKey,
+} from './contactRelationships.js'
+export {
+  APPOINTMENT_STATUSES,
+  APPOINTMENT_STATUS_BY_KEY,
+  isAppointmentStatusKey,
+  type AppointmentStatusDefinition,
+  type AppointmentStatusKey,
+} from './appointmentStatuses.js'
 export {
   FEATURES,
   FEATURES_BY_SET,

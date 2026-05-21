@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   COMMUNICATION_METHOD_BY_KEY,
-  COVERAGE_TYPE_BY_KEY,
   CRM_SEGMENT_BY_KEY,
   MARITAL_STATUS_BY_KEY,
+  PAYER_TYPE_BY_KEY,
   PERSON_TITLE_BY_KEY,
   PHONE_TYPE_BY_KEY,
   POLICY_RANK_BY_KEY,
@@ -25,8 +25,11 @@ const COMM_TEXT_SMS = COMMUNICATION_METHOD_BY_KEY.get('text_sms')!.code
 const CRM_HA_USER = CRM_SEGMENT_BY_KEY.get('ha_user')!.code
 const POLICY_RANK_PRIMARY = POLICY_RANK_BY_KEY.get('primary')!.code
 const POLICY_TYPE_PPO = POLICY_TYPE_BY_KEY.get('ppo')!.code
-const COVERAGE_OTHER = COVERAGE_TYPE_BY_KEY.get('other')!.code
+const PAYER_MEDICARE = PAYER_TYPE_BY_KEY.get('medicare')!.code
+const PAYER_OTHER = PAYER_TYPE_BY_KEY.get('other')!.code
 const RELATIONSHIP_SELF = POLICYHOLDER_RELATIONSHIP_BY_KEY.get('self')!.code
+const RELATIONSHIP_SPOUSE = POLICYHOLDER_RELATIONSHIP_BY_KEY.get('spouse')!.code
+const RELATIONSHIP_CHILD = POLICYHOLDER_RELATIONSHIP_BY_KEY.get('child')!.code
 
 describe('projectCdrPatientFromSunoV1', () => {
   it('maps core demographics and skips emergency fields', () => {
@@ -196,7 +199,7 @@ describe('projectCdrPatientPolicyFromSunoInsuranceV1', () => {
     expect(pol.ehrCarrierId).toBe('2825')
     expect(pol.policyRank).toBe(POLICY_RANK_PRIMARY)
     expect(pol.policyType).toBe(POLICY_TYPE_PPO)
-    expect(pol.coverageType).toBe(COVERAGE_OTHER)
+    expect(pol.payerType).toBe(PAYER_OTHER)
     expect(pol.policyholderRelationship).toBe(RELATIONSHIP_SELF)
     expect(pol.deactivatedAt).toBeNull()
     expect(pol.verifiedAt).toBeNull()
@@ -245,13 +248,24 @@ describe('projectCdrPatientPolicyFromSunoInsuranceV1', () => {
       plan_name: 'Test',
       type: 1,
       policy_type: 2,
-      policyholder_relationship: 0,
-      coverage_type: 99,
+      policyholder_relationship: 1,
+      coverage_type: 1,
     })
     expect(pol.policyRank).toBe(POLICY_RANK_PRIMARY)
     expect(pol.policyType).toBe(POLICY_TYPE_PPO)
-    expect(pol.policyholderRelationship).toBe(RELATIONSHIP_SELF)
-    expect(pol.coverageType).toBe(COVERAGE_OTHER)
+    expect(pol.policyholderRelationship).toBe(RELATIONSHIP_SPOUSE)
+    expect(pol.payerType).toBe(PAYER_MEDICARE)
+  })
+
+  it('maps policyholder child relationship', () => {
+    const pol = projectCdrPatientPolicyFromSunoInsuranceV1({
+      id: 1,
+      plan_name: 'Test',
+      policyholder_relationship: 4,
+      coverage_type: 99,
+    })
+    expect(pol.policyholderRelationship).toBe(RELATIONSHIP_CHILD)
+    expect(pol.payerType).toBe(PAYER_OTHER)
   })
 
   it('leaves unknown Suno codes as null', () => {
@@ -261,12 +275,12 @@ describe('projectCdrPatientPolicyFromSunoInsuranceV1', () => {
       type: 50,
       policy_type: 99,
       policyholder_relationship: 88,
-      coverage_type: 1,
+      coverage_type: 55,
     })
     expect(pol.policyRank).toBeNull()
     expect(pol.policyType).toBeNull()
     expect(pol.policyholderRelationship).toBeNull()
-    expect(pol.coverageType).toBeNull()
+    expect(pol.payerType).toBeNull()
   })
 
   it('maps verified and ehr_updated_at when present', () => {

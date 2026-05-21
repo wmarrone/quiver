@@ -224,24 +224,24 @@ Some EHR vendors expose **non-clinic-modifiable** numeric enumerations on patien
 - `SUNO_CODE_SET_VERSION` is bumped when Suno publishes a new value; if there is no Quiver equivalent, extend the Quiver vocabulary first.
 - New EHR vendors slot in with their own `<vendor>CodeSets.ts` that fans into the same Quiver vocabularies above — no new CDR columns required.
 
-### Weak Suno code-set mappings (pending confirmation)
+### Suno insurance code sets (confirmed May 2026)
 
-Running list of Suno → Quiver code-set mappings in [`apps/api/src/cdr/adapters/suno/sunoCodeSets.ts`](apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) that need vendor or production-data confirmation. Each entry should be promoted out of this list (with a `SUNO_CODE_SET_VERSION` bump) once we either receive a Suno code-set reference or accumulate enough captured payloads to enumerate the live range.
+Promoted from the weak-mapping list after Suno code-set reference (May 2026). `SUNO_CODE_SET_VERSION` is **3**.
 
-- [ ] **`SUNO_POLICY_TYPES`** (insurance-policy `policy_type`) — provisional 1–12 mapping captured from the Suno Hub UI form labels in Apr 2026. Confirm via Suno doc or representative `cdr_source_capture.raw_payload` samples; current entries:
-  - 1=Commercial, 2=PPO, 3=HMO, 4=EPO, 5=POS, 6=SNP, 7=Medicaid, 8=Workers Compensation, 9=Third Party, 10=Medicare, 11=Supplement, 12=HDHP.
-- [ ] **`SUNO_POLICY_RANKS`** (insurance-policy `type`) — provisional Apr 2026 UI capture: 1=Primary, 2=Secondary, 3=Tertiary, 99=Other. Confirm with Suno doc; verify there are no other sparse codes (e.g. dependent rank variants).
-- [ ] **`SUNO_COVERAGE_TYPES`** (insurance-policy `coverage_type`) — only Suno code `99` ("Other") observed in production captures so far, and that mapping is itself inferred from the lone sample (`"OON Benefit … HSA Policy"` notes alongside `coverage_type: 99`). Capture additional payloads with non-99 values and extend the Suno table; expand the Quiver `COVERAGE_TYPES` seed as new keys are confirmed.
-- [ ] **`SUNO_POLICYHOLDER_RELATIONSHIPS`** (insurance-policy `policyholder_relationship`) — only Suno code `0` ("Self") observed and mapped from a single sample where policyholder name/birthdate matched the patient. Other relationship codes (spouse, child, other) are seeded in the Quiver vocabulary but **have no Suno-side entries yet**; confirm Suno's full enumeration before relying on dependent policies. Note Suno uses `0`-based codes for this field, which is unusual relative to other Suno enums (`1`-based) — worth verifying explicitly.
+- [x] **`SUNO_POLICY_TYPES`** — `policy_type` 1–12 (Commercial … HDHP).
+- [x] **`SUNO_POLICY_RANKS`** — `type` 1–3, 99 (Primary … Other).
+- [x] **`SUNO_PAYER_TYPES`** — Suno `coverage_type` 1–6, 99 → Quiver `PAYER_TYPES` / `cdr_patient_policy.payer_type` (Medicare, Medicaid, TRICARE, CHAMPVA, Group Health Plan, FECA Black Lung, Other). Suno field name is misleading; Quiver uses `payer_type`.
+- [x] **`SUNO_POLICYHOLDER_RELATIONSHIPS`** — `policyholder_relationship` 0–6, 99 (0-based).
+- [x] **`SUNO_CONTACT_RELATIONSHIPS`** — patient `contact_relationship` superset (+ Friend, Grandchild, Guardian, Relative); vocabulary only until emergency/responsible-party columns ship.
+- [x] **`SUNO_APPOINTMENT_STATUSES`** — appointment `status` 0–7, 99 → `APPOINTMENT_STATUSES` keys for future `cdr_visit.status` (varchar).
 
-**Promotion checklist (each entry):**
+**Promotion checklist (when a new Suno value appears):**
 
-1. Receive Suno doc or capture ≥ N payloads exercising the previously-unobserved codes.
-2. Update the relevant `SUNO_*` array in [`sunoCodeSets.ts`](apps/api/src/cdr/adapters/suno/sunoCodeSets.ts); add Quiver vocabulary entries where new semantic categories appear.
-3. Bump `SUNO_CODE_SET_VERSION` (currently `2`).
-4. Add a projection test exercising at least one previously-unmapped code → expected Quiver code.
-5. Update the Suno code-sets table in [`docs/suno-hub-cdr-patient-sync.md`](docs/suno-hub-cdr-patient-sync.md).
-6. Tick the box above and remove the corresponding `TODO(suno-codes)` markers from the Quiver vocabulary files.
+1. Receive Suno doc or capture payloads exercising the new code.
+2. Update the relevant `SUNO_*` array in [`sunoCodeSets.ts`](apps/api/src/cdr/adapters/suno/sunoCodeSets.ts); extend Quiver vocabulary if needed.
+3. Bump `SUNO_CODE_SET_VERSION`.
+4. Add a projection or code-set test for the new mapping.
+5. Update [`docs/suno-hub-cdr-patient-sync.md`](docs/suno-hub-cdr-patient-sync.md).
 
 ## Implementation touchpoints
 

@@ -92,11 +92,11 @@ export class CdrPatientPolicy {
   policyRank!: number | null
 
   /**
-   * Quiver-normalized coverage/network type code; see COVERAGE_TYPES in
-   * `@quiver/types`. Suno `coverage_type` is translated in the EHR adapter before write.
+   * Quiver-normalized payer program category; see PAYER_TYPES in `@quiver/types`.
+   * Suno insurance-policy field `coverage_type` is translated in the EHR adapter.
    */
-  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'coverage_type' })
-  coverageType!: number | null
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'payer_type' })
+  payerType!: number | null
 
   /**
    * Quiver-normalized policyholder relationship code; see POLICYHOLDER_RELATIONSHIPS
