@@ -3,6 +3,7 @@ import type {
   OrgFeatureAccessOverridesPayload,
   OrgNetworkResponse,
   OrgRelationshipResponse,
+  OrgListResponse,
   OrgResponse,
   PatchOrgRequest,
 } from '@quiver/types'
@@ -60,7 +61,7 @@ function orgOpts(xOrgContext?: string, extra?: RequestOptions): RequestOptions |
 }
 
 export type OrgsApi = {
-  list(query?: OrgListQuery, xOrgContext?: string): Promise<OrgResponse[]>
+  list(query?: OrgListQuery, xOrgContext?: string): Promise<OrgListResponse[]>
   get(slug: string, query?: OrgGetQuery, xOrgContext?: string): Promise<OrgResponse>
   /** All org_relationship rows where the org participates (source or target). */
   listRelationships(
@@ -92,7 +93,7 @@ export type OrgsApi = {
 export function createOrgsApi(client: ApiRequester): OrgsApi {
   return {
     list(query, xOrgContext) {
-      return client.request<OrgResponse[]>('GET', '/api/orgs', {
+      return client.request<OrgListResponse[]>('GET', '/api/orgs', {
         ...orgOpts(xOrgContext),
         query: {
           ...(query?.includeDeactivated != null

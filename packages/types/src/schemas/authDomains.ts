@@ -23,14 +23,7 @@ export const AUTH_DOMAIN_SYNC_STATUSES = [
 
 export type AuthDomainSyncStatusValue = (typeof AUTH_DOMAIN_SYNC_STATUSES)[number]
 
-const domainField = z
-  .string()
-  .trim()
-  .min(3, 'domain must be a valid email domain')
-  .max(255, 'domain is too long')
-  .refine((s) => s.includes('.') && !s.startsWith('.') && !s.includes(' '), {
-    message: 'domain must be a valid email domain',
-  })
+const domainField = emailDomainField
 
 const providerTypeField = z.enum(AUTH_DOMAIN_PROVIDER_TYPES)
 

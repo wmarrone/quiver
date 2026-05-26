@@ -1,0 +1,57 @@
+import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
+import { VCP_CALCULATOR_ROWS } from '@/components/vcp/vcpCalculatorConfig'
+import { cn } from '@quiver/core-ui/lib/utils'
+
+const ROW_GRID_CLASS: Record<number, string> = {
+  1: 'grid-cols-1 max-w-md',
+  3: 'grid-cols-1 sm:grid-cols-3',
+  4: 'grid-cols-2 lg:grid-cols-4',
+  6: 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6',
+  8: 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 min-w-[48rem]',
+}
+
+/** Horizontal inset for pyramid shape; row 2 uses 2× row 3 side space. */
+const PYRAMID_ROW_INSET: Record<number, string> = {
+  1: 'px-12 sm:px-20 lg:px-32',
+  2: 'px-6 sm:px-10 lg:px-16',
+}
+
+export function VcpCalculatorGrid() {
+  return (
+    <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center gap-6 py-2">
+      <div
+        className="bg-border pointer-events-none absolute bottom-0 left-1/2 top-0 w-px -translate-x-1/2"
+        aria-hidden
+      />
+      {VCP_CALCULATOR_ROWS.map((row, rowIndex) => {
+        const compact = row.columns >= 6
+        const scrollRow = row.columns === 8
+
+        const pyramidInset = PYRAMID_ROW_INSET[rowIndex]
+
+        return (
+          <div
+            key={rowIndex}
+            className={cn(
+              'relative z-10 w-full',
+              pyramidInset,
+              scrollRow && 'overflow-x-auto pb-1',
+            )}
+          >
+            <div
+              className={cn(
+                'mx-auto grid w-full gap-3',
+                ROW_GRID_CLASS[row.columns] ?? `grid-cols-${row.columns}`,
+                scrollRow && !pyramidInset && 'px-1',
+              )}
+            >
+              {row.cards.map((card, cardIndex) => (
+                <VcpMetricCard key={cardIndex} config={card} compact={compact} />
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}

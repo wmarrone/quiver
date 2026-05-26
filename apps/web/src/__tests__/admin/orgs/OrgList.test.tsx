@@ -13,9 +13,11 @@ const orgs = [
     name: 'Alpha Clinic',
     type: 2,
     isHipaaCe: false,
+    isPracticeGroup: false,
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
+    userCount: 3,
   },
   {
     id: 2,
@@ -23,9 +25,11 @@ const orgs = [
     name: 'Beta Network',
     type: 1,
     isHipaaCe: false,
+    isPracticeGroup: false,
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
+    userCount: 0,
   },
 ]
 
@@ -53,6 +57,8 @@ describe('OrgList', () => {
       expect(screen.getByText('Alpha Clinic')).toBeInTheDocument()
     })
     expect(screen.getByText('beta')).toBeInTheDocument()
+    expect(screen.getByText('3')).toBeInTheDocument()
+    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(1)
   })
 
   it('empty state when filter yields no rows', async () => {
