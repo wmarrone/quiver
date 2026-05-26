@@ -23,6 +23,7 @@ import { ValuationOutlet } from '@/routes/valuation/ValuationOutlet'
 import ValuationParametersRoute from '@/routes/valuation/parameters'
 import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
+import VcpCalculatorRoute from '@/routes/vcp/index'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -43,6 +44,9 @@ export default function App() {
                   <Route index element={<ValuationSummaryRoute />} />
                   <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
                   <Route path="parameters" element={<ValuationParametersRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
+                  <Route path="/vcp" element={<VcpCalculatorRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />

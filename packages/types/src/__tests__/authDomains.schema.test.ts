@@ -15,6 +15,14 @@ describe('createAuthDomainFormSchema', () => {
     expect(r.success).toBe(true)
   })
 
+  it('rejects a full email address as domain', () => {
+    const r = createAuthDomainFormSchema.safeParse({
+      domain: 'aud@acme.example.com',
+      providerType: 'cognito_native',
+    })
+    expect(r.success).toBe(false)
+  })
+
   it('rejects OIDC without client_id and client_secret', () => {
     const r = createAuthDomainFormSchema.safeParse({
       domain: 'acme.example',

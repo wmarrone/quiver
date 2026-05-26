@@ -2,7 +2,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
 import { useOrgIdsWithHipaaBa } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { OrgResponse } from '@quiver/types'
+import type { OrgListResponse } from '@quiver/types'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -28,7 +28,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { Building2, Stethoscope } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 type OrgListProps = {
   onCreateClick: () => void
@@ -144,6 +144,7 @@ export function OrgList({ onCreateClick }: OrgListProps) {
                 <TableHead>Slug</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="text-right">Users</TableHead>
                 <TableHead className="w-24">BA</TableHead>
               </TableRow>
             </TableHeader>
@@ -169,7 +170,7 @@ function OrgRow({
   showBa,
   onNavigate,
 }: {
-  org: OrgResponse
+  org: OrgListResponse
   showBa: boolean
   onNavigate: () => void
 }) {
@@ -208,6 +209,20 @@ function OrgRow({
         ) : (
           <Badge variant="secondary">Active</Badge>
         )}
+      </TableCell>
+      <TableCell
+        className="text-right tabular-nums"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <Link
+          to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}
+          className="text-primary underline-offset-4 hover:underline"
+          aria-label={`View users for ${org.name} (${org.userCount})`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {org.userCount}
+        </Link>
       </TableCell>
       <TableCell>
         {showBa ? <HipaaBaBadge /> : <span className="text-muted-foreground">—</span>}
