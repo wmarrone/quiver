@@ -57,8 +57,14 @@ describe('OrgList', () => {
       expect(screen.getByText('Alpha Clinic')).toBeInTheDocument()
     })
     expect(screen.getByText('beta')).toBeInTheDocument()
-    expect(screen.getByText('3')).toBeInTheDocument()
-    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByRole('link', { name: 'View users for Alpha Clinic (3)' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/alpha/users',
+    )
+    expect(screen.getByRole('link', { name: 'View users for Beta Network (0)' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/beta/users',
+    )
   })
 
   it('empty state when filter yields no rows', async () => {

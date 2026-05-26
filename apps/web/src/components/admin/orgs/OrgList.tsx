@@ -28,7 +28,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { Building2, Stethoscope } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 type OrgListProps = {
   onCreateClick: () => void
@@ -210,8 +210,19 @@ function OrgRow({
           <Badge variant="secondary">Active</Badge>
         )}
       </TableCell>
-      <TableCell className="text-muted-foreground text-right tabular-nums">
-        {org.userCount}
+      <TableCell
+        className="text-right tabular-nums"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <Link
+          to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}
+          className="text-primary underline-offset-4 hover:underline"
+          aria-label={`View users for ${org.name} (${org.userCount})`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {org.userCount}
+        </Link>
       </TableCell>
       <TableCell>
         {showBa ? <HipaaBaBadge /> : <span className="text-muted-foreground">—</span>}
