@@ -1,6 +1,7 @@
 import { AuthDomainCreateWizard } from '@/components/admin/authDomains/AuthDomainCreateWizard'
 import { AuthDomainDetailPanel } from '@/components/admin/authDomains/AuthDomainDetailPanel'
 import { OrgOverviewPanel } from '@/components/admin/orgs/OrgOverviewPanel'
+import { EhrConnectionPanel } from '@/components/admin/orgs/EhrConnectionPanel'
 import { RelationshipTypesHelp } from '@/components/admin/orgs/RelationshipTypesHelp'
 import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { useAuthDomainsList } from '@/hooks/useAuthDomain'
@@ -123,6 +124,8 @@ export default function AdminOrgDetailRoute() {
       </div>
 
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
+
+      {showLocationsCard ? <EhrConnectionPanel org={org} /> : null}
 
       <Card id="org-network-graph" className="scroll-mt-4">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">

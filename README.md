@@ -133,6 +133,7 @@ Migrations live in [`apps/api/src/migrations/`](apps/api/src/migrations/). `sync
 - [docs/clinical-data-repository-operations.md](docs/clinical-data-repository-operations.md) — business / ops guide for what the CDR stores and how imports relate to runs and captures.
 - [docs/cdr-deferred-clinical-entities.md](docs/cdr-deferred-clinical-entities.md) — phase-2 tables (visit, billing, device, measure) deferred until after patient ingest.
 - [docs/suno-hub-cdr-patient-sync.md](docs/suno-hub-cdr-patient-sync.md) — Suno Hub patient surfaces, deferred scope, frozen column allowlist, and adapter entrypoints.
+- [docs/cdr-ingest-and-clinical-review-operations.md](docs/cdr-ingest-and-clinical-review-operations.md) — operator runbook for Suno bearer tokens, on-demand sync, and Clinical Data Review.
 
 ## Identity & authentication
 

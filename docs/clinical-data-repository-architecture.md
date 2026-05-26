@@ -277,9 +277,30 @@ MySQL cannot assert `cdr_visit.org_id = cdr_patient.org_id` via FK. All writes m
 
 ---
 
-## 13. Known limitations
+## 13. Ingest pipeline (Suno on-demand)
 
-- No REST routes or end-to-end vendor ingest pipeline in this slice — schema, types, and **Suno patient projection + hash helpers** under [`apps/api/src/cdr/adapters/suno/`](../apps/api/src/cdr/adapters/suno/) only.
+Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) and [`SunoClient`](../apps/api/src/cdr/adapters/suno/SunoClient.ts).
+
+**Credential storage:** per-org bearer token in Secrets Manager; operational state in `org_ehr_connection` (preview + last test/sync). See [CDR ingest operations](./cdr-ingest-and-clinical-review-operations.md).
+
+**Run lifecycle:** `POST /api/orgs/:slug/ehr-connection/sync` creates `cdr_ingestion_run` (`import_mechanism = api_harvest`), returns `202` with `runSlug`, and continues in a fire-and-forget Promise on the API task.
+
+**Order:** `clinic` → `ehr_user` → `patient` → `patient_policy` so patient detail can join `cdr_clinic` / `cdr_ehr_user` for preferred clinic/provider names.
+
+**Capture upsert:** [`CdrCaptureUpsert`](../apps/api/src/services/cdr/CdrCaptureUpsert.ts) — `INSERT … ON DUPLICATE KEY UPDATE` on the dedup unique key; fact-row projection runs only when `affectedRows === 1` (new capture).
+
+**Partial failure:** a failing record kind sets run `status = partial` and records the error in `errors_summary.kind_errors`; later kinds still run.
+
+**In-process limitation:** API restart mid-run may leave `status = running` without `finished_at`.
+
+**Read API:** `GET /api/cdr/patients` and `GET /api/cdr/patients/:slug` (feature `cdr.clinical-review.read`); raw payload omitted unless `principal.canAccessPhi`.
+
+---
+
+## 14. Known limitations
+
+- No scheduled / nightly harvest worker (on-demand button only; EventBridge deferred).
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).
+- Suno `/api/patients?query=…` overlay not consumed by harvest (projections exist for future use).

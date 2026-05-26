@@ -10,10 +10,11 @@ export const FEATURE_KEYS = [
   'acquisitions.parameters',
   'org-admin.users.manage',
   'org-admin.locations.manage',
+  'cdr.clinical-review.read',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
-export type FeatureSetKey = 'acquisitions' | 'org-admin'
+export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data'
 
 export type FeatureSetDefinition = {
   readonly key: FeatureSetKey
@@ -35,6 +36,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'Organization admin',
     description: 'Manage users and locations for the current organization.',
     features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
+  {
+    key: 'clinical-data',
+    label: 'Clinical data',
+    description: 'Review clinical data synced from connected EHR systems.',
+    features: ['cdr.clinical-review.read'],
   },
 ]
 
@@ -69,6 +76,11 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'org-admin.locations.manage',
     label: 'Manage locations',
     description: 'Manage clinic locations (practices by default).',
+  },
+  {
+    key: 'cdr.clinical-review.read',
+    label: 'Clinical Data Review',
+    description: 'Search and review patients synced from the connected EHR.',
   },
 ]
 

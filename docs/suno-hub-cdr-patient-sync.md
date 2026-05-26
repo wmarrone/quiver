@@ -10,12 +10,17 @@ Per plan §0 — **not** modeled as discrete columns, **not** primary Suno exten
 
 | Surface           | Example                         | Role                                                                                       |
 | ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
+| Partner REST (v1) | `GET …/v1/clinics/`             | Reference data — `cdr_clinic` (ingest **before** patients).                                |
+| Partner REST (v1) | `GET …/v1/users/`               | Reference data — `cdr_ehr_user` (ingest **before** patients). Endpoint name TBC with Suno. |
 | Partner REST (v1) | `GET …/v1/patients/`            | Default roster/demographics source.                                                        |
 | Partner REST (v1) | `GET …/v1/insurance-policies/`  | **Canonical** source for `cdr_patient_policy` (full policy rows).                          |
 | Internal-style    | `GET …/api/patients/?query={…}` | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it. |
 
 **Checklist for Suno (confirm before production ingest):**
 
+- [ ] Exact endpoint names for **clinics** and **users** (`/v1/clinics/`, `/v1/users/` assumed — Suno may use `/v1/providers/`).
+- [ ] Do clinic/user list responses embed a `practice` block for tenant validation?
+- [ ] Pagination params (cursor vs page-number, default page size) for all list endpoints.
 - [ ] Partner sync is **`/v1/`** list + **`/v1/patients/{id}/`** detail only, or is **`/api/patients`** + `query` supported for third parties?
 - [ ] Does patient **detail** on v1 expose Tier 1–4 fields from the plan (managed care, referral, comms, PCP/referring, tags) when the list does not?
 
@@ -78,7 +83,9 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 
 ## Adapter and deduplication
 
-- **Projections:** `projectCdrPatientFromSunoV1`, `mergeCdrPatientFromSunoApiOverlay`, `projectCdrPatientPolicyFromSunoInsuranceV1`, `projectManagedCarePolicyFromSunoApi` in [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts).
+- **Projections:** `projectCdrPatientFromSunoV1`, `mergeCdrPatientFromSunoApiOverlay`, `projectCdrPatientPolicyFromSunoInsuranceV1`, `projectManagedCarePolicyFromSunoApi` in [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts); `projectCdrClinicFromSunoV1` in [`sunoClinicProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoClinicProjections.ts); `projectCdrEhrUserFromSunoV1` in [`sunoEhrUserProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoEhrUserProjections.ts).
+- **HTTP client:** [`SunoClient.ts`](../apps/api/src/cdr/adapters/suno/SunoClient.ts) — bearer auth against `SUNO_API_BASE_URL` (env var on the API task; default `https://api.suno.tech`).
+- **Ingest order:** clinic → ehr_user → patient → patient_policy (see [`CdrHarvestService.ts`](../apps/api/src/services/cdr/CdrHarvestService.ts)).
 - **Hash (patient):** `buildSunoPatientV1HashInput` + `hashSunoPatientV1Payload` in [`sunoPatientHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientHashRecipe.ts). Recipe **excludes** `emergency_*` and `tertiary_emergency_*` top-level keys from the hash input (version **1**) so deferred emergency data does not drive dedup churn; full payload remains in `raw_payload` when stored.
 - **Hash (policy):** `buildSunoInsurancePolicyV1HashInput` + `hashSunoInsurancePolicyV1Payload` in [`sunoInsurancePolicyHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoInsurancePolicyHashRecipe.ts) for `ehr_record_kind = patient_policy`. Prunes `insurer` to `{id, name, payer_id}`; excludes embedded `patient`, card image URLs, and vendor timestamps.
 - **Code translation:** Suno's numeric code sets (see below) are translated to Quiver-normalized codes at projection time via helpers in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) — CDR rows never store a raw Suno code. Unknown vendor values project to `NULL`.

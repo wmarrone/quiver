@@ -106,6 +106,15 @@ export function getSessionCookieDomain(): string | undefined {
   return d
 }
 
+/** Suno partner API base URL (no trailing slash). */
+export function getSunoApiBaseUrl(): string {
+  const u = process.env.SUNO_API_BASE_URL
+  if (u == null || u.length === 0) {
+    return 'https://api.suno.tech'
+  }
+  return u.replace(/\/$/, '')
+}
+
 /** SPA origin for default `next` and relative `next` paths. */
 export function getSpaBaseUrl(): string {
   const u = process.env.SPA_BASE_URL

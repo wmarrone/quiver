@@ -1,5 +1,25 @@
 export { isRecord } from './guards'
 export {
+  SunoClient,
+  SunoAuthError,
+  SunoClientError,
+  SunoError,
+  SunoRateLimitError,
+  SunoServerError,
+} from './SunoClient'
+export {
+  SUNO_CLINIC_V1_HASH_VERSION,
+  buildSunoClinicV1HashInput,
+  hashSunoClinicV1Payload,
+} from './sunoClinicHashRecipe'
+export { projectCdrClinicFromSunoV1 } from './sunoClinicProjections'
+export {
+  SUNO_EHR_USER_V1_HASH_VERSION,
+  buildSunoEhrUserV1HashInput,
+  hashSunoEhrUserV1Payload,
+} from './sunoEhrUserHashRecipe'
+export { projectCdrEhrUserFromSunoV1 } from './sunoEhrUserProjections'
+export {
   SUNO_INSURANCE_POLICY_V1_HASH_VERSION,
   buildSunoInsurancePolicyV1HashInput,
   hashSunoInsurancePolicyV1Payload,

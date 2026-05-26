@@ -226,6 +226,21 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
+export type { CdrIngestionRunListResponse, CdrIngestionRunSummary } from './api/cdrIngestionRuns.js'
+export type {
+  CdrPatientDetailResponse,
+  CdrPatientListItem,
+  CdrPatientListResponse,
+  CdrPatientPolicyItem,
+} from './api/cdrPatients.js'
+export type {
+  OrgEhrConnectionCountsByKind,
+  OrgEhrConnectionResponse,
+  OrgEhrConnectionSyncResponse,
+  OrgEhrConnectionTestResponse,
+  PutBearerTokenRequest,
+} from './api/orgEhrConnections.js'
+export { putBearerTokenSchema } from './api/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   FeatureAccessDefaultsPayload,

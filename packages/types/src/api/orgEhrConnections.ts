@@ -1,0 +1,36 @@
+import { z } from 'zod'
+
+export const putBearerTokenSchema = z.object({
+  bearerToken: z.string().min(16, 'Bearer token must be at least 16 characters'),
+})
+
+export type PutBearerTokenRequest = z.infer<typeof putBearerTokenSchema>
+
+export type OrgEhrConnectionTestResponse = {
+  status: 'success'
+  practice: { id: string; name?: string }
+}
+
+export type OrgEhrConnectionCountsByKind = {
+  clinic: number
+  ehr_user: number
+  patient: number
+  patient_policy: number
+}
+
+export type OrgEhrConnectionResponse = {
+  bearerTokenConfigured: boolean
+  bearerTokenPreview: string | null
+  bearerTokenRotatedAt: string | null
+  lastTest: { at: string; status: string; error?: string } | null
+  lastSync: {
+    at: string
+    status: string
+    runSlug: string | null
+    countsByKind: OrgEhrConnectionCountsByKind
+  } | null
+}
+
+export type OrgEhrConnectionSyncResponse = {
+  runSlug: string
+}

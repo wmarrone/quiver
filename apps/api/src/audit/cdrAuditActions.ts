@@ -4,6 +4,12 @@
  * `slug` identifiers inside `details`, never in the primary resource id field.
  */
 export const CDR_AUDIT_ACTIONS = {
+  orgEhrConnection: {
+    upserted: 'org_ehr_connection.upserted',
+    deleted: 'org_ehr_connection.deleted',
+    testSucceeded: 'org_ehr_connection.test_succeeded',
+    testFailed: 'org_ehr_connection.test_failed',
+  },
   /** Phase 1 — tables in 1745645100001-CdrInitialSchema */
   patient: {
     create: 'cdr_patient.create',
@@ -14,6 +20,16 @@ export const CDR_AUDIT_ACTIONS = {
     create: 'cdr_patient_policy.create',
     update: 'cdr_patient_policy.update',
     deactivate: 'cdr_patient_policy.deactivate',
+  },
+  clinic: {
+    create: 'cdr_clinic.create',
+    update: 'cdr_clinic.update',
+    deactivate: 'cdr_clinic.deactivate',
+  },
+  ehrUser: {
+    create: 'cdr_ehr_user.create',
+    update: 'cdr_ehr_user.update',
+    deactivate: 'cdr_ehr_user.deactivate',
   },
   ingestionRun: {
     start: 'cdr_ingestion_run.start',

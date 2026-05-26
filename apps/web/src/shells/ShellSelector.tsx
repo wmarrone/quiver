@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   MapPin,
   Settings2,
+  Stethoscope,
   Table2,
   TrendingUp,
   Users,
@@ -113,6 +114,13 @@ function buildShellConfig(
   }
   if (shell === 'practice' && canAccessFeature(ac, 'org-admin.locations.manage')) {
     navMain.push({ title: 'Locations', url: '/locations', icon: <MapPin className="size-4" /> })
+  }
+  if (canAccessFeature(ac, 'cdr.clinical-review.read')) {
+    navMain.push({
+      title: 'Clinical Data Review',
+      url: '/clinical-review',
+      icon: <Stethoscope className="size-4" />,
+    })
   }
 
   const group = shell === 'practice' ? 'Practice' : shell === 'portfolio' ? 'Organization' : 'App'

@@ -1,0 +1,70 @@
+export type CdrPatientListItem = {
+  slug: string
+  givenName: string | null
+  familyName: string | null
+  displayFullName: string | null
+  dateOfBirth: string | null
+  ehrId: string | null
+  ehrUpdatedAt: string | null
+  deactivatedAt: string | null
+}
+
+export type CdrPatientListResponse = {
+  items: CdrPatientListItem[]
+  nextCursor: string | null
+}
+
+export type CdrPatientClinicRef = {
+  slug: string
+  name: string | null
+}
+
+export type CdrPatientProviderRef = {
+  slug: string
+  fullName: string | null
+}
+
+export type CdrPatientPolicyItem = {
+  slug: string
+  carrierName: string | null
+  planName: string | null
+  memberId: string | null
+  policyRank: number | null
+  policyType: number | null
+  payerType: number | null
+  effectiveDate: string | null
+  expirationDate: string | null
+  deactivatedAt: string | null
+}
+
+export type CdrPatientDetailResponse = {
+  patient: CdrPatientListItem & {
+    middleName: string | null
+    preferredName: string | null
+    sex: string | null
+    gender: string | null
+    email: string | null
+    phone: string | null
+    addressLine1: string | null
+    addressLine2: string | null
+    city: string | null
+    state: string | null
+    postalCode: string | null
+    country: string | null
+    preferredClinicEhrId: string | null
+    preferredProviderEhrId: string | null
+    createdAt: string
+    updatedAt: string
+  }
+  policies: CdrPatientPolicyItem[]
+  preferredClinic: CdrPatientClinicRef | null
+  preferredProvider: CdrPatientProviderRef | null
+  latestCapture: {
+    slug: string
+    ehrRecordKind: string
+    payloadHash: string
+    lastSeenAt: string
+    rawPayload?: unknown
+  } | null
+  rawPayloadAccess: 'granted' | 'denied'
+}

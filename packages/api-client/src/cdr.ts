@@ -1,0 +1,43 @@
+import type { CdrPatientDetailResponse, CdrPatientListResponse } from '@quiver/types'
+import type { ApiRequester } from './client.js'
+
+export type CdrPatientsListQuery = {
+  q?: string
+  limit?: number
+  cursor?: string
+  includeDeactivated?: boolean
+}
+
+function ctx(xOrgContext?: string) {
+  return xOrgContext != null ? { xOrgContext } : undefined
+}
+
+export type CdrApi = {
+  listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
+  getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
+}
+
+export function createCdrApi(client: ApiRequester): CdrApi {
+  return {
+    listPatients(query, xOrgContext) {
+      return client.request<CdrPatientListResponse>('GET', '/api/cdr/patients', {
+        ...ctx(xOrgContext),
+        query: {
+          ...(query?.q != null ? { q: query.q } : {}),
+          ...(query?.limit != null ? { limit: query.limit } : {}),
+          ...(query?.cursor != null ? { cursor: query.cursor } : {}),
+          ...(query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : {}),
+        },
+      })
+    },
+    getPatient(slug, xOrgContext) {
+      return client.request<CdrPatientDetailResponse>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
+    },
+  }
+}
