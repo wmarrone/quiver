@@ -26,7 +26,7 @@ function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
   if (role === 'platform_admin' || role === 'platform_user') {
     return false
   }
-  if (feature.startsWith('acquisitions.')) {
+  if (feature.startsWith('acquisitions.') || feature.startsWith('vcp.')) {
     return true
   }
   if (feature === 'org-admin.users.manage') {

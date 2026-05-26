@@ -11,10 +11,11 @@ export const FEATURE_KEYS = [
   'org-admin.users.manage',
   'org-admin.locations.manage',
   'cdr.clinical-review.read',
+  'vcp.calculator',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
-export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data'
+export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data' | 'vcp'
 
 export type FeatureSetDefinition = {
   readonly key: FeatureSetKey
@@ -42,6 +43,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'Clinical data',
     description: 'Review clinical data synced from connected EHR systems.',
     features: ['cdr.clinical-review.read'],
+  },
+  {
+    key: 'vcp',
+    label: 'VCP',
+    description: 'Value Creation Plan calculator.',
+    features: ['vcp.calculator'],
   },
 ]
 
@@ -81,6 +88,11 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'cdr.clinical-review.read',
     label: 'Clinical Data Review',
     description: 'Search and review patients synced from the connected EHR.',
+  },
+  {
+    key: 'vcp.calculator',
+    label: 'VCP Calculator',
+    description: 'Value Creation Plan calculator dashboard.',
   },
 ]
 

@@ -15,9 +15,11 @@ const orgs = [
     isHipaaCe: false,
     ehrSystem: null,
     ehrPracticeId: null,
+    isPracticeGroup: false,
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
+    userCount: 3,
   },
   {
     id: 2,
@@ -27,9 +29,11 @@ const orgs = [
     isHipaaCe: false,
     ehrSystem: null,
     ehrPracticeId: null,
+    isPracticeGroup: false,
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
+    userCount: 0,
   },
 ]
 
@@ -57,6 +61,14 @@ describe('OrgList', () => {
       expect(screen.getByText('Alpha Clinic')).toBeInTheDocument()
     })
     expect(screen.getByText('beta')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View users for Alpha Clinic (3)' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/alpha/users',
+    )
+    expect(screen.getByRole('link', { name: 'View users for Beta Network (0)' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/beta/users',
+    )
   })
 
   it('empty state when filter yields no rows', async () => {

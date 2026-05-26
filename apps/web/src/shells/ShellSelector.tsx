@@ -13,6 +13,7 @@ import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
 import {
   Building2,
+  Calculator,
   Fingerprint,
   GitBranch,
   LayoutGrid,
@@ -107,6 +108,13 @@ function buildShellConfig(
       title: 'P&L detail',
       url: '/valuation/parameters',
       icon: <LayoutGrid className="size-4" />,
+    })
+  }
+  if (canAccessFeature(ac, 'vcp.calculator')) {
+    navMain.push({
+      title: 'VCP Calculator',
+      url: '/vcp',
+      icon: <Calculator className="size-4" />,
     })
   }
   if (canAccessFeature(ac, 'org-admin.users.manage')) {

@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
-import type { OrgResponse, PatchOrgRequest } from '@quiver/types'
+import type { OrgListResponse, OrgResponse, PatchOrgRequest } from '@quiver/types'
 import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
 import {
   EHR_SYSTEM_BY_CODE,
@@ -9,6 +9,8 @@ import {
   PLATFORM_ORG_TYPE_CODE,
 } from '@quiver/types'
 import { Org } from '../entities/Org'
+import { User } from '../entities/User'
+import { UserOrgMembership } from '../entities/UserOrgMembership'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { problems } from '../middleware/problemFactories'
 import { parseBody } from '../util/zodBody'
@@ -57,6 +59,31 @@ function orgToResponse(o: Org): OrgResponse {
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
   }
+}
+
+async function loadActiveUserCountsByOrgId(
+  dataSource: DataSource,
+  orgIds: number[],
+): Promise<Map<number, number>> {
+  if (orgIds.length === 0) {
+    return new Map()
+  }
+  const rows = await dataSource
+    .getRepository(UserOrgMembership)
+    .createQueryBuilder('m')
+    .innerJoin(User, 'u', 'u.id = m.userId AND u.deactivatedAt IS NULL')
+    .select('m.orgId', 'orgId')
+    .addSelect('COUNT(DISTINCT m.userId)', 'userCount')
+    .where('m.deactivatedAt IS NULL')
+    .andWhere('m.orgId IN (:...orgIds)', { orgIds })
+    .groupBy('m.orgId')
+    .getRawMany<{ orgId: number; userCount: string }>()
+
+  const counts = new Map<number, number>()
+  for (const row of rows) {
+    counts.set(row.orgId, Number(row.userCount))
+  }
+  return counts
 }
 
 /**
@@ -110,7 +137,15 @@ export function createOrgController(dataSource: DataSource): {
         where,
         order: { name: 'ASC' },
       })
-      res.json(rows.map(orgToResponse))
+      const userCounts = await loadActiveUserCountsByOrgId(
+        dataSource,
+        rows.map((o) => o.id),
+      )
+      const body: OrgListResponse[] = rows.map((o) => ({
+        ...orgToResponse(o),
+        userCount: userCounts.get(o.id) ?? 0,
+      }))
+      res.json(body)
     },
 
     get: async (req: Request, res: Response) => {

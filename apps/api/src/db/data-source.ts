@@ -37,6 +37,7 @@ import { OrgRepresentsPracticeBusinessAndHoldingContext1745644800009 } from '../
 import { AuthDomainOrgMembership1745644800010 } from '../migrations/1745644800010-AuthDomainOrgMembership'
 import { UserOrgMembership1745644800011 } from '../migrations/1745644800011-UserOrgMembership'
 import { OrgIsPracticeGroup1745644800012 } from '../migrations/1745644800012-OrgIsPracticeGroup'
+import { VcpCalculatorFeature1745644800013 } from '../migrations/1745644800013-VcpCalculatorFeature'
 import { CdrInitialSchema1745645100001 } from '../migrations/1745645100001-CdrInitialSchema'
 import { OrgEhrConnectionFields1745645100003 } from '../migrations/1745645100002-OrgEhrConnectionFields'
 import { OrgEhrConnectionTable1745645100003 } from '../migrations/1745645100003-OrgEhrConnectionTable'
@@ -100,6 +101,7 @@ export const AppDataSource = new DataSource({
     AuthDomainOrgMembership1745644800010,
     UserOrgMembership1745644800011,
     OrgIsPracticeGroup1745644800012,
+    VcpCalculatorFeature1745644800013,
     CdrInitialSchema1745645100001,
     OrgEhrConnectionFields1745645100003,
     OrgEhrConnectionTable1745645100003,

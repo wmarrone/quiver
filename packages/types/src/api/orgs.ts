@@ -20,6 +20,12 @@ export type OrgResponse = {
   updatedAt: string
 }
 
+/** `GET /api/orgs` list item — includes membership counts not returned by single-org endpoints. */
+export type OrgListResponse = OrgResponse & {
+  /** Users with an active membership in this org (excludes deactivated users). */
+  userCount: number
+}
+
 export type CreateOrgRequest = {
   name: string
   type: number

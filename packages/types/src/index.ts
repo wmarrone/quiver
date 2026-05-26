@@ -181,7 +181,7 @@ export {
   type FeatureDefaultRow,
 } from './featureAccessDefaults.js'
 export { generateSlug } from './slug.js'
-export type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from './api/orgs.js'
+export type { CreateOrgRequest, OrgListResponse, OrgResponse, PatchOrgRequest } from './api/orgs.js'
 export type {
   OrgNetworkAccessEntry,
   OrgNetworkAccessLevel,

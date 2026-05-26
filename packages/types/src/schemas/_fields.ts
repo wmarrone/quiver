@@ -65,6 +65,9 @@ const domainStringSchema = z
   .string()
   .min(3, 'domain must be a valid email domain')
   .max(255, 'domain is too long')
+  .refine((s) => !s.includes('@'), {
+    message: 'domain must not include @ — enter only the part after @ (e.g. acme.example.com)',
+  })
   .refine((s) => s.includes('.') && !s.startsWith('.') && !s.includes(' '), {
     message: 'domain must be a valid email domain',
   })
