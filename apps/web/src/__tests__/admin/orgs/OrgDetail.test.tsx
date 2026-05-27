@@ -59,6 +59,15 @@ describe('AdminOrgDetailRoute', () => {
       'href',
       '/admin/orgs/acme/users',
     )
-    expect(document.querySelector('#org-locations')).not.toBeNull()
+    expect(screen.getByRole('link', { name: /open locations/i })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/locations',
+    )
+    expect(screen.getByRole('link', { name: /open clinical data review/i })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/clinical-review',
+    )
+    expect(document.querySelector('#org-locations')).toBeNull()
+    expect(document.querySelector('#org-clinical-review')).toBeNull()
   })
 })

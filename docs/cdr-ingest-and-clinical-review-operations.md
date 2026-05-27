@@ -63,7 +63,7 @@ Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can
 - **List / search** — `/clinical-review`
 - **Patient detail** — demographics, insurance policies, and (with PHI access) raw vendor JSON from the latest capture
 
-Platform operators can mirror the same UI under `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
+Platform operators reach the same UI from **Platform admin → Organizations → {practice} → Clinical Data Review** on the org detail page (Audiology / ENT practices), or directly at `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
 
 ## Rotate or delete token
 

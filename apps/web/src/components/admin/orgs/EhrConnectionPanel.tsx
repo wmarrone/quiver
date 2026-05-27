@@ -263,7 +263,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <Card id="org-ehr-sync-runs" className="scroll-mt-4">
             <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
               <div className="space-y-1">
-                <CardTitle>Recent sync runs</CardTitle>
+                <CardTitle>Recent EHR Sync Runs</CardTitle>
                 <CardDescription>
                   On-demand harvest from Suno (clinics, staff, patients, insurance policies). The
                   table refreshes every 2 seconds while a run is in progress.

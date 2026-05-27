@@ -115,12 +115,30 @@ export default function AdminOrgDetailRoute() {
           <h1 className="text-2xl font-semibold tracking-tight">{org.name}</h1>
           <p className="text-muted-foreground font-mono text-sm">{org.slug}</p>
         </div>
-        <Button type="button" variant="outline" className="shrink-0" asChild>
-          <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}>
-            Open users page
-            <ExternalLink className="ml-2 size-4" />
-          </Link>
-        </Button>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" asChild>
+            <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/users`}>
+              Open users page
+              <ExternalLink className="ml-2 size-4" />
+            </Link>
+          </Button>
+          {showLocationsCard ? (
+            <>
+              <Button type="button" variant="outline" asChild>
+                <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/locations`}>
+                  Open locations
+                  <ExternalLink className="ml-2 size-4" />
+                </Link>
+              </Button>
+              <Button type="button" variant="outline" asChild>
+                <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/clinical-review`}>
+                  Open clinical data review
+                  <ExternalLink className="ml-2 size-4" />
+                </Link>
+              </Button>
+            </>
+          ) : null}
+        </div>
       </div>
 
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
@@ -293,25 +311,6 @@ export default function AdminOrgDetailRoute() {
           />
         </DialogContent>
       </Dialog>
-
-      {showLocationsCard ? (
-        <Card id="org-locations" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Locations</CardTitle>
-            <CardDescription>
-              Physical and virtual locations for assignments and access control.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button type="button" variant="outline" asChild>
-              <Link to={`/admin/orgs/${encodeURIComponent(org.slug)}/locations`}>
-                Open locations for this org
-                <ExternalLink className="ml-2 size-4" />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
     </div>
   )
 }
