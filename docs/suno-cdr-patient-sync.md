@@ -2,19 +2,25 @@
 
 > Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) and [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md). Implements the Cursor plans **CDR patient Suno fields** ([`../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md`](../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md)) and **CDR patient policy Suno fields** ([`../.cursor/plans/cdr-patient-policy-suno-fields_67a9a989.plan.md`](../.cursor/plans/cdr-patient-policy-suno-fields_67a9a989.plan.md)).
 
-## Deferred scope (first build)
+## Scope
 
-Per plan §0 — **not** modeled as discrete columns, **not** primary Suno extension asks: `box_folder_id`, scheduling moments, nested appointments → `cdr_visit`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
+**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`).
+
+**Still deferred:** billing, devices, measures — see [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md).
+
+Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
 
 ## Suno surfaces — assumptions and vendor checklist
 
-| Surface           | Example                         | Role                                                                                       |
-| ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
-| Partner REST (v1) | `GET …/v1/clinics/`             | Reference data — **`location`** (EHR-projected; ingest **before** patients).               |
-| Partner REST (v1) | `GET …/v1/staff/`               | Reference data — `cdr_ehr_user` (ingest **before** patients).                              |
-| Partner REST (v1) | `GET …/v1/patients/`            | Default roster/demographics source.                                                        |
-| Partner REST (v1) | `GET …/v1/insurance-policies/`  | **Canonical** source for `cdr_patient_policy` (full policy rows).                          |
-| Internal-style    | `GET …/api/patients/?query={…}` | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it. |
+| Surface           | Example                                    | Role                                                                                        |
+| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Partner REST (v1) | `GET …/v1/clinics/`                        | Reference data — **`location`** (EHR-projected; ingest **before** patients).                |
+| Partner REST (v1) | `GET …/v1/staff/`                          | Reference data — `cdr_ehr_user` (ingest **before** patients).                               |
+| Partner REST (v1) | `GET …/v1/patients/`                       | Default roster/demographics source.                                                         |
+| Partner REST (v1) | `GET …/v1/insurance-policies/`             | **Canonical** source for `cdr_patient_policy` (full policy rows).                           |
+| Partner REST (v1) | `GET …/v1/clinics/{id}/appointment-types/` | Reference data — `cdr_appointment_type` (per-clinic list; practice-global dedup).           |
+| Partner REST (v1) | `GET …/v1/appointments/?from_moment=…`     | Visits — `cdr_visit` (windowed harvest; see [§ Appointment harvest](#appointment-harvest)). |
+| Internal-style    | `GET …/api/patients/?query={…}`            | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it.  |
 
 **Checklist for Suno (confirm before production ingest):**
 
@@ -108,7 +114,7 @@ Suno serves the following fields as **bare integers** referencing fixed, **non-c
 | `coverage_type` (insurance policy) | 1=Medicare · 2=Medicaid · 3=TRICARE · 4=CHAMPVA · 5=Group Health Plan · 6=FECA Black Lung · 99=Other                                               | [`PAYER_TYPES`](../packages/types/src/payerTypes.ts) → `cdr_patient_policy.payer_type` (Suno field name is misleading)              |
 | `policyholder_relationship`        | 0=Self · 1=Spouse · 2=Sibling · 3=Parent · 4=Child · 5=Partner · 6=Caregiver · 99=Other                                                            | [`POLICYHOLDER_RELATIONSHIPS`](../packages/types/src/policyholderRelationships.ts) → `cdr_patient_policy.policyholder_relationship` |
 | `contact_relationship` (patient)   | policyholder set plus 7=Friend · 8=Grandchild · 9=Guardian · 10=Relative · 99=Other                                                                | [`CONTACT_RELATIONSHIPS`](../packages/types/src/contactRelationships.ts) — no `cdr_patient` column yet (deferred)                   |
-| `status` (appointment)             | 0=Draft · 1=Unconfirmed · 2=Confirmed · 3=Canceled · 4=No Show · 5=Arrived · 6=Ready · 7=Rescheduled · 99=Completed                                | [`APPOINTMENT_STATUSES`](../packages/types/src/appointmentStatuses.ts) → future `cdr_visit.status` (varchar key)                    |
+| `status` (appointment)             | 0=Draft · 1=Unconfirmed · 2=Confirmed · 3=Canceled · 4=No Show · 5=Arrived · 6=Ready · 7=Rescheduled · 99=Completed                                | [`APPOINTMENT_STATUSES`](../packages/types/src/appointmentStatuses.ts) → `cdr_visit.status` (varchar key)                           |
 
 **Insurance field disambiguation:** `policy_type` = plan product (PPO, HMO, …); `policy_rank` ← Suno `type`; `payer_type` ← Suno `coverage_type` (payer program category, not network shape).
 
@@ -118,3 +124,29 @@ Implementation notes:
 - The Quiver codes are stable and **owned by Quiver**; they intentionally do not mirror Suno's numbering. `marital_status` Suno `99` (Other) maps to Quiver code `7` (`other`); all other Suno codes happen to share their numeric value with the seeded Quiver code today but **must not** be assumed equal — always go through the helper.
 - The `raw_payload` on the matching `cdr_source_capture` row keeps the original Suno integer, so any future translation issue is recoverable by re-projecting.
 - Bump `SUNO_CODE_SET_VERSION` and review the projection when Suno publishes a new value (or moves an existing one). When adding a value with no Quiver equivalent, extend the Quiver vocabulary first, then the Suno table.
+
+## Appointment harvest
+
+Suno `/v1/appointments/` **requires** `from_moment` (ISO-8601). If `to_moment` is omitted, `from_moment` must be within 180 days of today.
+
+**Record kinds:** `appointment_type` (hash v1: [`sunoAppointmentTypeHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoAppointmentTypeHashRecipe.ts)) and `visit` (hash v1: [`sunoAppointmentHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoAppointmentHashRecipe.ts)).
+
+**Harvest order:** `clinic` → `ehr_user` → `appointment_type` → `patient` → `patient_policy` → `visit`.
+
+**Appointment types:** iterate each org `location` with `ehr_id`; `GET /v1/clinics/{ehr_id}/appointment-types/` returns a bare array. Identical `(org_id, ehr_system, ehr_id)` dedupes to one `cdr_appointment_type` row even when seen from multiple clinics.
+
+**Visits — dual-window strategy** (single "Run sync now" button):
+
+| Constant                  | Default  | Role                                                                             |
+| ------------------------- | -------- | -------------------------------------------------------------------------------- |
+| `MAX_WINDOW_DAYS`         | 180      | Comply with Suno no-`to_moment` rule                                             |
+| `FORWARD_OVERLAP_DAYS`    | 14       | Re-pull recent window for edits                                                  |
+| `EARLIEST_BACKFILL_EPOCH` | now − 5y | Stop backward backfill (`SUNO_APPOINTMENT_BACKFILL_EARLIEST_EPOCH` env override) |
+
+Cursors stored in `org_ehr_connection.harvest_state.appointments`:
+
+- `forwardThroughMoment` — latest ingested moment (advances forward each run)
+- `backfillFromMoment` — earliest ingested moment (advances backward)
+- `backfillCompletedAt` — set when history reaches epoch
+
+Per-window results appear in `cdr_ingestion_run.errors_summary.appointment_windows[]`. A failed window does not advance its cursor; a successful forward window still commits if a later backward window fails.

@@ -2,18 +2,33 @@
 
 > Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) and [Suno — CDR patient sync](suno-cdr-patient-sync.md).
 
-## Why deferred
+## Activated in this slice
 
-The first production slice is **Suno patient ingest** (provenance + `cdr_patient` + `cdr_patient_policy`). Visits, billing, devices, and audiologic measures have no adapters or ingest paths yet. Appointments are explicitly deferred in the Suno sync doc (nested scheduling → `cdr_visit` later).
+| Table                  | Migration                                                                                                               | Notes                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `cdr_appointment_type` | [`1745645100008-CdrVisitAndAppointmentType.ts`](../apps/api/src/migrations/1745645100008-CdrVisitAndAppointmentType.ts) | Practice-global Suno appointment types; `quiver_appointment_type_key` reserved (NULL until SME vocabulary) |
+| `cdr_visit`            | same                                                                                                                    | Suno `/v1/appointments/` windowed harvest; FKs to patient, location, provider, appointment type            |
 
-Phase 1 migration: [`apps/api/src/migrations/1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts).
+Harvest cursors for appointments live in `org_ehr_connection.harvest_state` JSON ([`1745645100009-OrgEhrConnectionHarvestState.ts`](../apps/api/src/migrations/1745645100009-OrgEhrConnectionHarvestState.ts)).
+
+## Still deferred
+
+| Table                 | PK     | `source_capture_id` | Notable columns                                                                                                            |
+| --------------------- | ------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint → `EAR_SIDES` in `@quiver/types`)                                                 |
+| `cdr_invoice`         | bigint | **NOT NULL**        | `issued_at`; `total_amount_cents`, `currency` (default `USD`); money in **cents** (`bigint`)                               |
+| `cdr_line_item`       | bigint | nullable            | `invoice_id` → `cdr_invoice`; denormalized `org_id`; `quantity` decimal(12,3); `unit_amount_cents`, `total_amount_cents`   |
+| `cdr_patient_measure` | bigint | nullable            | `visit_id` → `cdr_visit` (nullable); `class_code`, `type_code` (char 4); `data` JSON; `data_schema_version`; `observed_at` |
+
+DDL remains in [`apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts`](../apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts) (visit block removed — visit ships in `1745645100008`).
 
 ## Phase 1 vs phase 2
 
-| Phase | Tables                                                                                   | Status                                          |
-| ----- | ---------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| **1** | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy`           | Registered migration + active TypeORM entities  |
-| **2** | `cdr_patient_device`, `cdr_visit`, `cdr_invoice`, `cdr_line_item`, `cdr_patient_measure` | DDL in deferred migration; entities quarantined |
+| Phase  | Tables                                                                         | Status                                    |
+| ------ | ------------------------------------------------------------------------------ | ----------------------------------------- |
+| **1**  | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy` | Live                                      |
+| **2a** | `cdr_appointment_type`, `cdr_visit`                                            | Live (this slice)                         |
+| **2b** | `cdr_patient_device`, `cdr_invoice`, `cdr_line_item`, `cdr_patient_measure`    | Deferred migration + quarantined entities |
 
 ```mermaid
 flowchart LR
@@ -23,9 +38,12 @@ flowchart LR
     Pat[cdr_patient]
     Pol[cdr_patient_policy]
   end
-  subgraph phase2 [Phase 2]
-    Dev[cdr_patient_device]
+  subgraph phase2a [Phase 2a live]
+    ApptType[cdr_appointment_type]
     Vis[cdr_visit]
+  end
+  subgraph phase2b [Phase 2b deferred]
+    Dev[cdr_patient_device]
     Inv[cdr_invoice]
     Li[cdr_line_item]
     Mea[cdr_patient_measure]
@@ -33,31 +51,17 @@ flowchart LR
   Run --> Cap
   Cap --> Pat
   Pat --> Pol
-  Pat --> Dev
+  Cap --> ApptType
   Pat --> Vis
+  ApptType --> Vis
+  Pat --> Dev
   Pat --> Inv
   Inv --> Li
   Pat --> Mea
   Vis --> Mea
 ```
 
-## Per-table summary (phase 2)
-
-| Table                 | PK     | `source_capture_id` | Notable columns                                                                                                                 |
-| --------------------- | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint → `EAR_SIDES` in `@quiver/types`)                                                      |
-| `cdr_visit`           | bigint | **NOT NULL**        | `location_id` → `location` (nullable; same table as Suno-harvested clinics); `scheduled_at`, `started_at`, `ended_at`, `status` |
-| `cdr_invoice`         | bigint | **NOT NULL**        | `issued_at`; `total_amount_cents`, `currency` (default `USD`); money in **cents** (`bigint`)                                    |
-| `cdr_line_item`       | bigint | nullable            | `invoice_id` → `cdr_invoice`; denormalized `org_id`; `quantity` decimal(12,3); `unit_amount_cents`, `total_amount_cents`        |
-| `cdr_patient_measure` | bigint | nullable            | `visit_id` → `cdr_visit` (nullable); `class_code`, `type_code` (char 4); `data` JSON; `data_schema_version`; `observed_at`      |
-
-Shared conventions (all phase-2 fact tables): `org_id`, `slug`, `ehr_system`, `ehr_id`, `deactivated_at`, `created_at`, `updated_at`; `UNIQUE (org_id, ehr_system, ehr_id)` when `ehr_id` is non-null.
-
-**Manual capture rule** (from architecture doc): `visit` and `invoice` require a capture row on create; `device`, `measure`, and `line_item` allow null `source_capture_id` for lightweight edits.
-
-**Measure model:** `class_code` = clinical purpose (DIAG, VERI, …); `type_code` = modality (AUDG, TYMP, …); `data` = normalized Quiver JSON (not the same as `cdr_source_capture.raw_payload`). See `MEASURE_CLASSES` and `MEASURE_TYPES` in `@quiver/types`.
-
-## Activation checklist
+## Activation checklist (remaining phase-2 tables)
 
 1. Implement ingest (or manual UI) for the entity with a concrete EHR source.
 2. Move [`apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts`](../apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts) to `apps/api/src/migrations/`; bump timestamp if newer migrations exist.
@@ -66,32 +70,28 @@ Shared conventions (all phase-2 fact tables): `org_id`, `slug`, `ehr_system`, `e
 5. Run `pnpm migration:run` in each environment.
 6. Wire repository, `assertOrgEligibleForCdrWrite`, and audit writers using reserved actions in [`apps/api/src/audit/cdrAuditActions.ts`](../apps/api/src/audit/cdrAuditActions.ts).
 
-Create order in the deferred migration: device → visit → invoice → line_item → measure (measure FK references visit).
+Deferred migration create order: device → invoice → line_item → measure (measure FK references visit).
 
-## Reserved audit actions (tables not migrated yet)
+## Reserved audit actions
 
-| Entity    | Actions                                                |
-| --------- | ------------------------------------------------------ |
-| Visit     | `cdr_visit.create`, `.update`, `.deactivate`           |
-| Invoice   | `cdr_invoice.create`, `.update`, `.deactivate`         |
-| Line item | `cdr_line_item.create`, `.update`, `.deactivate`       |
-| Device    | `cdr_patient_device.create`, `.update`, `.deactivate`  |
-| Measure   | `cdr_patient_measure.create`, `.update`, `.deactivate` |
-
-Constants live in `CDR_AUDIT_ACTIONS` — do not remove; use when phase-2 tables go live.
+| Entity           | Actions                                                 |
+| ---------------- | ------------------------------------------------------- |
+| Appointment type | `cdr_appointment_type.create`, `.update`, `.deactivate` |
+| Visit            | `cdr_visit.create`, `.update`, `.deactivate`            |
+| Invoice          | `cdr_invoice.create`, `.update`, `.deactivate`          |
+| Line item        | `cdr_line_item.create`, `.update`, `.deactivate`        |
+| Device           | `cdr_patient_device.create`, `.update`, `.deactivate`   |
+| Measure          | `cdr_patient_measure.create`, `.update`, `.deactivate`  |
 
 ## Type vocabulary (already in repo)
 
-These ship in `@quiver/types` without phase-2 tables:
-
-- `MEASURE_CLASSES`, `MEASURE_TYPES` — `cdr_patient_measure` columns
-- `EAR_SIDES` — `cdr_patient_device.ear`
-- `APPOINTMENT_STATUSES` — `cdr_visit.status` stores Quiver **string keys** (e.g. `confirmed`); Suno appointment `status` integers map via `sunoAppointmentStatusToVisitStatusKey`
-- `CONTACT_RELATIONSHIPS` — for future emergency / responsible-party columns (distinct from `POLICYHOLDER_RELATIONSHIPS`)
-- `EHR_SYSTEMS`, `CDR_IMPORT_MECHANISMS` — used by provenance and all fact rows
+- `APPOINTMENT_STATUSES` — `cdr_visit.status` stores Quiver **string keys**; Suno integers map via `sunoAppointmentStatusToVisitStatusKey`
+- `MEASURE_CLASSES`, `MEASURE_TYPES` — future `cdr_patient_measure`
+- `EAR_SIDES` — future `cdr_patient_device.ear`
+- Future: `APPOINTMENT_TYPES` vocabulary + `cdr_appointment_type.quiver_appointment_type_key` mapping (pending SMEs)
 
 ## Further reading
 
 - Full target design: [clinical-data-repository-architecture.md](clinical-data-repository-architecture.md)
-- Foundation plan (historical): [`.cursor/plans/clinical_cdr_foundation_bb04e58c.plan.md`](../.cursor/plans/clinical_cdr_foundation_bb04e58c.plan.md)
+- Suno sync: [suno-cdr-patient-sync.md](suno-cdr-patient-sync.md)
 - Quarantined entities: [`apps/api/src/entities/deferred/README.md`](../apps/api/src/entities/deferred/README.md)

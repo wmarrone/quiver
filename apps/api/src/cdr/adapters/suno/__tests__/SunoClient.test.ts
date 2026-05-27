@@ -104,6 +104,27 @@ describe('SunoClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
+  it('listAppointments threads from_moment and to_moment query params', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const from = new Date('2026-01-01T00:00:00.000Z')
+    const to = new Date('2026-05-01T00:00:00.000Z')
+    for await (const _ of client.listAppointments({ fromMoment: from, toMoment: to })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('from_moment=')
+    expect(url).toContain('to_moment=')
+  })
+
   it('throws SunoAuthError on 401', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401 })
     const client = new SunoClient({

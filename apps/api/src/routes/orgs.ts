@@ -35,6 +35,7 @@ export function createOrgsRouter(
     r.delete('/:slug/ehr-connection', operator, ehrC.remove)
     r.post('/:slug/ehr-connection/test', operator, ehrC.test)
     r.post('/:slug/ehr-connection/sync', operator, ehrC.sync)
+    r.post('/:slug/ehr-connection/sync-appointments', operator, ehrC.syncAppointments)
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
   }
   r.get('/network', operator, netC.getWholeNetwork)

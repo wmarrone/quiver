@@ -3,11 +3,12 @@ import {
   useOrgEhrConnection,
   useOrgEhrConnectionRuns,
   usePutOrgEhrConnectionMutation,
+  useSyncOrgEhrAppointmentsFromMutation,
   useSyncOrgEhrConnectionMutation,
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
-import type { OrgResponse } from '@quiver/types'
+import type { AppointmentsHarvestStateResponse, OrgResponse } from '@quiver/types'
 import { EHR_SYSTEM_BY_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -54,10 +55,50 @@ type EhrConnectionPanelProps = {
 function formatCounts(counts: {
   clinic: number
   ehr_user: number
+  appointment_type: number
   patient: number
   patient_policy: number
+  visit: number
 }): string {
-  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.patient} patients, ${counts.patient_policy} policies`
+  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.appointment_type} types, ${counts.patient} patients, ${counts.patient_policy} policies, ${counts.visit} visits`
+}
+
+function formatRelativeTime(iso: string): string {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return iso
+  const diffSec = Math.round((ms - Date.now()) / 1000)
+  const abs = Math.abs(diffSec)
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+  if (abs < 60) return rtf.format(diffSec, 'second')
+  if (abs < 3600) return rtf.format(Math.round(diffSec / 60), 'minute')
+  if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), 'hour')
+  return rtf.format(Math.round(diffSec / 86400), 'day')
+}
+
+function formatAppointmentsHarvestState(state: AppointmentsHarvestStateResponse): string {
+  if (state.forwardThroughMoment == null) {
+    return 'Not yet harvested.'
+  }
+  const currentThrough = formatRelativeTime(state.forwardThroughMoment)
+  if (state.backfillCompletedAt != null) {
+    return `Current through ${currentThrough}. Full history backfilled to ${new Date(state.earliestBackfillEpoch).toLocaleDateString()}.`
+  }
+  const backfillFrom = state.backfillFromMoment
+  if (backfillFrom == null) {
+    return `Current through ${currentThrough}. History backfill in progress.`
+  }
+  const epochMs = Date.parse(state.earliestBackfillEpoch)
+  const backfillMs = Date.parse(backfillFrom)
+  const monthsTotal = Number.isFinite(epochMs)
+    ? Math.max(1, Math.round((Date.now() - epochMs) / (30 * 24 * 60 * 60 * 1000)))
+    : null
+  const monthsCovered =
+    Number.isFinite(backfillMs) && Number.isFinite(epochMs)
+      ? Math.max(0, Math.round((Date.now() - backfillMs) / (30 * 24 * 60 * 60 * 1000)))
+      : null
+  const progress =
+    monthsTotal != null && monthsCovered != null ? ` (${monthsCovered}/${monthsTotal} months)` : ''
+  return `Current through ${currentThrough}. History backfilled through ${new Date(backfillFrom).toLocaleDateString()}${progress}.`
 }
 
 function formatRunDuration(startedAt: string, finishedAt: string | null): string {
@@ -79,6 +120,17 @@ function formatRunDuration(startedAt: string, finishedAt: string | null): string
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`
 }
 
+const APPOINTMENT_SYNC_MAX_YEARS = 10
+
+function earliestAppointmentSyncDate(): string {
+  const d = new Date(Date.now() - APPOINTMENT_SYNC_MAX_YEARS * 365.25 * 24 * 60 * 60 * 1000)
+  return d.toISOString().slice(0, 10)
+}
+
+function todayDateInputValue(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
 export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const connectionQuery = useOrgEhrConnection(org.slug, org.ehrSystem != null)
   const runsQuery = useOrgEhrConnectionRuns(
@@ -89,10 +141,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const deleteMutation = useDeleteOrgEhrConnectionMutation(org.slug)
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
+  const syncAppointmentsMutation = useSyncOrgEhrAppointmentsFromMutation(org.slug)
 
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [appointmentSyncDialogOpen, setAppointmentSyncDialogOpen] = useState(false)
+  const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
 
   const bound = org.ehrSystem != null
@@ -130,6 +185,29 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       toast.success('Sync started')
     } catch {
       toast.error('Failed to start sync')
+    }
+  }
+
+  async function handleAppointmentSyncFromDate() {
+    if (appointmentSyncFromDate.length === 0) {
+      toast.error('Choose a start date')
+      return
+    }
+    if (appointmentSyncFromDate < earliestAppointmentSyncDate()) {
+      toast.error(`Start date must be within the last ${APPOINTMENT_SYNC_MAX_YEARS} years`)
+      return
+    }
+    if (appointmentSyncFromDate > todayDateInputValue()) {
+      toast.error('Start date must not be in the future')
+      return
+    }
+    try {
+      await syncAppointmentsMutation.mutateAsync(appointmentSyncFromDate)
+      toast.success('Appointment sync started')
+      setAppointmentSyncDialogOpen(false)
+      setAppointmentSyncFromDate('')
+    } catch {
+      toast.error('Failed to start appointment sync')
     }
   }
 
@@ -234,6 +312,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   </p>
                 ) : null}
 
+                {connection?.appointmentsHarvestState != null ? (
+                  <p className="text-muted-foreground text-sm">
+                    Appointments harvest:{' '}
+                    {formatAppointmentsHarvestState(connection.appointmentsHarvestState)}
+                  </p>
+                ) : null}
+
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => setTokenDialogOpen(true)}>
                     {connection?.bearerTokenConfigured ? 'Rotate bearer token' : 'Set bearer token'}
@@ -265,8 +350,9 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               <div className="space-y-1">
                 <CardTitle>Recent EHR Sync Runs</CardTitle>
                 <CardDescription>
-                  On-demand harvest from Suno (clinics, staff, patients, insurance policies). The
-                  table refreshes every 2 seconds while a run is in progress.
+                  On-demand harvest from Suno (clinics, staff, appointment types, patients,
+                  insurance policies, visits). The table refreshes every 2 seconds while a run is in
+                  progress.
                 </CardDescription>
               </div>
               <Button
@@ -278,6 +364,21 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   <Loader2 className="mr-2 size-4 animate-spin" />
                 ) : null}
                 Run sync now
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  !connection?.bearerTokenConfigured ||
+                  running ||
+                  syncAppointmentsMutation.isPending
+                }
+                onClick={() => setAppointmentSyncDialogOpen(true)}
+              >
+                {syncAppointmentsMutation.isPending ? (
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                ) : null}
+                Sync appointments from date
               </Button>
             </CardHeader>
             <CardContent>
@@ -338,6 +439,17 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                                         : ''}
                                     </div>
                                   ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : run.appointmentWindows != null &&
+                            run.appointmentWindows.length > 0 ? (
+                            <ul className="text-muted-foreground list-disc pl-4">
+                              {run.appointmentWindows.map((w) => (
+                                <li key={`${run.slug}-${w.from}-${w.phase}`}>
+                                  {w.phase}: {new Date(w.from).toLocaleDateString()} →{' '}
+                                  {new Date(w.to).toLocaleDateString()} — {w.seen} seen /{' '}
+                                  {w.written} written ({w.status})
                                 </li>
                               ))}
                             </ul>
@@ -411,6 +523,41 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               onClick={() => void handleDelete()}
             >
               Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={appointmentSyncDialogOpen} onOpenChange={setAppointmentSyncDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sync appointments from date</DialogTitle>
+            <DialogDescription>
+              Pulls appointments from the chosen date through today in 180-day windows. Does not run
+              clinic, patient, or other harvest steps. Maximum lookback is{' '}
+              {APPOINTMENT_SYNC_MAX_YEARS} years.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="appointment-sync-from-date">Start date</Label>
+            <Input
+              id="appointment-sync-from-date"
+              type="date"
+              min={earliestAppointmentSyncDate()}
+              max={todayDateInputValue()}
+              value={appointmentSyncFromDate}
+              onChange={(e) => setAppointmentSyncFromDate(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAppointmentSyncDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={syncAppointmentsMutation.isPending || appointmentSyncFromDate.length === 0}
+              onClick={() => void handleAppointmentSyncFromDate()}
+            >
+              Start sync
             </Button>
           </DialogFooter>
         </DialogContent>

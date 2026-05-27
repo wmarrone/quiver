@@ -70,3 +70,16 @@ export function useSyncOrgEhrConnectionMutation(orgSlug: string) {
     },
   })
 }
+
+export function useSyncOrgEhrAppointmentsFromMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (fromMoment: string) =>
+      client.orgEhrConnections.syncAppointments(orgSlug, { fromMoment }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
+    },
+  })
+}

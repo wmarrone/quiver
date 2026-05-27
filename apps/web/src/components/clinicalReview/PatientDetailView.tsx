@@ -1,5 +1,6 @@
 import { DemographicsCard } from '@/components/clinicalReview/PatientDetail/DemographicsCard'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
+import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Link } from 'react-router-dom'
@@ -42,6 +43,7 @@ export function PatientDetailView({
       </div>
       <DemographicsCard data={data} />
       <PoliciesCard data={data} />
+      <VisitsCard data={data} />
     </div>
   )
 }

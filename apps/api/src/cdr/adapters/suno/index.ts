@@ -8,6 +8,27 @@ export {
   SunoServerError,
 } from './SunoClient'
 export {
+  SUNO_APPOINTMENT_TYPE_V1_HASH_VERSION,
+  buildSunoAppointmentTypeV1HashInput,
+  hashSunoAppointmentTypeV1Payload,
+} from './sunoAppointmentTypeHashRecipe'
+export {
+  projectCdrAppointmentTypeFromSunoV1,
+  parseHmsToSeconds,
+} from './sunoAppointmentTypeProjections'
+export {
+  SUNO_APPOINTMENT_V1_HASH_VERSION,
+  buildSunoAppointmentV1HashInput,
+  hashSunoAppointmentV1Payload,
+} from './sunoAppointmentHashRecipe'
+export {
+  extractSunoAppointmentClinicEhrId,
+  extractSunoAppointmentPatientEhrId,
+  extractSunoAppointmentProviderEhrId,
+  extractSunoAppointmentTypeEhrId,
+  projectCdrVisitFromSunoAppointmentV1,
+} from './sunoAppointmentProjections'
+export {
   SUNO_CLINIC_V1_HASH_VERSION,
   buildSunoClinicV1HashInput,
   hashSunoClinicV1Payload,

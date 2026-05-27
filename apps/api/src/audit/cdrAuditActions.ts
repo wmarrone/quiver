@@ -34,6 +34,11 @@ export const CDR_AUDIT_ACTIONS = {
     archive: 'cdr_source_capture.archive',
   },
 
+  appointmentType: {
+    create: 'cdr_appointment_type.create',
+    update: 'cdr_appointment_type.update',
+    deactivate: 'cdr_appointment_type.deactivate',
+  },
   /** Phase 2 — tables deferred; see docs/cdr-deferred-clinical-entities.md */
   visit: {
     create: 'cdr_visit.create',

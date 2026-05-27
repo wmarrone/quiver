@@ -24,6 +24,13 @@ export type CdrPatientProviderRef = {
   fullName: string | null
 }
 
+export type CdrAppointmentTypeRef = {
+  slug: string
+  name: string
+  color: string | null
+  defaultDurationSeconds: number | null
+}
+
 export type CdrSourceCaptureSummary = {
   slug: string
   ehrRecordKind: string
@@ -44,6 +51,24 @@ export type CdrPatientPolicyItem = {
   effectiveDate: string | null
   expirationDate: string | null
   deactivatedAt: string | null
+  latestCapture: CdrSourceCaptureSummary | null
+}
+
+export type CdrPatientVisitItem = {
+  slug: string
+  scheduledAt: string | null
+  scheduledEndAt: string | null
+  startedAt: string | null
+  endedAt: string | null
+  status: string | null
+  ehrStatusCode: number | null
+  ehrOutcomeCode: number | null
+  location: CdrPatientClinicRef | null
+  provider: CdrPatientProviderRef | null
+  appointmentType: CdrAppointmentTypeRef | null
+  ehrAppointmentTypeId: string | null
+  /** PHI — present only when `rawPayloadAccess` is `granted`. */
+  notes: string | null
   latestCapture: CdrSourceCaptureSummary | null
 }
 
@@ -69,6 +94,7 @@ export type CdrPatientDetailResponse = {
   policies: CdrPatientPolicyItem[]
   preferredClinic: CdrPatientClinicRef | null
   preferredProvider: CdrPatientProviderRef | null
+  visits: CdrPatientVisitItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }

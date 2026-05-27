@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
-import { CdrHarvestService } from '../CdrHarvestService'
+import { CdrHarvestService, HARVEST_ORDER } from '../CdrHarvestService'
 import type { Location } from '../../../entities/Location'
 
 type UpsertResult = { location: Location; isNew: boolean; deactivationTransition: boolean }
@@ -19,6 +19,19 @@ function makeService(): CdrHarvestService {
     secretsManagerClient: {} as never,
   })
 }
+
+describe('CdrHarvestService HARVEST_ORDER', () => {
+  it('includes appointment_type and visit in the correct order', () => {
+    expect([...HARVEST_ORDER]).toEqual([
+      'clinic',
+      'ehr_user',
+      'appointment_type',
+      'patient',
+      'patient_policy',
+      'visit',
+    ])
+  })
+})
 
 describe('CdrHarvestService upsertHarvestLocation', () => {
   it('sets type=physical and passes the projected partial through verbatim on insert', async () => {

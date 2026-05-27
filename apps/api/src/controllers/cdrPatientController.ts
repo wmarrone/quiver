@@ -6,11 +6,13 @@ import type {
   CdrPatientListResponse,
   CdrSourceCaptureSummary,
 } from '@quiver/types'
+import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
+import { CdrVisit } from '../entities/CdrVisit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
@@ -118,6 +120,40 @@ export function createCdrPatientController(dataSource: DataSource): {
         order: { policyRank: 'ASC', createdAt: 'ASC' },
       })
 
+      const visits = await dataSource.getRepository(CdrVisit).find({
+        where: { patientId: patient.id, orgId: p.effectiveOrgId },
+        order: { scheduledAt: 'DESC', slug: 'DESC' },
+        take: 50,
+      })
+
+      const locationIds = [...new Set(visits.map((v) => v.locationId).filter((id) => id != null))]
+      const providerIds = [
+        ...new Set(visits.map((v) => v.providerEhrUserId).filter((id) => id != null)),
+      ]
+      const appointmentTypeIds = [
+        ...new Set(visits.map((v) => v.appointmentTypeId).filter((id) => id != null)),
+      ]
+
+      const locationById = new Map<number, Location>()
+      if (locationIds.length > 0) {
+        const locations = await dataSource.getRepository(Location).findBy({ id: In(locationIds) })
+        for (const loc of locations) locationById.set(loc.id, loc)
+      }
+
+      const providerById = new Map<number, CdrEhrUser>()
+      if (providerIds.length > 0) {
+        const providers = await dataSource.getRepository(CdrEhrUser).findBy({ id: In(providerIds) })
+        for (const prov of providers) providerById.set(prov.id, prov)
+      }
+
+      const appointmentTypeById = new Map<number, CdrAppointmentType>()
+      if (appointmentTypeIds.length > 0) {
+        const types = await dataSource
+          .getRepository(CdrAppointmentType)
+          .findBy({ id: In(appointmentTypeIds) })
+        for (const t of types) appointmentTypeById.set(t.id, t)
+      }
+
       let preferredClinic: { slug: string; name: string | null } | null = null
       if (patient.preferredClinicEhrId != null && patient.ehrSystem != null) {
         const clinic = await dataSource.getRepository(Location).findOne({
@@ -153,7 +189,11 @@ export function createCdrPatientController(dataSource: DataSource): {
       const captureById = new Map<string, CdrSourceCapture>()
       const patientCaptureId = patient.sourceCaptureId
       const captureIdsToLoad = [
-        ...new Set([...(patientCaptureId != null ? [patientCaptureId] : []), ...policyCaptureIds]),
+        ...new Set([
+          ...(patientCaptureId != null ? [patientCaptureId] : []),
+          ...policyCaptureIds,
+          ...visits.map((v) => v.sourceCaptureId),
+        ]),
       ]
       if (captureIdsToLoad.length > 0) {
         const captures = await dataSource.getRepository(CdrSourceCapture).findBy({
@@ -207,6 +247,45 @@ export function createCdrPatientController(dataSource: DataSource): {
         }),
         preferredClinic,
         preferredProvider,
+        visits: visits.map((visit) => {
+          const visitCapture = captureById.get(visit.sourceCaptureId) ?? null
+          const location =
+            visit.locationId != null ? (locationById.get(visit.locationId) ?? null) : null
+          const provider =
+            visit.providerEhrUserId != null
+              ? (providerById.get(visit.providerEhrUserId) ?? null)
+              : null
+          const appointmentType =
+            visit.appointmentTypeId != null
+              ? (appointmentTypeById.get(visit.appointmentTypeId) ?? null)
+              : null
+          return {
+            slug: visit.slug,
+            scheduledAt: visit.scheduledAt != null ? visit.scheduledAt.toISOString() : null,
+            scheduledEndAt:
+              visit.scheduledEndAt != null ? visit.scheduledEndAt.toISOString() : null,
+            startedAt: visit.startedAt != null ? visit.startedAt.toISOString() : null,
+            endedAt: visit.endedAt != null ? visit.endedAt.toISOString() : null,
+            status: visit.status,
+            ehrStatusCode: visit.ehrStatusCode,
+            ehrOutcomeCode: visit.ehrOutcomeCode,
+            location: location != null ? { slug: location.slug, name: location.name } : null,
+            provider:
+              provider != null ? { slug: provider.slug, fullName: provider.fullName } : null,
+            appointmentType:
+              appointmentType != null
+                ? {
+                    slug: appointmentType.slug,
+                    name: appointmentType.name,
+                    color: appointmentType.color,
+                    defaultDurationSeconds: appointmentType.defaultDurationSeconds,
+                  }
+                : null,
+            ehrAppointmentTypeId: visit.ehrAppointmentTypeId,
+            notes: canPhi ? visit.notes : null,
+            latestCapture: visitCapture != null ? toCaptureSummary(visitCapture, canPhi) : null,
+          }
+        }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
       }

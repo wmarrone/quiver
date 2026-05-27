@@ -157,3 +157,18 @@ export function getAuthSystemAuditOrgId(): number {
   }
   return n
 }
+
+const DEFAULT_BACKFILL_EPOCH = new Date(Date.now() - 5 * 365.25 * 24 * 60 * 60 * 1000)
+
+/** Earliest appointment moment to backfill; override via `SUNO_APPOINTMENT_BACKFILL_EARLIEST_EPOCH`. */
+export function getSunoAppointmentBackfillEarliestEpoch(): Date {
+  const raw = process.env.SUNO_APPOINTMENT_BACKFILL_EARLIEST_EPOCH
+  if (raw == null || raw.length === 0) {
+    return DEFAULT_BACKFILL_EPOCH
+  }
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) {
+    return DEFAULT_BACKFILL_EPOCH
+  }
+  return parsed
+}

@@ -13,7 +13,7 @@ import { generateSlug } from '@quiver/types'
 import { Org } from '../Org'
 import { CdrPatient } from '../CdrPatient'
 import { CdrSourceCapture } from '../CdrSourceCapture'
-import { CdrVisit } from './CdrVisit'
+import { CdrVisit } from '../CdrVisit'
 
 @Entity('cdr_patient_measure')
 @Index('IX_cdr_patient_measure_org_deactivated', ['orgId', 'deactivatedAt'])

@@ -165,6 +165,13 @@ export {
   type AppointmentStatusKey,
 } from './appointmentStatuses.js'
 export {
+  appointmentsHarvestStateSchema,
+  harvestStateSchema,
+  type AppointmentsHarvestState,
+  type AppointmentWindowResult,
+  type HarvestState,
+} from './cdr/harvestState.js'
+export {
   FEATURES,
   FEATURES_BY_SET,
   FEATURE_KEYS,
@@ -227,6 +234,7 @@ export type {
   PatchLocationRequest,
 } from './api/locations.js'
 export type {
+  CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
   CdrIngestionRunListResponse,
   CdrIngestionRunSummary,
@@ -236,16 +244,20 @@ export type {
   CdrPatientListItem,
   CdrPatientListResponse,
   CdrPatientPolicyItem,
+  CdrPatientVisitItem,
+  CdrAppointmentTypeRef,
   CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
 export type {
+  AppointmentsHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
   PutBearerTokenRequest,
+  SyncAppointmentsFromRequest,
 } from './api/orgEhrConnections.js'
-export { putBearerTokenSchema } from './api/orgEhrConnections.js'
+export { putBearerTokenSchema, syncAppointmentsFromSchema } from './api/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   FeatureAccessDefaultsPayload,

@@ -52,6 +52,9 @@ export class OrgEhrConnection {
   @Column({ type: 'varchar', length: 16, nullable: true, name: 'last_sync_status' })
   lastSyncStatus!: string | null
 
+  @Column({ type: 'json', nullable: true, name: 'harvest_state' })
+  harvestState!: Record<string, unknown> | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

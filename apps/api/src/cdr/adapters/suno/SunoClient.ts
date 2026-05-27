@@ -144,8 +144,42 @@ export class SunoClient {
     yield* this.paginate('/v1/insurance-policies/', options?.pageSize)
   }
 
-  private async *paginate(path: string, pageSize = 100): AsyncIterable<unknown> {
-    let nextUrl: string | null = this.buildUrl(path, { limit: String(pageSize) })
+  async *listAppointments(params: {
+    fromMoment: Date
+    toMoment?: Date
+    pageSize?: number
+  }): AsyncIterable<unknown> {
+    const extra: Record<string, string> = {
+      from_moment: params.fromMoment.toISOString(),
+    }
+    if (params.toMoment != null) {
+      extra.to_moment = params.toMoment.toISOString()
+    }
+    yield* this.paginate('/v1/appointments/', params.pageSize, extra)
+  }
+
+  async listAppointmentTypesForClinic(clinicEhrId: string): Promise<unknown[]> {
+    const url = this.buildUrl(`/v1/clinics/${encodeURIComponent(clinicEhrId)}/appointment-types/`)
+    const data = await this.requestJson<unknown>(url)
+    if (!Array.isArray(data)) {
+      throw new SunoClientError(
+        `Expected appointment-types array, got ${typeof data}`,
+        400,
+        sunoRequestContextFromUrl(url),
+      )
+    }
+    return data
+  }
+
+  private async *paginate(
+    path: string,
+    pageSize = 100,
+    extraQuery?: Record<string, string>,
+  ): AsyncIterable<unknown> {
+    let nextUrl: string | null = this.buildUrl(path, {
+      limit: String(pageSize),
+      ...(extraQuery ?? {}),
+    })
     while (nextUrl) {
       const currentUrl: string = nextUrl
       const page = await this.requestJson<SunoPaginatedResponse<unknown>>(currentUrl)

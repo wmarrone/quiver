@@ -14,8 +14,17 @@ export type OrgEhrConnectionTestResponse = {
 export type OrgEhrConnectionCountsByKind = {
   clinic: number
   ehr_user: number
+  appointment_type: number
   patient: number
   patient_policy: number
+  visit: number
+}
+
+export type AppointmentsHarvestStateResponse = {
+  forwardThroughMoment: string | null
+  backfillFromMoment: string | null
+  backfillCompletedAt: string | null
+  earliestBackfillEpoch: string
 }
 
 export type OrgEhrConnectionResponse = {
@@ -29,8 +38,16 @@ export type OrgEhrConnectionResponse = {
     runSlug: string | null
     countsByKind: OrgEhrConnectionCountsByKind
   } | null
+  appointmentsHarvestState: AppointmentsHarvestStateResponse | null
 }
 
 export type OrgEhrConnectionSyncResponse = {
   runSlug: string
 }
+
+/** ISO date (`YYYY-MM-DD`) or full ISO-8601 datetime for appointment range sync. */
+export const syncAppointmentsFromSchema = z.object({
+  fromMoment: z.string().min(1),
+})
+
+export type SyncAppointmentsFromRequest = z.infer<typeof syncAppointmentsFromSchema>

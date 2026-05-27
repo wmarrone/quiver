@@ -1,14 +1,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * CDR phase 2: visit, billing, device, and measure tables.
+ * CDR phase 2 (remaining): billing, device, and measure tables.
  *
- * NOT registered in `data-source.ts` until phase 2 ships. After patient ingest is
- * live, move this file to `src/migrations/` (update timestamp if newer migrations
- * landed), register the class, restore entities from `entities/deferred/`, and run
- * `pnpm migration:run`.
+ * NOT registered in `data-source.ts` until each slice ships. `cdr_visit` and
+ * `cdr_appointment_type` activated in `1745645100008-CdrVisitAndAppointmentType`.
  *
  * Requires phase 1: `1745645100001-CdrInitialSchema` (provenance + patient + policy).
+ * Requires `1745645100008-CdrVisitAndAppointmentType` for `cdr_patient_measure.visit_id` FK.
  */
 export class CdrClinicalEntitiesPhase21745645100004 implements MigrationInterface {
   name = 'CdrClinicalEntitiesPhase21745645100004'
@@ -38,36 +37,6 @@ export class CdrClinicalEntitiesPhase21745645100004 implements MigrationInterfac
         CONSTRAINT \`FK_cdr_patient_device_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`FK_cdr_patient_device_patient\` FOREIGN KEY (\`patient_id\`) REFERENCES \`cdr_patient\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`FK_cdr_patient_device_source_capture\` FOREIGN KEY (\`source_capture_id\`) REFERENCES \`cdr_source_capture\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `)
-
-    await queryRunner.query(`
-      CREATE TABLE \`cdr_visit\` (
-        \`id\` bigint NOT NULL AUTO_INCREMENT,
-        \`org_id\` int NOT NULL,
-        \`slug\` varchar(24) NOT NULL,
-        \`patient_id\` int NOT NULL,
-        \`location_id\` int NULL,
-        \`source_capture_id\` bigint NOT NULL,
-        \`ehr_system\` tinyint unsigned NULL,
-        \`ehr_id\` varchar(255) NULL,
-        \`scheduled_at\` datetime(3) NULL,
-        \`started_at\` datetime(3) NULL,
-        \`ended_at\` datetime(3) NULL,
-        \`status\` varchar(20) NULL,
-        \`deactivated_at\` datetime(3) NULL,
-        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-        PRIMARY KEY (\`id\`),
-        UNIQUE KEY \`UQ_cdr_visit_slug\` (\`slug\`),
-        UNIQUE KEY \`UQ_cdr_visit_org_ehr\` (\`org_id\`, \`ehr_system\`, \`ehr_id\`),
-        KEY \`IX_cdr_visit_org_deactivated\` (\`org_id\`, \`deactivated_at\`),
-        KEY \`IX_cdr_visit_org_created\` (\`org_id\`, \`created_at\`),
-        KEY \`IX_cdr_visit_patient\` (\`org_id\`, \`patient_id\`),
-        CONSTRAINT \`FK_cdr_visit_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
-        CONSTRAINT \`FK_cdr_visit_patient\` FOREIGN KEY (\`patient_id\`) REFERENCES \`cdr_patient\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
-        CONSTRAINT \`FK_cdr_visit_location\` FOREIGN KEY (\`location_id\`) REFERENCES \`location\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE,
-        CONSTRAINT \`FK_cdr_visit_source_capture\` FOREIGN KEY (\`source_capture_id\`) REFERENCES \`cdr_source_capture\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `)
 
@@ -170,7 +139,6 @@ export class CdrClinicalEntitiesPhase21745645100004 implements MigrationInterfac
     await queryRunner.query(`DROP TABLE IF EXISTS \`cdr_patient_measure\``)
     await queryRunner.query(`DROP TABLE IF EXISTS \`cdr_line_item\``)
     await queryRunner.query(`DROP TABLE IF EXISTS \`cdr_invoice\``)
-    await queryRunner.query(`DROP TABLE IF EXISTS \`cdr_visit\``)
     await queryRunner.query(`DROP TABLE IF EXISTS \`cdr_patient_device\``)
   }
 }

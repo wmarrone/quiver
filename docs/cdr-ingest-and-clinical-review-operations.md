@@ -36,10 +36,32 @@ Each run processes record kinds **in order** (Suno list pagination uses `limit` 
 
 1. **Clinics** (`/v1/clinics/`) → upserts org **`location`** rows (EHR id + source capture)
 2. **EHR users** (`/v1/staff/`) → upserts **`cdr_ehr_user`**
-3. **Patients** (`/v1/patients/`)
-4. **Patient insurance policies** (`/v1/insurance-policies/`)
+3. **Appointment types** (`/v1/clinics/{id}/appointment-types/`) → upserts **`cdr_appointment_type`**
+4. **Patients** (`/v1/patients/`)
+5. **Patient insurance policies** (`/v1/insurance-policies/`)
+6. **Visits / appointments** (`/v1/appointments/?from_moment=…`) → upserts **`cdr_visit`** (windowed; see below)
 
-This order ensures patient detail can resolve preferred clinic and provider names from locally stored reference rows.
+This order ensures patient detail can resolve preferred clinic, provider, and appointment-type names from locally stored reference rows.
+
+### Appointments harvest state
+
+After the first sync that reaches the visit kind, the **EHR connection** panel shows an **Appointments harvest** line:
+
+- **Not yet harvested** — no `forwardThroughMoment` cursor
+- **In progress** — current through {relative time}; history backfilled through {date}
+- **Backfill complete** — full history backfilled to configured epoch
+
+Repeated **Run sync now** advances historical backfill one 180-day chunk per run (plus a forward overlap window). Per-window detail appears under **Recent sync runs → Errors** when no kind-level error is present.
+
+### Sync appointments from date
+
+Use **Sync appointments from date** when you need to pull visit history for a specific start date in one background job (for example, backfilling from clinic opening day). This runs **visits only** — it does not re-harvest clinics, staff, patients, or policies.
+
+1. Click **Sync appointments from date**.
+2. Choose a start date (maximum lookback **10 years**; must not be in the future).
+3. Click **Start sync**.
+
+The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path does **not** update the automatic `harvest_state` cursors used by **Run sync now** — use it for operator-driven gap fill or initial history load, then rely on **Run sync now** for ongoing catch-up.
 
 ### Run statuses
 
@@ -54,14 +76,14 @@ Per-kind counts appear in the runs table and in `cdr_ingestion_run.errors_summar
 
 ### Audit footprint of a harvest run
 
-Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED`) on the same `audit_log` table as the manual `/api/locations` admin UI, with `details.source = 'harvest'`. Audit rows fire **only when the capture's payload hash changed** for that clinic, so a no-op nightly re-sync over an unchanged Suno dataset does not bloat the audit log. Harvested **staff/patient/policy** rows do not currently emit per-record audit events — the `cdr_ingestion_run` row is the audit footprint for those kinds.
+Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED`) on the same `audit_log` table as the manual `/api/locations` admin UI, with `details.source = 'harvest'`. Audit rows fire **only when the capture's payload hash changed** for that clinic, so a no-op nightly re-sync over an unchanged Suno dataset does not bloat the audit log. New **appointment types** and **visits** emit `cdr_appointment_type.create` and `cdr_visit.create` respectively when the source capture is new. Harvested **staff/patient/policy** rows do not currently emit per-record audit events — the `cdr_ingestion_run` row is the audit footprint for those kinds.
 
 ## Clinical Data Review (practice users)
 
 Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can open **Clinical Data Review** in the practice shell:
 
 - **List / search** — `/clinical-review`
-- **Patient detail** — demographics, insurance policies, and (with PHI access) raw vendor JSON from the latest capture
+- **Patient detail** — demographics, insurance policies, **visits** (recent 50), and (with PHI access) appointment notes + raw vendor JSON from captures
 
 Platform operators reach the same UI from **Platform admin → Organizations → {practice} → Clinical Data Review** on the org detail page (Audiology / ENT practices), or directly at `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
 

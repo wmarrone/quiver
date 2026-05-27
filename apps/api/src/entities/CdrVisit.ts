@@ -10,15 +10,20 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import { Location } from '../Location'
-import { Org } from '../Org'
-import { CdrPatient } from '../CdrPatient'
-import { CdrSourceCapture } from '../CdrSourceCapture'
+import { Location } from './Location'
+import { Org } from './Org'
+import { CdrAppointmentType } from './CdrAppointmentType'
+import { CdrEhrUser } from './CdrEhrUser'
+import { CdrPatient } from './CdrPatient'
+import { CdrSourceCapture } from './CdrSourceCapture'
 
 @Entity('cdr_visit')
 @Index('IX_cdr_visit_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_visit_org_created', ['orgId', 'createdAt'])
-@Index('IX_cdr_visit_patient', ['orgId', 'patientId'])
+@Index('IX_cdr_visit_patient_scheduled', ['orgId', 'patientId', 'scheduledAt'])
+@Index('IX_cdr_visit_org_location', ['orgId', 'locationId'])
+@Index('IX_cdr_visit_org_provider', ['orgId', 'providerEhrUserId'])
+@Index('IX_cdr_visit_org_appointment_type', ['orgId', 'appointmentTypeId'])
 @Index('UQ_cdr_visit_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrVisit {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -36,17 +41,32 @@ export class CdrVisit {
   @Column({ type: 'int', nullable: true, name: 'location_id' })
   locationId!: number | null
 
+  @Column({ type: 'int', nullable: true, name: 'provider_ehr_user_id' })
+  providerEhrUserId!: number | null
+
+  @Column({ type: 'int', nullable: true, name: 'appointment_type_id' })
+  appointmentTypeId!: number | null
+
   @Column({ type: 'bigint', name: 'source_capture_id' })
   sourceCaptureId!: string
 
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_system' })
   ehrSystem!: number | null
 
-  @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
+
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'ehr_provider_id' })
+  ehrProviderId!: string | null
+
+  @Column({ type: 'varchar', length: 40, nullable: true, name: 'ehr_appointment_type_id' })
+  ehrAppointmentTypeId!: string | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'scheduled_at' })
   scheduledAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'scheduled_end_at' })
+  scheduledEndAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'started_at' })
   startedAt!: Date | null
@@ -56,6 +76,18 @@ export class CdrVisit {
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   status!: string | null
+
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_status_code' })
+  ehrStatusCode!: number | null
+
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_outcome_code' })
+  ehrOutcomeCode!: number | null
+
+  @Column({ type: 'text', nullable: true })
+  notes!: string | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
+  ehrUpdatedAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
@@ -77,6 +109,14 @@ export class CdrVisit {
   @ManyToOne(() => Location, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'location_id' })
   location!: Location | null
+
+  @ManyToOne(() => CdrEhrUser, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'provider_ehr_user_id' })
+  providerEhrUser!: CdrEhrUser | null
+
+  @ManyToOne(() => CdrAppointmentType, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'appointment_type_id' })
+  appointmentType!: CdrAppointmentType | null
 
   @ManyToOne(() => CdrSourceCapture, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'source_capture_id' })
