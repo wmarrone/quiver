@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { projectCdrVisitFromSunoAppointmentV1 } from '../sunoAppointmentProjections'
 
-const appointmentsList = JSON.parse(
-  readFileSync(
-    join(process.cwd(), '../../_sandbox/hub-api-responses/appointments_list.json'),
-    'utf8',
-  ),
-) as { results: unknown[] }
+const completedAppointment = {
+  id: 1001,
+  start_moment: '2024-07-12T12:00:00-05:00',
+  end_moment: '2024-07-12T13:00:00-05:00',
+  status: 99,
+  statuses: [
+    { created_at: '2024-07-12T11:22:56-05:00', value: 2 },
+    { created_at: '2024-07-12T11:25:23-05:00', value: 5 },
+    { created_at: '2024-07-12T11:43:53-05:00', value: 99 },
+  ],
+  type: { id: 9620, name: 'Synthetic Type' },
+}
 
 describe('sunoAppointmentProjections', () => {
-  it('maps completed appointment from sandbox fixture', () => {
-    const completed = appointmentsList.results.find(
-      (r) => (r as { status?: number }).status === 99,
-    ) as Record<string, unknown>
-    const partial = projectCdrVisitFromSunoAppointmentV1(completed)
+  it('maps completed appointment with status timeline', () => {
+    const partial = projectCdrVisitFromSunoAppointmentV1(completedAppointment)
     expect(partial.status).toBe('completed')
     expect(partial.ehrStatusCode).toBe(99)
     expect(partial.startedAt).toBeInstanceOf(Date)
     expect(partial.endedAt).toBeInstanceOf(Date)
-    expect(partial.ehrAppointmentTypeId).toBe(String((completed.type as { id: number }).id))
+    expect(partial.ehrAppointmentTypeId).toBe('9620')
   })
 
   it('maps rescheduled status code 7', () => {

@@ -1,0 +1,14 @@
+---
+alwaysApply: true
+---
+
+# No `_sandbox` in tests or production code
+
+The `_sandbox/` directory is gitignored and used only for local Hub/Suno API exploration. It may contain private or PHI-bearing captures and is not available in CI.
+
+When writing or reviewing tests (especially CDR/Suno adapter tests):
+
+- Do **not** `readFile`, `import`, or reference paths under `_sandbox/`.
+- Prefer **inline synthetic fixtures** in the test file (see `sunoPatientProjections.test.ts`, `sunoAppointmentTypeHashRecipe.test.ts`).
+- If a large payload is needed, use committed minimal JSON under `apps/api/src/**/__tests__/` with fake IDs and no real patient/contact data.
+- Never copy production Hub API responses into tests without redacting PHI.
