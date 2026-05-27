@@ -1,4 +1,4 @@
-import type { CdrClinic } from '../../../entities/CdrClinic'
+import type { Location } from '../../../entities/Location'
 import { isRecord } from './guards'
 import { sunoPhoneTypeToQuiverCode } from './sunoCodeSets'
 
@@ -31,19 +31,26 @@ function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
 }
 
 /**
- * Maps a Suno `/v1/clinics/` clinic object into `cdr_clinic` discrete fields.
+ * Maps a Suno `/v1/clinics/` clinic object into `location` discrete fields (EHR-projected row).
+ * Caller sets `type = 'physical'` on insert only.
+ *
+ * `country` defaults to `'US'`: Suno ships free-form strings like
+ * "United States of America" that cannot be safely truncated to a 2-letter code,
+ * and the current Suno partner footprint is US-only. When we onboard a vendor
+ * that ships ISO-3166 alpha-2 codes (or non-US clinics), extend this to map
+ * `payload.country` through a normalizer instead.
  */
-export function projectCdrClinicFromSunoV1(payload: unknown): Partial<CdrClinic> {
+export function projectLocationFromSunoClinicV1(payload: unknown): Partial<Location> {
   if (!isRecord(payload)) return {}
 
-  const out: Partial<CdrClinic> = {
+  const out: Partial<Location> = {
     ehrId: numIdToString(payload.id),
-    name: trim(payload.display_name) ?? trim(payload.name),
+    name: trim(payload.display_name) ?? trim(payload.name) ?? 'Clinic',
     addressLine1: trim(payload.street_address_1) ?? trim(payload.address_line1),
     addressLine2: trim(payload.street_address_2) ?? trim(payload.address_line2),
     city: trim(payload.city),
     state: trim(payload.state),
-    country: trim(payload.country)?.slice(0, 2) ?? null,
+    country: 'US',
     postalCode: trim(payload.zip_code) ?? trim(payload.postal_code),
     phone: trim(payload.phone),
     phoneType: sunoPhoneTypeToQuiverCode(payload.phone_type),

@@ -7,14 +7,14 @@ import {
   hashSunoInsurancePolicyV1Payload,
   hashSunoPatientV1Payload,
   isRecord,
-  projectCdrClinicFromSunoV1,
   projectCdrEhrUserFromSunoV1,
+  projectLocationFromSunoClinicV1,
   extractSunoPolicyPatientEhrId,
   projectCdrPatientFromSunoV1,
   projectCdrPatientPolicyFromSunoInsuranceV1,
 } from '../../cdr/adapters/suno'
-import { CdrClinic } from '../../entities/CdrClinic'
 import { CdrEhrUser } from '../../entities/CdrEhrUser'
+import { Location } from '../../entities/Location'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientPolicy } from '../../entities/CdrPatientPolicy'
@@ -30,6 +30,7 @@ import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { getOrgEhrBearerToken } from './OrgEhrSecretWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { harvestKindErrorFromException } from './harvestKindError'
+import { appendAuditEvent } from '../audit/AuditLogWriter'
 import type { SecretsLoader } from '../secrets/SecretsLoader'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 
@@ -244,7 +245,7 @@ export class CdrHarvestService {
           runId: run.id,
         })
 
-        const saved = await this.projectFactRow(manager, org, kind, payload, captureId)
+        const saved = await this.projectFactRow(manager, org, run, kind, payload, captureId, wasNew)
         if (saved && wasNew) {
           counts[kind].written++
         }
@@ -268,16 +269,33 @@ export class CdrHarvestService {
   private async projectFactRow(
     manager: DataSource['manager'],
     org: Org,
+    run: CdrIngestionRun,
     kind: HarvestKind,
     payload: unknown,
     captureId: string,
+    wasNew: boolean,
   ): Promise<boolean> {
     const ehrSystem = org.ehrSystem!
 
     switch (kind) {
       case 'clinic': {
-        const partial = projectCdrClinicFromSunoV1(payload)
-        await this.upsertFact(manager, CdrClinic, org.id, ehrSystem, partial, captureId)
+        const partial = projectLocationFromSunoClinicV1(payload)
+        const { location, isNew, deactivationTransition } = await this.upsertHarvestLocation(
+          manager,
+          org.id,
+          ehrSystem,
+          partial,
+          captureId,
+        )
+        if (wasNew) {
+          await this.auditHarvestLocation(
+            org.id,
+            run.actorUserId,
+            location,
+            isNew,
+            deactivationTransition,
+          )
+        }
         return true
       }
       case 'ehr_user': {
@@ -371,6 +389,80 @@ export class CdrHarvestService {
       } as never)
       await repo.save(created)
     }
+  }
+
+  private async upsertHarvestLocation(
+    manager: DataSource['manager'],
+    orgId: number,
+    ehrSystem: number,
+    partial: Partial<Location>,
+    captureId: string,
+  ): Promise<{ location: Location; isNew: boolean; deactivationTransition: boolean }> {
+    const repo = manager.getRepository(Location)
+    let existing: Location | null = null
+    if (partial.ehrId != null) {
+      existing = await repo.findOne({
+        where: { orgId, ehrSystem, ehrId: partial.ehrId },
+      })
+    }
+
+    if (existing != null) {
+      const wasActive = existing.deactivatedAt == null
+      Object.assign(existing, partial, {
+        orgId,
+        ehrSystem,
+        sourceCaptureId: captureId,
+      })
+      const saved = await repo.save(existing)
+      const row = Array.isArray(saved) ? saved[0]! : saved
+      const deactivationTransition = wasActive && row.deactivatedAt != null
+      return { location: row, isNew: false, deactivationTransition }
+    }
+
+    // Suno harvest rows mint a brand-new `location` with `type = 'physical'`.
+    // The projection layer (`projectLocationFromSunoClinicV1`) is responsible
+    // for setting `country`; we do not override it here.
+    const created = repo.create({
+      ...(partial as object),
+      orgId,
+      ehrSystem,
+      sourceCaptureId: captureId,
+      type: 'physical',
+    } as never)
+    const saved = await repo.save(created)
+    const row = Array.isArray(saved) ? saved[0]! : saved
+    return { location: row, isNew: true, deactivationTransition: false }
+  }
+
+  private async auditHarvestLocation(
+    orgId: number,
+    actorUserId: number | null,
+    location: Location,
+    isNew: boolean,
+    deactivationTransition: boolean,
+  ): Promise<void> {
+    const action = isNew
+      ? 'LOCATION_CREATED'
+      : deactivationTransition
+        ? 'LOCATION_DEACTIVATED'
+        : 'LOCATION_UPDATED'
+    await appendAuditEvent(this.deps.dataSource, {
+      action,
+      actorUserId,
+      actorOrgId: orgId,
+      effectiveOrgId: orgId,
+      resourceType: 'location',
+      resourceId: location.id,
+      details: {
+        slug: location.slug,
+        ehrSystem: location.ehrSystem,
+        ehrId: location.ehrId,
+        source: 'harvest',
+      },
+      ipAddress: '127.0.0.1',
+      requestPath: '/internal/cdr-harvest',
+      requestMethod: 'POST',
+    })
   }
 }
 

@@ -4,11 +4,14 @@ import { AppDataSource } from '../../db/data-source'
 import { getAppendOnlyAuditLogRepository } from '../../repositories/auditLogRepository'
 import { ORG_TYPE_BY_KEY, generateSlug } from '@quiver/types'
 import { AuthDomain } from '../../entities/AuthDomain'
+import { CdrEhrUser } from '../../entities/CdrEhrUser'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
+import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
-import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
+import { OrgRelationship } from '../../entities/OrgRelationship'
 import { assertOrgEligibleForCdrWrite, CdrOrgNotEligibleError } from '../../services/cdrAccess'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
@@ -245,6 +248,145 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     c2.firstSeenAt = now
     c2.lastSeenAt = now
     await expect(capRepo.save(c2)).rejects.toThrow(QueryFailedError)
+  })
+
+  it('location allows manual row and EHR-projected row in same org', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeAudPracticeOrg('Loc EHR')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const runRepo = AppDataSource.getRepository(CdrIngestionRun)
+    const run = new CdrIngestionRun()
+    run.orgId = o.id
+    run.slug = generateSlug()
+    run.importMechanism = 2
+    run.sourceRef = 'test'
+    run.startedAt = new Date()
+    run.status = 'running'
+    await runRepo.save(run)
+
+    const capRepo = AppDataSource.getRepository(CdrSourceCapture)
+    const cap = new CdrSourceCapture()
+    cap.orgId = o.id
+    cap.slug = generateSlug()
+    cap.firstRunId = run.id
+    cap.lastRunId = run.id
+    cap.ehrSystem = 1
+    cap.ehrRecordKind = 'clinic'
+    cap.ehrRecordId = '99'
+    cap.payloadHash = 'a'.repeat(64)
+    cap.hashVersion = 1
+    cap.rawPayload = { id: 99 }
+    cap.firstSeenAt = new Date()
+    cap.lastSeenAt = new Date()
+    await capRepo.save(cap)
+
+    const locRepo = AppDataSource.getRepository(Location)
+    const manual = new Location()
+    manual.orgId = o.id
+    manual.slug = generateSlug()
+    manual.name = 'Manual site'
+    manual.type = 'physical'
+    manual.country = 'US'
+    manual.deactivatedAt = null
+    await locRepo.save(manual)
+
+    const harvested = new Location()
+    harvested.orgId = o.id
+    harvested.slug = generateSlug()
+    harvested.name = 'Suno clinic'
+    harvested.type = 'physical'
+    harvested.ehrSystem = 1
+    harvested.ehrId = '99'
+    harvested.sourceCaptureId = cap.id
+    harvested.country = 'US'
+    harvested.deactivatedAt = null
+    await locRepo.save(harvested)
+
+    const dup = new Location()
+    dup.orgId = o.id
+    dup.slug = generateSlug()
+    dup.name = 'Dup'
+    dup.type = 'physical'
+    dup.ehrSystem = 1
+    dup.ehrId = '99'
+    dup.sourceCaptureId = cap.id
+    dup.country = 'US'
+    dup.deactivatedAt = null
+    await expect(locRepo.save(dup)).rejects.toThrow(QueryFailedError)
+  })
+
+  it('user_org_membership.cdr_ehr_user_id clears on ehr user delete', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeAudPracticeOrg('Membership EHR link')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const userRepo = AppDataSource.getRepository(User)
+    const u = new User()
+    u.slug = generateSlug()
+    u.email = `ehr-link-${generateSlug()}@example.com`
+    u.firstName = 'Test'
+    u.lastName = 'User'
+    u.orgId = o.id
+    u.isAdmin = false
+    u.isProvider = true
+    u.cognitoSub = null
+    u.deactivatedAt = null
+    u.lastLoginAt = null
+    await userRepo.save(u)
+
+    const runRepo = AppDataSource.getRepository(CdrIngestionRun)
+    const run = new CdrIngestionRun()
+    run.orgId = o.id
+    run.slug = generateSlug()
+    run.importMechanism = 2
+    run.sourceRef = 'test'
+    run.startedAt = new Date()
+    run.status = 'running'
+    await runRepo.save(run)
+
+    const capRepo = AppDataSource.getRepository(CdrSourceCapture)
+    const cap = new CdrSourceCapture()
+    cap.orgId = o.id
+    cap.slug = generateSlug()
+    cap.firstRunId = run.id
+    cap.lastRunId = run.id
+    cap.ehrSystem = 1
+    cap.ehrRecordKind = 'ehr_user'
+    cap.ehrRecordId = 'staff-1'
+    cap.payloadHash = 'b'.repeat(64)
+    cap.hashVersion = 1
+    cap.rawPayload = { id: 'staff-1' }
+    cap.firstSeenAt = new Date()
+    cap.lastSeenAt = new Date()
+    await capRepo.save(cap)
+
+    const ehrUserRepo = AppDataSource.getRepository(CdrEhrUser)
+    const staff = new CdrEhrUser()
+    staff.orgId = o.id
+    staff.slug = generateSlug()
+    staff.sourceCaptureId = cap.id
+    staff.ehrSystem = 1
+    staff.ehrId = 'staff-1'
+    staff.isProvider = true
+    staff.deactivatedAt = null
+    await ehrUserRepo.save(staff)
+
+    const memRepo = AppDataSource.getRepository(UserOrgMembership)
+    const mem = new UserOrgMembership()
+    mem.userId = u.id
+    mem.orgId = o.id
+    mem.isAdmin = false
+    mem.isProvider = true
+    mem.cdrEhrUserId = staff.id
+    mem.deactivatedAt = null
+    await memRepo.save(mem)
+
+    await ehrUserRepo.delete(staff.id)
+    const refreshed = await memRepo.findOneBy({ userId: u.id, orgId: o.id })
+    expect(refreshed?.cdrEhrUserId).toBeNull()
   })
 
   it('assertOrgEligibleForCdrWrite rejects platform org; allows aud practice', async () => {

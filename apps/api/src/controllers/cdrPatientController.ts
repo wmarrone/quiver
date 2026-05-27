@@ -6,8 +6,8 @@ import type {
   CdrPatientListResponse,
   CdrSourceCaptureSummary,
 } from '@quiver/types'
-import { CdrClinic } from '../entities/CdrClinic'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
+import { Location } from '../entities/Location'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
@@ -120,7 +120,7 @@ export function createCdrPatientController(dataSource: DataSource): {
 
       let preferredClinic: { slug: string; name: string | null } | null = null
       if (patient.preferredClinicEhrId != null && patient.ehrSystem != null) {
-        const clinic = await dataSource.getRepository(CdrClinic).findOne({
+        const clinic = await dataSource.getRepository(Location).findOne({
           where: {
             orgId: p.effectiveOrgId,
             ehrSystem: patient.ehrSystem,

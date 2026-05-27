@@ -43,13 +43,13 @@ flowchart LR
 
 ## Per-table summary (phase 2)
 
-| Table                 | PK     | `source_capture_id` | Notable columns                                                                                                            |
-| --------------------- | ------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint → `EAR_SIDES` in `@quiver/types`)                                                 |
-| `cdr_visit`           | bigint | **NOT NULL**        | `location_id` → `location` (nullable); `scheduled_at`, `started_at`, `ended_at`, `status`                                  |
-| `cdr_invoice`         | bigint | **NOT NULL**        | `issued_at`; `total_amount_cents`, `currency` (default `USD`); money in **cents** (`bigint`)                               |
-| `cdr_line_item`       | bigint | nullable            | `invoice_id` → `cdr_invoice`; denormalized `org_id`; `quantity` decimal(12,3); `unit_amount_cents`, `total_amount_cents`   |
-| `cdr_patient_measure` | bigint | nullable            | `visit_id` → `cdr_visit` (nullable); `class_code`, `type_code` (char 4); `data` JSON; `data_schema_version`; `observed_at` |
+| Table                 | PK     | `source_capture_id` | Notable columns                                                                                                                 |
+| --------------------- | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `cdr_patient_device`  | int    | nullable            | `serial_number`, `model`, `ear` (tinyint → `EAR_SIDES` in `@quiver/types`)                                                      |
+| `cdr_visit`           | bigint | **NOT NULL**        | `location_id` → `location` (nullable; same table as Suno-harvested clinics); `scheduled_at`, `started_at`, `ended_at`, `status` |
+| `cdr_invoice`         | bigint | **NOT NULL**        | `issued_at`; `total_amount_cents`, `currency` (default `USD`); money in **cents** (`bigint`)                                    |
+| `cdr_line_item`       | bigint | nullable            | `invoice_id` → `cdr_invoice`; denormalized `org_id`; `quantity` decimal(12,3); `unit_amount_cents`, `total_amount_cents`        |
+| `cdr_patient_measure` | bigint | nullable            | `visit_id` → `cdr_visit` (nullable); `class_code`, `type_code` (char 4); `data` JSON; `data_schema_version`; `observed_at`      |
 
 Shared conventions (all phase-2 fact tables): `org_id`, `slug`, `ehr_system`, `ehr_id`, `deactivated_at`, `created_at`, `updated_at`; `UNIQUE (org_id, ehr_system, ehr_id)` when `ehr_id` is non-null.
 

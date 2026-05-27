@@ -7,7 +7,6 @@ import {
   AuthDomain,
   AuthDomainOrgMembership,
   AuthOtpAttempt,
-  CdrClinic,
   CdrEhrUser,
   CdrIngestionRun,
   CdrPatient,
@@ -43,6 +42,8 @@ import { OrgEhrConnectionFields1745645100003 } from '../migrations/1745645100002
 import { OrgEhrConnectionTable1745645100003 } from '../migrations/1745645100003-OrgEhrConnectionTable'
 import { CdrClinicAndEhrUser1745645100004 } from '../migrations/1745645100004-CdrClinicAndEhrUser'
 import { CdrClinicalReviewFeature1745645100005 } from '../migrations/1745645100005-CdrClinicalReviewFeature'
+import { LocationEhrProjectionAndDropCdrClinic1745645100006 } from '../migrations/1745645100006-LocationEhrProjectionAndDropCdrClinic'
+import { UserOrgMembershipEhrUser1745645100007 } from '../migrations/1745645100007-UserOrgMembershipEhrUser'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -82,7 +83,6 @@ export const AppDataSource = new DataSource({
     ExpressSession,
     CdrIngestionRun,
     CdrSourceCapture,
-    CdrClinic,
     CdrEhrUser,
     CdrPatient,
     CdrPatientPolicy,
@@ -108,6 +108,8 @@ export const AppDataSource = new DataSource({
     OrgEhrConnectionTable1745645100003,
     CdrClinicAndEhrUser1745645100004,
     CdrClinicalReviewFeature1745645100005,
+    LocationEhrProjectionAndDropCdrClinic1745645100006,
+    UserOrgMembershipEhrUser1745645100007,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

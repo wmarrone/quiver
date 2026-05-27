@@ -34,8 +34,8 @@ Click **Run sync now**. The API starts a background harvest and returns immediat
 
 Each run processes record kinds **in order** (Suno list pagination uses `limit` / `offset`; follow the absolute `next` URL on each page):
 
-1. **Clinics** (`/v1/clinics/`)
-2. **EHR users** (`/v1/staff/`)
+1. **Clinics** (`/v1/clinics/`) → upserts org **`location`** rows (EHR id + source capture)
+2. **EHR users** (`/v1/staff/`) → upserts **`cdr_ehr_user`**
 3. **Patients** (`/v1/patients/`)
 4. **Patient insurance policies** (`/v1/insurance-policies/`)
 
@@ -51,6 +51,10 @@ This order ensures patient detail can resolve preferred clinic and provider name
 | `failed`    | No new captures written                                       |
 
 Per-kind counts appear in the runs table and in `cdr_ingestion_run.errors_summary` JSON.
+
+### Audit footprint of a harvest run
+
+Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED`) on the same `audit_log` table as the manual `/api/locations` admin UI, with `details.source = 'harvest'`. Audit rows fire **only when the capture's payload hash changed** for that clinic, so a no-op nightly re-sync over an unchanged Suno dataset does not bloat the audit log. Harvested **staff/patient/policy** rows do not currently emit per-record audit events — the `cdr_ingestion_run` row is the audit footprint for those kinds.
 
 ## Clinical Data Review (practice users)
 

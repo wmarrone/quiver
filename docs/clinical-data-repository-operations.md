@@ -8,7 +8,12 @@
 
 This guide explains **what** the CDR stores, **who** may have clinical data, and **how** imports relate to runs and captures. For table columns and indexes, use the architectural reference.
 
-**V1 scope:** patients and insurance policies (via ingest). Visits, invoices, line items, devices, and audiologic measures are designed but not migrated yet — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md).
+**V1 scope:** clinics, vendor staff, patients, and insurance policies (via ingest). Visits, invoices, line items, devices, and audiologic measures are designed but not migrated yet — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md).
+
+Two structural notes that often come up in scoping:
+
+- **Clinics are stored in the same `location` table everyone else uses.** Suno-harvested practice sites land in `location` with `ehr_system` / `ehr_id` set; manually created sites have those columns null. There is no separate `cdr_clinic` table.
+- **Quiver users and vendor staff are kept separate, and can be linked.** Quiver `user` is the platform login (Cognito-backed, globally unique email). `cdr_ehr_user` is the per-org vendor staff roster pulled from the EHR. When a Quiver login also exists in the vendor roster, the per-org `user_org_membership` row can carry an optional pointer to that vendor staff record.
 
 ---
 
@@ -28,9 +33,10 @@ This guide explains **what** the CDR stores, **who** may have clinical data, and
 
 ## 1. What the CDR gives the business
 
-- **Single tenant-scoped home** for patients, visits, invoices, line items, hearing devices, insurance policies, and structured audiologic measurements — all tied to an **organization** (practice).
+- **Single tenant-scoped home** for clinic sites, vendor staff, patients, visits, invoices, line items, hearing devices, insurance policies, and structured audiologic measurements — all tied to an **organization** (practice).
 - **Provenance:** every import session is tracked (`cdr_ingestion_run`), and every distinct version of a vendor payload is tracked (`cdr_source_capture`) with optional long-term archive hooks.
 - **Stable public identifiers (`slug`)** so URLs and support tickets never expose database row numbers.
+- **One identity story per concept:** clinics live in `location` (shared with manually created sites); Quiver logins live in `user`; vendor staff live in `cdr_ehr_user`. The CDR never duplicates a Quiver concept just because the EHR also names it.
 
 ---
 
@@ -44,13 +50,15 @@ Networks, investors, support-service orgs, etc. **cannot** store rows in `cdr_*`
 
 ## 3. Runs, captures, and fact rows
 
-| Concept            | Plain language                                                                                 |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| **Ingestion run**  | “We imported this file / ran this sync at 2am.” One row per attempt.                           |
-| **Source capture** | “This exact version of vendor record X.” Same payload re-seen updates counters, not row count. |
-| **Fact row**       | Quiver’s extracted view: patient, visit, invoice, etc.                                         |
+| Concept            | Plain language                                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| **Ingestion run**  | “We imported this file / ran this sync at 2am.” One row per attempt.                                                       |
+| **Source capture** | “This exact version of vendor record X.” Same payload re-seen updates counters, not row count.                             |
+| **Fact row**       | Quiver’s extracted view: patient, vendor staff, visit, invoice, etc. For harvested clinics the “fact row” is a `location`. |
 
-**Manual entry:** creating a patient, visit, or invoice through UI still creates a minimal run + capture so provenance stays complete. Some child rows (policy, device, measure, line item) may omit a capture when the UI allows quick edits.
+**Ingest order (per run):** clinics → vendor staff → patients → patient insurance policies. Each kind upserts a Quiver-side row (or in the clinic case, a `location` row) and links it back to the capture that produced it. Manual entry through the UI still creates a minimal run + capture so provenance stays complete.
+
+**Audit:** every harvested clinic that materially changes the `location` row emits a `LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED` audit event, the same actions used by the manual `/api/locations` admin UI. No-op re-runs of an unchanged payload do **not** emit audit rows.
 
 ---
 
@@ -79,15 +87,18 @@ Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see 
 
 ## 6. Glossary
 
-| Term              | Meaning                                                                    |
-| ----------------- | -------------------------------------------------------------------------- |
-| **Run**           | `cdr_ingestion_run` — one import / sync session.                           |
-| **Capture**       | `cdr_source_capture` — one unique payload version of a vendor record.      |
-| **Slug**          | 24-character public id; safe to paste into URLs and tickets.               |
-| **EHR id**        | Vendor’s identifier for an entity (`ehr_id` column on the matching table). |
-| **Archived**      | Future: payload moved to S3; DB row kept with pointer (`archive_uri`).     |
-| **Measure class** | `class_code` — clinical purpose of a test.                                 |
-| **Measure type**  | `type_code` — modality / JSON schema selector.                             |
+| Term                  | Meaning                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Run**               | `cdr_ingestion_run` — one import / sync session.                                                                                                 |
+| **Capture**           | `cdr_source_capture` — one unique payload version of a vendor record.                                                                            |
+| **Slug**              | 24-character public id; safe to paste into URLs and tickets.                                                                                     |
+| **EHR id**            | Vendor’s identifier for an entity (`ehr_id` column on the matching table).                                                                       |
+| **Archived**          | Future: payload moved to S3; DB row kept with pointer (`archive_uri`).                                                                           |
+| **Measure class**     | `class_code` — clinical purpose of a test.                                                                                                       |
+| **Measure type**      | `type_code` — modality / JSON schema selector.                                                                                                   |
+| **Quiver user**       | A login on the platform (`user` table). One per human; not tied to a single org.                                                                 |
+| **Vendor staff**      | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                               |
+| **Hybrid `location`** | The single `location` table holds both manually entered sites and EHR-harvested clinics; harvested rows are recognizable by a non-null `ehr_id`. |
 
 ---
 
@@ -125,3 +136,9 @@ Only when the future archival worker uploads to S3 and nulls `raw_payload` per p
 
 **Who can see raw payloads?**  
 Same PHI rules as the rest of the chart — role-gated in the application layer (not yet implemented in this slice).
+
+**Where do clinics from the EHR end up?**  
+In the same `location` table the admin UI uses. Harvested rows carry `ehr_system`, `ehr_id`, and a pointer to the capture that produced them; manually created rows have those columns null. Patient detail resolves “preferred clinic” by looking up `(org_id, ehr_system, preferred_clinic_ehr_id)` in `location`.
+
+**Can a Quiver user be linked to their EHR staff record?**  
+Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched.

@@ -21,11 +21,6 @@ export const CDR_AUDIT_ACTIONS = {
     update: 'cdr_patient_policy.update',
     deactivate: 'cdr_patient_policy.deactivate',
   },
-  clinic: {
-    create: 'cdr_clinic.create',
-    update: 'cdr_clinic.update',
-    deactivate: 'cdr_clinic.deactivate',
-  },
   ehrUser: {
     create: 'cdr_ehr_user.create',
     update: 'cdr_ehr_user.update',

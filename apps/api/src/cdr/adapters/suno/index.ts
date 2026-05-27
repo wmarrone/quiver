@@ -12,7 +12,7 @@ export {
   buildSunoClinicV1HashInput,
   hashSunoClinicV1Payload,
 } from './sunoClinicHashRecipe'
-export { projectCdrClinicFromSunoV1 } from './sunoClinicProjections'
+export { projectLocationFromSunoClinicV1 } from './sunoClinicProjections'
 export {
   SUNO_EHR_USER_V1_HASH_VERSION,
   buildSunoEhrUserV1HashInput,

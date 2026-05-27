@@ -10,10 +10,10 @@ This document describes the Clinical Data Repository **as implemented in the rep
 
 ### Implementation status
 
-| Phase            | Tables                                                                                   | Migration / entities                                                                                                                                                                                                                                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1 (live)**     | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy`           | [`1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts); active `Cdr*` entities in [`entities/`](../apps/api/src/entities/)                                                                                                                                          |
-| **2 (deferred)** | `cdr_patient_device`, `cdr_visit`, `cdr_invoice`, `cdr_line_item`, `cdr_patient_measure` | DDL in [`migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts`](../apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts); entities in [`entities/deferred/`](../apps/api/src/entities/deferred/) — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md) |
+| Phase            | Tables                                                                                                                                        | Migration / entities                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1 (live)**     | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy`, `cdr_ehr_user`; Suno clinics → **`location`** (EHR-projected) | [`1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts) + [`1745645100004-CdrClinicAndEhrUser.ts`](../apps/api/src/migrations/1745645100004-CdrClinicAndEhrUser.ts) + [`1745645100006-LocationEhrProjectionAndDropCdrClinic.ts`](../apps/api/src/migrations/1745645100006-LocationEhrProjectionAndDropCdrClinic.ts); active `Cdr*` entities in [`entities/`](../apps/api/src/entities/) |
+| **2 (deferred)** | `cdr_patient_device`, `cdr_visit`, `cdr_invoice`, `cdr_line_item`, `cdr_patient_measure`                                                      | DDL in [`migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts`](../apps/api/src/migrations/deferred/1745645100004-CdrClinicalEntitiesPhase2.ts); entities in [`entities/deferred/`](../apps/api/src/entities/deferred/) — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md)                                                                                                                    |
 
 Sections below describe the **full target model**; phase-2 tables are spec-only until that migration runs.
 
@@ -54,6 +54,7 @@ flowchart TB
   subgraph facts [Clinical facts]
     Pat[cdr_patient]
     Pol[cdr_patient_policy]
+    Ehu[cdr_ehr_user]
     Dev[cdr_patient_device]
     Vis[cdr_visit]
     Inv[cdr_invoice]
@@ -61,11 +62,15 @@ flowchart TB
     Mea[cdr_patient_measure]
   end
   Org[(org)]
-  Loc[(location)]
+  Loc[(location<br/>hybrid: manual + EHR-projected)]
+  Usr[(user)]
+  Mem[(user_org_membership)]
   Org --> Run
   Org --> Cap
   Run --> Cap
   Cap --> Pat
+  Cap --> Ehu
+  Cap -.harvest projection.-> Loc
   Pat --> Pol
   Pat --> Dev
   Pat --> Vis
@@ -74,7 +79,16 @@ flowchart TB
   Pat --> Mea
   Vis --> Mea
   Loc --> Vis
+  Org --> Loc
+  Org --> Mem
+  Usr --> Mem
+  Ehu -.optional link.-> Mem
 ```
+
+**Reading the diagram:** the CDR proper is everything prefixed `cdr_` plus the two-level provenance backbone. Two Quiver-native tables interact with CDR data without being moved into it:
+
+- **`location`** is hybrid. Manual sites and Suno-harvested clinics share the same table; harvested rows additionally point at the `cdr_source_capture` that produced them. See §9 for the rule.
+- **`user_org_membership`** can optionally point at a `cdr_ehr_user` row, linking a Quiver login to its vendor staff identity inside one org. The platform `user` table stays untouched by ingest.
 
 ---
 
@@ -140,7 +154,8 @@ One row per **unique payload version** of a vendor record (dedup key includes `p
 | --------------------- | ----- | ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cdr_patient`         | **1** | int    | **NOT NULL**        | Demographics + Suno Hub discrete fields ([suno-hub-cdr-patient-sync.md](./suno-hub-cdr-patient-sync.md)); `ehr_id` vendor id                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `cdr_patient_policy`  | **1** | int    | nullable            | Payer fields (`carrier_name`, `plan_name`, `plan_notes`, `member_id`, `group_number`), benefit money in cents (`hearing_benefit_amount_cents`, `deductible_amount_cents`, `copay_amount_cents`, `has_hearing_aid_benefit`), normalized enum codes (`policy_type`, `policy_rank`, `payer_type`, `policyholder_relationship`), dates (`effective_date`, `expiration_date`, `verified_at`, `ehr_updated_at`), `payer_id` (X12), `ehr_carrier_id`. Full Suno mapping: [suno-hub-cdr-patient-sync.md](./suno-hub-cdr-patient-sync.md). |
-| `cdr_visit`           | **2** | bigint | **NOT NULL**        | Optional `location_id` → `location`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `cdr_ehr_user`        | **1** | int    | **NOT NULL**        | Vendor staff roster (Suno `/v1/staff/`); resolves `cdr_patient.preferred_provider_ehr_id`. Optional link from `user_org_membership.cdr_ehr_user_id` → Quiver login per org.                                                                                                                                                                                                                                                                                                                                                       |
+| `cdr_visit`           | **2** | bigint | **NOT NULL**        | Optional `location_id` → `location` (manual or EHR-harvested clinic row)                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `cdr_invoice`         | **2** | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `cdr_line_item`       | **2** | bigint | nullable            | `quantity` decimal(12,3); cents columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `cdr_patient_device`  | **2** | int    | nullable            | `serial_number`, `model`, `ear` (tinyint; codes from `EAR_SIDES` in `@quiver/types`)                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -151,6 +166,24 @@ All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for m
 **Idempotent upsert (when `ehr_id` is non-null):** `UNIQUE (org_id, ehr_system, ehr_id)` per fact table.
 
 **Manual capture rule:** `patient`, `visit`, and `invoice` require a capture row; `patient_policy`, `patient_measure`, `patient_device`, and `line_item` allow null `source_capture_id` for lightweight edits.
+
+### 2.4 Hybrid identity-CDR table: `location`
+
+`location` is **not** a `cdr_*` table — it is the same org-scoped table used by the manual `/api/locations` admin UI — but the Suno clinic harvest writes into it so we have one place to resolve "clinic" for every org type. Harvested rows carry CDR provenance columns:
+
+| Column                                     | Role                                                         |
+| ------------------------------------------ | ------------------------------------------------------------ |
+| `ehr_system`, `ehr_id`                     | Identify the vendor clinic; null for manually created sites. |
+| `source_capture_id` → `cdr_source_capture` | Set only on EHR-projected rows; `RESTRICT` on delete.        |
+| `ehr_updated_at`                           | Vendor-supplied last-modified timestamp.                     |
+| `phone_type`, `email`                      | Added to match Suno clinic shape; usable by manual rows too. |
+
+**Uniqueness rules on `location`:**
+
+- `UNIQUE (slug)` — existing.
+- `UNIQUE (org_id, ehr_system, ehr_id)` — only constrains EHR-projected rows (NULL `ehr_id` columns are not deduped under MySQL's nullable unique semantics).
+
+This is why there is no separate `cdr_clinic` table. See §9 for the full rule and `cdrPatientController` `preferredClinic` resolution.
 
 ---
 
@@ -251,6 +284,10 @@ Every `cdr_*` row has `org_id` FK → `org` with `ON DELETE RESTRICT`.
 
 Ingest implementations should treat optional **`org.ehr_system`** and **`org.ehr_practice_id`** (see [`Org`](../apps/api/src/entities/Org.ts) and [identity ops §2.2](./identity-and-auth-operations.md)) as the canonical **Quiver ↔ vendor practice** binding when present (e.g. assert Suno payload `practice.id` matches `ehr_practice_id` for that org).
 
+**Hybrid `location` table:** [`location`](../apps/api/src/entities/Location.ts) is org-scoped for all org types (manual CRUD via `/api/locations`). For practice orgs, Suno harvest writes clinic rows into the same table with nullable `ehr_system`, `ehr_id`, `source_capture_id`, and `ehr_updated_at`. Rule: when `ehr_id IS NOT NULL`, `source_capture_id IS NOT NULL` and `UNIQUE (org_id, ehr_system, ehr_id)` applies; manual rows keep `ehr_id` null. Patient preferred clinic resolves via `(org_id, ehr_system, preferred_clinic_ehr_id)` → `location`, not a separate `cdr_clinic` table.
+
+**Quiver users vs vendor staff:** [`user`](../apps/api/src/entities/User.ts) is the platform identity (Cognito, globally unique email). [`cdr_ehr_user`](../apps/api/src/entities/CdrEhrUser.ts) is the per-org vendor roster. Link them per membership with [`user_org_membership.cdr_ehr_user_id`](../apps/api/src/entities/UserOrgMembership.ts) when a login should map to a harvested staff record.
+
 The database does **not** enforce org type for CDR rows.
 
 ---
@@ -264,6 +301,8 @@ MySQL cannot assert `cdr_visit.org_id = cdr_patient.org_id` via FK. All writes m
 ## 11. Audit logging
 
 [`apps/api/src/audit/cdrAuditActions.ts`](../apps/api/src/audit/cdrAuditActions.ts) is the **canonical reservation** for CDR `audit_log.action` strings (e.g. `cdr_patient.create`, `cdr_ingestion_run.finish`, `cdr_source_capture.archive` for a future worker). Next-slice CDR services must import **`CDR_AUDIT_ACTIONS`** and the **`CdrAuditAction`** union type rather than passing ad-hoc action strings.
+
+There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location` table use the identity-side `LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED` actions (same vocabulary as the manual `/api/locations` flow). [`CdrHarvestService.auditHarvestLocation`](../apps/api/src/services/cdr/CdrHarvestService.ts) emits these only when the capture's payload hash changed (`wasNew = true`) so a no-op nightly re-sync does not bloat the audit log, and uses `LOCATION_DEACTIVATED` when a previously active row transitions to inactive in the same upsert. `details` includes `{ slug, ehrSystem, ehrId, source: 'harvest' }`.
 
 **Rule:** put public **`slug`** values inside `details` JSON — do not expose numeric PKs to end users in external APIs or exports. The `AuditLogEvent` type documents this linkage ([`AuditLogWriter.ts`](../apps/api/src/services/audit/AuditLogWriter.ts)).
 
@@ -285,7 +324,7 @@ Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestServ
 
 **Run lifecycle:** `POST /api/orgs/:slug/ehr-connection/sync` creates `cdr_ingestion_run` (`import_mechanism = api_harvest`), returns `202` with `runSlug`, and continues in a fire-and-forget Promise on the API task.
 
-**Order:** `clinic` → `ehr_user` → `patient` → `patient_policy` so patient detail can join `cdr_clinic` / `cdr_ehr_user` for preferred clinic/provider names.
+**Order:** `clinic` → `ehr_user` → `patient` → `patient_policy`. The `clinic` kind projects into **`location`**; `ehr_user` into **`cdr_ehr_user`**, so patient detail can resolve preferred clinic/provider names.
 
 **Capture upsert:** [`CdrCaptureUpsert`](../apps/api/src/services/cdr/CdrCaptureUpsert.ts) — `INSERT … ON DUPLICATE KEY UPDATE` on the dedup unique key; fact-row projection runs only when `affectedRows === 1` (new capture).
 
