@@ -1,6 +1,6 @@
 # CDR — Deferred clinical entities (phase 2)
 
-> Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) and [Suno Hub — CDR patient sync](suno-hub-cdr-patient-sync.md).
+> Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) and [Suno — CDR patient sync](suno-cdr-patient-sync.md).
 
 ## Why deferred
 

@@ -1,7 +1,7 @@
 /**
  * @migration-contract: location_ehr_projection_drop_cdr_clinic
  * @migration-phase: contract
- * @released-with: suno-hub-cdr-patient-sync
+ * @released-with: suno-cdr-patient-sync
  *   Consolidates Suno clinic ingest into `location` (EHR projection columns,
  *   backfill from `cdr_clinic`) then drops `cdr_clinic`. API and ingest code
  *   that referenced `cdr_clinic` are removed or retargeted to `location` in

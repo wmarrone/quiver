@@ -1,4 +1,4 @@
-# Suno Hub — CDR patient sync
+# Suno — CDR patient sync
 
 > Companion to [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) and [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md). Implements the Cursor plans **CDR patient Suno fields** ([`../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md`](../.cursor/plans/cdr_patient_suno_fields_f597414c.plan.md)) and **CDR patient policy Suno fields** ([`../.cursor/plans/cdr-patient-policy-suno-fields_67a9a989.plan.md`](../.cursor/plans/cdr-patient-policy-suno-fields_67a9a989.plan.md)).
 

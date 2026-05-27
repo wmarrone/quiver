@@ -358,7 +358,7 @@ Nav: add Clinical Data Review item in [ShellSelector.tsx](apps/web/src/routes/Sh
 - **Update** [docs/clinical-data-repository-architecture.md](docs/clinical-data-repository-architecture.md):
   - Add `cdr_clinic` and `cdr_ehr_user` to the schema reference + ER diagram.
   - Add an "Ingest pipeline" section covering `CdrHarvestService`, ingest order rationale, capture upsert SQL, fire-and-forget background run, partial-failure semantics, in-process limitation.
-- **Update** [docs/suno-hub-cdr-patient-sync.md](docs/suno-hub-cdr-patient-sync.md):
+- **Update** [docs/suno-cdr-patient-sync.md](docs/suno-cdr-patient-sync.md):
   - Add clinic + EHR-user record kinds, projection field tables, hash recipes.
   - Confirm-with-Suno checklist items: exact endpoint names for clinics and users (`/v1/clinics/` and `/v1/users/` are the assumed names — Suno may use `/v1/providers/` instead), whether clinic/user list responses embed a `practice` block, pagination params (cursor vs page-number, default page size), exact `verifyCredentials` endpoint, base URL for partner v1.
   - Document the `SUNO_API_BASE_URL` env var.

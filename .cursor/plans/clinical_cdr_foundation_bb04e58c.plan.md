@@ -241,7 +241,7 @@ Promoted from the weak-mapping list after Suno code-set reference (May 2026). `S
 2. Update the relevant `SUNO_*` array in [`sunoCodeSets.ts`](apps/api/src/cdr/adapters/suno/sunoCodeSets.ts); extend Quiver vocabulary if needed.
 3. Bump `SUNO_CODE_SET_VERSION`.
 4. Add a projection or code-set test for the new mapping.
-5. Update [`docs/suno-hub-cdr-patient-sync.md`](docs/suno-hub-cdr-patient-sync.md).
+5. Update [`docs/suno-cdr-patient-sync.md`](docs/suno-cdr-patient-sync.md).
 
 ## Implementation touchpoints
 
