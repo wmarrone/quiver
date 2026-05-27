@@ -1,6 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
-import type { CdrPatientDetailResponse, CdrPatientListResponse } from '@quiver/types'
+import { In } from 'typeorm'
+import type {
+  CdrPatientDetailResponse,
+  CdrPatientListResponse,
+  CdrSourceCaptureSummary,
+} from '@quiver/types'
 import { CdrClinic } from '../entities/CdrClinic'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { CdrPatient } from '../entities/CdrPatient'
@@ -9,6 +14,19 @@ import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
+
+function toCaptureSummary(
+  capture: CdrSourceCapture,
+  includeRawPayload: boolean,
+): CdrSourceCaptureSummary {
+  return {
+    slug: capture.slug,
+    ehrRecordKind: capture.ehrRecordKind,
+    payloadHash: capture.payloadHash,
+    lastSeenAt: capture.lastSeenAt.toISOString(),
+    ...(includeRawPayload ? { rawPayload: capture.rawPayload } : {}),
+  }
+}
 
 function patientListItem(p: CdrPatient) {
   return {
@@ -128,14 +146,27 @@ export function createCdrPatientController(dataSource: DataSource): {
         }
       }
 
-      let latestCapture: CdrSourceCapture | null = null
-      if (patient.sourceCaptureId != null) {
-        latestCapture = await dataSource.getRepository(CdrSourceCapture).findOne({
-          where: { id: patient.sourceCaptureId },
+      const policyCaptureIds = policies
+        .map((pol) => pol.sourceCaptureId)
+        .filter((id): id is string => id != null)
+
+      const captureById = new Map<string, CdrSourceCapture>()
+      const patientCaptureId = patient.sourceCaptureId
+      const captureIdsToLoad = [
+        ...new Set([...(patientCaptureId != null ? [patientCaptureId] : []), ...policyCaptureIds]),
+      ]
+      if (captureIdsToLoad.length > 0) {
+        const captures = await dataSource.getRepository(CdrSourceCapture).findBy({
+          id: In(captureIdsToLoad),
         })
+        for (const capture of captures) {
+          captureById.set(capture.id, capture)
+        }
       }
 
       const canPhi = p.canAccessPhi === true
+      const patientCapture =
+        patientCaptureId != null ? (captureById.get(patientCaptureId) ?? null) : null
 
       const payload: CdrPatientDetailResponse = {
         patient: {
@@ -157,30 +188,26 @@ export function createCdrPatientController(dataSource: DataSource): {
           createdAt: patient.createdAt.toISOString(),
           updatedAt: patient.updatedAt.toISOString(),
         },
-        policies: policies.map((pol) => ({
-          slug: pol.slug,
-          carrierName: pol.carrierName,
-          planName: pol.planName,
-          memberId: pol.memberId,
-          policyRank: pol.policyRank,
-          policyType: pol.policyType,
-          payerType: pol.payerType,
-          effectiveDate: pol.effectiveDate,
-          expirationDate: pol.expirationDate,
-          deactivatedAt: pol.deactivatedAt != null ? pol.deactivatedAt.toISOString() : null,
-        })),
+        policies: policies.map((pol) => {
+          const policyCapture =
+            pol.sourceCaptureId != null ? (captureById.get(pol.sourceCaptureId) ?? null) : null
+          return {
+            slug: pol.slug,
+            carrierName: pol.carrierName,
+            planName: pol.planName,
+            memberId: pol.memberId,
+            policyRank: pol.policyRank,
+            policyType: pol.policyType,
+            payerType: pol.payerType,
+            effectiveDate: pol.effectiveDate,
+            expirationDate: pol.expirationDate,
+            deactivatedAt: pol.deactivatedAt != null ? pol.deactivatedAt.toISOString() : null,
+            latestCapture: policyCapture != null ? toCaptureSummary(policyCapture, canPhi) : null,
+          }
+        }),
         preferredClinic,
         preferredProvider,
-        latestCapture:
-          latestCapture != null
-            ? {
-                slug: latestCapture.slug,
-                ehrRecordKind: latestCapture.ehrRecordKind,
-                payloadHash: latestCapture.payloadHash,
-                lastSeenAt: latestCapture.lastSeenAt.toISOString(),
-                ...(canPhi ? { rawPayload: latestCapture.rawPayload } : {}),
-              }
-            : null,
+        latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
       }
       res.json(payload)

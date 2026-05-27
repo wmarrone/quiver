@@ -1,3 +1,4 @@
+import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
 import type { CdrPatientDetailResponse } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 
@@ -23,8 +24,14 @@ export function DemographicsCard({ data }: { data: CdrPatientDetailResponse }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
         <CardTitle>Demographics</CardTitle>
+        <RawPayloadTrigger
+          title="Patient raw payload"
+          recordLabel={`Patient ${p.slug}`}
+          rawPayloadAccess={data.rawPayloadAccess}
+          latestCapture={data.latestCapture}
+        />
       </CardHeader>
       <CardContent>
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -24,6 +24,15 @@ export type CdrPatientProviderRef = {
   fullName: string | null
 }
 
+export type CdrSourceCaptureSummary = {
+  slug: string
+  ehrRecordKind: string
+  payloadHash: string
+  lastSeenAt: string
+  /** Present when `rawPayloadAccess` is `granted`. */
+  rawPayload?: unknown
+}
+
 export type CdrPatientPolicyItem = {
   slug: string
   carrierName: string | null
@@ -35,6 +44,7 @@ export type CdrPatientPolicyItem = {
   effectiveDate: string | null
   expirationDate: string | null
   deactivatedAt: string | null
+  latestCapture: CdrSourceCaptureSummary | null
 }
 
 export type CdrPatientDetailResponse = {
@@ -59,12 +69,6 @@ export type CdrPatientDetailResponse = {
   policies: CdrPatientPolicyItem[]
   preferredClinic: CdrPatientClinicRef | null
   preferredProvider: CdrPatientProviderRef | null
-  latestCapture: {
-    slug: string
-    ehrRecordKind: string
-    payloadHash: string
-    lastSeenAt: string
-    rawPayload?: unknown
-  } | null
+  latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }

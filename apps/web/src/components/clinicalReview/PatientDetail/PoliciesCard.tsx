@@ -1,3 +1,4 @@
+import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
 import type { CdrPatientDetailResponse } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import {
@@ -26,6 +27,7 @@ export function PoliciesCard({ data }: { data: CdrPatientDetailResponse }) {
                 <TableHead>Plan</TableHead>
                 <TableHead>Member id</TableHead>
                 <TableHead>Effective</TableHead>
+                <TableHead className="w-[7rem] text-right">Source</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -35,6 +37,14 @@ export function PoliciesCard({ data }: { data: CdrPatientDetailResponse }) {
                   <TableCell>{pol.planName ?? '—'}</TableCell>
                   <TableCell className="font-mono text-xs">{pol.memberId ?? '—'}</TableCell>
                   <TableCell className="text-xs">{pol.effectiveDate ?? '—'}</TableCell>
+                  <TableCell className="text-right">
+                    <RawPayloadTrigger
+                      title="Policy raw payload"
+                      recordLabel={`Policy ${pol.slug}`}
+                      rawPayloadAccess={data.rawPayloadAccess}
+                      latestCapture={pol.latestCapture}
+                    />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

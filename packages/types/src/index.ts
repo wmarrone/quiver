@@ -236,6 +236,7 @@ export type {
   CdrPatientListItem,
   CdrPatientListResponse,
   CdrPatientPolicyItem,
+  CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
 export type {
   OrgEhrConnectionCountsByKind,
