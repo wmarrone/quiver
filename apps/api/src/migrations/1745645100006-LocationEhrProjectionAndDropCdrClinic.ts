@@ -1,8 +1,15 @@
+/**
+ * @migration-contract: location_ehr_projection_drop_cdr_clinic
+ * @migration-phase: contract
+ * @released-with: suno-hub-cdr-patient-sync
+ *   Consolidates Suno clinic ingest into `location` (EHR projection columns,
+ *   backfill from `cdr_clinic`) then drops `cdr_clinic`. API and ingest code
+ *   that referenced `cdr_clinic` are removed or retargeted to `location` in
+ *   the same release so no running version reads or writes the dropped table
+ *   after `up()` executes.
+ */
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-/**
- * Consolidate Suno clinic ingest into `location` and drop `cdr_clinic`.
- */
 export class LocationEhrProjectionAndDropCdrClinic1745645100006 implements MigrationInterface {
   name = 'LocationEhrProjectionAndDropCdrClinic1745645100006'
 
