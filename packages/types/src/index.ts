@@ -226,7 +226,11 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
-export type { CdrIngestionRunListResponse, CdrIngestionRunSummary } from './api/cdrIngestionRuns.js'
+export type {
+  CdrIngestionRunKindError,
+  CdrIngestionRunListResponse,
+  CdrIngestionRunSummary,
+} from './api/cdrIngestionRuns.js'
 export type {
   CdrPatientDetailResponse,
   CdrPatientListItem,
@@ -252,10 +256,12 @@ export type {
 export {
   createOrgFormSchema,
   createOrgRequestSchema,
+  ehrBindingFormSchema,
   orgEditFormSchema,
   patchOrgFormSchema,
   patchOrgRequestSchema,
   type CreateOrgFormValues,
+  type EhrBindingFormValues,
   type OrgEditFormValues,
   type PatchOrgFormValues,
 } from './schemas/orgs.js'

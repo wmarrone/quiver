@@ -1,3 +1,11 @@
+export type CdrIngestionRunKindError = {
+  kind: string
+  error: string
+  /** Suno request path (origin + pathname) when the failure was an HTTP call. */
+  requestUrl?: string
+  requestParams?: Record<string, string>
+}
+
 export type CdrIngestionRunSummary = {
   slug: string
   status: string
@@ -12,6 +20,8 @@ export type CdrIngestionRunSummary = {
     patient: number
     patient_policy: number
   }
+  /** Present when status is `partial` or `failed` and a harvest phase threw. */
+  kindErrors: CdrIngestionRunKindError[]
 }
 
 export type CdrIngestionRunListResponse = {

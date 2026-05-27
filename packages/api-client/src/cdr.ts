@@ -6,6 +6,8 @@ export type CdrPatientsListQuery = {
   limit?: number
   cursor?: string
   includeDeactivated?: boolean
+  /** When true, only patients with at least one active insurance policy row. */
+  hasInsurancePolicy?: boolean
 }
 
 function ctx(xOrgContext?: string) {
@@ -29,6 +31,7 @@ export function createCdrApi(client: ApiRequester): CdrApi {
           ...(query?.includeDeactivated != null
             ? { includeDeactivated: query.includeDeactivated }
             : {}),
+          ...(query?.hasInsurancePolicy === true ? { hasInsurancePolicy: true } : {}),
         },
       })
     },

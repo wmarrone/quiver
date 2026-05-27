@@ -9,6 +9,7 @@ import {
   isRecord,
   projectCdrClinicFromSunoV1,
   projectCdrEhrUserFromSunoV1,
+  extractSunoPolicyPatientEhrId,
   projectCdrPatientFromSunoV1,
   projectCdrPatientPolicyFromSunoInsuranceV1,
 } from '../../cdr/adapters/suno'
@@ -19,10 +20,16 @@ import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientPolicy } from '../../entities/CdrPatientPolicy'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
-import { getSunoApiBaseUrl } from '../../config/env'
+import {
+  getSunoApiBaseUrl,
+  getSunoApiMaxRetries,
+  getSunoApiPageDelayMs,
+  getSunoApiRateLimitMaxRetries,
+} from '../../config/env'
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { getOrgEhrBearerToken } from './OrgEhrSecretWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import { harvestKindErrorFromException } from './harvestKindError'
 import type { SecretsLoader } from '../secrets/SecretsLoader'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 
@@ -129,7 +136,7 @@ export class CdrHarvestService {
     let totalSeen = 0
     let totalWritten = 0
     let totalSkipped = 0
-    const kindErrors: Array<{ kind: HarvestKind; error: string }> = []
+    const kindErrors: ReturnType<typeof harvestKindErrorFromException>[] = []
 
     try {
       const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
@@ -137,16 +144,21 @@ export class CdrHarvestService {
       })
       const client =
         this.deps.createSunoClient?.(token) ??
-        new SunoClient({ baseUrl: getSunoApiBaseUrl(), token })
+        new SunoClient({
+          baseUrl: getSunoApiBaseUrl(),
+          token,
+          maxRetries: getSunoApiMaxRetries(),
+          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
+          pageDelayMs: getSunoApiPageDelayMs(),
+        })
 
       for (const kind of HARVEST_ORDER) {
         try {
           await this.harvestKind(org, run, client, kind, counts)
         } catch (e) {
-          kindErrors.push({
-            kind,
-            error: e instanceof Error ? e.message : String(e),
-          })
+          const kindError = harvestKindErrorFromException(kind, e)
+          kindErrors.push(kindError)
+          console.error('CDR harvest kind failed', kindError)
         }
       }
 
@@ -232,10 +244,10 @@ export class CdrHarvestService {
           runId: run.id,
         })
 
-        if (!wasNew) return
-
-        counts[kind].written++
-        await this.projectFactRow(manager, org, kind, payload, captureId)
+        const saved = await this.projectFactRow(manager, org, kind, payload, captureId)
+        if (saved && wasNew) {
+          counts[kind].written++
+        }
       })
     }
   }
@@ -259,45 +271,72 @@ export class CdrHarvestService {
     kind: HarvestKind,
     payload: unknown,
     captureId: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const ehrSystem = org.ehrSystem!
 
     switch (kind) {
       case 'clinic': {
         const partial = projectCdrClinicFromSunoV1(payload)
         await this.upsertFact(manager, CdrClinic, org.id, ehrSystem, partial, captureId)
-        return
+        return true
       }
       case 'ehr_user': {
         const partial = projectCdrEhrUserFromSunoV1(payload)
         await this.upsertFact(manager, CdrEhrUser, org.id, ehrSystem, partial, captureId)
-        return
+        return true
       }
       case 'patient': {
         const partial = projectCdrPatientFromSunoV1(payload)
         await this.upsertFact(manager, CdrPatient, org.id, ehrSystem, partial, captureId)
-        return
+        return true
       }
       case 'patient_policy': {
         const partial = projectCdrPatientPolicyFromSunoInsuranceV1(payload)
-        const patientEhrId = this.extractPolicyPatientEhrId(payload)
-        if (patientEhrId == null) return
-        const patient = await manager.getRepository(CdrPatient).findOne({
+        if (partial.ehrId == null) {
+          console.warn('CDR harvest patient_policy skipped: missing policy ehr id')
+          return false
+        }
+        const patientEhrId = extractSunoPolicyPatientEhrId(payload)
+        if (patientEhrId == null) {
+          console.warn('CDR harvest patient_policy skipped: missing patient reference', {
+            policyEhrId: partial.ehrId,
+          })
+          return false
+        }
+        let patient = await manager.getRepository(CdrPatient).findOne({
           where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
         })
-        if (patient == null) return
+        if (patient == null && isRecord(payload) && isRecord(payload.patient)) {
+          const embedded = payload.patient
+          if (practiceIdMatches(embedded, org.ehrPracticeId!)) {
+            const patientPartial = projectCdrPatientFromSunoV1(embedded)
+            if (patientPartial.ehrId === patientEhrId) {
+              await this.upsertFact(
+                manager,
+                CdrPatient,
+                org.id,
+                ehrSystem,
+                patientPartial,
+                captureId,
+              )
+              patient = await manager.getRepository(CdrPatient).findOne({
+                where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
+              })
+            }
+          }
+        }
+        if (patient == null) {
+          console.warn('CDR harvest patient_policy skipped: patient not in CDR', {
+            policyEhrId: partial.ehrId,
+            patientEhrId,
+          })
+          return false
+        }
         ;(partial as Partial<CdrPatientPolicy>).patientId = patient.id
         await this.upsertFact(manager, CdrPatientPolicy, org.id, ehrSystem, partial, captureId)
-        return
+        return true
       }
     }
-  }
-
-  private extractPolicyPatientEhrId(payload: unknown): string | null {
-    if (!isRecord(payload)) return null
-    const patient = payload.patient
-    if (isRecord(patient)) return numIdToString(patient.id)
-    return numIdToString(payload.patient_id)
   }
 
   private async upsertFact<T extends ObjectLiteral>(

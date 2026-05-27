@@ -56,6 +56,36 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   }
 }
 
+function extractKindErrors(errorsSummary: Record<string, unknown> | null): Array<{
+  kind: string
+  error: string
+  requestUrl?: string
+  requestParams?: Record<string, string>
+}> {
+  const raw = errorsSummary?.kind_errors
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    if (entry == null || typeof entry !== 'object') return []
+    const kind = (entry as { kind?: unknown }).kind
+    const error = (entry as { error?: unknown }).error
+    if (typeof kind !== 'string' || typeof error !== 'string') return []
+    const requestUrl = (entry as { requestUrl?: unknown }).requestUrl
+    const requestParams = (entry as { requestParams?: unknown }).requestParams
+    return [
+      {
+        kind,
+        error,
+        ...(typeof requestUrl === 'string' ? { requestUrl } : {}),
+        ...(requestParams != null &&
+        typeof requestParams === 'object' &&
+        !Array.isArray(requestParams)
+          ? { requestParams: requestParams as Record<string, string> }
+          : {}),
+      },
+    ]
+  })
+}
+
 function connectionToResponse(
   connection: OrgEhrConnection | null,
   lastRun: CdrIngestionRun | null,
@@ -354,6 +384,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           recordsWritten: run.recordsWritten,
           recordsSkipped: run.recordsSkipped,
           countsByKind: extractCountsByKind(run.errorsSummary),
+          kindErrors: extractKindErrors(run.errorsSummary),
         })),
       }
       res.json(payload)

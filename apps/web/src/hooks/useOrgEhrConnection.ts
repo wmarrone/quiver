@@ -2,12 +2,12 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PutBearerTokenRequest } from '@quiver/types'
 
-export function useOrgEhrConnection(orgSlug: string | undefined) {
+export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true) {
   const client = useApiClient()
   return useQuery({
     queryKey: ['orgEhrConnection', orgSlug],
     queryFn: () => client.orgEhrConnections.get(orgSlug!),
-    enabled: orgSlug != null && orgSlug.length > 0,
+    enabled: enabled && orgSlug != null && orgSlug.length > 0,
   })
 }
 

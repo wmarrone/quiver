@@ -125,8 +125,6 @@ export default function AdminOrgDetailRoute() {
 
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
 
-      {showLocationsCard ? <EhrConnectionPanel org={org} /> : null}
-
       <Card id="org-network-graph" className="scroll-mt-4">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div className="space-y-1">
@@ -246,6 +244,8 @@ export default function AdminOrgDetailRoute() {
           )}
         </CardContent>
       </Card>
+
+      {showLocationsCard ? <EhrConnectionPanel org={org} /> : null}
 
       <Dialog open={networkGraphOpen} onOpenChange={setNetworkGraphOpen}>
         <DialogContent className="flex max-h-[min(92vh,900px)] min-h-0 max-w-[min(96vw,1100px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">

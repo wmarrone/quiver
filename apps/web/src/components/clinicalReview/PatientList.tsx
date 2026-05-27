@@ -34,6 +34,7 @@ export function PatientList({ basePath = '/clinical-review', contextLabel }: Pat
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [includeDeactivated, setIncludeDeactivated] = useState(false)
+  const [hasInsurancePolicy, setHasInsurancePolicy] = useState(false)
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300)
@@ -43,6 +44,7 @@ export function PatientList({ basePath = '/clinical-review', contextLabel }: Pat
   const listQuery = useCdrPatients({
     q: debouncedSearch.length > 0 ? debouncedSearch : undefined,
     includeDeactivated,
+    ...(hasInsurancePolicy ? { hasInsurancePolicy: true } : {}),
     limit: 50,
   })
 
@@ -84,13 +86,23 @@ export function PatientList({ basePath = '/clinical-review', contextLabel }: Pat
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2">
-          <Switch
-            id="include-deactivated"
-            checked={includeDeactivated}
-            onCheckedChange={setIncludeDeactivated}
-          />
-          <Label htmlFor="include-deactivated">Show deactivated</Label>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="flex items-center gap-2">
+            <Switch
+              id="has-insurance-policy"
+              checked={hasInsurancePolicy}
+              onCheckedChange={setHasInsurancePolicy}
+            />
+            <Label htmlFor="has-insurance-policy">Has insurance policy</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              id="include-deactivated"
+              checked={includeDeactivated}
+              onCheckedChange={setIncludeDeactivated}
+            />
+            <Label htmlFor="include-deactivated">Show deactivated</Label>
+          </div>
         </div>
       </div>
 
@@ -108,7 +120,9 @@ export function PatientList({ basePath = '/clinical-review', contextLabel }: Pat
           {rows.length === 0 ? (
             <TableRow>
               <TableCell colSpan={5} className="text-muted-foreground text-center">
-                No patients found. Run an EHR sync from the org admin panel first.
+                {hasInsurancePolicy
+                  ? 'No patients with an active insurance policy match your filters.'
+                  : 'No patients found. Run an EHR sync from the org admin panel first.'}
               </TableCell>
             </TableRow>
           ) : (

@@ -33,6 +33,7 @@ export function createCdrPatientController(dataSource: DataSource): {
       if (p == null) return
 
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const hasInsurancePolicy = parseBoolQuery(req.query.hasInsurancePolicy)
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
       const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 100)
       const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : null
@@ -57,6 +58,16 @@ export function createCdrPatientController(dataSource: DataSource): {
       }
       if (cursor != null) {
         qb.andWhere('patient.slug > :cursor', { cursor })
+      }
+      if (hasInsurancePolicy) {
+        qb.andWhere(
+          `EXISTS (
+            SELECT 1 FROM cdr_patient_policy pol
+            WHERE pol.patient_id = patient.id
+              AND pol.org_id = patient.org_id
+              AND pol.deactivated_at IS NULL
+          )`,
+        )
       }
 
       const rows = await qb.getMany()

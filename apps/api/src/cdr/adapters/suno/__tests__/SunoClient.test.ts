@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SunoAuthError, SunoClient } from '../SunoClient'
+import { SunoClient } from '../SunoClient'
 
 describe('SunoClient', () => {
   it('verifyCredentials returns practice from first patient', async () => {
@@ -20,6 +20,90 @@ describe('SunoClient', () => {
     expect(result.practice.name).toBe('Test Practice')
   })
 
+  it('listUsers requests /v1/staff/', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    for await (const _ of client.listUsers()) {
+      break
+    }
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://example.test/v1/staff/?limit=100',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('follows Suno next links with limit and offset', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          count: 19,
+          next: 'http://prod.suno.tech/v1/staff/?limit=5&offset=5',
+          results: [{ id: 1 }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          count: 19,
+          next: null,
+          results: [{ id: 2 }],
+        }),
+      })
+    const client = new SunoClient({
+      baseUrl: 'https://prod.suno.tech',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const ids: number[] = []
+    for await (const row of client.listUsers({ pageSize: 5 })) {
+      ids.push((row as { id: number }).id)
+    }
+    expect(ids).toEqual([1, 2])
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://prod.suno.tech/v1/staff/?limit=5')
+    expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://prod.suno.tech/v1/staff/?limit=5&offset=5')
+  })
+
+  it('retries on 429 using Retry-After then succeeds', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: { get: (name: string) => (name.toLowerCase() === 'retry-after' ? '0' : null) },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ results: [{ id: 1 }], next: null }),
+      })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+      pageDelayMs: 0,
+      maxRateLimitRetries: 2,
+    })
+    const ids: number[] = []
+    for await (const row of client.listPatients({ pageSize: 1 })) {
+      ids.push((row as { id: number }).id)
+    }
+    expect(ids).toEqual([1])
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
   it('throws SunoAuthError on 401', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401 })
     const client = new SunoClient({
@@ -27,6 +111,12 @@ describe('SunoClient', () => {
       token: 'x'.repeat(20),
       fetchImpl,
     })
-    await expect(client.verifyCredentials()).rejects.toBeInstanceOf(SunoAuthError)
+    await expect(client.verifyCredentials()).rejects.toMatchObject({
+      name: 'SunoAuthError',
+      request: {
+        url: 'https://example.test/v1/patients/',
+        params: { limit: '1' },
+      },
+    })
   })
 })

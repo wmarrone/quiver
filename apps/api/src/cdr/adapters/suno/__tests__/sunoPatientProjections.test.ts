@@ -12,6 +12,7 @@ import {
 } from '@quiver/types'
 import {
   mergeCdrPatientFromSunoApiOverlay,
+  extractSunoPolicyPatientEhrId,
   projectCdrPatientFromSunoV1,
   projectCdrPatientPolicyFromSunoInsuranceV1,
   projectManagedCarePolicyFromSunoApi,
@@ -153,6 +154,46 @@ describe('mergeCdrPatientFromSunoApiOverlay', () => {
       updated_at: '2026-01-02T12:00:00.000Z',
     })
     expect(p.ehrUpdatedAt?.toISOString()).toBe('2026-01-02T12:00:00.000Z')
+  })
+})
+
+describe('extractSunoPolicyPatientEhrId', () => {
+  it('reads patient.id from embedded object', () => {
+    expect(extractSunoPolicyPatientEhrId({ patient: { id: 42 } })).toBe('42')
+  })
+
+  it('reads patient_id', () => {
+    expect(extractSunoPolicyPatientEhrId({ patient_id: 99 })).toBe('99')
+  })
+
+  it('reads bare numeric patient', () => {
+    expect(extractSunoPolicyPatientEhrId({ patient: 12345 })).toBe('12345')
+  })
+
+  it('reads patient from Suno URL', () => {
+    expect(
+      extractSunoPolicyPatientEhrId({
+        patient: 'https://prod.suno.tech/v1/patients/777/',
+      }),
+    ).toBe('777')
+  })
+
+  it('projects embedded patient on policy payloads', () => {
+    const p = projectCdrPatientFromSunoV1({
+      id: 421995,
+      first_name: 'Holly',
+      last_name: 'Jones',
+      full_name: 'Holly Jones',
+      birthdate: '1991-11-26',
+      is_active: true,
+      preferred_provider: 9130,
+      preferred_clinic: { id: 2358 },
+      updated_at: '2024-07-25T13:42:39.304164Z',
+    })
+    expect(p.ehrId).toBe('421995')
+    expect(p.givenName).toBe('Holly')
+    expect(p.preferredProviderEhrId).toBe('9130')
+    expect(p.preferredClinicEhrId).toBe('2358')
   })
 })
 

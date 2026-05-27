@@ -31,6 +31,7 @@ export {
   hashSunoPatientV1Payload,
 } from './sunoPatientHashRecipe'
 export {
+  extractSunoPolicyPatientEhrId,
   mergeCdrPatientFromSunoApiOverlay,
   projectCdrPatientFromSunoV1,
   projectCdrPatientPolicyFromSunoInsuranceV1,

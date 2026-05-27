@@ -1,9 +1,24 @@
+import {
+  extractSunoNextLink,
+  resolveSunoPaginationUrl,
+  type SunoPaginatedResponse,
+} from './sunoPagination.js'
+import { sunoRequestContextFromUrl, type SunoRequestContext } from './sunoRequestContext.js'
+import { parseRetryAfterMs, rateLimitBackoffMs, serverBackoffMs } from './sunoRetry.js'
+
+export type { SunoRequestContext } from './sunoRequestContext.js'
+
 export type SunoClientOptions = {
   baseUrl: string
   token: string
   fetchImpl?: typeof fetch
   logger?: Pick<Console, 'warn' | 'error'>
+  /** Retries for 5xx / transient errors (default 5). */
   maxRetries?: number
+  /** Retries for 429 rate limits (default 12). */
+  maxRateLimitRetries?: number
+  /** Delay after each successful list page before the next request (default 1000ms). */
+  pageDelayMs?: number
 }
 
 export class SunoError extends Error {
@@ -11,6 +26,7 @@ export class SunoError extends Error {
     message: string,
     readonly status?: number,
     readonly code?: string,
+    readonly request?: SunoRequestContext,
   ) {
     super(message)
     this.name = 'SunoError'
@@ -18,74 +34,91 @@ export class SunoError extends Error {
 }
 
 export class SunoAuthError extends SunoError {
-  constructor(message = 'Suno authentication failed') {
-    super(message, 401, 'auth')
+  constructor(message = 'Suno authentication failed', request?: SunoRequestContext) {
+    super(message, 401, 'auth', request)
     this.name = 'SunoAuthError'
   }
 }
 
 export class SunoRateLimitError extends SunoError {
-  constructor(message = 'Suno rate limit exceeded') {
-    super(message, 429, 'rate_limit')
+  constructor(
+    message = 'Suno rate limit exceeded',
+    request?: SunoRequestContext,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message, 429, 'rate_limit', request)
     this.name = 'SunoRateLimitError'
   }
 }
 
 export class SunoServerError extends SunoError {
-  constructor(message = 'Suno server error', status = 500) {
-    super(message, status, 'server')
+  constructor(message = 'Suno server error', status = 500, request?: SunoRequestContext) {
+    super(message, status, 'server', request)
     this.name = 'SunoServerError'
   }
 }
 
 export class SunoClientError extends SunoError {
-  constructor(message: string, status = 400) {
-    super(message, status, 'client')
+  constructor(message: string, status = 400, request?: SunoRequestContext) {
+    super(message, status, 'client', request)
     this.name = 'SunoClientError'
   }
 }
 
-type SunoPaginatedResponse<T> = {
-  results?: T[]
-  next?: string | null
-  count?: number
+function attachSunoRequest(url: string, e: unknown): Error {
+  const request = sunoRequestContextFromUrl(url)
+  if (e instanceof SunoRateLimitError) {
+    if (e.request != null) return e
+    return new SunoRateLimitError(e.message, request, e.retryAfterMs)
+  }
+  if (e instanceof SunoError) {
+    if (e.request != null) return e
+    if (e instanceof SunoAuthError) return new SunoAuthError(e.message, request)
+    if (e instanceof SunoServerError)
+      return new SunoServerError(e.message, e.status ?? 500, request)
+    if (e instanceof SunoClientError)
+      return new SunoClientError(e.message, e.status ?? 400, request)
+    return new SunoError(e.message, e.status, e.code, request)
+  }
+  const message = e instanceof Error ? e.message : String(e)
+  return new SunoError(message, undefined, undefined, request)
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function jitteredBackoff(attempt: number): number {
-  const base = Math.min(1000 * 2 ** attempt, 8000)
-  return base + Math.floor(Math.random() * 250)
-}
-
 export class SunoClient {
   private readonly fetchImpl: typeof fetch
   private readonly logger: Pick<Console, 'warn' | 'error'>
   private readonly maxRetries: number
+  private readonly maxRateLimitRetries: number
+  private readonly pageDelayMs: number
 
   constructor(private readonly options: SunoClientOptions) {
     this.fetchImpl = options.fetchImpl ?? fetch
     this.logger = options.logger ?? console
-    this.maxRetries = options.maxRetries ?? 3
+    this.maxRetries = options.maxRetries ?? 5
+    this.maxRateLimitRetries = options.maxRateLimitRetries ?? 12
+    this.pageDelayMs = options.pageDelayMs ?? 1000
   }
 
   async verifyCredentials(): Promise<{ practice: { id: string; name?: string } }> {
-    const url = this.buildUrl('/v1/patients/', { page_size: '1' })
+    const url = this.buildUrl('/v1/patients/', { limit: '1' })
+    const request = sunoRequestContextFromUrl(url)
     const data = await this.requestJson<SunoPaginatedResponse<Record<string, unknown>>>(url)
     const first = data.results?.[0]
     if (first == null) {
-      throw new SunoClientError('No patients returned; cannot verify practice scope')
+      throw new SunoClientError('No patients returned; cannot verify practice scope', 400, request)
     }
     const practice = first.practice
     if (practice == null || typeof practice !== 'object') {
-      throw new SunoClientError('Patient response missing practice block')
+      throw new SunoClientError('Patient response missing practice block', 400, request)
     }
     const p = practice as Record<string, unknown>
     const id = p.id != null ? String(p.id) : null
     if (id == null) {
-      throw new SunoClientError('Practice block missing id')
+      throw new SunoClientError('Practice block missing id', 400, request)
     }
     return {
       practice: {
@@ -100,7 +133,7 @@ export class SunoClient {
   }
 
   async *listUsers(options?: { pageSize?: number }): AsyncIterable<unknown> {
-    yield* this.paginate('/v1/users/', options?.pageSize)
+    yield* this.paginate('/v1/staff/', options?.pageSize)
   }
 
   async *listPatients(options?: { pageSize?: number }): AsyncIterable<unknown> {
@@ -112,14 +145,18 @@ export class SunoClient {
   }
 
   private async *paginate(path: string, pageSize = 100): AsyncIterable<unknown> {
-    let nextUrl: string | null = this.buildUrl(path, { page_size: String(pageSize) })
+    let nextUrl: string | null = this.buildUrl(path, { limit: String(pageSize) })
     while (nextUrl) {
       const currentUrl: string = nextUrl
-      const page: SunoPaginatedResponse<unknown> = await this.requestJson(currentUrl)
+      const page = await this.requestJson<SunoPaginatedResponse<unknown>>(currentUrl)
       for (const item of page.results ?? []) {
         yield item
       }
-      nextUrl = page.next ?? null
+      const rawNext = extractSunoNextLink(page)
+      nextUrl = rawNext != null ? resolveSunoPaginationUrl(this.options.baseUrl, rawNext) : null
+      if (nextUrl != null && this.pageDelayMs > 0) {
+        await sleep(this.pageDelayMs)
+      }
     }
   }
 
@@ -135,9 +172,25 @@ export class SunoClient {
     return url.toString()
   }
 
+  private retryDelayMs(error: SunoError, attempt: number): number {
+    if (error instanceof SunoRateLimitError) {
+      return error.retryAfterMs ?? rateLimitBackoffMs(attempt)
+    }
+    return serverBackoffMs(attempt)
+  }
+
+  private maxAttemptsFor(error: SunoError): number {
+    if (error instanceof SunoRateLimitError) return this.maxRateLimitRetries
+    return this.maxRetries
+  }
+
   private async requestJson<T>(url: string): Promise<T> {
+    const request = sunoRequestContextFromUrl(url)
     let lastError: unknown
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+    let rateLimitAttempt = 0
+    let serverAttempt = 0
+
+    for (let attempt = 0; attempt <= this.maxRateLimitRetries + this.maxRetries; attempt++) {
       try {
         const res = await this.fetchImpl(url, {
           method: 'GET',
@@ -147,32 +200,56 @@ export class SunoClient {
           },
         })
         if (res.status === 401 || res.status === 403) {
-          throw new SunoAuthError(`Suno returned ${res.status}`)
+          throw new SunoAuthError(`Suno returned ${res.status}`, request)
         }
         if (res.status === 429) {
-          throw new SunoRateLimitError()
+          const retryAfterMs = parseRetryAfterMs(res.headers)
+          throw new SunoRateLimitError(
+            'Suno rate limit exceeded',
+            request,
+            retryAfterMs ?? undefined,
+          )
         }
         if (res.status >= 500) {
-          throw new SunoServerError(`Suno returned ${res.status}`, res.status)
+          throw new SunoServerError(`Suno returned ${res.status}`, res.status, request)
         }
         if (!res.ok) {
-          throw new SunoClientError(`Suno returned ${res.status}`, res.status)
+          throw new SunoClientError(`Suno returned ${res.status}`, res.status, request)
         }
         return (await res.json()) as T
       } catch (e) {
-        lastError = e
-        const retryable =
-          e instanceof SunoRateLimitError ||
-          e instanceof SunoServerError ||
-          (e instanceof SunoError && e.status != null && e.status >= 500)
-        if (!retryable || attempt >= this.maxRetries) {
-          throw e
+        lastError = attachSunoRequest(url, e)
+        if (!(lastError instanceof SunoError)) {
+          throw lastError
         }
-        const delay = jitteredBackoff(attempt)
-        this.logger.warn(`Suno request retry ${attempt + 1} after ${delay}ms`)
+        const retryable =
+          lastError instanceof SunoRateLimitError ||
+          lastError instanceof SunoServerError ||
+          (lastError.status != null && lastError.status >= 500)
+
+        const kindAttempt =
+          lastError instanceof SunoRateLimitError ? rateLimitAttempt : serverAttempt
+        const maxAttempts = this.maxAttemptsFor(lastError)
+
+        if (!retryable || kindAttempt >= maxAttempts) {
+          throw lastError
+        }
+
+        const delay = this.retryDelayMs(lastError, kindAttempt)
+        if (lastError instanceof SunoRateLimitError) {
+          rateLimitAttempt++
+          this.logger.warn(
+            `Suno rate limit retry ${rateLimitAttempt}/${maxAttempts} after ${delay}ms url=${request.url} params=${JSON.stringify(request.params)}`,
+          )
+        } else {
+          serverAttempt++
+          this.logger.warn(
+            `Suno request retry ${serverAttempt}/${maxAttempts} after ${delay}ms url=${request.url} params=${JSON.stringify(request.params)}`,
+          )
+        }
         await sleep(delay)
       }
     }
-    throw lastError
+    throw attachSunoRequest(url, lastError)
   }
 }

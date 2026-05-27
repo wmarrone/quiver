@@ -39,7 +39,7 @@ function buildFullName(payload: Record<string, unknown>): string | null {
 }
 
 /**
- * Maps a Suno `/v1/users/` (or `/v1/providers/`) user object into `cdr_ehr_user` discrete fields.
+ * Maps a Suno `/v1/staff/` record into `cdr_ehr_user` discrete fields.
  */
 export function projectCdrEhrUserFromSunoV1(payload: unknown): Partial<CdrEhrUser> {
   if (!isRecord(payload)) return {}

@@ -86,8 +86,6 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             type: org.type,
             slug: org.slug,
             isHipaaCe: org.isHipaaCe,
-            ehrSystem: org.ehrSystem ?? undefined,
-            ehrPracticeId: org.ehrPracticeId ?? '',
             isPracticeGroup: org.isPracticeGroup,
           }
         : {
@@ -95,8 +93,6 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             type: 0,
             slug: '',
             isHipaaCe: false,
-            ehrSystem: undefined,
-            ehrPracticeId: '',
             isPracticeGroup: false,
           },
   })
@@ -108,8 +104,6 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
         type: org.type,
         slug: org.slug,
         isHipaaCe: org.isHipaaCe,
-        ehrSystem: org.ehrSystem ?? undefined,
-        ehrPracticeId: org.ehrPracticeId ?? '',
         isPracticeGroup: org.isPracticeGroup,
       })
     }
@@ -276,11 +270,11 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
                 />
               </Field>
               <Field data-invalid={createForm.formState.errors.ehrPracticeId != null}>
-                <FieldLabel htmlFor="org-ehr-practice">EHR practice id</FieldLabel>
+                <FieldLabel htmlFor="org-ehr-practice">EHR Practice ID</FieldLabel>
                 <Input
                   id="org-ehr-practice"
                   {...createForm.register('ehrPracticeId')}
-                  placeholder="Vendor tenant id (e.g. Suno practice id)"
+                  placeholder="Vendor tenant id from the EHR"
                 />
                 <FieldDescription>
                   Leave blank unless this org maps to a specific practice instance in the EHR. If
@@ -370,11 +364,6 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
           ...(!isPlatformOrg ? { type: values.type } : {}),
           slug: values.slug,
           isHipaaCe: values.isHipaaCe,
-          ehrSystem: values.ehrSystem ?? null,
-          ehrPracticeId:
-            values.ehrPracticeId != null && values.ehrPracticeId.trim() !== ''
-              ? values.ehrPracticeId.trim()
-              : null,
           isPracticeGroup: values.isPracticeGroup,
         }
         editMut.mutate({ slug: org.slug, body })
@@ -428,60 +417,6 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             errors={editForm.formState.errors.slug ? [editForm.formState.errors.slug] : []}
           />
         </Field>
-        {editIsPractice && !isPlatformOrg ? (
-          <>
-            <Field data-invalid={editForm.formState.errors.ehrSystem != null}>
-              <FieldLabel>EHR system</FieldLabel>
-              <Controller
-                control={editForm.control}
-                name="ehrSystem"
-                render={({ field }) => (
-                  <Select
-                    value={ehrSelectValue(field.value)}
-                    onValueChange={(v) =>
-                      field.onChange(v === EHR_NONE_VALUE ? undefined : Number(v))
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Not connected" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={EHR_NONE_VALUE}>Not connected</SelectItem>
-                      {EHR_SYSTEMS.map((s) => (
-                        <SelectItem key={s.code} value={String(s.code)}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-              <FieldError
-                errors={
-                  editForm.formState.errors.ehrSystem ? [editForm.formState.errors.ehrSystem] : []
-                }
-              />
-            </Field>
-            <Field data-invalid={editForm.formState.errors.ehrPracticeId != null}>
-              <FieldLabel htmlFor="edit-org-ehr-practice">EHR practice id</FieldLabel>
-              <Input
-                id="edit-org-ehr-practice"
-                {...editForm.register('ehrPracticeId')}
-                placeholder="Vendor tenant id (e.g. Suno practice id)"
-              />
-              <FieldDescription>
-                Cleared automatically if the EHR system is set to &quot;Not connected&quot;.
-              </FieldDescription>
-              <FieldError
-                errors={
-                  editForm.formState.errors.ehrPracticeId
-                    ? [editForm.formState.errors.ehrPracticeId]
-                    : []
-                }
-              />
-            </Field>
-          </>
-        ) : null}
         <Field orientation="horizontal">
           <Controller
             control={editForm.control}

@@ -111,9 +111,9 @@ describe('OrgForm', () => {
       name: 'Quiver Platform',
       slug: platformOrg.slug,
       isHipaaCe: false,
-      ehrSystem: null,
-      ehrPracticeId: null,
     })
     expect(patched as object).not.toHaveProperty('type')
+    expect(patched as object).not.toHaveProperty('ehrSystem')
+    expect(patched as object).not.toHaveProperty('ehrPracticeId')
   })
 })

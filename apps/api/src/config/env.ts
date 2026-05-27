@@ -110,9 +110,27 @@ export function getSessionCookieDomain(): string | undefined {
 export function getSunoApiBaseUrl(): string {
   const u = process.env.SUNO_API_BASE_URL
   if (u == null || u.length === 0) {
-    return 'https://api.suno.tech'
+    return 'https://prod.suno.tech'
   }
   return u.replace(/\/$/, '')
+}
+
+/** Pause between successful Suno list pages during harvest (ms). */
+export function getSunoApiPageDelayMs(): number {
+  const n = parseInt(process.env.SUNO_API_PAGE_DELAY_MS ?? '1000', 10)
+  return Number.isFinite(n) && n >= 0 ? n : 1000
+}
+
+/** Max retries per request for 5xx / network errors. */
+export function getSunoApiMaxRetries(): number {
+  const n = parseInt(process.env.SUNO_API_MAX_RETRIES ?? '5', 10)
+  return Number.isFinite(n) && n > 0 ? n : 5
+}
+
+/** Max retries per request when Suno returns 429 (each page can wait up to ~60s). */
+export function getSunoApiRateLimitMaxRetries(): number {
+  const n = parseInt(process.env.SUNO_API_RATE_LIMIT_MAX_RETRIES ?? '12', 10)
+  return Number.isFinite(n) && n > 0 ? n : 12
 }
 
 /** SPA origin for default `next` and relative `next` paths. */

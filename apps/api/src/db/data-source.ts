@@ -42,6 +42,7 @@ import { CdrInitialSchema1745645100001 } from '../migrations/1745645100001-CdrIn
 import { OrgEhrConnectionFields1745645100003 } from '../migrations/1745645100002-OrgEhrConnectionFields'
 import { OrgEhrConnectionTable1745645100003 } from '../migrations/1745645100003-OrgEhrConnectionTable'
 import { CdrClinicAndEhrUser1745645100004 } from '../migrations/1745645100004-CdrClinicAndEhrUser'
+import { CdrClinicalReviewFeature1745645100005 } from '../migrations/1745645100005-CdrClinicalReviewFeature'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -106,6 +107,7 @@ export const AppDataSource = new DataSource({
     OrgEhrConnectionFields1745645100003,
     OrgEhrConnectionTable1745645100003,
     CdrClinicAndEhrUser1745645100004,
+    CdrClinicalReviewFeature1745645100005,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

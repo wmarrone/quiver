@@ -171,6 +171,29 @@ export function mergeCdrPatientFromSunoApiOverlay(payload: unknown): Partial<Cdr
 }
 
 /**
+ * Resolves the Suno patient id from an insurance-policy payload for linking to `cdr_patient.ehr_id`.
+ * Suno may send `patient` as an object, bare id, or URL; `patient_id` is also accepted.
+ */
+export function extractSunoPolicyPatientEhrId(payload: unknown): string | null {
+  if (!isRecord(payload)) return null
+
+  const patient = payload.patient
+  if (isRecord(patient)) {
+    return numIdToString(patient.id)
+  }
+  if (typeof patient === 'number') {
+    return numIdToString(patient)
+  }
+  if (typeof patient === 'string') {
+    const fromUrl = patient.match(/\/patients\/(\d+)\/?/i)
+    if (fromUrl != null) return fromUrl[1]!
+    return numIdToString(patient)
+  }
+
+  return numIdToString(payload.patient_id)
+}
+
+/**
  * Maps a Suno `/v1/insurance-policies/` record into `cdr_patient_policy` discrete fields.
  *
  * Suno field naming: `policy_type` = plan type (POLICY_TYPES); `type` = coverage rank

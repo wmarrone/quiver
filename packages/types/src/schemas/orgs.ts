@@ -74,18 +74,42 @@ export const patchOrgFormSchema = z.object({
 
 export type PatchOrgFormValues = z.infer<typeof patchOrgFormSchema>
 
-/** Full edit form (all fields required). */
+/** Full edit form (all fields required). EHR binding is edited on the EHR connection panel. */
 export const orgEditFormSchema = z.object({
   name: z.string().trim().min(1, 'name is required').max(255, 'name is too long'),
   type: orgTypeField,
   slug: slugField,
   isHipaaCe: z.boolean(),
-  ehrSystem: optionalEhrSystemField,
-  ehrPracticeId: z.string().max(255),
   isPracticeGroup: z.boolean(),
 })
 
 export type OrgEditFormValues = z.infer<typeof orgEditFormSchema>
+
+/** EHR system + practice id binding (admin EHR connection panel). */
+export const ehrBindingFormSchema = z
+  .object({
+    ehrSystem: optionalEhrSystemField,
+    ehrPracticeId: z.string().max(255),
+  })
+  .superRefine((v, ctx) => {
+    const practiceId = v.ehrPracticeId.trim()
+    if (v.ehrSystem != null && practiceId.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'EHR Practice ID is required when an EHR system is selected',
+        path: ['ehrPracticeId'],
+      })
+    }
+    if (v.ehrSystem == null && practiceId.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Select an EHR system when providing an EHR Practice ID',
+        path: ['ehrSystem'],
+      })
+    }
+  })
+
+export type EhrBindingFormValues = z.infer<typeof ehrBindingFormSchema>
 
 /**
  * PATCH /api/orgs — strict. At least one field required (including reactivation with `deactivatedAt: null`).

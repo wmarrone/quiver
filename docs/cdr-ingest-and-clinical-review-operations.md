@@ -6,7 +6,8 @@ Operator runbook for per-practice Suno API credentials, on-demand sync, and revi
 
 - Organization type: **Audiology Practice** or **ENT Practice**
 - `EHR system` and **EHR practice id** configured on the org (Platform admin → Organizations → org detail → Edit)
-- Suno partner API base URL set in the API environment as `SUNO_API_BASE_URL` (defaults to `https://api.suno.tech` in dev)
+- Suno partner API base URL set in the API environment as `SUNO_API_BASE_URL` (defaults to `https://prod.suno.tech` in dev)
+- Optional rate-limit tuning: `SUNO_API_PAGE_DELAY_MS` (default `1000`, pause between list pages), `SUNO_API_RATE_LIMIT_MAX_RETRIES` (default `12`, honors `Retry-After` on 429)
 
 ## Configure bearer token
 
@@ -31,10 +32,10 @@ Click **Run sync now**. The API starts a background harvest and returns immediat
 
 ### Ingest order
 
-Each run processes record kinds **in order**:
+Each run processes record kinds **in order** (Suno list pagination uses `limit` / `offset`; follow the absolute `next` URL on each page):
 
 1. **Clinics** (`/v1/clinics/`)
-2. **EHR users** (`/v1/users/`)
+2. **EHR users** (`/v1/staff/`)
 3. **Patients** (`/v1/patients/`)
 4. **Patient insurance policies** (`/v1/insurance-policies/`)
 
@@ -71,8 +72,20 @@ Harvest runs execute in-process on the API task. If the API restarts mid-run, th
 
 ## FAQ
 
-**Why don’t I see patients after sync?**  
-Confirm test connection practice id matches `org.ehr_practice_id`. Check run status and per-kind counts; policies require a matching patient row first.
+**Why is a run `partial`?**  
+At least one ingest phase threw an error after others wrote data. Check **Recent sync runs → Errors** (or `cdr_ingestion_run.errors_summary.kind_errors`). A common case is **ehr_user** failing when Suno’s staff endpoint is unavailable — clinics/patients/policies may still sync.
+
+**Suno rate limit (429) during sync?**  
+Large practices issue many paginated requests. The client waits between pages (`SUNO_API_PAGE_DELAY_MS`) and retries 429s with exponential backoff (and Suno’s `Retry-After` when present). If a kind still fails, re-run sync later or increase `SUNO_API_PAGE_DELAY_MS` (e.g. `1500`).
+
+**Policies in Suno but empty `cdr_patient_policy`?**  
+Harvest always stores captures in `cdr_source_capture` (`ehr_record_kind = patient_policy`). Rows land in `cdr_patient_policy` when the policy links to a patient in `cdr_patient`, or when Suno embeds a `patient` object on the policy (we upsert that patient from the embed if they were missing from the `/v1/patients/` harvest). Check API logs for `CDR harvest patient_policy skipped`. Re-run sync — projection runs even when the capture already exists.
+
+**Why don’t I see patients after sync?**
+
+1. **Feature access:** practice users need `cdr.clinical-review.read` (enabled by default for practice_manager / practice_provider / practice_pcc after migration `CdrClinicalReviewFeature1745645100005`). Impersonation uses the target user’s features, not operator bypass.
+2. **Where to look:** `/clinical-review` in the practice shell, or `/admin/orgs/{slug}/clinical-review` as a platform operator (with `X-Org-Context`, not impersonating).
+3. **Data:** confirm test connection practice id matches `org.ehr_practice_id`; check run status and per-kind counts; policies require a matching patient row first.
 
 **Who can configure the token?**  
 Platform operators only (`/admin/orgs/:slug`).
