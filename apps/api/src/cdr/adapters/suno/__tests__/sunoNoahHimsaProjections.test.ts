@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isAidedHearingInstrumentCondition,
   projectAudgFromHimsa,
   projectRemsFromHimsa,
   projectSpchFromVendor,
   projectUslgFromMetadata,
 } from '../sunoNoahHimsaProjections'
+
+describe('isAidedHearingInstrumentCondition', () => {
+  it('does not treat UNAIDED as aided', () => {
+    expect(isAidedHearingInstrumentCondition('UNAIDED')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('UnAided')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('UN_AIDED')).toBe(false)
+  })
+
+  it('detects aided conditions', () => {
+    expect(isAidedHearingInstrumentCondition('AIDED')).toBe(true)
+    expect(isAidedHearingInstrumentCondition('Aided')).toBe(true)
+  })
+})
 
 describe('sunoNoahHimsaProjections', () => {
   it('projects AUDG v1 from HIMSA audiogram JSON', () => {
@@ -52,6 +66,53 @@ describe('sunoNoahHimsaProjections', () => {
     expect(data?.ears).toHaveLength(2)
     expect(data?.ears[0]?.tonePoints).toHaveLength(2)
     expect(data?.audiometer?.serialNumber).toBe('SN-001')
+  })
+
+  it('derives ear side from AudMeasurementConditions when EarSide is absent', () => {
+    const data = projectAudgFromHimsa(
+      {
+        HIMSAAudiometricStandard: {
+          '@Version': '500',
+          ToneThresholdAudiogram: [
+            {
+              AudMeasurementConditions: {
+                StimulusSignalOutput: 'InsertPhoneRight',
+                HearingInstrument_1_Condition: 'UnAided',
+                StimulusSignalType: 'Warble',
+              },
+              TonePoints: [
+                {
+                  StimulusFrequency: '1000',
+                  StimulusLevel: '40',
+                  TonePointStatus: 'Normal',
+                  MaskingFrequency: '1000',
+                },
+              ],
+            },
+            {
+              AudMeasurementConditions: {
+                StimulusSignalOutput: 'InsertPhoneLeft',
+                HearingInstrument_1_Condition: 'UnAided',
+              },
+              TonePoints: [
+                {
+                  StimulusFrequency: '1000',
+                  StimulusLevel: '35',
+                  TonePointStatus: 'Normal',
+                  MaskingFrequency: '1000',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      'unknown',
+    )
+    expect(data?.projectionSource).toBe('himsa')
+    expect(data?.ears[0]?.earSide).toBe('right')
+    expect(data?.ears[0]?.stimulusOutput).toBe('AC')
+    expect(data?.ears[1]?.earSide).toBe('left')
+    expect(data?.ears[0]?.conditions?.StimulusSignalType).toBe('Warble')
   })
 
   it('projects REMS curves from HIMSA REM JSON', () => {

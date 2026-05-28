@@ -91,12 +91,14 @@ export {
   isNoahMeasureDataType,
 } from './sunoNoahDataTypeMap'
 export {
+  earSideFromAudMeasurementConditions,
   projectAudgFromHimsa,
   projectRemsFromHimsa,
   projectTympFromHimsa,
   projectSpchFromVendor,
   projectUslgFromMetadata,
   extractSerialFromMeasureData,
+  isAidedHearingInstrumentCondition,
   isAidedMeasure,
 } from './sunoNoahHimsaProjections'
 export { buildMeasureCaptureFromNoahAction } from './sunoPatientMeasureProjections'

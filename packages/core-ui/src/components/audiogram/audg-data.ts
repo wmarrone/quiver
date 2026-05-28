@@ -33,56 +33,74 @@ export const audgDataV1Schema = z.object({
 export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type AudgEarV1 = z.infer<typeof audgEarV1Schema>
 
+/** ANSI S3.21 / ASHA symbols for audiogram plotting. */
+export type AudiogramSymbolKind =
+  | 'ac_right_circle'
+  | 'ac_right_triangle'
+  | 'ac_left_cross'
+  | 'ac_left_square'
+  | 'bc_right_bracket'
+  | 'bc_right_bracket_masked'
+  | 'bc_left_bracket'
+  | 'bc_left_bracket_masked'
+  | 'unknown_circle'
+  | 'unknown_cross'
+  | 'unknown_square'
+
 export type AudiogramChartPoint = {
   frequencyHz: number
   levelDb: number
   status: string
   masked: boolean
+  symbolKind: AudiogramSymbolKind
+  noResponse: boolean
 }
 
 export type AudiogramChartSeries = {
   key: string
   label: string
   earSide: 'left' | 'right' | 'unknown'
+  stimulusOutput?: AudgEarV1['stimulusOutput']
   color: string
-  /** Left = circle (O); right = cross (X); extra unknown = square. */
-  symbol: 'circle' | 'cross' | 'square'
   points: AudiogramChartPoint[]
 }
 
 /**
- * Standard audiogram frequency axis (pitch), low → high left → right.
- * Logarithmic spacing by octave; 125 Hz (bass) through 8000 Hz (treble).
+ * Clinical plot aspect: 6 octaves (125–8 kHz) × 20 dB/octave vs 130 dB vertical range (−10–120).
+ * width / height = (6 × 20) / 130 = 120/130.
  */
+export const AUDIOGRAM_CLINICAL_ASPECT_RATIO = '120/130'
+
 export const AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ = [125, 250, 500, 1000, 2000, 4000, 8000] as const
 
-/** Commonly tested inter-octave frequencies (between 2–4 kHz and 4–8 kHz). */
-export const AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ = [3000, 6000] as const
+export const AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ = [750, 1500, 3000, 6000] as const
 
-/** All labeled/grid frequencies on the horizontal axis (octaves + inter-octave). */
 export const AUDIOGRAM_FREQUENCY_TICKS_HZ = [
-  125, 250, 500, 1000, 2000, 3000, 4000, 6000, 8000,
+  125, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000, 8000,
 ] as const
 
-/** Log-scale domain: 125 Hz (left) to 8000 Hz (right). */
 export const AUDIOGRAM_FREQUENCY_DOMAIN: [number, number] = [125, 8000]
 
-/**
- * Intensity (loudness) axis in dB HL, inverted: −10 at top (faintest) through
- * 120 at bottom (loudest). Higher marks = better hearing.
- */
 export const AUDIOGRAM_DB_HL_TICKS = [
   -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
 ] as const
 
-/** Linear domain for Recharts `YAxis` with `reversed` (−10 at top, 120 at bottom). */
 export const AUDIOGRAM_DB_HL_DOMAIN: [number, number] = [-10, 120]
 
-/** ANSI-style ear colors: left blue, right red. */
 export const AUDIOGRAM_EAR_COLORS = {
   left: '#0000FF',
   right: '#FF0000',
 } as const
+
+export const AUDIOGRAM_SEVERITY_BANDS = [
+  { y1: -10, y2: 15, label: 'Normal', fill: '#94a3b8', fillOpacity: 0.06 },
+  { y1: 16, y2: 25, label: 'Slight', fill: '#94a3b8', fillOpacity: 0.08 },
+  { y1: 26, y2: 40, label: 'Mild', fill: '#fbbf24', fillOpacity: 0.08 },
+  { y1: 41, y2: 55, label: 'Moderate', fill: '#fb923c', fillOpacity: 0.09 },
+  { y1: 56, y2: 70, label: 'Moderately severe', fill: '#f97316', fillOpacity: 0.1 },
+  { y1: 71, y2: 90, label: 'Severe', fill: '#ef4444', fillOpacity: 0.1 },
+  { y1: 91, y2: 120, label: 'Profound', fill: '#dc2626', fillOpacity: 0.11 },
+] as const
 
 /** @deprecated Use AUDIOGRAM_FREQUENCY_TICKS_HZ */
 export const STANDARD_AUDIO_FREQS_HZ = AUDIOGRAM_FREQUENCY_TICKS_HZ
@@ -102,6 +120,47 @@ export function hasPlottableAudiogram(data: unknown): boolean {
   )
 }
 
+export function isNoResponseStatus(status: string): boolean {
+  const normalized = status.replace(/\s+/g, '').toLowerCase()
+  return normalized === 'noresponse' || normalized.includes('noresponse')
+}
+
+export function resolvePointSymbol(params: {
+  earSide: AudgEarV1['earSide']
+  stimulusOutput?: AudgEarV1['stimulusOutput']
+  masked: boolean
+  unknownEarHint?: 'left' | 'right'
+}): AudiogramSymbolKind {
+  const conduction = params.stimulusOutput === 'BC' ? 'BC' : 'AC'
+  const ear =
+    params.earSide === 'unknown'
+      ? params.unknownEarHint === 'left'
+        ? 'left'
+        : params.unknownEarHint === 'right'
+          ? 'right'
+          : 'unknown'
+      : params.earSide
+
+  if (params.earSide === 'unknown') {
+    if (params.masked) return 'unknown_square'
+    if (params.unknownEarHint === 'right') return 'unknown_circle'
+    if (params.unknownEarHint === 'left') return 'unknown_cross'
+    return 'unknown_circle'
+  }
+
+  if (conduction === 'BC') {
+    if (ear === 'right') {
+      return params.masked ? 'bc_right_bracket_masked' : 'bc_right_bracket'
+    }
+    return params.masked ? 'bc_left_bracket_masked' : 'bc_left_bracket'
+  }
+
+  if (ear === 'right') {
+    return params.masked ? 'ac_right_triangle' : 'ac_right_circle'
+  }
+  return params.masked ? 'ac_left_square' : 'ac_left_cross'
+}
+
 export function earDisplayLabel(
   earSide: AudgEarV1['earSide'],
   index: number,
@@ -112,17 +171,6 @@ export function earDisplayLabel(
   return `${earName} ${stimulusOutput}`
 }
 
-function seriesSymbol(
-  earSide: AudgEarV1['earSide'],
-  unknownIndex: number,
-): AudiogramChartSeries['symbol'] {
-  if (earSide === 'left') return 'circle'
-  if (earSide === 'right') return 'cross'
-  if (unknownIndex === 0) return 'circle'
-  if (unknownIndex === 1) return 'cross'
-  return 'square'
-}
-
 function seriesColor(earSide: AudgEarV1['earSide'], unknownIndex: number): string {
   if (earSide === 'left') return AUDIOGRAM_EAR_COLORS.left
   if (earSide === 'right') return AUDIOGRAM_EAR_COLORS.right
@@ -131,32 +179,52 @@ function seriesColor(earSide: AudgEarV1['earSide'], unknownIndex: number): strin
   return '#333333'
 }
 
-export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
-  let unknownIndex = 0
-  return audg.ears
-    .map((ear, index) => {
-      const points = ear.tonePoints
-        .filter(
-          (p) => Number.isFinite(p.frequencyHz) && Number.isFinite(p.levelDb) && p.frequencyHz > 0,
-        )
-        .sort((a, b) => a.frequencyHz - b.frequencyHz)
-      if (points.length === 0) return null
-
-      const earIndex = ear.earSide === 'unknown' ? unknownIndex++ : index
-      const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${index}`
-      return {
-        key,
-        label: earDisplayLabel(ear.earSide, earIndex, ear.stimulusOutput),
-        earSide: ear.earSide,
-        color: seriesColor(ear.earSide, earIndex),
-        symbol: seriesSymbol(ear.earSide, earIndex),
-        points,
-      }
-    })
-    .filter((s): s is AudiogramChartSeries => s != null)
+function unknownEarHint(unknownIndex: number): 'left' | 'right' | undefined {
+  if (unknownIndex === 0) return 'left'
+  if (unknownIndex === 1) return 'right'
+  return undefined
 }
 
-/** Full standard frequency grid for the axis (not limited to plotted points). */
+export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
+  let unknownIndex = 0
+  const results: AudiogramChartSeries[] = []
+  for (const [index, ear] of audg.ears.entries()) {
+    const rawPoints = ear.tonePoints
+      .filter(
+        (p) => Number.isFinite(p.frequencyHz) && Number.isFinite(p.levelDb) && p.frequencyHz > 0,
+      )
+      .sort((a, b) => a.frequencyHz - b.frequencyHz)
+    if (rawPoints.length === 0) continue
+
+    const earIndex = ear.earSide === 'unknown' ? unknownIndex++ : index
+    const hint = ear.earSide === 'unknown' ? unknownEarHint(earIndex) : undefined
+    const points: AudiogramChartPoint[] = rawPoints.map((p) => ({
+      frequencyHz: p.frequencyHz,
+      levelDb: p.levelDb,
+      status: p.status,
+      masked: p.masked,
+      noResponse: isNoResponseStatus(p.status),
+      symbolKind: resolvePointSymbol({
+        earSide: ear.earSide,
+        stimulusOutput: ear.stimulusOutput,
+        masked: p.masked,
+        unknownEarHint: hint,
+      }),
+    }))
+
+    const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${index}`
+    results.push({
+      key,
+      label: earDisplayLabel(ear.earSide, earIndex, ear.stimulusOutput),
+      earSide: ear.earSide,
+      stimulusOutput: ear.stimulusOutput,
+      color: seriesColor(ear.earSide, earIndex),
+      points,
+    })
+  }
+  return results
+}
+
 export function audiogramFrequencyAxisTicks(): number[] {
   return [...AUDIOGRAM_FREQUENCY_TICKS_HZ]
 }
@@ -170,7 +238,6 @@ export function frequencyTickValues(_series: AudiogramChartSeries[]): number[] {
   return audiogramFrequencyAxisTicks()
 }
 
-/** Axis tick labels use full Hz values as on clinical audiogram paper. */
 export function formatFrequencyHz(hz: number): string {
   return String(hz)
 }

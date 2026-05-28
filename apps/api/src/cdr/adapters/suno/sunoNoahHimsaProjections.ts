@@ -130,6 +130,55 @@ export function earFromHimsaSide(side: unknown, fallback: EarSideKey): EarSideKe
   return fallback
 }
 
+/** Noah 500: tested ear is often on `AudMeasurementConditions.StimulusSignalOutput` (e.g. InsertPhoneRight). */
+export function earSideFromAudMeasurementConditions(
+  conditions: Record<string, unknown> | null,
+  fallback: EarSideKey,
+): EarSideKey {
+  if (conditions == null) return fallback
+  const fromStimulus = earFromHimsaSide(
+    conditions.StimulusSignalOutput ?? conditions.stimulusSignalOutput,
+    'unknown',
+  )
+  if (fromStimulus !== 'unknown') return fromStimulus
+  return earFromHimsaSide(conditions.EarSide ?? conditions.earSide, fallback)
+}
+
+function stimulusOutputFromAudMeasurementConditions(
+  conditions: Record<string, unknown> | null,
+): 'AC' | 'BC' | 'OTHER' | undefined {
+  if (conditions == null) return undefined
+  const output =
+    typeof conditions.StimulusSignalOutput === 'string'
+      ? conditions.StimulusSignalOutput
+      : typeof conditions.stimulusSignalOutput === 'string'
+        ? conditions.stimulusSignalOutput
+        : ''
+  const lower = output.toLowerCase()
+  if (lower.includes('bone') || lower.includes('bc')) return 'BC'
+  if (
+    lower.includes('phone') ||
+    lower.includes('insert') ||
+    lower.includes('earphone') ||
+    lower.includes('ac')
+  ) {
+    return 'AC'
+  }
+  if (output.length > 0) return 'OTHER'
+  return undefined
+}
+
+function hearingConditionFromAudMeasurementConditions(
+  conditions: Record<string, unknown> | null,
+): string | undefined {
+  if (conditions == null) return undefined
+  const raw =
+    conditions.HearingInstrument_1_Condition ??
+    conditions.HearingInstrumentCondition ??
+    conditions.HACondition
+  return typeof raw === 'string' ? raw : undefined
+}
+
 export function projectAudgFromHimsa(
   normalized: Record<string, unknown>,
   fallbackEar: EarSideKey,
@@ -143,7 +192,11 @@ export function projectAudgFromHimsa(
     if (!isRecord(ag)) {
       return { earSide: fallbackEar, tonePoints: [] }
     }
-    const earSide = earFromHimsaSide(ag.EarSide ?? ag.earSide, fallbackEar)
+    const audConditions = isRecord(ag.AudMeasurementConditions) ? ag.AudMeasurementConditions : null
+    const earSide = earFromHimsaSide(
+      ag.EarSide ?? ag.earSide,
+      earSideFromAudMeasurementConditions(audConditions, fallbackEar),
+    )
     const pointsRaw = asArray(ag.TonePoints ?? ag.TonePoint)
     const tonePoints = pointsRaw
       .map((pt) => {
@@ -151,26 +204,31 @@ export function projectAudgFromHimsa(
         const freq = parseNum(pt.StimulusFrequency ?? pt.Frequency)
         const level = parseNum(pt.StimulusLevel ?? pt.Level)
         if (freq == null || level == null) return null
+        const maskedField = parseBool(pt.Masked)
+        const maskingFreq = parseNum(pt.MaskingFrequency)
         return {
           frequencyHz: freq,
           levelDb: level,
           status: typeof pt.TonePointStatus === 'string' ? pt.TonePointStatus : 'Unknown',
-          masked: parseBool(pt.Masked) ?? false,
+          masked: maskedField ?? (maskingFreq != null && maskingFreq === freq && maskingFreq > 0),
         }
       })
       .filter((p): p is NonNullable<typeof p> => p != null)
     return {
       earSide,
+      stimulusOutput: stimulusOutputFromAudMeasurementConditions(audConditions),
       hearingInstrumentCondition:
         typeof ag.HearingInstrumentCondition === 'string'
           ? ag.HearingInstrumentCondition
-          : undefined,
+          : hearingConditionFromAudMeasurementConditions(audConditions),
+      conditions: audConditions ?? undefined,
       tonePoints,
     }
   })
   if (ears.length === 0) return null
   return {
     noahStandardVersion: version,
+    projectionSource: 'himsa',
     audiometer: notes
       ? {
           makeModel:
@@ -406,6 +464,18 @@ export function projectUslgFromMetadata(
   }
 }
 
+/** True when HA condition indicates aided thresholds (not unaided). */
+export function isAidedHearingInstrumentCondition(condition: unknown): boolean {
+  if (typeof condition !== 'string') return false
+  const normalized = condition
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '')
+  if (normalized.length === 0) return false
+  if (normalized.includes('UNAIDED')) return false
+  return normalized.includes('AIDED')
+}
+
 export function extractSerialFromMeasureData(data: Record<string, unknown>): string | null {
   const audg = data as AudgDataV1
   if (audg.audiometer?.serialNumber) return audg.audiometer.serialNumber
@@ -421,7 +491,7 @@ export function isAidedMeasure(data: Record<string, unknown>, typeCode: string):
   if (typeCode === 'AUDG') {
     const audg = data as AudgDataV1
     return (
-      audg.ears?.some((e) => (e.hearingInstrumentCondition ?? '').toLowerCase().includes('aid')) ??
+      audg.ears?.some((e) => isAidedHearingInstrumentCondition(e.hearingInstrumentCondition)) ??
       false
     )
   }

@@ -91,5 +91,25 @@ describe('buildMeasureCaptureFromNoahAction AUDG', () => {
     expect(data.ears[0]).toMatchObject({ earSide: 'right', stimulusOutput: 'AC' })
     expect(data.ears[1]).toMatchObject({ earSide: 'left', stimulusOutput: 'AC' })
     expect(result!.earSide).toBe('right')
+    expect(result!.partial.classCode).toBe('DIAG')
+  })
+})
+
+describe('isAidedMeasure AUDG class', () => {
+  it('UNAIDED private traces do not flip class to VERI', () => {
+    const result = buildMeasureCaptureFromNoahAction(
+      {
+        id: 8002,
+        data_type: 1,
+        action_date: '2024-12-20T20:00:00Z',
+        decoded_detail_data: USELESS_HIMSA,
+        detail_data: {
+          privateBlob: Buffer.from(MINIMAL_PRIVATE_XML).toString('base64'),
+        },
+      },
+      { session_date: '2024-12-20T20:00:00Z' },
+      'patient-fake-002',
+    )
+    expect(result?.partial.classCode).toBe('DIAG')
   })
 })

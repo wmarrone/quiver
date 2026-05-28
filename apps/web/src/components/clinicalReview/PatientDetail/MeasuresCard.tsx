@@ -5,7 +5,11 @@ import {
   useClinicalMeasuresSyncRun,
   useSyncPatientClinicalMeasuresMutation,
 } from '@/hooks/useCdrPatients'
-import type { CdrIngestionRunPatientMeasurePatient, CdrPatientDetailResponse } from '@quiver/types'
+import type {
+  CdrClinicalMeasuresSyncRunResponse,
+  CdrIngestionRunPatientMeasurePatient,
+  CdrPatientDetailResponse,
+} from '@quiver/types'
 import { MEASURE_CLASS_BY_CODE, MEASURE_TYPE_BY_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -82,7 +86,21 @@ function measureSummary(data: Record<string, unknown> | undefined, typeCode: str
 }
 
 function formatSyncStats(stats: CdrIngestionRunPatientMeasurePatient): string {
-  return `${stats.sessions} sessions, ${stats.measuresWritten} measures written, ${stats.skipped} skipped, ${stats.decodeFailures} decode failures`
+  const newMeasures =
+    stats.measuresWritten > 0
+      ? `${stats.measuresWritten} new measure${stats.measuresWritten === 1 ? '' : 's'}`
+      : 'existing measures refreshed'
+  return `${stats.sessions} sessions, ${newMeasures}, ${stats.skipped} skipped, ${stats.decodeFailures} decode failures`
+}
+
+function clinicalMeasuresSyncToastVariant(
+  run: CdrClinicalMeasuresSyncRunResponse,
+  stats: CdrIngestionRunPatientMeasurePatient | undefined,
+): 'error' | 'warning' | 'success' {
+  if (run.fatal != null || run.status === 'failed') return 'error'
+  if (stats?.status === 'failed') return 'error'
+  if (run.status === 'partial' || (stats?.decodeFailures ?? 0) > 0) return 'warning'
+  return 'success'
 }
 
 type MeasuresCardProps = {
@@ -113,16 +131,18 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
     }
 
     const stats = run.patientMeasurePatients[0]
-    if (stats == null) {
-      toast.info(`Clinical measures sync finished (${run.status})`)
-      return
-    }
+    const variant = clinicalMeasuresSyncToastVariant(run, stats)
+    const detail = stats != null ? formatSyncStats(stats) : `status ${run.status}`
+    const message =
+      variant === 'success'
+        ? `Clinical measures sync complete: ${detail}`
+        : variant === 'warning'
+          ? `Clinical measures sync finished with issues: ${detail}`
+          : `Clinical measures sync failed: ${detail}`
 
-    if (stats.measuresWritten > 0) {
-      toast.success(`Clinical measures sync ${run.status}: ${formatSyncStats(stats)}`)
-    } else {
-      toast.warning(`Clinical measures sync ${run.status}: ${formatSyncStats(stats)}`)
-    }
+    if (variant === 'success') toast.success(message)
+    else if (variant === 'warning') toast.warning(message)
+    else toast.error(message)
   }, [activeRunSlug, patientQuery, runQuery.data])
 
   async function handleSyncMeasures() {

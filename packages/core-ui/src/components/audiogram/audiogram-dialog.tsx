@@ -11,6 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 import { hasPlottableAudiogram, parseAudgData, toChartSeries } from './audg-data.js'
@@ -63,6 +65,7 @@ export function AudiogramDialog({
   description,
   className,
 }: AudiogramDialogProps) {
+  const [showSeverityBands, setShowSeverityBands] = React.useState(false)
   const audg = React.useMemo(() => parseAudgData(data), [data])
   const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
   const plottable = hasPlottableAudiogram(data)
@@ -83,8 +86,24 @@ export function AudiogramDialog({
         )}
       >
         <DialogHeader className="shrink-0">
-          <DialogTitle>{title}</DialogTitle>
-          {description != null ? <DialogDescription>{description}</DialogDescription> : null}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 flex-1">
+              <DialogTitle>{title}</DialogTitle>
+              {description != null ? <DialogDescription>{description}</DialogDescription> : null}
+            </div>
+            {plottable ? (
+              <div className="flex shrink-0 items-center gap-2">
+                <Switch
+                  id="audiogram-severity-bands"
+                  checked={showSeverityBands}
+                  onCheckedChange={setShowSeverityBands}
+                />
+                <Label htmlFor="audiogram-severity-bands" className="text-xs font-normal">
+                  Severity bands
+                </Label>
+              </div>
+            ) : null}
+          </div>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-auto py-4">
           {!plottable ? (
@@ -93,7 +112,12 @@ export function AudiogramDialog({
             </p>
           ) : (
             <>
-              <AudiogramChart key={chartKey} series={series} />
+              <AudiogramChart
+                key={chartKey}
+                series={series}
+                interactionEnabled={open}
+                showSeverityBands={showSeverityBands}
+              />
               {audg != null ? <AudiometerMetadata audg={audg} /> : null}
             </>
           )}

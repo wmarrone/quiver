@@ -1,6 +1,7 @@
 export {
   audgDataV1Schema,
   audgEarV1Schema,
+  AUDIOGRAM_CLINICAL_ASPECT_RATIO,
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_DB_HL_TICKS,
   AUDIOGRAM_EAR_COLORS,
@@ -8,19 +9,23 @@ export {
   AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ,
   AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ,
   AUDIOGRAM_FREQUENCY_TICKS_HZ,
+  AUDIOGRAM_SEVERITY_BANDS,
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
   earDisplayLabel,
   formatFrequencyHz,
   frequencyTickValues,
   hasPlottableAudiogram,
+  isNoResponseStatus,
   parseAudgData,
+  resolvePointSymbol,
   STANDARD_AUDIO_FREQS_HZ,
   toChartSeries,
   type AudgDataV1,
   type AudgEarV1,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
+  type AudiogramSymbolKind,
 } from './audg-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
 export { AudiogramDialog, type AudiogramDialogProps } from './audiogram-dialog.js'

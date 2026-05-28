@@ -2,6 +2,7 @@ import type { CdrPatientMeasure } from '../../../entities/CdrPatientMeasure'
 import { routeSunoNoahDataType } from './sunoNoahDataTypeMap'
 import { extractEarSideFromNormalized, type EarSideKey } from './sunoEarSide'
 import {
+  isAidedHearingInstrumentCondition,
   projectAudgFromHimsa,
   projectRemsFromHimsa,
   projectSpchFromVendor,
@@ -92,7 +93,7 @@ export function buildMeasureCaptureFromNoahAction(
         capture.sourceUsed = 'private_blob'
       }
       const aided = audg.ears.some((e) =>
-        (e.hearingInstrumentCondition ?? '').toLowerCase().includes('aid'),
+        isAidedHearingInstrumentCondition(e.hearingInstrumentCondition),
       )
       if (aided) classCode = 'VERI'
       data = audg

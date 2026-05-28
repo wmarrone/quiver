@@ -1,19 +1,32 @@
 'use client'
 
 import * as React from 'react'
-import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
+import { Legend, Line, LineChart, XAxis, YAxis } from 'recharts'
 
 import { ChartContainer, type ChartConfig } from '@quiver/core-ui/components/ui/chart'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 import {
+  AUDIOGRAM_CLINICAL_ASPECT_RATIO,
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_FREQUENCY_DOMAIN,
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
   formatFrequencyHz,
+  type AudiogramChartPoint,
   type AudiogramChartSeries,
 } from './audg-data.js'
+import {
+  AudiogramHitTargetsProvider,
+  findNearestRegisteredTarget,
+  useAudiogramHitTargetsRef,
+  useRegisterAudiogramHitTarget,
+  type RegisteredHitTarget,
+} from './audiogram-hit-targets.js'
+import { AudiogramGrid } from './audiogram-grid.js'
+import { AudiogramNearestTooltip } from './audiogram-nearest-tooltip.js'
+import { AudiogramSeverityBands } from './audiogram-severity-bands.js'
+import { AudiogramSymbol } from './audiogram-symbols.js'
 
 const FREQ_AXIS_ID = 'audiogram-frequency'
 const DB_AXIS_ID = 'audiogram-intensity'
@@ -21,75 +34,80 @@ const DB_AXIS_ID = 'audiogram-intensity'
 export type AudiogramChartProps = {
   series: AudiogramChartSeries[]
   className?: string
+  /** When false, clears hover tooltip (e.g. dialog closed). */
+  interactionEnabled?: boolean
+  showSeverityBands?: boolean
 }
 
-type EarMarkerProps = {
+type ChartDotProps = {
   cx?: number
   cy?: number
+  payload?: AudiogramChartPoint
   stroke?: string
-  symbol?: AudiogramChartSeries['symbol']
+  seriesKey: string
+  seriesLabel: string
+  earSide: AudiogramChartSeries['earSide']
 }
 
-function EarMarker({ cx, cy, stroke, symbol = 'circle' }: EarMarkerProps) {
-  if (cx == null || cy == null) return null
-  const color = typeof stroke === 'string' ? stroke : '#000000'
-  const strokeWidth = 2
+function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: ChartDotProps) {
+  const registerTarget = useRegisterAudiogramHitTarget()
+  const captureRef = React.useRef<SVGCircleElement>(null)
+  const targetId = `${seriesKey}-${payload?.frequencyHz ?? 'na'}`
 
-  if (symbol === 'cross') {
-    return (
-      <g stroke={color} strokeWidth={strokeWidth} strokeLinecap="round">
-        <line x1={cx - 5} y1={cy - 5} x2={cx + 5} y2={cy + 5} />
-        <line x1={cx - 5} y1={cy + 5} x2={cx + 5} y2={cy - 5} />
-      </g>
-    )
-  }
-  if (symbol === 'square') {
-    return (
-      <rect
-        x={cx - 4}
-        y={cy - 4}
-        width={8}
-        height={8}
-        fill="none"
-        stroke={color}
-        strokeWidth={strokeWidth}
-      />
-    )
-  }
-  return <circle cx={cx} cy={cy} r={4} fill="none" stroke={color} strokeWidth={strokeWidth} />
-}
-
-function AudiogramTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean
-  payload?: Array<{
-    name?: string
-    payload?: {
-      frequencyHz?: number
-      levelDb?: number
-      status?: string
-      masked?: boolean
+  React.useLayoutEffect(() => {
+    const el = captureRef.current
+    if (el == null || payload == null) {
+      registerTarget(targetId, null)
+      return
     }
-  }>
-}) {
-  if (!active || payload == null || payload.length === 0) return null
-  const point = payload[0]?.payload
-  if (point == null) return null
+
+    const container = el.closest('[data-audiogram-chart-root]') as HTMLElement | null
+    if (container == null) {
+      registerTarget(targetId, null)
+      return
+    }
+
+    const elRect = el.getBoundingClientRect()
+    const containerRect = container.getBoundingClientRect()
+    const target: RegisteredHitTarget = {
+      seriesKey,
+      seriesLabel,
+      earSide,
+      frequencyHz: payload.frequencyHz,
+      levelDb: payload.levelDb,
+      status: payload.status,
+      masked: payload.masked,
+      containerX: elRect.left - containerRect.left + elRect.width / 2,
+      containerY: elRect.top - containerRect.top + elRect.height / 2,
+    }
+    registerTarget(targetId, target)
+    return () => registerTarget(targetId, null)
+  }, [
+    cx,
+    cy,
+    earSide,
+    payload?.frequencyHz,
+    payload?.levelDb,
+    payload?.masked,
+    payload?.status,
+    registerTarget,
+    seriesKey,
+    seriesLabel,
+    targetId,
+  ])
+
+  if (cx == null || cy == null || payload == null) return null
+  const color = typeof stroke === 'string' ? stroke : '#000000'
 
   return (
-    <div className="border-border/50 bg-background rounded-lg border px-2.5 py-1.5 text-xs shadow-xl">
-      <p className="font-medium">{payload[0]?.name}</p>
-      <p className="text-muted-foreground mt-1">
-        {point.frequencyHz != null ? formatFrequencyHz(point.frequencyHz) : '—'} Hz ·{' '}
-        {point.levelDb != null ? `${point.levelDb} dB HL` : '—'}
-      </p>
-      {point.status != null ? (
-        <p className="text-muted-foreground mt-0.5">Status: {point.status}</p>
-      ) : null}
-      {point.masked === true ? <p className="text-muted-foreground mt-0.5">Masked</p> : null}
-    </div>
+    <AudiogramSymbol
+      cx={cx}
+      cy={cy}
+      color={color}
+      kind={payload.symbolKind}
+      noResponse={payload.noResponse}
+      captureRef={captureRef}
+    />
   )
 }
 
@@ -99,7 +117,20 @@ function chartRenderKey(series: AudiogramChartSeries[]): string {
     .join('|')
 }
 
-export function AudiogramChart({ series, className }: AudiogramChartProps) {
+function AudiogramChartBody({
+  series,
+  className,
+  interactionEnabled = true,
+  showSeverityBands = false,
+}: AudiogramChartProps) {
+  const containerRef = React.useRef<HTMLDivElement>(null)
+  const targetsRef = useAudiogramHitTargetsRef()
+  const [hoverHit, setHoverHit] = React.useState<RegisteredHitTarget | null>(null)
+
+  React.useEffect(() => {
+    if (!interactionEnabled) setHoverHit(null)
+  }, [interactionEnabled])
+
   const chartConfig = React.useMemo(() => {
     const config: ChartConfig = {}
     for (const s of series) {
@@ -112,73 +143,131 @@ export function AudiogramChart({ series, className }: AudiogramChartProps) {
   const dbHlTicks = audiogramDbHlAxisTicks()
   const renderKey = chartRenderKey(series)
 
+  const onPointerMove = React.useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!interactionEnabled || containerRef.current == null) return
+      const rect = containerRef.current.getBoundingClientRect()
+      const containerX = e.clientX - rect.left
+      const containerY = e.clientY - rect.top
+      const hit = findNearestRegisteredTarget(targetsRef.current, containerX, containerY)
+      setHoverHit(hit)
+    },
+    [interactionEnabled, targetsRef],
+  )
+
+  const onPointerLeave = React.useCallback(() => {
+    setHoverHit(null)
+  }, [])
+
   if (series.length === 0) {
     return <p className="text-muted-foreground text-sm">No threshold points to display.</p>
   }
 
+  const tooltipStyle =
+    hoverHit != null
+      ? {
+          left: Math.min(
+            hoverHit.containerX + 12,
+            (containerRef.current?.clientWidth ?? 400) - 200,
+          ),
+          top: Math.max(hoverHit.containerY - 8, 4),
+        }
+      : null
+
   return (
-    <ChartContainer
-      config={chartConfig}
-      className={cn('aspect-[4/3] max-h-[440px] min-h-[320px] w-full', className)}
-      initialDimension={{ width: 520, height: 390 }}
+    <div
+      ref={containerRef}
+      data-audiogram-chart-root
+      className="relative w-full"
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
     >
-      <LineChart key={renderKey} margin={{ top: 12, right: 20, bottom: 24, left: 16 }}>
-        <CartesianGrid stroke="#999" strokeOpacity={0.35} />
-        <XAxis
-          xAxisId={FREQ_AXIS_ID}
-          type="number"
-          scale="log"
-          dataKey="frequencyHz"
-          domain={AUDIOGRAM_FREQUENCY_DOMAIN}
-          allowDataOverflow
-          ticks={frequencyTicks}
-          tickFormatter={(v) => formatFrequencyHz(Number(v))}
-          label={{
-            value: 'Frequency (Hz)',
-            position: 'insideBottom',
-            offset: -12,
-          }}
-        />
-        <YAxis
-          yAxisId={DB_AXIS_ID}
-          type="number"
-          scale="linear"
-          reversed
-          domain={AUDIOGRAM_DB_HL_DOMAIN}
-          allowDataOverflow
-          ticks={dbHlTicks}
-          interval={0}
-          label={{
-            value: 'Intensity (dB HL)',
-            angle: -90,
-            position: 'insideLeft',
-          }}
-        />
-        <Tooltip content={<AudiogramTooltip />} />
-        <Legend
-          verticalAlign="top"
-          formatter={(value) => <span className="text-foreground text-xs">{value}</span>}
-        />
-        {series.map((s) => (
-          <Line
-            key={s.key}
+      <ChartContainer
+        config={chartConfig}
+        className={cn('max-h-[520px] min-h-[320px] w-full', className)}
+        style={{ aspectRatio: AUDIOGRAM_CLINICAL_ASPECT_RATIO }}
+        initialDimension={{ width: 480, height: 520 }}
+      >
+        <LineChart
+          key={renderKey}
+          accessibilityLayer={false}
+          margin={{ top: 28, right: 20, bottom: 24, left: 48 }}
+        >
+          <XAxis
             xAxisId={FREQ_AXIS_ID}
-            yAxisId={DB_AXIS_ID}
-            data={s.points.map((p) => ({ ...p, symbol: s.symbol }))}
-            type="linear"
-            dataKey="levelDb"
-            name={s.label}
-            stroke={s.color}
-            strokeWidth={1.5}
-            connectNulls
-            dot={(props) => (
-              <EarMarker cx={props.cx} cy={props.cy} stroke={s.color} symbol={s.symbol} />
-            )}
-            activeDot={{ r: 6 }}
-            isAnimationActive={false}
+            type="number"
+            scale="log"
+            dataKey="frequencyHz"
+            domain={AUDIOGRAM_FREQUENCY_DOMAIN}
+            allowDataOverflow
+            ticks={frequencyTicks}
+            tickFormatter={(v) => formatFrequencyHz(Number(v))}
+            label={{
+              value: 'Frequency (Hz)',
+              position: 'insideBottom',
+              offset: -12,
+            }}
           />
-        ))}
-      </LineChart>
-    </ChartContainer>
+          <YAxis
+            yAxisId={DB_AXIS_ID}
+            type="number"
+            scale="linear"
+            reversed
+            domain={AUDIOGRAM_DB_HL_DOMAIN}
+            allowDataOverflow
+            ticks={dbHlTicks}
+            interval={0}
+            width={44}
+            label={{
+              value: 'Intensity (dB HL)',
+              angle: -90,
+              position: 'insideLeft',
+            }}
+          />
+          {showSeverityBands ? <AudiogramSeverityBands /> : null}
+          <AudiogramGrid />
+          <Legend
+            verticalAlign="top"
+            formatter={(value) => <span className="text-foreground text-xs">{value}</span>}
+          />
+          {series.map((s) => (
+            <Line
+              key={s.key}
+              xAxisId={FREQ_AXIS_ID}
+              yAxisId={DB_AXIS_ID}
+              data={s.points}
+              type="linear"
+              dataKey="levelDb"
+              name={s.label}
+              stroke={s.color}
+              strokeWidth={1.5}
+              connectNulls
+              dot={(props) => (
+                <ChartDot
+                  {...props}
+                  stroke={s.color}
+                  seriesKey={s.key}
+                  seriesLabel={s.label}
+                  earSide={s.earSide}
+                />
+              )}
+              activeDot={false}
+              isAnimationActive={false}
+            />
+          ))}
+        </LineChart>
+      </ChartContainer>
+      {hoverHit != null && tooltipStyle != null ? (
+        <AudiogramNearestTooltip hit={hoverHit} style={tooltipStyle} />
+      ) : null}
+    </div>
+  )
+}
+
+export function AudiogramChart(props: AudiogramChartProps) {
+  return (
+    <AudiogramHitTargetsProvider>
+      <AudiogramChartBody {...props} />
+    </AudiogramHitTargetsProvider>
   )
 }
