@@ -29,6 +29,7 @@ describe('CdrHarvestService HARVEST_ORDER', () => {
       'patient',
       'patient_policy',
       'visit',
+      'device',
     ])
   })
 })

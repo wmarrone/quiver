@@ -4,23 +4,25 @@
 
 ## Scope
 
-**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`).
+**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure`).
 
-**Still deferred:** billing, devices, measures — see [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md).
+**Still deferred:** billing (`cdr_invoice`, `cdr_line_item`) — see [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md).
 
 Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
 
 ## Suno surfaces — assumptions and vendor checklist
 
-| Surface           | Example                                    | Role                                                                                        |
-| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Partner REST (v1) | `GET …/v1/clinics/`                        | Reference data — **`location`** (EHR-projected; ingest **before** patients).                |
-| Partner REST (v1) | `GET …/v1/staff/`                          | Reference data — `cdr_ehr_user` (ingest **before** patients).                               |
-| Partner REST (v1) | `GET …/v1/patients/`                       | Default roster/demographics source.                                                         |
-| Partner REST (v1) | `GET …/v1/insurance-policies/`             | **Canonical** source for `cdr_patient_policy` (full policy rows).                           |
-| Partner REST (v1) | `GET …/v1/clinics/{id}/appointment-types/` | Reference data — `cdr_appointment_type` (per-clinic list; practice-global dedup).           |
-| Partner REST (v1) | `GET …/v1/appointments/?from_moment=…`     | Visits — `cdr_visit` (windowed harvest; see [§ Appointment harvest](#appointment-harvest)). |
-| Internal-style    | `GET …/api/patients/?query={…}`            | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it.  |
+| Surface           | Example                                    | Role                                                                                           |
+| ----------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Partner REST (v1) | `GET …/v1/clinics/`                        | Reference data — **`location`** (EHR-projected; ingest **before** patients).                   |
+| Partner REST (v1) | `GET …/v1/staff/`                          | Reference data — `cdr_ehr_user` (ingest **before** patients).                                  |
+| Partner REST (v1) | `GET …/v1/patients/`                       | Default roster/demographics source.                                                            |
+| Partner REST (v1) | `GET …/v1/insurance-policies/`             | **Canonical** source for `cdr_patient_policy` (full policy rows).                              |
+| Partner REST (v1) | `GET …/v1/clinics/{id}/appointment-types/` | Reference data — `cdr_appointment_type` (per-clinic list; practice-global dedup).              |
+| Partner REST (v1) | `GET …/v1/appointments/?from_moment=…`     | Visits — `cdr_visit` (windowed harvest; see [§ Appointment harvest](#appointment-harvest)).    |
+| Partner REST (v1) | `GET …/v1/devices/`                        | Device inventory — `cdr_patient_device` (practice-wide paginated harvest).                     |
+| Partner REST (v1) | `GET …/v1/patients/{id}/noah-sessions/`    | NOAH sessions — `cdr_patient_measure` + device enrichment (per-patient batch, default 10/run). |
+| Internal-style    | `GET …/api/patients/?query={…}`            | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it.     |
 
 **Checklist for Suno (confirm before production ingest):**
 

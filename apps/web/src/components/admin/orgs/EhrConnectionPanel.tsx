@@ -4,11 +4,17 @@ import {
   useOrgEhrConnectionRuns,
   usePutOrgEhrConnectionMutation,
   useSyncOrgEhrAppointmentsFromMutation,
+  useSyncOrgEhrClinicalMeasuresMutation,
   useSyncOrgEhrConnectionMutation,
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
-import type { AppointmentsHarvestStateResponse, OrgResponse } from '@quiver/types'
+import type {
+  AppointmentsHarvestStateResponse,
+  CdrIngestionRunPatientMeasurePatient,
+  OrgResponse,
+  PatientMeasuresHarvestStateResponse,
+} from '@quiver/types'
 import { EHR_SYSTEM_BY_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -59,8 +65,15 @@ function formatCounts(counts: {
   patient: number
   patient_policy: number
   visit: number
+  device: number
+  noah_clinical: number
 }): string {
-  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.appointment_type} types, ${counts.patient} patients, ${counts.patient_policy} policies, ${counts.visit} visits`
+  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.appointment_type} types, ${counts.patient} patients, ${counts.patient_policy} policies, ${counts.visit} visits, ${counts.device} devices, ${counts.noah_clinical} measures`
+}
+
+function formatPatientMeasureHarvest(stats: CdrIngestionRunPatientMeasurePatient): string {
+  const base = `patient ${stats.patientEhrId}: ${stats.sessions} sessions, ${stats.measuresWritten} measures, ${stats.skipped} skipped, ${stats.decodeFailures} decode failures`
+  return stats.error != null ? `${base} — ${stats.error}` : base
 }
 
 function formatRelativeTime(iso: string): string {
@@ -99,6 +112,16 @@ function formatAppointmentsHarvestState(state: AppointmentsHarvestStateResponse)
   const progress =
     monthsTotal != null && monthsCovered != null ? ` (${monthsCovered}/${monthsTotal} months)` : ''
   return `Current through ${currentThrough}. History backfilled through ${new Date(backfillFrom).toLocaleDateString()}${progress}.`
+}
+
+function formatPatientMeasuresHarvestState(state: PatientMeasuresHarvestStateResponse): string {
+  if (state.fullPassCompletedAt != null) {
+    return `All patients harvested (${formatRelativeTime(state.fullPassCompletedAt)})`
+  }
+  if (state.nextPatientId != null) {
+    return `In progress — next patient id ${state.nextPatientId}`
+  }
+  return 'Not yet harvested.'
 }
 
 function formatRunDuration(startedAt: string, finishedAt: string | null): string {
@@ -142,11 +165,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
   const syncAppointmentsMutation = useSyncOrgEhrAppointmentsFromMutation(org.slug)
+  const syncClinicalMeasuresMutation = useSyncOrgEhrClinicalMeasuresMutation(org.slug)
 
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [appointmentSyncDialogOpen, setAppointmentSyncDialogOpen] = useState(false)
+  const [clinicalMeasuresSyncDialogOpen, setClinicalMeasuresSyncDialogOpen] = useState(false)
   const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
 
@@ -208,6 +233,16 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       setAppointmentSyncFromDate('')
     } catch {
       toast.error('Failed to start appointment sync')
+    }
+  }
+
+  async function handleClinicalMeasuresSync() {
+    try {
+      await syncClinicalMeasuresMutation.mutateAsync()
+      toast.success('Clinical measures sync started')
+      setClinicalMeasuresSyncDialogOpen(false)
+    } catch {
+      toast.error('Failed to start clinical measures sync')
     }
   }
 
@@ -319,6 +354,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   </p>
                 ) : null}
 
+                {connection?.patientMeasuresHarvestState != null ? (
+                  <p className="text-muted-foreground text-sm">
+                    Clinical measures harvest:{' '}
+                    {formatPatientMeasuresHarvestState(connection.patientMeasuresHarvestState)}
+                  </p>
+                ) : null}
+
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => setTokenDialogOpen(true)}>
                     {connection?.bearerTokenConfigured ? 'Rotate bearer token' : 'Set bearer token'}
@@ -351,8 +393,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 <CardTitle>Recent EHR Sync Runs</CardTitle>
                 <CardDescription>
                   On-demand harvest from Suno (clinics, staff, appointment types, patients,
-                  insurance policies, visits). The table refreshes every 2 seconds while a run is in
-                  progress.
+                  insurance policies, visits, devices). Clinical measures use the dedicated sync
+                  actions below. The table refreshes every 2 seconds while a run is in progress.
                 </CardDescription>
               </div>
               <Button
@@ -371,7 +413,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 disabled={
                   !connection?.bearerTokenConfigured ||
                   running ||
-                  syncAppointmentsMutation.isPending
+                  syncAppointmentsMutation.isPending ||
+                  syncClinicalMeasuresMutation.isPending
                 }
                 onClick={() => setAppointmentSyncDialogOpen(true)}
               >
@@ -379,6 +422,22 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   <Loader2 className="mr-2 size-4 animate-spin" />
                 ) : null}
                 Sync appointments from date
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  !connection?.bearerTokenConfigured ||
+                  running ||
+                  syncAppointmentsMutation.isPending ||
+                  syncClinicalMeasuresMutation.isPending
+                }
+                onClick={() => setClinicalMeasuresSyncDialogOpen(true)}
+              >
+                {syncClinicalMeasuresMutation.isPending ? (
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                ) : null}
+                Sync all clinical measures
               </Button>
             </CardHeader>
             <CardContent>
@@ -450,6 +509,14 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                                   {w.phase}: {new Date(w.from).toLocaleDateString()} →{' '}
                                   {new Date(w.to).toLocaleDateString()} — {w.seen} seen /{' '}
                                   {w.written} written ({w.status})
+                                </li>
+                              ))}
+                            </ul>
+                          ) : run.patientMeasurePatients.length > 0 ? (
+                            <ul className="text-muted-foreground list-disc pl-4">
+                              {run.patientMeasurePatients.map((stats) => (
+                                <li key={`${run.slug}-${stats.patientEhrId}`}>
+                                  {formatPatientMeasureHarvest(stats)}
                                 </li>
                               ))}
                             </ul>
@@ -556,6 +623,34 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
             <Button
               disabled={syncAppointmentsMutation.isPending || appointmentSyncFromDate.length === 0}
               onClick={() => void handleAppointmentSyncFromDate()}
+            >
+              Start sync
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={clinicalMeasuresSyncDialogOpen}
+        onOpenChange={setClinicalMeasuresSyncDialogOpen}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sync all clinical measures</DialogTitle>
+            <DialogDescription>
+              Pulls NOAH sessions for every synced patient in one background job. Runs clinical
+              measures and NOAH device enrichment only — it does not re-harvest clinics, staff,
+              patients, or visits. Run a full sync first so patients and devices exist locally.
+              Large practices may take a long time.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClinicalMeasuresSyncDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={syncClinicalMeasuresMutation.isPending}
+              onClick={() => void handleClinicalMeasuresSync()}
             >
               Start sync
             </Button>

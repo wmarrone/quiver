@@ -140,6 +140,11 @@ export class SunoClient {
     yield* this.paginate('/v1/patients/', options?.pageSize)
   }
 
+  async getPatient(patientEhrId: string): Promise<unknown> {
+    const path = `/v1/patients/${encodeURIComponent(patientEhrId)}/`
+    return this.requestJson<unknown>(this.buildUrl(path))
+  }
+
   async *listInsurancePolicies(options?: { pageSize?: number }): AsyncIterable<unknown> {
     yield* this.paginate('/v1/insurance-policies/', options?.pageSize)
   }
@@ -169,6 +174,25 @@ export class SunoClient {
       )
     }
     return data
+  }
+
+  async *listDevices(options?: {
+    pageSize?: number
+    patientEhrId?: string
+  }): AsyncIterable<unknown> {
+    const extra: Record<string, string> = {}
+    if (options?.patientEhrId != null) {
+      extra.patient = options.patientEhrId
+    }
+    yield* this.paginate('/v1/devices/', options?.pageSize, extra)
+  }
+
+  async *listNoahSessionsForPatient(
+    patientEhrId: string,
+    options?: { pageSize?: number },
+  ): AsyncIterable<unknown> {
+    const path = `/v1/patients/${encodeURIComponent(patientEhrId)}/noah-sessions/`
+    yield* this.paginate(path, options?.pageSize)
   }
 
   private async *paginate(

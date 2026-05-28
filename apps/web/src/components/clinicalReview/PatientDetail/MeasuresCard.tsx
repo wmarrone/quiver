@@ -1,0 +1,234 @@
+import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
+import {
+  useCdrPatient,
+  useClinicalMeasuresSyncRun,
+  useSyncPatientClinicalMeasuresMutation,
+} from '@/hooks/useCdrPatients'
+import type { CdrIngestionRunPatientMeasurePatient, CdrPatientDetailResponse } from '@quiver/types'
+import { MEASURE_CLASS_BY_CODE, MEASURE_TYPE_BY_CODE } from '@quiver/types'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { Loader2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+
+function formatDateTime(iso: string | null): string {
+  if (iso == null) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString()
+}
+
+function measureSummary(data: Record<string, unknown> | undefined, typeCode: string): string {
+  if (data == null) return '—'
+  if (typeCode === 'SPCH') {
+    const examType = typeof data.examType === 'string' ? data.examType : null
+    if (examType === 'quick_sin') {
+      const lists = Array.isArray(data.lists) ? data.lists : []
+      const snrValues = lists
+        .map((l) => (typeof l === 'object' && l != null && 'snrLossDb' in l ? l.snrLossDb : null))
+        .filter((v): v is number => typeof v === 'number')
+      if (snrValues.length > 0) {
+        const avg = snrValues.reduce((a, b) => a + b, 0) / snrValues.length
+        return `QuickSIN avg SNR loss ${avg.toFixed(1)} dB`
+      }
+      return 'QuickSIN'
+    }
+  }
+  if (typeCode === 'USLG') {
+    const status = typeof data.payloadStatus === 'string' ? data.payloadStatus : null
+    if (status === 'metadata_only') return 'Logging (metadata only)'
+    return 'Usage logging'
+  }
+  if (typeCode === 'AUDG') {
+    const ears = Array.isArray(data.ears) ? data.ears : []
+    const points = ears.reduce((sum, ear) => {
+      if (typeof ear !== 'object' || ear == null || !Array.isArray(ear.tonePoints)) return sum
+      return sum + ear.tonePoints.length
+    }, 0)
+    return points > 0 ? `${points} threshold points` : 'Audiogram'
+  }
+  if (typeCode === 'REMS') {
+    const curves = Array.isArray(data.curves) ? data.curves : []
+    return curves.length > 0 ? `${curves.length} REM curve(s)` : 'REM'
+  }
+  if (typeCode === 'TYMP') return 'Tympanometry'
+  return '—'
+}
+
+function formatSyncStats(stats: CdrIngestionRunPatientMeasurePatient): string {
+  return `${stats.sessions} sessions, ${stats.measuresWritten} measures written, ${stats.skipped} skipped, ${stats.decodeFailures} decode failures`
+}
+
+type MeasuresCardProps = {
+  data: CdrPatientDetailResponse
+  /** Platform operators can trigger a per-patient NOAH harvest. */
+  showSyncClinicalMeasures?: boolean
+}
+
+export function MeasuresCard({ data, showSyncClinicalMeasures = false }: MeasuresCardProps) {
+  const patientQuery = useCdrPatient(data.patient.slug)
+  const detail = patientQuery.data ?? data
+  const canPhi = detail.rawPayloadAccess === 'granted'
+  const syncMutation = useSyncPatientClinicalMeasuresMutation(detail.patient.slug)
+  const [activeRunSlug, setActiveRunSlug] = useState<string | null>(null)
+  const runQuery = useClinicalMeasuresSyncRun(activeRunSlug)
+  const syncing = activeRunSlug != null && runQuery.data?.status === 'running'
+
+  useEffect(() => {
+    const run = runQuery.data
+    if (activeRunSlug == null || run == null || run.status === 'running') return
+
+    setActiveRunSlug(null)
+    void patientQuery.refetch()
+
+    if (run.fatal != null) {
+      toast.error(`Clinical measures sync failed: ${run.fatal}`)
+      return
+    }
+
+    const stats = run.patientMeasurePatients[0]
+    if (stats == null) {
+      toast.info(`Clinical measures sync finished (${run.status})`)
+      return
+    }
+
+    if (stats.measuresWritten > 0) {
+      toast.success(`Clinical measures sync ${run.status}: ${formatSyncStats(stats)}`)
+    } else {
+      toast.warning(`Clinical measures sync ${run.status}: ${formatSyncStats(stats)}`)
+    }
+  }, [activeRunSlug, patientQuery, runQuery.data])
+
+  async function handleSyncMeasures() {
+    try {
+      const result = await syncMutation.mutateAsync()
+      setActiveRunSlug(result.runSlug)
+      const ehrLabel =
+        result.patientEhrId != null
+          ? `Suno patient id ${result.patientEhrId}`
+          : detail.patient.ehrId != null
+            ? `Suno patient id ${detail.patient.ehrId}`
+            : 'patient'
+      toast.success(`Clinical measures sync started for ${ehrLabel}`)
+    } catch {
+      toast.error('Failed to start clinical measures sync')
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
+        <CardTitle>Measures</CardTitle>
+        {showSyncClinicalMeasures ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={syncMutation.isPending || syncing || detail.patient.ehrId == null}
+            onClick={() => void handleSyncMeasures()}
+          >
+            {syncMutation.isPending || syncing ? (
+              <Loader2 className="mr-2 size-4 animate-spin" />
+            ) : null}
+            Sync from EHR
+          </Button>
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        {syncing ? (
+          <p className="text-muted-foreground mb-3 flex items-center gap-2 text-sm">
+            <Loader2 className="size-4 animate-spin" />
+            Syncing from EHR…
+          </p>
+        ) : null}
+        {detail.measures.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            No clinical measures on file.
+            {detail.patient.ehrId != null ? (
+              <>
+                {' '}
+                Quiver calls{' '}
+                <code className="text-xs">
+                  GET /v1/patients/{detail.patient.ehrId}/noah-sessions/
+                </code>
+              </>
+            ) : null}
+          </p>
+        ) : (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Observed</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Class</TableHead>
+                  <TableHead>Summary</TableHead>
+                  <TableHead>Visit</TableHead>
+                  <TableHead>Device</TableHead>
+                  <TableHead className="w-28 text-right">Source</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {detail.measures.map((measure) => {
+                  const typeName =
+                    MEASURE_TYPE_BY_CODE.get(measure.typeCode)?.name ?? measure.typeCode
+                  const className =
+                    MEASURE_CLASS_BY_CODE.get(measure.classCode)?.name ?? measure.classCode
+                  const metadataOnly =
+                    canPhi &&
+                    measure.typeCode === 'USLG' &&
+                    measure.data?.payloadStatus === 'metadata_only'
+                  return (
+                    <TableRow key={measure.slug}>
+                      <TableCell className="whitespace-nowrap text-xs">
+                        {formatDateTime(measure.observedAt)}
+                      </TableCell>
+                      <TableCell className="text-sm">{typeName}</TableCell>
+                      <TableCell className="text-sm">{className}</TableCell>
+                      <TableCell className="text-sm">
+                        <div className="flex items-center gap-2">
+                          {canPhi ? (
+                            measureSummary(measure.data, measure.typeCode)
+                          ) : (
+                            <span className="text-muted-foreground text-xs">Restricted</span>
+                          )}
+                          {metadataOnly ? (
+                            <Badge variant="secondary" className="text-xs">
+                              metadata only
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs">{measure.visitSlug ?? '—'}</TableCell>
+                      <TableCell className="text-xs">{measure.deviceSlug ?? '—'}</TableCell>
+                      <TableCell className="text-right">
+                        <RawPayloadTrigger
+                          title="Measure raw payload"
+                          recordLabel={`Measure ${measure.slug}`}
+                          rawPayloadAccess={detail.rawPayloadAccess}
+                          latestCapture={measure.latestCapture}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+            {detail.measures.length >= 50 ? (
+              <p className="text-muted-foreground mt-3 text-xs">Showing 50 most recent measures.</p>
+            ) : null}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}

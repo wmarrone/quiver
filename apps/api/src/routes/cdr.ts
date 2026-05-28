@@ -1,13 +1,25 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
 import { requireFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireOperator } from '../services/authz/operatorAccess'
+import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 
-export function createCdrRouter(dataSource: DataSource): ReturnType<typeof Router> {
+export type MountCdrRoutesDeps = {
+  dataSource: DataSource
+  secrets: SecretsLoader
+  secretsManagerClient: SecretsManagerClient
+}
+
+export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
   const r = Router()
-  const c = createCdrPatientController(dataSource)
-  r.use(requireFeatureOrOperator(dataSource, 'cdr.clinical-review.read'))
-  r.get('/patients', c.list)
-  r.get('/patients/:slug', c.get)
+  const read = requireFeatureOrOperator(d.dataSource, 'cdr.clinical-review.read')
+  const operator = requireOperator()
+  const c = createCdrPatientController(d)
+  r.get('/patients', read, c.list)
+  r.get('/patients/:slug', read, c.get)
+  r.post('/patients/:slug/sync-clinical-measures', operator, c.syncClinicalMeasures)
+  r.get('/clinical-measures-sync-runs/:runSlug', operator, c.getClinicalMeasuresSyncRun)
   return r
 }

@@ -180,7 +180,7 @@ export async function createApp(
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
   app.use('/api/users', createUsersRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
-  app.use('/api/cdr', createCdrRouter(dataSource))
+  app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

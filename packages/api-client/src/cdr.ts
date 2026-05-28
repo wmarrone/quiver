@@ -1,4 +1,9 @@
-import type { CdrPatientDetailResponse, CdrPatientListResponse } from '@quiver/types'
+import type {
+  CdrClinicalMeasuresSyncRunResponse,
+  CdrPatientDetailResponse,
+  CdrPatientListResponse,
+  OrgEhrConnectionSyncResponse,
+} from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type CdrPatientsListQuery = {
@@ -17,6 +22,14 @@ function ctx(xOrgContext?: string) {
 export type CdrApi = {
   listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
   getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
+  syncPatientClinicalMeasures(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<OrgEhrConnectionSyncResponse>
+  getClinicalMeasuresSyncRun(
+    runSlug: string,
+    xOrgContext?: string,
+  ): Promise<CdrClinicalMeasuresSyncRunResponse>
 }
 
 export function createCdrApi(client: ApiRequester): CdrApi {
@@ -39,6 +52,20 @@ export function createCdrApi(client: ApiRequester): CdrApi {
       return client.request<CdrPatientDetailResponse>(
         'GET',
         `/api/cdr/patients/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
+    },
+    syncPatientClinicalMeasures(slug, xOrgContext) {
+      return client.request<OrgEhrConnectionSyncResponse>(
+        'POST',
+        `/api/cdr/patients/${encodeURIComponent(slug)}/sync-clinical-measures`,
+        ctx(xOrgContext),
+      )
+    },
+    getClinicalMeasuresSyncRun(runSlug, xOrgContext) {
+      return client.request<CdrClinicalMeasuresSyncRunResponse>(
+        'GET',
+        `/api/cdr/clinical-measures-sync-runs/${encodeURIComponent(runSlug)}`,
         ctx(xOrgContext),
       )
     },

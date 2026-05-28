@@ -11,6 +11,8 @@ import {
   CdrEhrUser,
   CdrIngestionRun,
   CdrPatient,
+  CdrPatientDevice,
+  CdrPatientMeasure,
   CdrPatientPolicy,
   CdrSourceCapture,
   CdrVisit,
@@ -48,6 +50,8 @@ import { LocationEhrProjectionAndDropCdrClinic1745645100006 } from '../migration
 import { UserOrgMembershipEhrUser1745645100007 } from '../migrations/1745645100007-UserOrgMembershipEhrUser'
 import { CdrVisitAndAppointmentType1745645100008 } from '../migrations/1745645100008-CdrVisitAndAppointmentType'
 import { OrgEhrConnectionHarvestState1745645100009 } from '../migrations/1745645100009-OrgEhrConnectionHarvestState'
+import { CdrPatientDevice1745645100010 } from '../migrations/1745645100010-CdrPatientDevice'
+import { CdrPatientMeasure1745645100011 } from '../migrations/1745645100011-CdrPatientMeasure'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -70,7 +74,8 @@ export const AppDataSource = new DataSource({
   timezone: 'Z',
   ssl: loadDbSslOptions(),
   synchronize: false,
-  logging: process.env.NODE_ENV === 'development',
+  /** Query logging floods `pnpm dev` — set TYPEORM_LOG_QUERIES=true to enable. */
+  logging: process.env.TYPEORM_LOG_QUERIES === 'true',
   entities: [
     Org,
     OrgRelationship,
@@ -90,6 +95,8 @@ export const AppDataSource = new DataSource({
     CdrAppointmentType,
     CdrEhrUser,
     CdrPatient,
+    CdrPatientDevice,
+    CdrPatientMeasure,
     CdrPatientPolicy,
     CdrVisit,
     OrgEhrConnection,
@@ -118,6 +125,8 @@ export const AppDataSource = new DataSource({
     UserOrgMembershipEhrUser1745645100007,
     CdrVisitAndAppointmentType1745645100008,
     OrgEhrConnectionHarvestState1745645100009,
+    CdrPatientDevice1745645100010,
+    CdrPatientMeasure1745645100011,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

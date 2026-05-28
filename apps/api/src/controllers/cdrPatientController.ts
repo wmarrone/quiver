@@ -1,21 +1,28 @@
 import type { Request, RequestHandler, Response } from 'express'
-import type { DataSource } from 'typeorm'
 import { In } from 'typeorm'
 import type {
+  CdrClinicalMeasuresSyncRunResponse,
   CdrPatientDetailResponse,
   CdrPatientListResponse,
   CdrSourceCaptureSummary,
+  OrgEhrConnectionSyncResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
+import { CdrPatientDevice } from '../entities/CdrPatientDevice'
+import { CdrPatientMeasure } from '../entities/CdrPatientMeasure'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { CdrVisit } from '../entities/CdrVisit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { requireSlugParam } from '../util/resourceSlug'
+import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
+import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
+import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
+import { CdrIngestionRun } from '../entities/CdrIngestionRun'
+import type { MountCdrRoutesDeps } from '../routes/cdr'
 
 function toCaptureSummary(
   capture: CdrSourceCapture,
@@ -43,10 +50,15 @@ function patientListItem(p: CdrPatient) {
   }
 }
 
-export function createCdrPatientController(dataSource: DataSource): {
+export function createCdrPatientController(deps: MountCdrRoutesDeps): {
   list: RequestHandler
   get: RequestHandler
+  syncClinicalMeasures: RequestHandler
+  getClinicalMeasuresSyncRun: RequestHandler
 } {
+  const { dataSource } = deps
+  const harvestService = new CdrHarvestService(deps)
+
   return {
     list: async (req: Request, res: Response) => {
       const p = req.principal
@@ -126,6 +138,38 @@ export function createCdrPatientController(dataSource: DataSource): {
         take: 50,
       })
 
+      const measures = await dataSource.getRepository(CdrPatientMeasure).find({
+        where: { patientId: patient.id, orgId: p.effectiveOrgId },
+        order: { observedAt: 'DESC', slug: 'DESC' },
+        take: 50,
+      })
+
+      const devices = await dataSource.getRepository(CdrPatientDevice).find({
+        where: { patientId: patient.id, orgId: p.effectiveOrgId },
+        order: { observedAt: 'DESC', slug: 'DESC' },
+        take: 50,
+      })
+
+      const visitById = new Map<string, CdrVisit>()
+      for (const v of visits) visitById.set(v.id, v)
+
+      const linkedVisitIds = [
+        ...new Set(
+          measures
+            .map((m) => m.visitId)
+            .filter((id): id is string => id != null && !visitById.has(id)),
+        ),
+      ]
+      if (linkedVisitIds.length > 0) {
+        const linkedVisits = await dataSource
+          .getRepository(CdrVisit)
+          .findBy({ id: In(linkedVisitIds) })
+        for (const v of linkedVisits) visitById.set(v.id, v)
+      }
+
+      const deviceById = new Map<number, CdrPatientDevice>()
+      for (const d of devices) deviceById.set(d.id, d)
+
       const locationIds = [...new Set(visits.map((v) => v.locationId).filter((id) => id != null))]
       const providerIds = [
         ...new Set(visits.map((v) => v.providerEhrUserId).filter((id) => id != null)),
@@ -193,6 +237,8 @@ export function createCdrPatientController(dataSource: DataSource): {
           ...(patientCaptureId != null ? [patientCaptureId] : []),
           ...policyCaptureIds,
           ...visits.map((v) => v.sourceCaptureId),
+          ...measures.map((m) => m.sourceCaptureId).filter((id): id is string => id != null),
+          ...devices.map((d) => d.sourceCaptureId).filter((id): id is string => id != null),
         ]),
       ]
       if (captureIdsToLoad.length > 0) {
@@ -286,8 +332,115 @@ export function createCdrPatientController(dataSource: DataSource): {
             latestCapture: visitCapture != null ? toCaptureSummary(visitCapture, canPhi) : null,
           }
         }),
+        measures: measures.map((measure) => {
+          const measureCapture =
+            measure.sourceCaptureId != null
+              ? (captureById.get(measure.sourceCaptureId) ?? null)
+              : null
+          const visit = measure.visitId != null ? (visitById.get(measure.visitId) ?? null) : null
+          const device =
+            measure.deviceId != null ? (deviceById.get(measure.deviceId) ?? null) : null
+          return {
+            slug: measure.slug,
+            classCode: measure.classCode,
+            typeCode: measure.typeCode,
+            observedAt: measure.observedAt != null ? measure.observedAt.toISOString() : null,
+            visitSlug: visit?.slug ?? null,
+            deviceSlug: device?.slug ?? null,
+            dataSchemaVersion: measure.dataSchemaVersion,
+            data: canPhi ? measure.data : undefined,
+            latestCapture: measureCapture != null ? toCaptureSummary(measureCapture, canPhi) : null,
+          }
+        }),
+        devices: devices.map((device) => {
+          const deviceCapture =
+            device.sourceCaptureId != null
+              ? (captureById.get(device.sourceCaptureId) ?? null)
+              : null
+          return {
+            slug: device.slug,
+            model: device.model,
+            serialNumber: device.serialNumber,
+            ear: device.ear,
+            observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
+            latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
+          }
+        }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
+      }
+      res.json(payload)
+    },
+
+    syncClinicalMeasures: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Patient', 'format-or-missing')
+      if (slug == null) return
+      const p = req.principal
+      if (p == null) return
+
+      const patient = await dataSource.getRepository(CdrPatient).findOne({
+        where: { slug, orgId: p.effectiveOrgId },
+      })
+      if (patient == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient not found')
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runClinicalMeasuresForPatient(
+          p.effectiveOrgId,
+          patient.id,
+          p.userId,
+        )
+        const payload: OrgEhrConnectionSyncResponse = {
+          runSlug,
+          patientEhrId: patient.ehrId ?? undefined,
+        }
+        res.status(202).json(payload)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        if (message === 'Patient missing EHR id') {
+          sendProblem(res, 422, PROBLEM_TYPES.badRequest, message)
+          return
+        }
+        if (message === 'Org EHR connection not configured') {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, message)
+          return
+        }
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Clinical measures sync failed', message)
+      }
+    },
+
+    getClinicalMeasuresSyncRun: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const runSlugParsed = parseResourceSlugParam(req.params.runSlug)
+      if (runSlugParsed === 'invalid' || runSlugParsed == null) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid sync run slug')
+        return
+      }
+      const runSlug = runSlugParsed
+
+      const run = await dataSource.getRepository(CdrIngestionRun).findOne({
+        where: { slug: runSlug, orgId: p.effectiveOrgId },
+      })
+      if (run == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Sync run not found')
+        return
+      }
+
+      const summary = run.errorsSummary ?? {}
+      const patientStats = extractPatientMeasurePatients(summary)
+      const first = patientStats[0]
+
+      const payload: CdrClinicalMeasuresSyncRunResponse = {
+        slug: run.slug,
+        status: run.status,
+        finishedAt: run.finishedAt != null ? run.finishedAt.toISOString() : null,
+        patientEhrId: first?.patientEhrId ?? null,
+        patientMeasurePatients: patientStats,
+        fatal: typeof summary.fatal === 'string' ? summary.fatal : null,
       }
       res.json(payload)
     },

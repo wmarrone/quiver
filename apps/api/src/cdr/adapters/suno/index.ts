@@ -46,6 +46,62 @@ export {
   hashSunoInsurancePolicyV1Payload,
 } from './sunoInsurancePolicyHashRecipe'
 export {
+  SUNO_DEVICE_V1_HASH_VERSION,
+  buildSunoDeviceV1HashInput,
+  hashSunoDeviceV1Payload,
+} from './sunoDeviceHashRecipe'
+export {
+  buildSunoDeviceSlimCapture,
+  extractSunoDevicePatientEhrId,
+  projectCdrPatientDeviceFromSunoV1,
+} from './sunoDeviceProjections'
+export {
+  buildNoahDeviceEnrichmentFromAction,
+  mergeNoahEnrichmentIntoDevice,
+  modelsMatch,
+} from './sunoNoahDeviceEnrichment'
+export {
+  buildSunoNoahActionSlimCapture,
+  buildSunoNoahSessionMeta,
+  type SunoNoahActionSlimCapture,
+} from './sunoNoahActionSlimCapture'
+export {
+  SUNO_NOAH_ACTION_V1_HASH_VERSION,
+  buildSunoNoahActionV1HashInput,
+  hashSunoNoahActionV1Capture,
+} from './sunoNoahActionHashRecipe'
+export {
+  decodeSunoNoahAction,
+  extractSunoNoahActionDate,
+  extractSunoNoahActionId,
+  extractSunoNoahDataType,
+  type NoahDecodeResult,
+  type NoahDecodeSource,
+} from './sunoNoahXmlDecode'
+export {
+  routeSunoNoahDataType,
+  isNoahDeviceDataType,
+  isNoahMeasureDataType,
+} from './sunoNoahDataTypeMap'
+export {
+  projectAudgFromHimsa,
+  projectRemsFromHimsa,
+  projectTympFromHimsa,
+  projectSpchFromVendor,
+  projectUslgFromMetadata,
+  extractSerialFromMeasureData,
+  isAidedMeasure,
+} from './sunoNoahHimsaProjections'
+export { buildMeasureCaptureFromNoahAction } from './sunoPatientMeasureProjections'
+export {
+  earSideKeyFromDataType,
+  earSideKeyFromDescription,
+  earSideKeyToCode,
+  extractEarSideFromNormalized,
+  sunoEarLetterToCode,
+  type EarSideKey,
+} from './sunoEarSide'
+export {
   SUNO_PATIENT_V1_HASH_VERSION,
   buildSunoPatientV1HashInput,
   canonicalizeJson,

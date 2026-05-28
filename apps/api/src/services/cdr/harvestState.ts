@@ -1,5 +1,13 @@
-import type { AppointmentsHarvestState, HarvestState } from '@quiver/types'
-import { appointmentsHarvestStateSchema, harvestStateSchema } from '@quiver/types'
+import type {
+  AppointmentsHarvestState,
+  HarvestState,
+  PatientMeasuresHarvestState,
+} from '@quiver/types'
+import {
+  appointmentsHarvestStateSchema,
+  harvestStateSchema,
+  patientMeasuresHarvestStateSchema,
+} from '@quiver/types'
 
 export function parseHarvestState(raw: unknown): HarvestState {
   const parsed = harvestStateSchema.safeParse(raw ?? {})
@@ -21,4 +29,19 @@ export function mergeAppointmentsState(
     ...patch,
   })
   return { ...current, appointments: merged }
+}
+
+export function mergePatientMeasuresState(
+  current: HarvestState | null,
+  patch: Partial<PatientMeasuresHarvestState>,
+): HarvestState {
+  const existing = current?.patientMeasures ?? {
+    nextPatientId: null,
+    fullPassCompletedAt: null,
+  }
+  const merged = patientMeasuresHarvestStateSchema.parse({
+    ...existing,
+    ...patch,
+  })
+  return { ...current, patientMeasures: merged }
 }

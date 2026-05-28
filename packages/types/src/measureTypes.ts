@@ -41,6 +41,12 @@ export const MEASURE_TYPES: readonly MeasureTypeDefinition[] = [
     name: 'PROM / survey',
     description: 'Patient-reported outcome or questionnaire payload.',
   },
+  {
+    code: 'USLG',
+    name: 'Instrument usage logging',
+    description: 'HA datalogging / wear time when available.',
+    applicableClasses: ['MNTR'],
+  },
 ] as const
 
 export type MeasureTypeCode = (typeof MEASURE_TYPES)[number]['code']

@@ -125,6 +125,46 @@ describe('SunoClient', () => {
     expect(url).toContain('to_moment=')
   })
 
+  it('listDevices requests /v1/devices/ with optional patient filter', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [{ id: 1 }], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    for await (const _ of client.listDevices({ patientEhrId: '441094' })) {
+      break
+    }
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://example.test/v1/devices/?limit=100&patient=441094',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('listNoahSessionsForPatient requests patient-scoped noah-sessions path', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [{ session_id: 1, noah_actions: [] }], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    for await (const _ of client.listNoahSessionsForPatient('12345')) {
+      break
+    }
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://example.test/v1/patients/12345/noah-sessions/?limit=100',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('throws SunoAuthError on 401', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401 })
     const client = new SunoClient({

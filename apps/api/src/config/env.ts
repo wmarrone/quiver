@@ -172,3 +172,15 @@ export function getSunoAppointmentBackfillEarliestEpoch(): Date {
   }
   return parsed
 }
+
+/** Patients processed per harvest run for NOAH clinical sync (default 10). */
+export function getSunoNoahPatientBatchSize(): number {
+  const n = parseInt(process.env.SUNO_NOAH_PATIENT_BATCH_SIZE ?? '10', 10)
+  return Number.isFinite(n) && n > 0 ? n : 10
+}
+
+/** Max milliseconds to spend decoding a single NOAH action (default 5000). */
+export function getSunoNoahDecodeTimeoutMs(): number {
+  const n = parseInt(process.env.SUNO_NOAH_DECODE_TIMEOUT_MS ?? '5000', 10)
+  return Number.isFinite(n) && n > 0 ? n : 5000
+}

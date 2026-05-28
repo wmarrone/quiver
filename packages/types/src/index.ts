@@ -167,9 +167,11 @@ export {
 export {
   appointmentsHarvestStateSchema,
   harvestStateSchema,
+  patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,
   type AppointmentWindowResult,
   type HarvestState,
+  type PatientMeasuresHarvestState,
 } from './cdr/harvestState.js'
 export {
   FEATURES,
@@ -234,9 +236,11 @@ export type {
   PatchLocationRequest,
 } from './api/locations.js'
 export type {
+  CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
   CdrIngestionRunListResponse,
+  CdrIngestionRunPatientMeasurePatient,
   CdrIngestionRunSummary,
 } from './api/cdrIngestionRuns.js'
 export type {
@@ -245,6 +249,8 @@ export type {
   CdrPatientListResponse,
   CdrPatientPolicyItem,
   CdrPatientVisitItem,
+  CdrPatientMeasureItem,
+  CdrPatientDeviceItem,
   CdrAppointmentTypeRef,
   CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
@@ -254,6 +260,7 @@ export type {
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
+  PatientMeasuresHarvestStateResponse,
   PutBearerTokenRequest,
   SyncAppointmentsFromRequest,
 } from './api/orgEhrConnections.js'

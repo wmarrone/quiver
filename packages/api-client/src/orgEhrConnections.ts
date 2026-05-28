@@ -18,6 +18,7 @@ export type OrgEhrConnectionsApi = {
     orgSlug: string,
     body: SyncAppointmentsFromRequest,
   ): Promise<OrgEhrConnectionSyncResponse>
+  syncClinicalMeasures(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
   listRuns(orgSlug: string, limit?: number): Promise<CdrIngestionRunListResponse>
 }
 
@@ -44,6 +45,12 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
         'POST',
         `${base(orgSlug)}/sync-appointments`,
         { body },
+      )
+    },
+    syncClinicalMeasures(orgSlug) {
+      return client.request<OrgEhrConnectionSyncResponse>(
+        'POST',
+        `${base(orgSlug)}/sync-clinical-measures`,
       )
     },
     listRuns(orgSlug, limit) {

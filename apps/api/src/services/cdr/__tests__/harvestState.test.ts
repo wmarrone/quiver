@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseHarvestState, mergeAppointmentsState } from '../harvestState'
+import {
+  parseHarvestState,
+  mergeAppointmentsState,
+  mergePatientMeasuresState,
+} from '../harvestState'
 
 describe('harvestState', () => {
   it('parseHarvestState extracts appointments and preserves unknown sibling keys', () => {
@@ -49,5 +53,14 @@ describe('harvestState', () => {
     )
     expect(merged.patients).toEqual({ cursor: 'keep-me' })
     expect(merged.appointments?.forwardThroughMoment).toBe('2026-02-01T00:00:00.000Z')
+  })
+
+  it('mergePatientMeasuresState patches NOAH batch cursor', () => {
+    const merged = mergePatientMeasuresState(
+      { patientMeasures: { nextPatientId: 10, fullPassCompletedAt: null } },
+      { nextPatientId: 25 },
+    )
+    expect(merged.patientMeasures?.nextPatientId).toBe(25)
+    expect(merged.patientMeasures?.fullPassCompletedAt).toBeNull()
   })
 })

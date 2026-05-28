@@ -1,7 +1,11 @@
 import { DemographicsCard } from '@/components/clinicalReview/PatientDetail/DemographicsCard'
+import { DevicesCard } from '@/components/clinicalReview/PatientDetail/DevicesCard'
+import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/MeasuresCard'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
 import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
+import { useSessionQuery } from '@/hooks/useSession'
+import { isOperatorSession } from '@/lib/platformAdmin'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Link } from 'react-router-dom'
 
@@ -15,6 +19,11 @@ export function PatientDetailView({
   backPath = '/clinical-review',
 }: PatientDetailViewProps) {
   const detailQuery = useCdrPatient(patientSlug)
+  const sessionQuery = useSessionQuery()
+  const showSyncClinicalMeasures = isOperatorSession(
+    sessionQuery.data?.principal,
+    sessionQuery.data?.impersonation ?? null,
+  )
 
   if (detailQuery.isLoading) {
     return <Skeleton className="h-96 w-full" />
@@ -44,6 +53,8 @@ export function PatientDetailView({
       <DemographicsCard data={data} />
       <PoliciesCard data={data} />
       <VisitsCard data={data} />
+      <DevicesCard data={data} />
+      <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
     </div>
   )
 }

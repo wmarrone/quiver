@@ -18,6 +18,8 @@ export type OrgEhrConnectionCountsByKind = {
   patient: number
   patient_policy: number
   visit: number
+  device: number
+  noah_clinical: number
 }
 
 export type AppointmentsHarvestStateResponse = {
@@ -25,6 +27,11 @@ export type AppointmentsHarvestStateResponse = {
   backfillFromMoment: string | null
   backfillCompletedAt: string | null
   earliestBackfillEpoch: string
+}
+
+export type PatientMeasuresHarvestStateResponse = {
+  nextPatientId: number | null
+  fullPassCompletedAt: string | null
 }
 
 export type OrgEhrConnectionResponse = {
@@ -39,10 +46,13 @@ export type OrgEhrConnectionResponse = {
     countsByKind: OrgEhrConnectionCountsByKind
   } | null
   appointmentsHarvestState: AppointmentsHarvestStateResponse | null
+  patientMeasuresHarvestState: PatientMeasuresHarvestStateResponse | null
 }
 
 export type OrgEhrConnectionSyncResponse = {
   runSlug: string
+  /** Set for per-patient clinical sync — Suno list patient id used in the NOAH sessions URL. */
+  patientEhrId?: string
 }
 
 /** ISO date (`YYYY-MM-DD`) or full ISO-8601 datetime for appointment range sync. */

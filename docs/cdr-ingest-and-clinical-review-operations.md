@@ -40,6 +40,9 @@ Each run processes record kinds **in order** (Suno list pagination uses `limit` 
 4. **Patients** (`/v1/patients/`)
 5. **Patient insurance policies** (`/v1/insurance-policies/`)
 6. **Visits / appointments** (`/v1/appointments/?from_moment=…`) → upserts **`cdr_visit`** (windowed; see below)
+7. **Devices** (`/v1/devices/`) → upserts **`cdr_patient_device`**
+
+**Clinical measures** are **not** part of **Run sync now**. Use **Sync all clinical measures** (org-wide onboarding) or **Sync from EHR** on a patient in Clinical Data Review (platform operators).
 
 This order ensures patient detail can resolve preferred clinic, provider, and appointment-type names from locally stored reference rows.
 
@@ -62,6 +65,28 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 3. Click **Start sync**.
 
 The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path does **not** update the automatic `harvest_state` cursors used by **Run sync now** — use it for operator-driven gap fill or initial history load, then rely on **Run sync now** for ongoing catch-up.
+
+### Sync all clinical measures
+
+Use **Sync all clinical measures** when onboarding a new clinic and you need every patient's NOAH history in one job. This runs **clinical measures + NOAH device enrichment only** — it does not re-harvest clinics, staff, patients, visits, or the practice-wide device inventory.
+
+1. Run **Run sync now** at least once so patients (and ideally devices) exist locally.
+2. Click **Sync all clinical measures**.
+3. Confirm **Start sync**.
+
+The API processes every synced patient in internal batches (default **10 patients** per batch via `SUNO_NOAH_PATIENT_BATCH_SIZE`) until the org pass completes. Per-patient stats appear in `cdr_ingestion_run.errors_summary.patient_measure_patients[]`. On completion, `harvest_state.patientMeasures.fullPassCompletedAt` is set.
+
+### Sync measures for one patient
+
+On a patient detail page in Clinical Data Review, platform operators see **Sync from EHR** on the Measures card. This pulls that patient’s NOAH sessions only (`POST /api/cdr/patients/:slug/sync-clinical-measures`). It does not advance the org-wide measures cursor.
+
+### Clinical measures harvest state
+
+The **EHR connection** panel shows a **Clinical measures harvest** line:
+
+- **Not yet harvested** — no full pass completed and no batch cursor
+- **In progress** — round-robin cursor mid-pass (from **Run sync now**)
+- **All patients harvested** — full pass completed; incremental sync continues from the top
 
 ### Run statuses
 

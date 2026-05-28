@@ -1,8 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import type {
-  AppointmentWindowResult,
-  CdrIngestionRunAppointmentWindow,
   CdrIngestionRunListResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
@@ -25,6 +23,11 @@ import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { previewBearerToken } from '../services/cdr/bearerTokenPreview'
 import { CdrHarvestService, ehrKeyForOrg } from '../services/cdr/CdrHarvestService'
+import {
+  extractAppointmentWindows,
+  extractKindErrors,
+  extractPatientMeasurePatients,
+} from '../services/cdr/ingestionRunSummary'
 import {
   deleteOrgEhrBearerToken,
   getOrgEhrBearerToken,
@@ -53,6 +56,8 @@ function emptyCountsByKind() {
     patient: 0,
     patient_policy: 0,
     visit: 0,
+    device: 0,
+    noah_clinical: 0,
   }
 }
 
@@ -63,6 +68,8 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   patient: number
   patient_policy: number
   visit: number
+  device: number
+  noah_clinical: number
 } {
   const written = errorsSummary?.records_written_by_kind
   if (written == null || typeof written !== 'object') {
@@ -76,62 +83,9 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
     patient: w.patient ?? 0,
     patient_policy: w.patient_policy ?? 0,
     visit: w.visit ?? 0,
+    device: w.device ?? 0,
+    noah_clinical: w.noah_clinical ?? 0,
   }
-}
-
-function extractKindErrors(errorsSummary: Record<string, unknown> | null): Array<{
-  kind: string
-  error: string
-  requestUrl?: string
-  requestParams?: Record<string, string>
-}> {
-  const raw = errorsSummary?.kind_errors
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((entry) => {
-    if (entry == null || typeof entry !== 'object') return []
-    const kind = (entry as { kind?: unknown }).kind
-    const error = (entry as { error?: unknown }).error
-    if (typeof kind !== 'string' || typeof error !== 'string') return []
-    const requestUrl = (entry as { requestUrl?: unknown }).requestUrl
-    const requestParams = (entry as { requestParams?: unknown }).requestParams
-    return [
-      {
-        kind,
-        error,
-        ...(typeof requestUrl === 'string' ? { requestUrl } : {}),
-        ...(requestParams != null &&
-        typeof requestParams === 'object' &&
-        !Array.isArray(requestParams)
-          ? { requestParams: requestParams as Record<string, string> }
-          : {}),
-      },
-    ]
-  })
-}
-
-function extractAppointmentWindows(
-  errorsSummary: Record<string, unknown> | null,
-): CdrIngestionRunAppointmentWindow[] | null {
-  const raw = errorsSummary?.appointment_windows
-  if (!Array.isArray(raw) || raw.length === 0) return null
-  return raw.flatMap((entry) => {
-    if (entry == null || typeof entry !== 'object') return []
-    const e = entry as Record<string, unknown>
-    if (typeof e.from !== 'string' || typeof e.to !== 'string' || typeof e.phase !== 'string') {
-      return []
-    }
-    return [
-      {
-        from: e.from,
-        to: e.to,
-        phase: e.phase as AppointmentWindowResult['phase'],
-        seen: typeof e.seen === 'number' ? e.seen : 0,
-        written: typeof e.written === 'number' ? e.written : 0,
-        status: e.status === 'failed' ? 'failed' : 'ok',
-        ...(typeof e.error === 'string' ? { error: e.error } : {}),
-      },
-    ]
-  })
 }
 
 function connectionToResponse(
@@ -146,10 +100,13 @@ function connectionToResponse(
       lastTest: null,
       lastSync: null,
       appointmentsHarvestState: null,
+      patientMeasuresHarvestState: null,
     }
   }
 
-  const harvest = parseHarvestState(connection.harvestState).appointments
+  const parsedHarvestState = parseHarvestState(connection.harvestState)
+  const harvest = parsedHarvestState.appointments
+  const patientMeasures = parsedHarvestState.patientMeasures
 
   return {
     bearerTokenConfigured: true,
@@ -181,6 +138,10 @@ function connectionToResponse(
       backfillCompletedAt: harvest?.backfillCompletedAt ?? null,
       earliestBackfillEpoch: getSunoAppointmentBackfillEarliestEpoch().toISOString(),
     },
+    patientMeasuresHarvestState: {
+      nextPatientId: patientMeasures?.nextPatientId ?? null,
+      fullPassCompletedAt: patientMeasures?.fullPassCompletedAt ?? null,
+    },
   }
 }
 
@@ -191,6 +152,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   test: RequestHandler
   sync: RequestHandler
   syncAppointments: RequestHandler
+  syncClinicalMeasures: RequestHandler
   listRuns: RequestHandler
 } {
   const harvestService = new CdrHarvestService(deps)
@@ -468,6 +430,40 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
     },
 
+    syncClinicalMeasures: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runClinicalMeasuresBackfill(
+          org.id,
+          req.principal?.userId ?? null,
+        )
+        const payload: OrgEhrConnectionSyncResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Clinical measures sync failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
     listRuns: async (req: Request, res: Response) => {
       const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
       if (slug == null) return
@@ -494,6 +490,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           countsByKind: extractCountsByKind(run.errorsSummary),
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
+          patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),
         })),
       }
       res.json(payload)

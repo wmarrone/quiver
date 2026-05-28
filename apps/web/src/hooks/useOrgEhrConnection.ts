@@ -83,3 +83,15 @@ export function useSyncOrgEhrAppointmentsFromMutation(orgSlug: string) {
     },
   })
 }
+
+export function useSyncOrgEhrClinicalMeasuresMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => client.orgEhrConnections.syncClinicalMeasures(orgSlug),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
+    },
+  })
+}

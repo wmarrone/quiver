@@ -72,6 +72,28 @@ export type CdrPatientVisitItem = {
   latestCapture: CdrSourceCaptureSummary | null
 }
 
+export type CdrPatientMeasureItem = {
+  slug: string
+  classCode: string
+  typeCode: string
+  observedAt: string | null
+  visitSlug: string | null
+  deviceSlug: string | null
+  dataSchemaVersion: number
+  /** Structured measure payload — PHI */
+  data?: Record<string, unknown>
+  latestCapture: CdrSourceCaptureSummary | null
+}
+
+export type CdrPatientDeviceItem = {
+  slug: string
+  model: string | null
+  serialNumber: string | null
+  ear: number | null
+  observedAt: string | null
+  latestCapture: CdrSourceCaptureSummary | null
+}
+
 export type CdrPatientDetailResponse = {
   patient: CdrPatientListItem & {
     middleName: string | null
@@ -95,6 +117,8 @@ export type CdrPatientDetailResponse = {
   preferredClinic: CdrPatientClinicRef | null
   preferredProvider: CdrPatientProviderRef | null
   visits: CdrPatientVisitItem[]
+  measures: CdrPatientMeasureItem[]
+  devices: CdrPatientDeviceItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }
