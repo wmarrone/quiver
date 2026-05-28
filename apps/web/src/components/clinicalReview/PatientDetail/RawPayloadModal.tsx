@@ -1,4 +1,5 @@
 import type { CdrSourceCaptureSummary } from '@quiver/types'
+import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
@@ -56,9 +57,7 @@ export function RawPayloadModal({
           ) : payload == null ? (
             <p className="text-muted-foreground text-sm">Capture payload is empty.</p>
           ) : (
-            <pre className="bg-muted overflow-auto rounded-md p-3 text-xs">
-              {JSON.stringify(payload, null, 2)}
-            </pre>
+            <JsonCodeBlock value={payload} />
           )}
         </div>
         <DialogFooter className="shrink-0">
