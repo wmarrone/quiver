@@ -105,6 +105,47 @@ describe('sunoNoahHimsaProjections', () => {
     expect(data.device?.serialNumber).toBe('SN-99')
   })
 
+  it('projects QuickSIN SPCH from base64 OtherMeasurementData.Exam', () => {
+    const examXml = `<QuickSIN xmlns="http://schemas.datacontract.org/2004/07/MA1.Common.Audiology.Exams">
+  <Traces>
+    <QuickSIN_Trace>
+      <Parameters><List>List 01</List><Material>Standard</Material></Parameters>
+      <Points><QuickSIN_Point><SNRloss>145</SNRloss></QuickSIN_Point></Points>
+    </QuickSIN_Trace>
+    <QuickSIN_Trace>
+      <Parameters><List>List 02</List><Material>Standard</Material></Parameters>
+      <Points><QuickSIN_Point><SNRloss>85</SNRloss></QuickSIN_Point></Points>
+    </QuickSIN_Trace>
+  </Traces>
+</QuickSIN>`
+    const data = projectSpchFromVendor(
+      {
+        OtherMeasurementData: {
+          TestType: 'QuickSIN',
+          Exam: Buffer.from(examXml, 'utf8').toString('base64'),
+          DeviceIdentifier: {
+            DeviceName: 'CELLO',
+            DeviceModel: 'Cello',
+            SerialNumber: 'AI1PA24259025',
+          },
+        },
+      },
+      'left',
+      'QuickSIN',
+    )
+    expect(data.examType).toBe('quick_sin')
+    expect(data.payloadStatus).toBe('complete')
+    expect(data.lists).toEqual([
+      { listNumber: 1, snrLossDb: 14.5 },
+      { listNumber: 2, snrLossDb: 8.5 },
+    ])
+    expect(data.device).toEqual({
+      make: 'CELLO',
+      model: 'Cello',
+      serialNumber: 'AI1PA24259025',
+    })
+  })
+
   it('projects USLG metadata-only when no decode payload', () => {
     const data = projectUslgFromMetadata('Instrument logging data', null)
     expect(data.payloadStatus).toBe('metadata_only')

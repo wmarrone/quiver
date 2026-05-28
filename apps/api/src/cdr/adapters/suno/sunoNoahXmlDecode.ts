@@ -31,6 +31,8 @@ const xmlParser = new XMLParser({
       'TympanogramTest',
       'Reflex',
       'List',
+      'QuickSIN_Trace',
+      'QuickSIN_Point',
     ]
     const path = typeof jpath === 'string' ? jpath : ''
     return arrayPaths.some((p) => path.endsWith(p))
@@ -46,7 +48,7 @@ function decodeBase64Utf8(value: string): string {
   return Buffer.from(value, 'base64').toString('utf8')
 }
 
-function parseXmlToJson(xml: string): Record<string, unknown> | null {
+export function parseNoahXmlToJson(xml: string): Record<string, unknown> | null {
   try {
     const parsed = xmlParser.parse(xml)
     if (isRecord(parsed)) return parsed
@@ -69,7 +71,7 @@ function extractInnerDataFromPrivateBlob(
     const data = action.Data ?? action.data
     if (typeof data === 'string' && data.length > 0) {
       const innerXml = decodeBase64Utf8(data)
-      const inner = parseXmlToJson(innerXml)
+      const inner = parseNoahXmlToJson(innerXml)
       if (inner != null) return inner
     }
     if (isRecord(data)) return data
@@ -116,7 +118,7 @@ export function decodeSunoNoahAction(
   if (legacyEncoded != null && legacyEncoded.length > 0) {
     try {
       const xml = decodeBase64Utf8(legacyEncoded)
-      const parsed = parseXmlToJson(xml)
+      const parsed = parseNoahXmlToJson(xml)
       if (parsed != null && hasNormalizedContent(parsed)) {
         return { normalized: parsed, sourceUsed: 'legacy_b64' }
       }
@@ -139,7 +141,7 @@ export function decodeSunoNoahAction(
   if (privateBlob != null && privateBlob.length > 0) {
     try {
       const xml = decodeBase64Utf8(privateBlob)
-      const parsed = parseXmlToJson(xml)
+      const parsed = parseNoahXmlToJson(xml)
       if (parsed != null) {
         const inner = extractInnerDataFromPrivateBlob(parsed)
         if (inner != null && hasNormalizedContent(inner)) {

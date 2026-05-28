@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
+import { extractQuickSinFromOtherMeasurementData } from './sunoQuickSinExam'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
   if (value == null) return []
@@ -287,15 +288,46 @@ export function projectTympFromHimsa(
   }
 }
 
+function deviceFromOtherMeasurement(devId: unknown): SpchDataV1['device'] | undefined {
+  if (!isRecord(devId)) return undefined
+  const make =
+    typeof devId.DeviceName === 'string'
+      ? devId.DeviceName
+      : typeof devId.a_DeviceName === 'string'
+        ? devId.a_DeviceName
+        : undefined
+  const model =
+    typeof devId.DeviceModel === 'string'
+      ? devId.DeviceModel
+      : typeof devId.a_DeviceModel === 'string'
+        ? devId.a_DeviceModel
+        : undefined
+  const serialNumber =
+    typeof devId.SerialNumber === 'string'
+      ? devId.SerialNumber
+      : typeof devId.a_SerialNumber === 'string'
+        ? devId.a_SerialNumber
+        : undefined
+  if (make == null && model == null && serialNumber == null) return undefined
+  return { make, model, serialNumber }
+}
+
 export function projectSpchFromVendor(
   normalized: Record<string, unknown> | null,
   fallbackEar: EarSideKey,
   actionDescription: string | null,
 ): SpchDataV1 {
-  const root = normalized?.OtherMeasurementData ?? normalized?.QuickSIN_Trace ?? normalized
+  const omd = isRecord(normalized?.OtherMeasurementData) ? normalized!.OtherMeasurementData : null
+  const root = omd ?? normalized?.QuickSIN_Trace ?? normalized
   let examType: SpchDataV1['examType'] = 'unknown'
   const descLower = (actionDescription ?? '').toLowerCase()
-  if (descLower.includes('quicksin') || (isRecord(root) && root.QuickSIN_Trace != null)) {
+  const testType =
+    isRecord(omd) && typeof omd.TestType === 'string' ? omd.TestType.toLowerCase() : ''
+  if (
+    descLower.includes('quicksin') ||
+    testType.includes('quicksin') ||
+    (isRecord(root) && (root.QuickSIN_Trace != null || root.Exam != null))
+  ) {
     examType = 'quick_sin'
   } else if (descLower.includes('speech')) {
     examType = 'speech_audiometry'
@@ -315,33 +347,18 @@ export function projectSpchFromVendor(
         (isRecord(root.DeviceIdentifier) ? root.DeviceIdentifier.a_Side : null),
       fallbackEar,
     )
-    const trace = root.QuickSIN_Trace ?? root
-    if (isRecord(trace)) {
+    device = deviceFromOtherMeasurement(root.DeviceIdentifier)
+
+    const quickSin =
+      isRecord(omd) && examType === 'quick_sin'
+        ? extractQuickSinFromOtherMeasurementData(omd)
+        : isRecord(root)
+          ? extractQuickSinFromOtherMeasurementData(root)
+          : null
+    if (quickSin != null && quickSin.lists.length > 0) {
       payloadStatus = 'complete'
-      const listsRaw = asArray(trace.List ?? trace.lists)
-      lists = listsRaw
-        .map((l, idx) => {
-          if (!isRecord(l)) return { listNumber: idx + 1 }
-          return {
-            listNumber: parseNum(l.ListNumber ?? l.listNumber) ?? idx + 1,
-            snrLossDb: parseNum(l.SNRLoss ?? l.snrLossDb ?? l.SnrLoss) ?? undefined,
-          }
-        })
-        .filter((l) => l != null)
-      material =
-        typeof trace.Material === 'string'
-          ? trace.Material
-          : typeof trace.material === 'string'
-            ? trace.material
-            : undefined
-    }
-    const devId = root.DeviceIdentifier
-    if (isRecord(devId)) {
-      device = {
-        make: typeof devId.a_DeviceName === 'string' ? devId.a_DeviceName : undefined,
-        model: typeof devId.a_DeviceModel === 'string' ? devId.a_DeviceModel : undefined,
-        serialNumber: typeof devId.a_SerialNumber === 'string' ? devId.a_SerialNumber : undefined,
-      }
+      lists = quickSin.lists
+      material = quickSin.material
     }
   }
 
