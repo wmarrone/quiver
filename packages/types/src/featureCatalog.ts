@@ -12,10 +12,12 @@ export const FEATURE_KEYS = [
   'org-admin.locations.manage',
   'cdr.clinical-review.read',
   'vcp.calculator',
+  'bullseye.viewer',
+  'bullseye.simulator',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
-export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data' | 'vcp'
+export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data' | 'vcp' | 'bullseye'
 
 export type FeatureSetDefinition = {
   readonly key: FeatureSetKey
@@ -49,6 +51,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'VCP',
     description: 'Value Creation Plan calculator.',
     features: ['vcp.calculator'],
+  },
+  {
+    key: 'bullseye',
+    label: 'Bullseye',
+    description: 'REM fitting bullseye visualization.',
+    features: ['bullseye.viewer', 'bullseye.simulator'],
   },
 ]
 
@@ -93,6 +101,16 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'vcp.calculator',
     label: 'VCP Calculator',
     description: 'Value Creation Plan calculator dashboard.',
+  },
+  {
+    key: 'bullseye.viewer',
+    label: 'Bullseye Viewer',
+    description: 'Visualize REM fitting accuracy with the bullseye chart.',
+  },
+  {
+    key: 'bullseye.simulator',
+    label: 'Bullseye Simulator',
+    description: 'Interactive REM fitting simulator with manual measurement inputs.',
   },
 ]
 

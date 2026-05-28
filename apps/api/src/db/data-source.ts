@@ -52,6 +52,8 @@ import { CdrVisitAndAppointmentType1745645100008 } from '../migrations/174564510
 import { OrgEhrConnectionHarvestState1745645100009 } from '../migrations/1745645100009-OrgEhrConnectionHarvestState'
 import { CdrPatientDevice1745645100010 } from '../migrations/1745645100010-CdrPatientDevice'
 import { CdrPatientMeasure1745645100011 } from '../migrations/1745645100011-CdrPatientMeasure'
+import { BullseyeViewerFeature1745645100012 } from '../migrations/1745645100012-BullseyeViewerFeature'
+import { BullseyeSimulatorFeature1745645100013 } from '../migrations/1745645100013-BullseyeSimulatorFeature'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -127,6 +129,8 @@ export const AppDataSource = new DataSource({
     OrgEhrConnectionHarvestState1745645100009,
     CdrPatientDevice1745645100010,
     CdrPatientMeasure1745645100011,
+    BullseyeViewerFeature1745645100012,
+    BullseyeSimulatorFeature1745645100013,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

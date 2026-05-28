@@ -27,5 +27,18 @@ export {
   type AudiogramChartSeries,
   type AudiogramSymbolKind,
 } from './audg-data.js'
+export {
+  hasPlottableRems,
+  parseRemsData,
+  remSeriesFromEarFreqMaps,
+  REM_SPL_DOMAIN,
+  remsDataV1Schema,
+  toRemChartSeries,
+  type EarFreqMapInput,
+  type RemChartPoint,
+  type RemChartSeries,
+  type RemsDataV1,
+} from './rems-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
 export { AudiogramDialog, type AudiogramDialogProps } from './audiogram-dialog.js'
+export { AudiogramRemPanel, type AudiogramRemPanelProps } from './audiogram-rem-panel.js'

@@ -255,6 +255,19 @@ export type {
   CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
 export type {
+  BullseyeBandId,
+  BullseyeBandSummary,
+  BullseyeComputeRequest,
+  BullseyeComputeResponse,
+  BullseyeConfigOverrides,
+  BullseyeEarCalc,
+  BullseyeEarFreqMap,
+  BullseyeEarSide,
+  BullseyeMeasurementMaps,
+  BullseyeSign,
+  BullseyeSimulateRequest,
+} from './api/bullseye.js'
+export type {
   AppointmentsHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   OrgEhrConnectionResponse,

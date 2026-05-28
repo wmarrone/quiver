@@ -28,6 +28,8 @@ import ValuationParametersRoute from '@/routes/valuation/parameters'
 import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
+import BullseyeRoute from '@/routes/bullseye/index'
+import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -51,6 +53,14 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                  <Route path="/bullseye" element={<BullseyeRoute />} />
+                </Route>
+                <Route
+                  element={<RequireFeatureLayout feature="bullseye.simulator" allowOperator />}
+                >
+                  <Route path="/bullseye/simulator" element={<BullseyeSimulatorRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />

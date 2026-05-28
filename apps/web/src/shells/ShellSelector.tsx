@@ -14,6 +14,7 @@ import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
 import {
   Building2,
   Calculator,
+  FlaskConical,
   Fingerprint,
   GitBranch,
   LayoutGrid,
@@ -21,6 +22,7 @@ import {
   Settings2,
   Stethoscope,
   Table2,
+  Target,
   TrendingUp,
   Users,
 } from 'lucide-react'
@@ -41,6 +43,11 @@ function buildShellConfig(
   if (shell === 'operator') {
     const isAdminArea = pathname.startsWith('/admin')
     const navMain: AppShellConfig['navMain'] = []
+    navMain.push({
+      title: 'Bullseye Simulator',
+      url: '/bullseye/simulator',
+      icon: <FlaskConical className="size-4" />,
+    })
     if (isAdminArea) {
       navMain.push({
         title: 'Org network',
@@ -117,6 +124,20 @@ function buildShellConfig(
       icon: <Calculator className="size-4" />,
     })
   }
+  if (canAccessFeature(ac, 'bullseye.viewer')) {
+    navMain.push({
+      title: 'Bullseye Viewer',
+      url: '/bullseye',
+      icon: <Target className="size-4" />,
+    })
+  }
+  if (canAccessFeature(ac, 'bullseye.simulator')) {
+    navMain.push({
+      title: 'Bullseye Simulator',
+      url: '/bullseye/simulator',
+      icon: <FlaskConical className="size-4" />,
+    })
+  }
   if (canAccessFeature(ac, 'org-admin.users.manage')) {
     navMain.push({ title: 'Users', url: '/users', icon: <Users className="size-4" /> })
   }
@@ -170,7 +191,11 @@ export function ShellSelector() {
     )
   }
 
-  if (shell === 'operator' && !location.pathname.startsWith('/admin')) {
+  if (
+    shell === 'operator' &&
+    !location.pathname.startsWith('/admin') &&
+    !location.pathname.startsWith('/bullseye/simulator')
+  ) {
     return <Navigate to="/admin/orgs" replace />
   }
 

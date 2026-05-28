@@ -20,7 +20,7 @@ export function pickShell(
     return 'operator'
   }
   if (principal.homeOrgType === PLATFORM_CODE && !principal.homeIsAdmin) {
-    return 'no_access'
+    return 'portfolio'
   }
   const t = principal.orgType
   if (t === AUD_PRACTICE || t === ENT_PRACTICE) {

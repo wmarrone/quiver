@@ -12,6 +12,7 @@ import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
+import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -90,6 +91,7 @@ export class ApiClient implements ApiRequester {
   readonly locations: LocationsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
   readonly cdr: CdrApi
+  readonly bullseye: BullseyeApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -105,6 +107,7 @@ export class ApiClient implements ApiRequester {
     this.locations = createLocationsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
     this.cdr = createCdrApi(this)
+    this.bullseye = createBullseyeApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

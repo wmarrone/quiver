@@ -73,3 +73,38 @@ export function requireFeatureOrOperator(
     await requireFeature(dataSource, featureKey)(req, res, next)
   }
 }
+
+/**
+ * Pass when the principal has **any** of the listed features, or is a platform operator.
+ */
+export function requireAnyFeatureOrOperator(
+  dataSource: DataSource,
+  featureKeys: readonly FeatureKey[],
+): RequestHandler {
+  return async (req, res, next) => {
+    const p = req.principal
+    if (p == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+      return
+    }
+    if (isOperator(p)) {
+      next()
+      return
+    }
+    const resolver = new FeatureAccessResolver(dataSource, p)
+    for (const featureKey of featureKeys) {
+      if (await resolver.isFeatureEnabled(featureKey)) {
+        next()
+        return
+      }
+    }
+    await logDenial(req, p, 'AUTHZ_FORBIDDEN', `feature_gate:any:${featureKeys.join(',')}`)
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.forbidden,
+      'Access denied',
+      'You do not have access to this capability.',
+    )
+  }
+}

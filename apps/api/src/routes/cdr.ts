@@ -2,7 +2,7 @@ import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
-import { requireFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 
@@ -14,7 +14,10 @@ export type MountCdrRoutesDeps = {
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
   const r = Router()
-  const read = requireFeatureOrOperator(d.dataSource, 'cdr.clinical-review.read')
+  const read = requireAnyFeatureOrOperator(d.dataSource, [
+    'cdr.clinical-review.read',
+    'bullseye.viewer',
+  ])
   const operator = requireOperator()
   const c = createCdrPatientController(d)
   r.get('/patients', read, c.list)

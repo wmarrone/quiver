@@ -20,6 +20,7 @@ import {
 } from './config/env'
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createLocationsRouter } from './routes/locations'
+import { createBullseyeRouter } from './routes/bullseye'
 import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
@@ -181,6 +182,7 @@ export async function createApp(
   app.use('/api/users', createUsersRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
   app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
+  app.use('/api/bullseye', createBullseyeRouter(dataSource))
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

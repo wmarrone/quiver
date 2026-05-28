@@ -140,6 +140,33 @@ describe('sunoNoahHimsaProjections', () => {
     expect(data?.curves[0]?.points).toHaveLength(2)
   })
 
+  it('projects REMS targets from HIMSA REM JSON', () => {
+    const data = projectRemsFromHimsa(
+      {
+        HIMSARemStandard: {
+          '@Version': '500',
+          RealEarData: {
+            EarSide: 'Left',
+            Targets: {
+              Target: [
+                { TargetFrequency: '1000', TargetGain: '75' },
+                { TargetFrequency: '2000', TargetGain: '80' },
+              ],
+            },
+            RealEarAidedResponse: [
+              {
+                Point: [{ Frequency: '1000', Output: '72' }],
+              },
+            ],
+          },
+        },
+      },
+      'left',
+    )
+    expect(data?.targets).toHaveLength(2)
+    expect(data?.targets?.[0]).toEqual({ frequencyHz: 1000, levelDb: 75 })
+  })
+
   it('projects QuickSIN SPCH from vendor JSON', () => {
     const data = projectSpchFromVendor(
       {

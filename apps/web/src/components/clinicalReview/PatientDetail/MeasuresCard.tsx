@@ -5,17 +5,25 @@ import {
   useClinicalMeasuresSyncRun,
   useSyncPatientClinicalMeasuresMutation,
 } from '@/hooks/useCdrPatients'
+import {
+  buildClinicalMeasureRows,
+  extractRemEarSide,
+  formatRemDeviceSlugs,
+  remSessionClinicalSummary,
+  type RemMeasureSessionGroup,
+} from '@/lib/remMeasureSessions'
 import type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunPatientMeasurePatient,
   CdrPatientDetailResponse,
+  CdrPatientMeasureItem,
 } from '@quiver/types'
 import { MEASURE_CLASS_BY_CODE, MEASURE_TYPE_BY_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
   Table,
@@ -85,6 +93,21 @@ function measureSummary(data: Record<string, unknown> | undefined, typeCode: str
   return '—'
 }
 
+function remEarSourceLabel(measure: CdrPatientMeasureItem, multiEar: boolean): string {
+  if (!multiEar) return `Measure ${measure.slug}`
+  const ear = extractRemEarSide(measure)
+  const earName = ear === 'left' ? 'Left' : ear === 'right' ? 'Right' : 'Ear'
+  return `${earName} · ${measure.slug}`
+}
+
+function remSessionClassName(group: RemMeasureSessionGroup): string {
+  const codes = [...new Set(group.measures.map((m) => m.classCode))]
+  if (codes.length === 1) {
+    return MEASURE_CLASS_BY_CODE.get(codes[0]!)?.name ?? codes[0]!
+  }
+  return codes.map((code) => MEASURE_CLASS_BY_CODE.get(code)?.name ?? code).join(' / ')
+}
+
 function formatSyncStats(stats: CdrIngestionRunPatientMeasurePatient): string {
   const newMeasures =
     stats.measuresWritten > 0
@@ -117,6 +140,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
   const [activeRunSlug, setActiveRunSlug] = useState<string | null>(null)
   const runQuery = useClinicalMeasuresSyncRun(activeRunSlug)
   const syncing = activeRunSlug != null && runQuery.data?.status === 'running'
+  const measureRows = useMemo(() => buildClinicalMeasureRows(detail.measures), [detail.measures])
 
   useEffect(() => {
     const run = runQuery.data
@@ -214,7 +238,45 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {detail.measures.map((measure) => {
+                {measureRows.map((row) => {
+                  if (row.kind === 'rem-session') {
+                    const { group } = row
+                    const typeName = MEASURE_TYPE_BY_CODE.get('REMS')?.name ?? 'REMS'
+                    const multiEar = group.measures.length > 1
+                    return (
+                      <TableRow key={group.key}>
+                        <TableCell className="whitespace-nowrap text-xs">
+                          {formatDateTime(group.observedAt)}
+                        </TableCell>
+                        <TableCell className="text-sm">{typeName}</TableCell>
+                        <TableCell className="text-sm">{remSessionClassName(group)}</TableCell>
+                        <TableCell className="text-sm">
+                          {canPhi ? (
+                            remSessionClinicalSummary(group)
+                          ) : (
+                            <span className="text-muted-foreground text-xs">Restricted</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs">{group.visitSlug ?? '—'}</TableCell>
+                        <TableCell className="text-xs">{formatRemDeviceSlugs(group)}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            {group.measures.map((measure) => (
+                              <RawPayloadTrigger
+                                key={measure.slug}
+                                title="Measure raw payload"
+                                recordLabel={remEarSourceLabel(measure, multiEar)}
+                                rawPayloadAccess={detail.rawPayloadAccess}
+                                latestCapture={measure.latestCapture}
+                              />
+                            ))}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  }
+
+                  const measure = row.measure
                   const typeName =
                     MEASURE_TYPE_BY_CODE.get(measure.typeCode)?.name ?? measure.typeCode
                   const className =
@@ -274,7 +336,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                 })}
               </TableBody>
             </Table>
-            {detail.measures.length >= 50 ? (
+            {measureRows.length >= 50 ? (
               <p className="text-muted-foreground mt-3 text-xs">Showing 50 most recent measures.</p>
             ) : null}
           </>

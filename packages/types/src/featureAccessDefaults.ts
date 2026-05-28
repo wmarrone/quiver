@@ -23,6 +23,9 @@ export function roleKeysForOrgType(orgType: number): readonly RoleKey[] {
 }
 
 function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
+  if (feature === 'bullseye.simulator') {
+    return role === 'platform_admin' || role === 'platform_user'
+  }
   if (role === 'platform_admin' || role === 'platform_user') {
     return false
   }
@@ -35,7 +38,7 @@ function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
   if (feature === 'org-admin.locations.manage') {
     return role === 'practice_manager'
   }
-  if (feature === 'cdr.clinical-review.read') {
+  if (feature === 'cdr.clinical-review.read' || feature === 'bullseye.viewer') {
     return role === 'practice_manager' || role === 'practice_provider' || role === 'practice_pcc'
   }
   return false
