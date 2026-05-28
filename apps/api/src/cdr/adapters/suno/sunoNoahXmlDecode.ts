@@ -33,6 +33,9 @@ const xmlParser = new XMLParser({
       'List',
       'QuickSIN_Trace',
       'QuickSIN_Point',
+      'PuretoneAudiometry_Trace',
+      'PuretoneAudiometry_Point',
+      'SpeechAudiometry_Trace',
     ]
     const path = typeof jpath === 'string' ? jpath : ''
     return arrayPaths.some((p) => path.endsWith(p))
@@ -58,7 +61,7 @@ export function parseNoahXmlToJson(xml: string): Record<string, unknown> | null 
   }
 }
 
-function extractInnerDataFromPrivateBlob(
+export function extractInnerDataFromPrivateBlob(
   parsed: Record<string, unknown>,
 ): Record<string, unknown> | null {
   const wrapper =
@@ -154,6 +157,28 @@ export function decodeSunoNoahAction(
   }
 
   return { normalized: null, sourceUsed: 'metadata_only' }
+}
+
+/** Decode `detail_data.privateBlob` only (ignores decoded_detail_data). */
+export function decodePrivateBlobFromAction(action: unknown): Record<string, unknown> | null {
+  if (!isRecord(action)) return null
+  const detailData = isRecord(action.detail_data) ? action.detail_data : null
+  const privateBlob =
+    typeof detailData?.privateBlob === 'string'
+      ? detailData.privateBlob
+      : typeof action.privateBlob === 'string'
+        ? action.privateBlob
+        : null
+  if (privateBlob == null || privateBlob.length === 0) return null
+  try {
+    const xml = decodeBase64Utf8(privateBlob)
+    const parsed = parseNoahXmlToJson(xml)
+    if (parsed == null) return null
+    const inner = extractInnerDataFromPrivateBlob(parsed)
+    return inner != null && hasNormalizedContent(inner) ? inner : null
+  } catch {
+    return null
+  }
 }
 
 export function extractSunoNoahActionId(action: unknown): string | null {

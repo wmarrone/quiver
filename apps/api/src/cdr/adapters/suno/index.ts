@@ -71,6 +71,7 @@ export {
   hashSunoNoahActionV1Capture,
 } from './sunoNoahActionHashRecipe'
 export {
+  decodePrivateBlobFromAction,
   decodeSunoNoahAction,
   extractSunoNoahActionDate,
   extractSunoNoahActionId,
@@ -78,6 +79,12 @@ export {
   type NoahDecodeResult,
   type NoahDecodeSource,
 } from './sunoNoahXmlDecode'
+export {
+  enrichAudgFromPrivateBlob,
+  projectAudgFromPrivateData,
+  scoreAudgProjection,
+  shouldEnrichFromPrivateBlob,
+} from './sunoNoahPrivateAudiogramProjections'
 export {
   routeSunoNoahDataType,
   isNoahDeviceDataType,

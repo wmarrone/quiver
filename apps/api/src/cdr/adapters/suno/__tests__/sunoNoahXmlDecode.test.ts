@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeSunoNoahAction } from '../sunoNoahXmlDecode'
+import { decodePrivateBlobFromAction, decodeSunoNoahAction } from '../sunoNoahXmlDecode'
 
 const MINIMAL_AUDG_DECODED = {
   HIMSAAudiometricStandard: {
@@ -38,6 +38,24 @@ describe('decodeSunoNoahAction', () => {
     const result = decodeSunoNoahAction(action)
     expect(result.sourceUsed).toBe('decoded_detail_data')
     expect(result.normalized).toEqual(MINIMAL_AUDG_DECODED)
+  })
+
+  it('decodePrivateBlobFromAction reads blob even when decoded_detail_data exists', () => {
+    const xml = `<?xml version="1.0"?><PrivateDataAudiogram_Rev5><PuretoneAudiometryExam><Traces/></PuretoneAudiometryExam></PrivateDataAudiogram_Rev5>`
+    const action = {
+      id: 1002,
+      decoded_detail_data: MINIMAL_AUDG_DECODED,
+      detail_data: { privateBlob: Buffer.from(xml).toString('base64') },
+    }
+    const parsed = decodePrivateBlobFromAction(action)
+    expect(parsed).not.toBeNull()
+    expect(
+      parsed?.PuretoneAudiometryExam ??
+        (parsed?.PrivateDataAudiogram_Rev5 as Record<string, unknown> | undefined)
+          ?.PuretoneAudiometryExam,
+    ).toBeDefined()
+    const decode = decodeSunoNoahAction(action)
+    expect(decode.sourceUsed).toBe('decoded_detail_data')
   })
 
   it('returns metadata_only when no payload is present', () => {

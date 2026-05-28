@@ -9,6 +9,10 @@ import {
   projectUslgFromMetadata,
 } from './sunoNoahHimsaProjections'
 import {
+  deriveMeasureEarSideFromAudg,
+  enrichAudgFromPrivateBlob,
+} from './sunoNoahPrivateAudiogramProjections'
+import {
   decodeSunoNoahAction,
   extractSunoNoahActionDate,
   extractSunoNoahActionId,
@@ -75,19 +79,24 @@ export function buildMeasureCaptureFromNoahAction(
   const observedAt = parseObservedAt(action, sessionMeta)
   if (observedAt == null) return null
 
-  const earSide = extractEarSideFromNormalized(normalized, dataType, actionDescription)
+  let earSide = extractEarSideFromNormalized(normalized, dataType, actionDescription)
   let data: Record<string, unknown>
   let classCode = route.classCode
 
   switch (route.typeCode) {
     case 'AUDG': {
-      const projected = normalized != null ? projectAudgFromHimsa(normalized, earSide) : null
-      if (projected == null) return null
-      const aided = projected.ears.some((e) =>
+      const himsaAudg = normalized != null ? projectAudgFromHimsa(normalized, earSide) : null
+      const { audg, usedPrivate } = enrichAudgFromPrivateBlob(action, himsaAudg)
+      if (audg == null) return null
+      if (usedPrivate) {
+        capture.sourceUsed = 'private_blob'
+      }
+      const aided = audg.ears.some((e) =>
         (e.hearingInstrumentCondition ?? '').toLowerCase().includes('aid'),
       )
       if (aided) classCode = 'VERI'
-      data = projected
+      data = audg
+      earSide = deriveMeasureEarSideFromAudg(audg)
       break
     }
     case 'REMS': {

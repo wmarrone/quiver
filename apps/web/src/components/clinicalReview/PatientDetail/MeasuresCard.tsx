@@ -1,3 +1,4 @@
+import { AudiogramTrigger } from '@/components/clinicalReview/PatientDetail/AudiogramTrigger'
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
 import {
   useCdrPatient,
@@ -55,7 +56,22 @@ function measureSummary(data: Record<string, unknown> | undefined, typeCode: str
       if (typeof ear !== 'object' || ear == null || !Array.isArray(ear.tonePoints)) return sum
       return sum + ear.tonePoints.length
     }, 0)
-    return points > 0 ? `${points} threshold points` : 'Audiogram'
+    if (points === 0) return 'Audiogram'
+    const ac = ears.filter(
+      (e) => typeof e === 'object' && e != null && e.stimulusOutput === 'AC',
+    ).length
+    const bc = ears.filter(
+      (e) => typeof e === 'object' && e != null && e.stimulusOutput === 'BC',
+    ).length
+    if (ac > 0 || bc > 0) {
+      const traceParts = [
+        `${ears.length} trace${ears.length === 1 ? '' : 's'}`,
+        ac > 0 ? `${ac} AC` : null,
+        bc > 0 ? `${bc} BC` : null,
+      ].filter((p): p is string => p != null)
+      return `${points} points · ${traceParts.join(', ')}`
+    }
+    return `${points} threshold points`
   }
   if (typeCode === 'REMS') {
     const curves = Array.isArray(data.curves) ? data.curves : []
@@ -211,12 +227,27 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                       <TableCell className="text-xs">{measure.visitSlug ?? '—'}</TableCell>
                       <TableCell className="text-xs">{measure.deviceSlug ?? '—'}</TableCell>
                       <TableCell className="text-right">
-                        <RawPayloadTrigger
-                          title="Measure raw payload"
-                          recordLabel={`Measure ${measure.slug}`}
-                          rawPayloadAccess={detail.rawPayloadAccess}
-                          latestCapture={measure.latestCapture}
-                        />
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {canPhi && measure.typeCode === 'AUDG' ? (
+                            <AudiogramTrigger
+                              data={measure.data}
+                              description={
+                                <>
+                                  Measure {measure.slug}
+                                  {measure.observedAt != null
+                                    ? ` · ${formatDateTime(measure.observedAt)}`
+                                    : null}
+                                </>
+                              }
+                            />
+                          ) : null}
+                          <RawPayloadTrigger
+                            title="Measure raw payload"
+                            recordLabel={`Measure ${measure.slug}`}
+                            rawPayloadAccess={detail.rawPayloadAccess}
+                            latestCapture={measure.latestCapture}
+                          />
+                        </div>
                       </TableCell>
                     </TableRow>
                   )

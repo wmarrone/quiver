@@ -24,8 +24,11 @@ function parseBool(v: unknown): boolean | null {
   return null
 }
 
+export const audgStimulusOutputSchema = z.enum(['AC', 'BC', 'OTHER'])
+
 export const audgEarV1Schema = z.object({
   earSide: z.enum(['left', 'right', 'unknown']),
+  stimulusOutput: audgStimulusOutputSchema.optional(),
   hearingInstrumentCondition: z.string().optional(),
   conditions: z.record(z.string(), z.unknown()).optional(),
   tonePoints: z.array(
@@ -40,6 +43,7 @@ export const audgEarV1Schema = z.object({
 
 export const audgDataV1Schema = z.object({
   noahStandardVersion: z.string(),
+  projectionSource: z.enum(['himsa', 'private_blob']).optional(),
   audiometer: z
     .object({
       makeModel: z.string().optional(),
@@ -118,7 +122,7 @@ export type TympDataV1 = z.infer<typeof tympDataV1Schema>
 export type SpchDataV1 = z.infer<typeof spchDataV1Schema>
 export type UslgDataV1 = z.infer<typeof uslgDataV1Schema>
 
-function earFromHimsaSide(side: unknown, fallback: EarSideKey): EarSideKey {
+export function earFromHimsaSide(side: unknown, fallback: EarSideKey): EarSideKey {
   if (typeof side !== 'string') return fallback
   const lower = side.toLowerCase()
   if (lower.includes('left')) return 'left'
