@@ -45,6 +45,8 @@ export function BullseyeChartsPanel({
               remMeasurements={{
                 targetRem: result.measurements.targetRem,
                 actualRem: result.measurements.actualRem,
+                targetRemUnit: result.targetRemUnit,
+                signalLevelDbSpl: result.inputLevelDbSpl,
               }}
             />
           ) : null}

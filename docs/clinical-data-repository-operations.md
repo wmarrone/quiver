@@ -75,11 +75,11 @@ Many vendors send a **full dump every night**. Most rows are unchanged. Quiver h
 
 The **shape of the JSON** in the `data` column depends on **type**, not class. Examples:
 
-| class_code | type_code | Meaning (illustrative)                |
-| ---------- | --------- | ------------------------------------- |
-| `VERI`     | `REMS`    | Real-ear verification of a fitting    |
-| `DIAG`     | `AUDG`    | Diagnostic audiogram                  |
-| `PROM`     | `PROM`    | Patient questionnaire / outcomes form |
+| class_code | type_code | Meaning (illustrative)                                                                                                              |
+| ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `VERI`     | `REMS`    | Real-ear verification of a fitting (Bullseye compares aided SPL to predicted SPL = unaided SPL + target gain, not raw `TargetGain`) |
+| `DIAG`     | `AUDG`    | Diagnostic audiogram                                                                                                                |
+| `PROM`     | `PROM`    | Patient questionnaire / outcomes form                                                                                               |
 
 Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see architecture doc §7).
 
@@ -87,18 +87,22 @@ Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see 
 
 ## 6. Glossary
 
-| Term                  | Meaning                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Run**               | `cdr_ingestion_run` — one import / sync session.                                                                                                 |
-| **Capture**           | `cdr_source_capture` — one unique payload version of a vendor record.                                                                            |
-| **Slug**              | 24-character public id; safe to paste into URLs and tickets.                                                                                     |
-| **EHR id**            | Vendor’s identifier for an entity (`ehr_id` column on the matching table).                                                                       |
-| **Archived**          | Future: payload moved to S3; DB row kept with pointer (`archive_uri`).                                                                           |
-| **Measure class**     | `class_code` — clinical purpose of a test.                                                                                                       |
-| **Measure type**      | `type_code` — modality / JSON schema selector.                                                                                                   |
-| **Quiver user**       | A login on the platform (`user` table). One per human; not tied to a single org.                                                                 |
-| **Vendor staff**      | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                               |
-| **Hybrid `location`** | The single `location` table holds both manually entered sites and EHR-harvested clinics; harvested rows are recognizable by a non-null `ehr_id`. |
+| Term                    | Meaning                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Run**                 | `cdr_ingestion_run` — one import / sync session.                                                                                                 |
+| **Capture**             | `cdr_source_capture` — one unique payload version of a vendor record.                                                                            |
+| **Slug**                | 24-character public id; safe to paste into URLs and tickets.                                                                                     |
+| **EHR id**              | Vendor’s identifier for an entity (`ehr_id` column on the matching table).                                                                       |
+| **Archived**            | Future: payload moved to S3; DB row kept with pointer (`archive_uri`).                                                                           |
+| **Measure class**       | `class_code` — clinical purpose of a test.                                                                                                       |
+| **Measure type**        | `type_code` — modality / JSON schema selector.                                                                                                   |
+| **REMS measure `data`** | JSON schema v1 for real-ear measures; field semantics in [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.4 REMS.                    |
+| **REUR**                | Real-ear unaided response — SPL measured in the ear canal without amplification.                                                                 |
+| **REAR**                | Real-ear aided response — SPL measured in the ear canal with the hearing instrument active.                                                      |
+| **REIG**                | Real-ear insertion gain — target or measured gain provided by the aid (Noah `TargetGain`; not SPL).                                              |
+| **Quiver user**         | A login on the platform (`user` table). One per human; not tied to a single org.                                                                 |
+| **Vendor staff**        | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                               |
+| **Hybrid `location`**   | The single `location` table holds both manually entered sites and EHR-harvested clinics; harvested rows are recognizable by a non-null `ehr_id`. |
 
 ---
 

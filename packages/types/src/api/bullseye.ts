@@ -53,6 +53,8 @@ export type BullseyeSimulateRequest = {
 
 export type BullseyeComputeResponse = {
   inputLevelDbSpl: number
+  /** Whether targetRem / actualRem are both SPL ('spl') or REIG vs insertion gain ('gain'). */
+  targetRemUnit: 'spl' | 'gain'
   frequencies: number[]
   measurements: {
     audiogram: BullseyeEarFreqMap

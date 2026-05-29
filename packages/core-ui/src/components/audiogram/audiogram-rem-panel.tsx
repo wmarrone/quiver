@@ -13,6 +13,8 @@ export type AudiogramRemPanelProps = {
   remMeasurements?: {
     targetRem: EarFreqMapInput
     actualRem: EarFreqMapInput
+    targetRemUnit?: 'spl' | 'gain'
+    signalLevelDbSpl?: number
   }
   className?: string
   interactionEnabled?: boolean

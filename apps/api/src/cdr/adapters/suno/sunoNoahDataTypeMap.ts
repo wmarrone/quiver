@@ -52,6 +52,10 @@ export function isNoahDeviceDataType(dataType: number): boolean {
   return DEVICE_TYPES.has(dataType)
 }
 
+export function isNoahFittingDataType(dataType: number): boolean {
+  return DEVICE_TYPES.has(dataType)
+}
+
 export function isNoahMeasureDataType(dataType: number): boolean {
   return routeSunoNoahDataType(dataType).target === 'measure'
 }

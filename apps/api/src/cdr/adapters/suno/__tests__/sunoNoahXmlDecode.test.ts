@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import Bzip2 from 'compressjs/lib/bzip2'
 import { decodePrivateBlobFromAction, decodeSunoNoahAction } from '../sunoNoahXmlDecode'
 
 const MINIMAL_AUDG_DECODED = {
@@ -24,20 +25,30 @@ const MINIMAL_AUDG_DECODED = {
   },
 }
 
+const HIMSA_WITH_SPEECH_B64 = Buffer.from(
+  `<?xml version="1.0" encoding="utf-8"?><HIMSAAudiometricStandard xmlns="http://www.himsa.com/Measurement/Audiogram" Version="500">
+  <ToneThresholdAudiogram><EarSide>Right</EarSide><TonePoints><StimulusFrequency>1000</StimulusFrequency><StimulusLevel>40</StimulusLevel></TonePoints></ToneThresholdAudiogram>
+  <SpeechDiscriminationAudiogram><SpeechDiscriminationPoints><StimulusLevel>85</StimulusLevel><ScorePercent>92</ScorePercent></SpeechDiscriminationPoints></SpeechDiscriminationAudiogram>
+</HIMSAAudiometricStandard>`,
+  'utf8',
+).toString('base64')
+
 describe('decodeSunoNoahAction', () => {
-  it('prefers decoded_detail_data over legacy blob fields', () => {
+  it('merges decoded_detail_data with legacy_b64 when legacy has richer HIMSA', () => {
     const action = {
       id: 1001,
       data_type: 1,
       decoded_detail_data: MINIMAL_AUDG_DECODED,
       detail_data: {
-        privateBlob: 'should-not-be-used',
-        data: { legacyData: { base64EncodedData: Buffer.from('<xml/>').toString('base64') } },
+        data: { legacyData: { base64EncodedData: HIMSA_WITH_SPEECH_B64, dataFmt: 500 } },
       },
     }
     const result = decodeSunoNoahAction(action)
-    expect(result.sourceUsed).toBe('decoded_detail_data')
-    expect(result.normalized).toEqual(MINIMAL_AUDG_DECODED)
+    expect(result.sources).toContain('decoded_detail_data')
+    expect(result.sources).toContain('legacy_b64')
+    const std = result.normalized?.HIMSAAudiometricStandard as Record<string, unknown>
+    expect(std.SpeechDiscriminationAudiogram).toBeDefined()
+    expect(std.ToneThresholdAudiogram).toBeDefined()
   })
 
   it('decodePrivateBlobFromAction reads blob even when decoded_detail_data exists', () => {
@@ -55,7 +66,26 @@ describe('decodeSunoNoahAction', () => {
           ?.PuretoneAudiometryExam,
     ).toBeDefined()
     const decode = decodeSunoNoahAction(action)
-    expect(decode.sourceUsed).toBe('decoded_detail_data')
+    expect(decode.sources).toContain('decoded_detail_data')
+  })
+
+  it('decodes XCEED-compressed privateBlob into fitting XML', () => {
+    const innerXml =
+      '<?xml version="1.0"?><HearingInstrumentFitting><ProductName>Demo</ProductName></HearingInstrumentFitting>'
+    const compressed = Bzip2.compressFile(Array.from(Buffer.from(innerXml, 'utf8')))
+    const header = Buffer.from(
+      "<compression compression_version='300' compression_software='XCEED'/>",
+      'utf8',
+    )
+    const wrapped = Buffer.concat([header, Buffer.from(compressed)])
+    const action = {
+      id: 1003,
+      data_type: 131,
+      detail_data: { privateBlob: wrapped.toString('base64'), privateBlobFormat: 300 },
+    }
+    const result = decodeSunoNoahAction(action)
+    expect(result.sourceUsed).toBe('private_blob')
+    expect(result.normalized?.HearingInstrumentFitting).toBeDefined()
   })
 
   it('returns metadata_only when no payload is present', () => {

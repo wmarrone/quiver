@@ -68,11 +68,13 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
           const level = parseNum(pt.StimulusDBLevel ?? pt.StimulusLevel ?? pt.Level)
           if (freq == null || level == null) return null
           const noResponse = parseBool(pt.NoResponse) ?? false
+          const maskingLevelDb = parseNum(pt.MaskingDBLevel ?? pt.MaskingLevel)
           return {
             frequencyHz: freq,
             levelDb: level,
             status: noResponse ? 'NoResponse' : 'Normal',
             masked: parseBool(pt.Masked) ?? false,
+            maskingLevelDb: maskingLevelDb ?? undefined,
           }
         })
         .filter((p): p is NonNullable<typeof p> => p != null)
@@ -110,7 +112,51 @@ export function scoreAudgProjection(audg: AudgDataV1 | null): number {
     if (ear.stimulusOutput != null) score += 5
     if (ear.tonePoints.length > 0) score += 1
   }
+  const speechCount = (audg.speechDiscrimination?.length ?? 0) + (audg.speechReception?.length ?? 0)
+  score += speechCount * 3
+  if (audg.ears.some((e) => e.stimulusOutput === 'BC')) score += 8
   return score
+}
+
+function mergeAudgProjections(himsa: AudgDataV1, fromPrivate: AudgDataV1): AudgDataV1 {
+  const earKey = (e: AudgDataV1['ears'][number]) =>
+    `${e.earSide}:${e.stimulusOutput ?? ''}:${e.hearingInstrumentCondition ?? ''}`
+
+  const mergedEars = [...himsa.ears]
+  for (const pe of fromPrivate.ears) {
+    const idx = mergedEars.findIndex((e) => earKey(e) === earKey(pe))
+    if (idx < 0) {
+      mergedEars.push(pe)
+      continue
+    }
+    const existing = mergedEars[idx]!
+    const toneByFreq = new Map(existing.tonePoints.map((p) => [p.frequencyHz, p]))
+    for (const pt of pe.tonePoints) {
+      const prev = toneByFreq.get(pt.frequencyHz)
+      if (prev == null) {
+        toneByFreq.set(pt.frequencyHz, pt)
+      } else if (pt.maskingLevelDb != null && prev.maskingLevelDb == null) {
+        toneByFreq.set(pt.frequencyHz, { ...prev, maskingLevelDb: pt.maskingLevelDb })
+      }
+    }
+    mergedEars[idx] = {
+      ...existing,
+      earSide: existing.earSide !== 'unknown' ? existing.earSide : pe.earSide,
+      stimulusOutput: existing.stimulusOutput ?? pe.stimulusOutput,
+      tonePoints: [...toneByFreq.values()],
+    }
+  }
+
+  return {
+    ...himsa,
+    ears: mergedEars,
+    speechDiscrimination: himsa.speechDiscrimination ?? fromPrivate.speechDiscrimination,
+    speechReception: himsa.speechReception ?? fromPrivate.speechReception,
+    uncomfortableLevel: himsa.uncomfortableLevel ?? fromPrivate.uncomfortableLevel,
+    ptaAverages: himsa.ptaAverages ?? fromPrivate.ptaAverages,
+    audiometer: himsa.audiometer ?? fromPrivate.audiometer,
+    projectionSource: 'himsa',
+  }
 }
 
 export function pickBetterAudg(
@@ -119,6 +165,12 @@ export function pickBetterAudg(
 ): { audg: AudgDataV1 | null; usedPrivate: boolean } {
   const himsaScore = scoreAudgProjection(himsa)
   const privateScore = scoreAudgProjection(fromPrivate)
+  if (himsa != null && fromPrivate != null) {
+    if (privateScore > himsaScore) {
+      return { audg: fromPrivate, usedPrivate: true }
+    }
+    return { audg: mergeAudgProjections(himsa, fromPrivate), usedPrivate: true }
+  }
   if (fromPrivate != null && privateScore > himsaScore) {
     return { audg: fromPrivate, usedPrivate: true }
   }
@@ -150,6 +202,15 @@ export function shouldEnrichFromPrivateBlob(audg: AudgDataV1 | null, action: unk
   if (allUnknown) return true
   const hasConduction = audg.ears.some((e) => e.stimulusOutput != null)
   if (audg.ears.length > 1 && !hasConduction) return true
+  const hasBc = audg.ears.some((e) => e.stimulusOutput === 'BC')
+  if (!hasBc) return true
+  const hasSpeech =
+    (audg.speechDiscrimination?.length ?? 0) + (audg.speechReception?.length ?? 0) > 0
+  if (!hasSpeech) return true
+  const missingMaskingLevel = audg.ears.some((e) =>
+    e.tonePoints.some((p) => p.masked && p.maskingLevelDb == null),
+  )
+  if (missingMaskingLevel) return true
   return false
 }
 
@@ -178,5 +239,9 @@ export function deriveMeasureEarSideFromAudg(audg: AudgDataV1): EarSideKey {
   const acEar = audg.ears.find((e) => e.stimulusOutput === 'AC' && e.earSide !== 'unknown')
   if (acEar != null) return acEar.earSide
   const known = audg.ears.find((e) => e.earSide !== 'unknown')
-  return known?.earSide ?? 'unknown'
+  if (known != null) return known.earSide
+  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
+    (s) => s.earSide !== 'unknown',
+  )
+  return speechEar?.earSide ?? 'unknown'
 }

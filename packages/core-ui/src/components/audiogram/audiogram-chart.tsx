@@ -16,7 +16,7 @@ import {
   type AudiogramChartPoint,
   type AudiogramChartSeries,
 } from './audg-data.js'
-import { REM_SPL_DOMAIN, type RemChartSeries } from './rems-data.js'
+import { REM_GAIN_DOMAIN, REM_SPL_DOMAIN, type RemChartSeries } from './rems-data.js'
 
 const REM_TARGET_STROKE_DASHARRAY = '8 5'
 import {
@@ -34,6 +34,7 @@ import { AudiogramSymbol } from './audiogram-symbols.js'
 const FREQ_AXIS_ID = 'audiogram-frequency'
 const DB_AXIS_ID = 'audiogram-intensity'
 const REM_AXIS_ID = 'rem-spl'
+const REM_GAIN_AXIS_ID = 'rem-gain'
 
 export type AudiogramChartProps = {
   series: AudiogramChartSeries[]
@@ -157,6 +158,7 @@ function AudiogramChartBody({
   const dbHlTicks = audiogramDbHlAxisTicks()
   const renderKey = chartRenderKey(series, remSeries)
   const hasRem = remSeries.length > 0
+  const hasGainRem = remSeries.some((s) => s.valueUnit === 'gain')
   const hasAudiogram = series.length > 0
 
   const onPointerMove = React.useCallback(
@@ -207,7 +209,12 @@ function AudiogramChartBody({
         <LineChart
           key={renderKey}
           accessibilityLayer={false}
-          margin={{ top: 28, right: hasRem ? 52 : 20, bottom: 24, left: 48 }}
+          margin={{
+            top: 28,
+            right: hasRem ? 52 : 20,
+            bottom: 24,
+            left: hasGainRem ? 88 : 48,
+          }}
         >
           <XAxis
             xAxisId={FREQ_AXIS_ID}
@@ -245,6 +252,23 @@ function AudiogramChartBody({
                 : undefined
             }
           />
+          {hasGainRem ? (
+            <YAxis
+              yAxisId={REM_GAIN_AXIS_ID}
+              orientation="left"
+              type="number"
+              scale="linear"
+              domain={REM_GAIN_DOMAIN}
+              allowDataOverflow
+              width={36}
+              label={{
+                value: 'Insertion gain (dB)',
+                angle: -90,
+                position: 'insideLeft',
+                offset: 10,
+              }}
+            />
+          ) : null}
           {hasRem ? (
             <YAxis
               yAxisId={REM_AXIS_ID}
@@ -326,7 +350,7 @@ function AudiogramChartBody({
             <Line
               key={s.key}
               xAxisId={FREQ_AXIS_ID}
-              yAxisId={REM_AXIS_ID}
+              yAxisId={s.valueUnit === 'gain' ? REM_GAIN_AXIS_ID : REM_AXIS_ID}
               data={s.points}
               type="linear"
               dataKey="levelDb"

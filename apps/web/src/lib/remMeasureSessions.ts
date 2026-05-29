@@ -180,7 +180,7 @@ export function remSessionClinicalSummary(group: RemMeasureSessionGroup): string
   for (const measure of group.measures) {
     const curves = Array.isArray(measure.data?.curves) ? measure.data.curves : []
     curveCount += curves.length
-    const targets = measure.data?.targets
+    const targets = measure.data?.targetGains ?? measure.data?.targetSpl ?? measure.data?.targets
     if (Array.isArray(targets) && targets.length > 0) hasTargets = true
   }
 

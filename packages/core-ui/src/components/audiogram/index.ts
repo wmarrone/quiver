@@ -31,6 +31,7 @@ export {
   hasPlottableRems,
   parseRemsData,
   remSeriesFromEarFreqMaps,
+  REM_GAIN_DOMAIN,
   REM_SPL_DOMAIN,
   remsDataV1Schema,
   toRemChartSeries,
@@ -38,6 +39,7 @@ export {
   type RemChartPoint,
   type RemChartSeries,
   type RemsDataV1,
+  type RemValueUnit,
 } from './rems-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
 export { AudiogramDialog, type AudiogramDialogProps } from './audiogram-dialog.js'

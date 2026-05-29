@@ -41,6 +41,12 @@ describe('computeBullseye', () => {
     expect(result.highlight.totalError).toBe(0)
   })
 
+  it('exposes targetRemUnit and inputLevelDbSpl on the response', () => {
+    const result = computeBullseye({ measurements: prototypeBullseyeMeasurements() })
+    expect(result.targetRemUnit).toBe('spl')
+    expect(result.inputLevelDbSpl).toBe(65)
+  })
+
   it('applies operator config overrides for rings and breakpoints', () => {
     const result = computeBullseye({
       measurements: prototypeBullseyeMeasurements(),

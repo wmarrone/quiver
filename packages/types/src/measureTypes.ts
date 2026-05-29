@@ -37,6 +37,12 @@ export const MEASURE_TYPES: readonly MeasureTypeDefinition[] = [
     description: 'REM / probe-microphone real-ear verification.',
   },
   {
+    code: 'FITG',
+    name: 'Hearing instrument fitting',
+    description: 'NOAH hearing instrument selection or fitting payload.',
+    applicableClasses: ['VERI'],
+  },
+  {
     code: 'PROM',
     name: 'PROM / survey',
     description: 'Patient-reported outcome or questionnaire payload.',

@@ -135,7 +135,8 @@ export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResp
     totalError === 0 || highlightBandId == null ? 0 : ringForError(totalError, config.breakpoints)
 
   return {
-    inputLevelDbSpl: BULLSEYE_INPUT_LEVEL_DB_SPL,
+    inputLevelDbSpl: measurements.signalLevelDbSpl,
+    targetRemUnit: measurements.targetRemUnit,
     frequencies: [...BULLSEYE_FREQUENCIES],
     measurements: {
       audiogram: toEarFreqMap(measurements.audiogram),
@@ -177,5 +178,7 @@ export function prototypeBullseyeMeasurements(): BullseyeExtractedMeasurements {
       { 250: 59, 500: 64, 1000: 76, 1500: 78, 2000: 80, 3000: 82, 4000: 82, 6000: 84, 8000: 85 },
       { 250: 58, 500: 60, 1000: 72, 1500: 82, 2000: 88, 3000: 95, 4000: 105, 6000: 95, 8000: 90 },
     ),
+    targetRemUnit: 'spl',
+    signalLevelDbSpl: BULLSEYE_INPUT_LEVEL_DB_SPL,
   }
 }

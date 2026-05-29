@@ -1,15 +1,16 @@
 import { XMLParser } from 'fast-xml-parser'
+import { decodePrivateBlobBase64, mergeNoahNormalized } from './sunoNoahBlobDecode'
 import { isRecord } from './guards'
 
-export type NoahDecodeSource =
-  | 'decoded_detail_data'
-  | 'legacy_b64'
-  | 'private_blob'
-  | 'metadata_only'
+export type NoahDecodeSourcePart = 'decoded_detail_data' | 'legacy_b64' | 'private_blob'
+
+export type NoahDecodeSource = NoahDecodeSourcePart | 'metadata_only' | string
 
 export type NoahDecodeResult = {
   normalized: Record<string, unknown> | null
   sourceUsed: NoahDecodeSource
+  /** Present when multiple payload sources were merged. */
+  sources?: NoahDecodeSourcePart[]
 }
 
 const xmlParser = new XMLParser({
@@ -28,6 +29,10 @@ const xmlParser = new XMLParser({
       'RealEarAidedResponse',
       'RealEarUnaidedResponse',
       'RealEarOccludedResponse',
+      'RealEarInsertionResponse',
+      'SpeechDiscriminationAudiogram',
+      'SpeechReceptionThresholdAudiogram',
+      'UncomfortableLevel',
       'TympanogramTest',
       'Reflex',
       'List',
@@ -87,6 +92,47 @@ function hasNormalizedContent(value: Record<string, unknown> | null): boolean {
   return Object.keys(value).length > 0
 }
 
+function formatMergedSource(sources: NoahDecodeSourcePart[]): NoahDecodeSource {
+  if (sources.length === 0) return 'metadata_only'
+  if (sources.length === 1) return sources[0]!
+  return sources.join('+')
+}
+
+export function decodeLegacyB64FromDetailData(
+  detailData: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (detailData == null) return null
+  const legacyB64 = isRecord(detailData.data)
+    ? (detailData.data as Record<string, unknown>).legacyData
+    : null
+  const legacyEncoded =
+    isRecord(legacyB64) && typeof legacyB64.base64EncodedData === 'string'
+      ? legacyB64.base64EncodedData
+      : null
+  if (legacyEncoded == null || legacyEncoded.length === 0) return null
+  try {
+    const xml = decodeBase64Utf8(legacyEncoded)
+    const parsed = parseNoahXmlToJson(xml)
+    return parsed != null && hasNormalizedContent(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function decodePrivateBlobString(privateBlob: string): Record<string, unknown> | null {
+  if (privateBlob.length === 0) return null
+  try {
+    const payload = decodePrivateBlobBase64(privateBlob)
+    if (payload == null || payload.length === 0) return null
+    const parsed = parseNoahXmlToJson(payload)
+    if (parsed == null) return null
+    const inner = extractInnerDataFromPrivateBlob(parsed)
+    return inner != null && hasNormalizedContent(inner) ? inner : null
+  } catch {
+    return null
+  }
+}
+
 export function decodeSunoNoahAction(
   action: unknown,
   options?: { timeoutMs?: number },
@@ -100,9 +146,11 @@ export function decodeSunoNoahAction(
     return { normalized: null, sourceUsed: 'metadata_only' }
   }
 
+  const parts: Array<{ source: NoahDecodeSourcePart; data: Record<string, unknown> }> = []
+
   const decoded = action.decoded_detail_data
   if (isRecord(decoded) && hasNormalizedContent(decoded)) {
-    return { normalized: decoded, sourceUsed: 'decoded_detail_data' }
+    parts.push({ source: 'decoded_detail_data', data: decoded })
   }
 
   if (checkTimeout()) {
@@ -110,27 +158,21 @@ export function decodeSunoNoahAction(
   }
 
   const detailData = isRecord(action.detail_data) ? action.detail_data : null
-  const legacyB64 = isRecord(detailData?.data)
-    ? (detailData!.data as Record<string, unknown>).legacyData
-    : null
-  const legacyEncoded =
-    isRecord(legacyB64) && typeof legacyB64.base64EncodedData === 'string'
-      ? legacyB64.base64EncodedData
-      : null
-
-  if (legacyEncoded != null && legacyEncoded.length > 0) {
-    try {
-      const xml = decodeBase64Utf8(legacyEncoded)
-      const parsed = parseNoahXmlToJson(xml)
-      if (parsed != null && hasNormalizedContent(parsed)) {
-        return { normalized: parsed, sourceUsed: 'legacy_b64' }
-      }
-    } catch {
-      // fall through
-    }
+  const legacyParsed = decodeLegacyB64FromDetailData(detailData)
+  if (legacyParsed != null) {
+    parts.push({ source: 'legacy_b64', data: legacyParsed })
   }
 
   if (checkTimeout()) {
+    const partial = mergeNoahNormalized(parts)
+    if (partial != null) {
+      const sources = parts.map((p) => p.source)
+      return {
+        normalized: partial,
+        sourceUsed: formatMergedSource(sources),
+        sources,
+      }
+    }
     return { normalized: null, sourceUsed: 'metadata_only' }
   }
 
@@ -142,17 +184,19 @@ export function decodeSunoNoahAction(
         : null
 
   if (privateBlob != null && privateBlob.length > 0) {
-    try {
-      const xml = decodeBase64Utf8(privateBlob)
-      const parsed = parseNoahXmlToJson(xml)
-      if (parsed != null) {
-        const inner = extractInnerDataFromPrivateBlob(parsed)
-        if (inner != null && hasNormalizedContent(inner)) {
-          return { normalized: inner, sourceUsed: 'private_blob' }
-        }
-      }
-    } catch {
-      // fall through
+    const privateParsed = decodePrivateBlobString(privateBlob)
+    if (privateParsed != null) {
+      parts.push({ source: 'private_blob', data: privateParsed })
+    }
+  }
+
+  const merged = mergeNoahNormalized(parts)
+  if (merged != null) {
+    const sources = parts.map((p) => p.source)
+    return {
+      normalized: merged,
+      sourceUsed: formatMergedSource(sources),
+      sources,
     }
   }
 
@@ -170,15 +214,7 @@ export function decodePrivateBlobFromAction(action: unknown): Record<string, unk
         ? action.privateBlob
         : null
   if (privateBlob == null || privateBlob.length === 0) return null
-  try {
-    const xml = decodeBase64Utf8(privateBlob)
-    const parsed = parseNoahXmlToJson(xml)
-    if (parsed == null) return null
-    const inner = extractInnerDataFromPrivateBlob(parsed)
-    return inner != null && hasNormalizedContent(inner) ? inner : null
-  } catch {
-    return null
-  }
+  return decodePrivateBlobString(privateBlob)
 }
 
 export function extractSunoNoahActionId(action: unknown): string | null {

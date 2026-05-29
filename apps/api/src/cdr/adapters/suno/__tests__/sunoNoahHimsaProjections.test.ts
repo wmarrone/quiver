@@ -68,6 +68,44 @@ describe('sunoNoahHimsaProjections', () => {
     expect(data?.audiometer?.serialNumber).toBe('SN-001')
   })
 
+  it('projects speech discrimination and masking level from HIMSA audiogram', () => {
+    const data = projectAudgFromHimsa(
+      {
+        HIMSAAudiometricStandard: {
+          '@Version': '500',
+          ToneThresholdAudiogram: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'InsertPhoneRight' },
+              TonePoints: [
+                {
+                  StimulusFrequency: '500',
+                  StimulusLevel: '20',
+                  MaskingFrequency: '500',
+                  MaskingLevel: '60',
+                  TonePointStatus: 'Normal',
+                },
+              ],
+            },
+          ],
+          SpeechDiscriminationAudiogram: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'InsertPhoneRight' },
+              SpeechDiscriminationPoints: {
+                StimulusLevel: '85',
+                ScorePercent: '92',
+                SpeechPointStatus: 'Normal',
+              },
+            },
+          ],
+        },
+      },
+      'unknown',
+    )
+    expect(data?.ears[0]?.tonePoints[0]?.maskingLevelDb).toBe(60)
+    expect(data?.speechDiscrimination).toHaveLength(1)
+    expect(data?.speechDiscrimination?.[0]?.points[0]?.scorePercent).toBe(92)
+  })
+
   it('derives ear side from AudMeasurementConditions when EarSide is absent', () => {
     const data = projectAudgFromHimsa(
       {
@@ -153,6 +191,14 @@ describe('sunoNoahHimsaProjections', () => {
                 { TargetFrequency: '2000', TargetGain: '80' },
               ],
             },
+            RealEarUnaidedResponse: [
+              {
+                Point: [
+                  { Frequency: '1000', Output: '55' },
+                  { Frequency: '2000', Output: '60' },
+                ],
+              },
+            ],
             RealEarAidedResponse: [
               {
                 Point: [{ Frequency: '1000', Output: '72' }],
@@ -163,8 +209,94 @@ describe('sunoNoahHimsaProjections', () => {
       },
       'left',
     )
-    expect(data?.targets).toHaveLength(2)
-    expect(data?.targets?.[0]).toEqual({ frequencyHz: 1000, levelDb: 75 })
+    expect(data?.targetGains).toHaveLength(2)
+    expect(data?.targetGains?.[0]).toEqual({ frequencyHz: 1000, levelDb: 75 })
+    expect(data?.targetSpl?.find((p) => p.frequencyHz === 1000)?.levelDb).toBe(130)
+    expect(data?.targetMode).toBe('spl')
+  })
+
+  it('projects REM targets when Suno wraps Targets as an array', () => {
+    const data = projectRemsFromHimsa(
+      {
+        HIMSARemStandard: {
+          '@Version': '500',
+          RealEarData: {
+            EarSide: 'Right',
+            Targets: [
+              {
+                SignalLevel: '50',
+                Target: [
+                  { TargetFrequency: '1000', TargetGain: '21' },
+                  { TargetFrequency: '2000', TargetGain: '23.7' },
+                ],
+              },
+              {
+                SignalLevel: '65',
+                Target: [
+                  { TargetFrequency: '1000', TargetGain: '13.9' },
+                  { TargetFrequency: '2000', TargetGain: '34.8' },
+                ],
+              },
+            ],
+            RealEarUnaidedResponse: [
+              {
+                Point: [
+                  { Frequency: '1000', Output: '54' },
+                  { Frequency: '2000', Output: '58' },
+                ],
+              },
+            ],
+            RealEarAidedResponse: [
+              {
+                MeasurementConditions: { SignalLevel: '65' },
+                Point: [{ Frequency: '1000', Output: '65' }],
+              },
+            ],
+          },
+        },
+      },
+      'right',
+    )
+    expect(data?.signalLevelDbSpl).toBe(65)
+    expect(data?.targetGains).toHaveLength(2)
+    expect(data?.targetGains?.find((t) => t.frequencyHz === 1000)?.levelDb).toBe(13.9)
+    expect(data?.targetSpl?.find((t) => t.frequencyHz === 1000)?.levelDb).toBeCloseTo(67.9, 1)
+    const aided = data?.curves.find((c) => c.kind === 'aided')
+    expect(aided?.signalLevelDbSpl).toBe(65)
+  })
+
+  it('does not merge insertion-response Target nodes into targetGains', () => {
+    const data = projectRemsFromHimsa(
+      {
+        HIMSARemStandard: {
+          '@Version': '500',
+          RealEarData: {
+            EarSide: 'Right',
+            Targets: {
+              SignalLevel: '65',
+              Target: [{ TargetFrequency: '1000', TargetGain: '21' }],
+            },
+            RealEarInsertionResponse: [
+              {
+                Target: [{ TargetFrequency: '1000', TargetGain: '68' }],
+                Point: [{ Frequency: '1000', Output: '6' }],
+              },
+            ],
+            RealEarAidedResponse: [
+              {
+                Point: [{ Frequency: '1000', Output: '65' }],
+              },
+            ],
+          },
+        },
+      },
+      'right',
+    )
+    expect(data?.targetGains).toHaveLength(1)
+    expect(data?.targetGains?.[0]?.levelDb).toBe(21)
+    const aided = data?.curves.find((c) => c.kind === 'aided')
+    expect(aided?.points).toHaveLength(1)
+    expect(aided?.points[0]).toEqual({ frequencyHz: 1000, levelDb: 65 })
   })
 
   it('projects QuickSIN SPCH from vendor JSON', () => {

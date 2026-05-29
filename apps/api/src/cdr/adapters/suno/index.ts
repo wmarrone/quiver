@@ -102,6 +102,14 @@ export {
   isAidedMeasure,
 } from './sunoNoahHimsaProjections'
 export { buildMeasureCaptureFromNoahAction } from './sunoPatientMeasureProjections'
+export { buildFittingMeasureFromNoahAction } from './sunoFittingMeasureProjections'
+export {
+  fitgMeasureEhrId,
+  projectFitgFromNormalized,
+  fitgDataV1Schema,
+  type FitgDataV1,
+} from './sunoNoahFittingProjections'
+export { mergeNoahNormalized, mergeNoahRecord } from './sunoNoahBlobDecode'
 export {
   earSideKeyFromDataType,
   earSideKeyFromDescription,

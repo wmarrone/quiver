@@ -8,6 +8,7 @@ import {
   type NoahDeviceEnrichment,
 } from '../../cdr/adapters/suno/sunoNoahDeviceEnrichment'
 import { hashSunoNoahActionV1Capture } from '../../cdr/adapters/suno/sunoNoahActionHashRecipe'
+import { buildFittingMeasureFromNoahAction } from '../../cdr/adapters/suno/sunoFittingMeasureProjections'
 import { buildMeasureCaptureFromNoahAction } from '../../cdr/adapters/suno/sunoPatientMeasureProjections'
 import { routeSunoNoahDataType } from '../../cdr/adapters/suno/sunoNoahDataTypeMap'
 import {
@@ -323,82 +324,144 @@ export async function harvestNoahClinicalBatch(params: {
             patient.ehrId,
             decodeTimeoutMs,
           )
-          if (enrichmentResult == null) {
-            params.counts.skipped++
-            patientStats.skipped++
-            continue
-          }
-          if (
-            enrichmentResult.capture.sourceUsed === 'metadata_only' &&
-            enrichmentResult.enrichment.model == null
-          ) {
+          const fittingResult = buildFittingMeasureFromNoahAction(
+            action,
+            session,
+            patient.ehrId,
+            decodeTimeoutMs,
+          )
+
+          const skipDevice =
+            enrichmentResult == null ||
+            (enrichmentResult.capture.sourceUsed === 'metadata_only' &&
+              enrichmentResult.enrichment.model == null)
+
+          if (skipDevice && fittingResult == null) {
             params.counts.skipped++
             patientStats.skipped++
             continue
           }
 
-          const { hex, hashVersion } = hashSunoNoahActionV1Capture(enrichmentResult.capture)
           try {
             await params.dataSource.transaction(async (manager) => {
-              const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
-                orgId: params.org.id,
-                ehrSystem: params.org.ehrSystem!,
-                ehrRecordKind: 'patient_device',
-                ehrRecordId: enrichmentResult.ehrId,
-                payloadHash: hex,
-                hashVersion,
-                rawPayload: enrichmentResult.capture,
-                runId: params.run.id,
-              })
-
-              let existing = await findDeviceForEnrichment(
-                manager,
-                params.org.id,
-                patient.id,
-                enrichmentResult.enrichment,
-              )
-              const deviceRepo = manager.getRepository(CdrPatientDevice)
-              const partial = mergeNoahEnrichmentIntoDevice(
-                existing != null
-                  ? {
-                      model: existing.model,
-                      serialNumber: existing.serialNumber,
-                      ear: existing.ear,
-                      observedAt: existing.observedAt,
-                      ehrId: existing.ehrId,
-                    }
-                  : {
-                      ehrId: enrichmentResult.enrichment.syntheticEhrId ?? enrichmentResult.ehrId,
-                    },
-                enrichmentResult.enrichment,
-              )
-
-              if (existing != null) {
-                Object.assign(existing, partial, {
-                  sourceCaptureId: captureId,
+              if (!skipDevice && enrichmentResult != null) {
+                const { hex, hashVersion } = hashSunoNoahActionV1Capture(enrichmentResult.capture)
+                const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+                  orgId: params.org.id,
+                  ehrSystem: params.org.ehrSystem!,
+                  ehrRecordKind: 'patient_device',
+                  ehrRecordId: enrichmentResult.ehrId,
+                  payloadHash: hex,
+                  hashVersion,
+                  rawPayload: enrichmentResult.capture,
+                  runId: params.run.id,
                 })
-                await deviceRepo.save(existing)
-              } else {
-                const created = deviceRepo.create({
+
+                let existing = await findDeviceForEnrichment(
+                  manager,
+                  params.org.id,
+                  patient.id,
+                  enrichmentResult.enrichment,
+                )
+                const deviceRepo = manager.getRepository(CdrPatientDevice)
+                const partial = mergeNoahEnrichmentIntoDevice(
+                  existing != null
+                    ? {
+                        model: existing.model,
+                        serialNumber: existing.serialNumber,
+                        ear: existing.ear,
+                        observedAt: existing.observedAt,
+                        ehrId: existing.ehrId,
+                      }
+                    : {
+                        ehrId: enrichmentResult.enrichment.syntheticEhrId ?? enrichmentResult.ehrId,
+                      },
+                  enrichmentResult.enrichment,
+                )
+
+                if (existing != null) {
+                  Object.assign(existing, partial, {
+                    sourceCaptureId: captureId,
+                  })
+                  await deviceRepo.save(existing)
+                } else {
+                  const created = deviceRepo.create({
+                    orgId: params.org.id,
+                    ehrSystem: params.org.ehrSystem!,
+                    patientId: patient.id,
+                    sourceCaptureId: captureId,
+                    ...partial,
+                  })
+                  existing = await deviceRepo.save(created)
+                }
+
+                if (wasNew) {
+                  params.counts.written++
+                  patientStats.devicesEnriched++
+                }
+              }
+
+              if (fittingResult != null) {
+                const { hex, hashVersion } = hashSunoNoahActionV1Capture(fittingResult.capture)
+                const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+                  orgId: params.org.id,
+                  ehrSystem: params.org.ehrSystem!,
+                  ehrRecordKind: 'patient_measure',
+                  ehrRecordId: fittingResult.partial.ehrId,
+                  payloadHash: hex,
+                  hashVersion,
+                  rawPayload: fittingResult.capture,
+                  runId: params.run.id,
+                })
+
+                const visit = resolveVisitForMeasure(fittingResult.observedAt, visits)
+                const device = resolveDeviceForMeasure({
+                  patientId: patient.id,
+                  observedAt: fittingResult.observedAt,
+                  typeCode: fittingResult.partial.typeCode,
+                  data: fittingResult.partial.data,
+                  earSide: fittingResult.earSide,
+                  devices: devicesForMeasures,
+                })
+
+                const measureRepo = manager.getRepository(CdrPatientMeasure)
+                let existingMeasure = await measureRepo.findOne({
+                  where: {
+                    orgId: params.org.id,
+                    ehrSystem: params.org.ehrSystem!,
+                    ehrId: fittingResult.partial.ehrId,
+                  },
+                })
+
+                const measureRow = {
+                  ...fittingResult.partial,
                   orgId: params.org.id,
                   ehrSystem: params.org.ehrSystem!,
                   patientId: patient.id,
+                  visitId: visit?.id ?? null,
+                  deviceId: device?.id ?? null,
                   sourceCaptureId: captureId,
-                  ...partial,
-                })
-                existing = await deviceRepo.save(created)
-              }
+                }
 
-              if (wasNew) {
-                params.counts.written++
-                patientStats.devicesEnriched++
+                if (existingMeasure != null) {
+                  Object.assign(existingMeasure, measureRow)
+                  await measureRepo.save(existingMeasure)
+                } else {
+                  existingMeasure = measureRepo.create(measureRow)
+                  await measureRepo.save(existingMeasure)
+                }
+
+                if (wasNew) {
+                  params.counts.written++
+                  patientStats.measuresWritten++
+                }
               }
             })
           } catch (deviceErr) {
             params.counts.skipped++
             patientStats.skipped++
             console.error(
-              `CDR NOAH device enrichment failed org=${params.org.id} patient=${patient.id} action=${enrichmentResult.ehrId}`,
+              `CDR NOAH device/fitting harvest failed org=${params.org.id} patient=${patient.id}`,
               deviceErr,
             )
           }
