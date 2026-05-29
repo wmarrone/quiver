@@ -1,4 +1,4 @@
-import Bzip2 from 'compressjs/lib/bzip2'
+import Bzip2 from 'compressjs/lib/Bzip2'
 
 /** Strip optional UTF-8 BOM. */
 function stripBom(text: string): string {

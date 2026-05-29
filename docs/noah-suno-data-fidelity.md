@@ -18,6 +18,8 @@ This document compares three layers for a single patient using local sandbox cap
 
 Suno API coverage: `2024-12-20` → `2025-12-22`. NOAH export: `2024-10-15` → `2026-02-04`.
 
+**Quick links:** [§5 In export but not in Suno API](#5-in-noah-export-but-not-available-via-suno-api) · [§6 Questions for Suno](#6-questions-for-the-suno-team)
+
 ```mermaid
 flowchart LR
   subgraph noah [NOAH ES export]
@@ -178,8 +180,8 @@ Bone-conduction points in export include masking levels at 500 Hz / 4000 Hz, etc
 
 **Suno decode gap (same patient):**
 
-- `privateBlobFormat: 300` + **no** `decoded_detail_data`: **39** actions (mostly fitting/selection types 129–132)
-- Device-related actions without `decoded_detail_data`: **31** — still have `privateBlob`, but Quiver’s base64→XML path **does not decompress XCEED** (see §4.2)
+- `privateBlobFormat: 300` + **no** `decoded_detail_data`: **39** actions (mostly fitting/selection types 129–132) — **`privateBlob` is present**; Suno did not pre-decode
+- Quiver **can** decompress format-300 via XCEED in `sunoNoahBlobDecode.ts` when harvesting FITG; we still prefer Suno-provided `decoded_detail_data` when available for consistency and support
 
 ### 2.4 Numeric `data_type` ↔ export `TypeOfData` (this patient)
 
@@ -193,13 +195,13 @@ Bone-conduction points in export include masking levels at 500 Hz / 4000 Hz, etc
 | 137           | 7     | (usage logging — not in export sample) | **None** — no blob in API                                                |
 | 256, 257, 259 | 3     | System / non-clinical                  | Not decoded                                                              |
 
-Export types **not observed** in Suno response for this patient: **Journal Entry**, **Questionaire Information**, **Remote Control Selection** (3 actions in export).
+Export types **not observed** in Suno response for this patient: **Journal Entry**, **Questionaire Information**, **Remote Control Selection** (3 actions in export). See [§5.1](#51-entire-categories-or-envelopes-absent-from-suno-this-patient).
 
 ### 2.5 Audiogram: export vs Suno decoded (HIMSA)
 
 For actions where both exist, **`legacyData` base64 decodes to the same HIMSA schema as `pt:PublicData`**. Example PTA session (`legacySessionId` 872): 2× `ToneThresholdAudiogram` (10 points per ear) + `ToneNotes` (audiometer serial/calibration) — matches export structure.
 
-**Present in export `PublicData` but absent from Suno `decoded_detail_data` for audiograms in this sample:**
+**Present in export `PublicData` but absent from Suno `decoded_detail_data` for audiograms in this sample** (may still exist in `legacyData` base64 — see [§5.2](#52-clinical-payloads-in-export-publicdata-but-missing-or-incomplete-in-suno)):
 
 - `SpeechDiscriminationAudiogram`, `SpeechReceptionThresholdAudiogram`
 - `UncomfortableLevel`
@@ -334,42 +336,126 @@ When Suno sends **no blob** (7/7 in sample): only `description` + `payloadStatus
 
 ## 4. Summary matrix
 
-| Data category            | NOAH export                                  | Suno API                                          | Quiver CDR                                                        |
-| ------------------------ | -------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
-| Patient demographics     | Full `pt:Patient`                            | Not on noah-sessions                              | Not ingested here                                                 |
-| Action inventory         | 663 actions                                  | 103 actions                                       | 28 measure writes + device touches per harvest rules              |
-| HIMSA audiogram (PTA/BC) | `PublicData` XML                             | `legacyData` b64 + optional `decoded_detail_data` | AUDG v1 (subset of HIMSA + optional private traces)               |
-| Speech/UCL/PTA average   | In export `PublicData`                       | May be omitted from `decoded_detail_data`         | Not projected unless in HIMSA branches we read                    |
-| REM                      | `PublicData`                                 | Yes when in session                               | REMS v1 curves, `targetGains`/`targetSpl`, per-curve signal level |
-| Tymp/reflex              | `PublicData`                                 | 1 session in sample                               | TYMP v1                                                           |
-| Fitting/selection        | 510 actions in export                        | 75 actions                                        | **FITG** full tree + device serial/model/ear                      |
-| Compressed private (300) | May appear as `PrivateFittingData` in export | Blob present; Suno decode sometimes missing       | **XCEED decompress** in Quiver                                    |
-| Usage logging (137)      | N/A in export sample                         | Metadata only, no blob                            | `metadata_only`                                                   |
-| Journal / questionnaire  | 3 in export                                  | Not in API sample                                 | Skipped                                                           |
+| Data category            | NOAH export                                  | Suno API                                          | Quiver CDR                                                                                                                       |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Patient demographics     | Full `pt:Patient`                            | Not on noah-sessions                              | Not ingested here                                                                                                                |
+| Action inventory         | 663 actions                                  | 103 actions                                       | 28 measure writes + device touches per harvest rules                                                                             |
+| HIMSA audiogram (PTA/BC) | `PublicData` XML                             | `legacyData` b64 + optional `decoded_detail_data` | AUDG v1 (subset of HIMSA + optional private traces)                                                                              |
+| Speech/UCL/PTA average   | In export `PublicData`                       | Often omitted from `decoded_detail_data`          | **AUDG v1** when present in merged HIMSA decode (`speechDiscrimination`, `speechReception`, `uncomfortableLevel`, `ptaAverages`) |
+| REM                      | `PublicData`                                 | Yes when in session                               | REMS v1 curves, `targetGains`/`targetSpl`, per-curve signal level                                                                |
+| Tymp/reflex              | `PublicData`                                 | 1 session in sample                               | TYMP v1                                                                                                                          |
+| Fitting/selection        | 510 actions in export                        | 75 actions                                        | **FITG** full tree + device serial/model/ear                                                                                     |
+| Compressed private (300) | May appear as `PrivateFittingData` in export | Blob present; Suno decode sometimes missing       | **XCEED decompress** in Quiver (`sunoNoahBlobDecode.ts`) + FITG measure                                                          |
+| Usage logging (137)      | N/A in export sample                         | Metadata only, no blob                            | `metadata_only`                                                                                                                  |
+| Journal / questionnaire  | 3 in export                                  | Not in API sample                                 | Skipped                                                                                                                          |
 
 ---
 
-## 5. Remaining recommendations
+## 5. In NOAH export but not available via Suno API
 
-1. **Ask Suno** why many format-300 actions lack `decoded_detail_data` while blob is present, and why only 15 sessions vs 334 in-window export actions.
+Use this as the **vendor gap checklist** when comparing KB export to `GET /v1/patients/{id}/noah-sessions/` for patient `58ea7789-fc4a-4d34-a29a-be3d2ff1491b` (legacy NOAH id 202). Items are grouped by whether the data exists in export at all vs exists in Suno payloads but in a degraded form.
+
+### 5.1 Entire categories or envelopes absent from Suno (this patient)
+
+| Export `TypeOfData` / data              | Export count               | Suno API                 | Notes                                                                                                                                 |
+| --------------------------------------- | -------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Patient demographics** (`pt:Patient`) | 1 block per export patient | **Not on noah-sessions** | Name, DOB, address, insurance, physician, etc. — only `patient_id` + `legacyPatientId` on session                                     |
+| **Journal Entry**                       | 2                          | **0** actions            | `HIMSAJournalStandard` — no mapped `data_type` in Suno sample                                                                         |
+| **Questionaire Information**            | 1                          | **0** actions            | Questionnaire payload — no Suno action                                                                                                |
+| **Remote Control Selection**            | 1                          | **0** actions            | `RemoteControlSelection` — no Suno action                                                                                             |
+| **Action inventory (volume)**           | **663** actions            | **103** actions          | Even within Suno’s API date window, export has **~334** actions vs Suno **103** (~**231** missing) — overwhelmingly fitting/selection |
+
+### 5.2 Clinical payloads in export `PublicData` but missing or incomplete in Suno
+
+| Data                            | In NOAH export                                                                                  | Suno gap                                                                                                                                                                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Fitting / selection actions** | 510 actions (261 fitting + 249 selection)                                                       | Only **75** Suno actions; **39×** format-300 blobs without `decoded_detail_data`                                                                                                                                                                                                  |
+| **HIMSA audiogram subtrees**    | Full `HIMSAAudiometricStandard` in cleartext XML                                                | Often **absent from `decoded_detail_data`** even when description mentions speech: `SpeechDiscriminationAudiogram`, `SpeechReceptionThresholdAudiogram`, `UncomfortableLevel`, `FrequenciesUsedForToneAverage`, extra `AudMeasurementConditions` (e.g. `MaskingPresentationType`) |
+| **REM `RealEarData.EarSide`**   | Sometimes present                                                                               | **Often omitted** in HIMSA REM; Suno relies on `data_type` **3** = left, **4** = right                                                                                                                                                                                            |
+| **REM multi-level blocks**      | Multiple `<Targets SignalLevel="50\|65">` and multiple aided curves (65 / 80 dB) in one session | Available in **`legacyData` base64** when present; may be **flattened or dropped** in `decoded_detail_data` — Quiver reads merged decode + selects 65 dB block for Bullseye                                                                                                       |
+| **Tympanometry**                | 62 impedance actions in export                                                                  | **1** impedance session in Suno sample for this patient                                                                                                                                                                                                                           |
+| **Inline cleartext HIMSA**      | All clinical XML in `pt:PublicData`                                                             | Suno wraps as **base64** (`legacyData`) and/or **privateBlob** (XCEED, vendor XML) — never inline on the action                                                                                                                                                                   |
+
+### 5.3 Present in Suno API but not in this NOAH export sample
+
+| Suno `data_type`                        | Count (sample) | Export sample                 |
+| --------------------------------------- | -------------- | ----------------------------- |
+| **137** Instrument logging (USLG)       | 7              | **Not observed** in KB export |
+| **256, 257, 259** system / non-clinical | 3              | Not in export taxonomy        |
+
+### 5.4 Encoding / metadata in export but not exposed as first-class Suno fields
+
+| Export                            | Suno equivalent                                                  | Gap                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `pt:ActionDate` (local, no `Z`)   | `action_date` (UTC ISO)                                          | Timezone interpretation required (e.g. export `13:18:12` ↔ API `19:18:12Z`)            |
+| Flat action list under patient    | `session_id` + `actionGroup` grouping                            | Session model differs; export has **55** `pt:Patient` blocks vs **15** Suno sessions   |
+| `LastModifiedDate` on each action | `detail_data.updated` (per action stub)                          | Not guaranteed on top-level action                                                     |
+| Cleartext `PublicData`            | `decoded_detail_data` **or** decode `legacyData` / `privateBlob` | **11** actions have **no decodable body** (all USLG in sample)                         |
+| `PrivateData` element             | —                                                                | **0** in this KB export; live ES private content may appear only as Suno `privateBlob` |
+
+---
+
+## 6. Questions for the Suno team
+
+Structured ask list derived from sandbox diff and Quiver ingest needs. Copy/paste friendly for vendor tickets.
+
+### 6.1 Coverage and session model
+
+1. For patient legacy id **202** / GUID `58ea7789-fc4a-4d34-a29a-be3d2ff1491b`, why does the API return **15 sessions / 103 actions** while the NOAH KB export contains **663 actions** (334 within the API’s apparent date window)?
+2. Is `GET /v1/patients/{id}/noah-sessions/` **paginated** or **filtered** (retention, practice scope, action type, soft-deleted actions)? What parameters return the full history?
+3. How should clients reconcile **55 export `pt:Patient` blocks** vs **15 Suno sessions** — are empty export blocks expected, or stale duplicates?
+4. What is the **retention window** and **sync lag** from NOAH ES to Suno for clinical actions?
+
+### 6.2 Payload completeness and decoding
+
+5. For **39 actions** with `privateBlobFormat: 300` and a non-empty `privateBlob`, why is **`decoded_detail_data` absent**? Will Suno populate it server-side, or is client-side XCEED decompression the supported path?
+6. When both `decoded_detail_data` and `legacyData.base64EncodedData` exist, **should they be equivalent**? We observe richer HIMSA subtrees in legacy b64 than in decoded JSON for audiograms (speech, UCL, PTA averages).
+7. Does Suno guarantee **`decoded_detail_data` parity** with decoded HIMSA `PublicData` XML, or is it a best-effort subset?
+8. For **`data_type` 137** (usage logging): why is there **no blob** (7/7 in sample)? Can usage hours / percentages be exposed in `detail_data` or `decoded_detail_data`?
+
+### 6.3 Action types not in API sample
+
+9. Export includes **Journal Entry (2)**, **Questionnaire (1)**, **Remote Control Selection (1)** — what are the **`data_type` codes** and will these appear on `noah-sessions` for other patients?
+10. Are there **documented mappings** from export `TypeOfData` strings to Suno `data_type` / `data_type_display` for all clinical categories?
+
+### 6.4 REM and real-ear specifics
+
+11. REM actions often **omit `RealEarData.EarSide`** in HIMSA — is **`data_type` 3/4** authoritative for ear side, or should clients parse fitting context?
+12. Noah REM sessions include **multiple `<Targets>` blocks** (e.g. SignalLevel 50 and 65) and **multiple aided curves** (65 and 80 dB SPL) — does Suno’s decoder preserve all blocks in `decoded_detail_data`, or only one?
+13. Confirm **`TargetGain`** is REIG (insertion gain), not SPL — Quiver now computes Bullseye targets as **REUR + REIG**; please confirm Suno’s intended semantics.
+
+### 6.5 Contract and operational
+
+14. Confirm **`detail_data`** (not `action_data`) is the canonical payload path — we see `action_data.publicDataContent: "LegacyActionContent"` with null b64 on **54** actions.
+15. Will **`module_id`**, **`actionGroup`**, and **`legacyActionId`** remain stable for deduplication and session grouping?
+16. Provide a **privateBlobFormat catalog** (0, 2, 3, 8, 300, …): which formats Suno decodes vs raw-only.
+17. Is an **`ehr_updated_at`** (or equivalent) field planned on v1 patient resources for incremental sync? (See [Suno — CDR patient sync](./suno-cdr-patient-sync.md).)
+
+---
+
+## 7. Remaining Quiver recommendations (internal)
+
+1. **Re-sync REM measures** after REIG/SPL fix so stored JSON includes `targetGains`, `targetSpl`, and per-curve `signalLevelDbSpl` (read path recomputes from legacy `targets` + `curves` but explicit fields are clearer).
 2. **Store raw blobs** in `cdr_source_capture` if forensic replay of exact Suno bytes is required (slim `normalized` is lossy by design).
-3. **Map journal/questionnaire types** if Suno exposes numeric codes on other patients.
-4. **USLG** when Suno sends no blob — still metadata-only.
+3. **Map journal / questionnaire / remote** types when Suno exposes numeric `data_type` codes.
+4. **Monitor USLG** — still metadata-only when Suno sends no blob.
 
 ---
 
-## 6. Reference: key code paths
+## 8. Reference: key code paths
 
 | Concern                             | File                                                                                                   |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Decode + merge + XCEED              | `apps/api/src/cdr/adapters/suno/sunoNoahXmlDecode.ts`, `sunoNoahBlobDecode.ts`                         |
+| REM target SPL semantics            | `apps/api/src/cdr/adapters/suno/remTargetSpl.ts`                                                       |
 | Type routing                        | `apps/api/src/cdr/adapters/suno/sunoNoahDataTypeMap.ts`                                                |
 | AUDG/REMS/TYMP/SPCH/USLG projection | `apps/api/src/cdr/adapters/suno/sunoNoahHimsaProjections.ts`, `sunoNoahPrivateAudiogramProjections.ts` |
 | FITG projection                     | `apps/api/src/cdr/adapters/suno/sunoNoahFittingProjections.ts`, `sunoFittingMeasureProjections.ts`     |
+| Bullseye REM extract                | `apps/api/src/services/bullseye/bullseyeMeasureExtract.ts`                                             |
 | Measure harvest                     | `apps/api/src/cdr/adapters/suno/sunoPatientMeasureProjections.ts`                                      |
 | Device + FITG harvest               | `apps/api/src/cdr/adapters/suno/sunoNoahDeviceEnrichment.ts`, `noahClinicalHarvest.ts`                 |
 | Batch ingest                        | `apps/api/src/services/cdr/noahClinicalHarvest.ts`                                                     |
 
 ---
 
-_Generated from sandbox analysis of patient `58ea7789-fc4a-4d34-a29a-be3d2ff1491b` / legacy NOAH patient id 202. Re-run counts if Suno backfills sessions or decoding._
+_Generated from sandbox analysis of patient `58ea7789-fc4a-4d34-a29a-be3d2ff1491b` / legacy NOAH patient id 202. Counts re-verified 2026-05-28. Re-run if Suno backfills sessions or decoding._

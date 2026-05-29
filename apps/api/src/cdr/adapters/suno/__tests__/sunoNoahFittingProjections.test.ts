@@ -1,4 +1,4 @@
-import Bzip2 from 'compressjs/lib/bzip2'
+import Bzip2 from 'compressjs/lib/Bzip2'
 import { describe, expect, it } from 'vitest'
 import { projectFitgFromNormalized } from '../sunoNoahFittingProjections'
 import { decodeSunoNoahAction } from '../sunoNoahXmlDecode'

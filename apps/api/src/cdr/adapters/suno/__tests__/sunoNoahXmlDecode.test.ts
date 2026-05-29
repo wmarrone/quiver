@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import Bzip2 from 'compressjs/lib/bzip2'
+import Bzip2 from 'compressjs/lib/Bzip2'
 import { decodePrivateBlobFromAction, decodeSunoNoahAction } from '../sunoNoahXmlDecode'
 
 const MINIMAL_AUDG_DECODED = {
