@@ -13,6 +13,11 @@ export interface NavMainItem {
   items?: NavSubItem[]
 }
 
+export interface NavGroup {
+  label?: string
+  items: NavMainItem[]
+}
+
 export interface UserItem {
   name: string
   email: string
@@ -20,8 +25,6 @@ export interface UserItem {
 }
 
 export interface AppShellConfig {
-  navMain: NavMainItem[]
+  navGroups: NavGroup[]
   user: UserItem
-  /** Sidebar group label above main nav (default: Platform). */
-  navMainGroupLabel?: string
 }

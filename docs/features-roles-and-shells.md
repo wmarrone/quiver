@@ -56,8 +56,8 @@ Clinical provider stays off.
 
 ### 3.4 Platform org
 
-- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell (orgs, auth domains, relationships, feature access). **Customer features** (acquisitions, org-admin, etc.) are **not** resolved for operators via the feature catalog; operators use impersonation to work as a specific customer user when they need that product surface.
-- **Platform user** — Platform org member **without** the admin flag. Today they land on a **no product access** message until product defines a dedicated experience.
+- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell with full platform admin navigation (orgs, auth domains, relationships, feature access, and tools such as Bullseye Simulator when enabled). **Customer features** (acquisitions, org-admin, etc.) are **not** resolved for operators via the feature catalog; operators use impersonation to work as a specific customer user when they need that product surface.
+- **Platform user** — Platform org member **without** the admin flag, not impersonating. Uses the same **Operator** shell framing; sidebar links are limited to tools their **features** allow (for example Bullseye Simulator). **Admin** routes and APIs remain gated by the platform operator check (`homeIsAdmin`).
 
 ---
 
@@ -108,12 +108,13 @@ Changes to defaults and overrides emit audit rows with structured **feature** di
 
 ## 6. Shells (web)
 
-| Shell         | When                                                        |
-| ------------- | ----------------------------------------------------------- |
-| **Operator**  | Home org is Platform, user is admin, **not** impersonating. |
-| **Practice**  | Effective org type is Audiology Practice or ENT Practice.   |
-| **Portfolio** | Other customer org types (network, buying group, etc.).     |
-| **No access** | Platform org, not admin — placeholder until provisioned.    |
+| Shell         | When                                                               |
+| ------------- | ------------------------------------------------------------------ |
+| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
+| **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
+| **Portfolio** | Other customer org types (network, buying group, etc.).            |
+
+Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 
 Route guards still enforce **features** on the server; shells only control **navigation** grouping.
 
