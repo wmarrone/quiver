@@ -13,30 +13,10 @@ import {
   LayoutDashboardIcon,
   PaletteIcon,
   ComponentIcon,
-  GalleryVerticalEndIcon,
-  AudioWaveformIcon,
-  CommandIcon,
   LogInIcon,
 } from 'lucide-react'
 
 const navConfig: AppShellConfig = {
-  apps: [
-    {
-      name: 'Quiver',
-      logo: <GalleryVerticalEndIcon />,
-      plan: 'ztheme',
-    },
-    {
-      name: 'Arrow Audiology',
-      logo: <AudioWaveformIcon />,
-      plan: 'Production',
-    },
-    {
-      name: 'Dev',
-      logo: <CommandIcon />,
-      plan: 'Development',
-    },
-  ],
   navMain: [
     {
       title: 'Dashboard',

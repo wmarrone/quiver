@@ -71,29 +71,11 @@ function buildShellConfig(
       })
     }
     return {
-      apps: [
-        {
-          name: 'Platform admin',
-          logo: <Building2 className="size-4" />,
-          plan: 'Administration',
-          route: '/admin/orgs',
-        },
-      ],
-      appSwitcherAddLabel: null,
       navMain,
       user: { name: displayName, email: principal.email, avatar: '' },
       navMainGroupLabel: 'Platform admin',
     }
   }
-
-  const apps: AppShellConfig['apps'] = [
-    {
-      name: 'Quiver',
-      logo: <Building2 className="size-4" />,
-      plan: shell === 'practice' ? 'Practice' : 'Organization',
-      route: '/valuation',
-    },
-  ]
 
   const navMain: AppShellConfig['navMain'] = []
   if (canAccessFeature(ac, 'acquisitions.summary')) {
@@ -155,8 +137,6 @@ function buildShellConfig(
   const group = shell === 'practice' ? 'Practice' : shell === 'portfolio' ? 'Organization' : 'App'
 
   return {
-    apps,
-    appSwitcherAddLabel: null,
     navMain,
     user: { name: displayName, email: principal.email, avatar: '' },
     navMainGroupLabel: group,
