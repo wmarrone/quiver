@@ -4,7 +4,7 @@ import { OverridesEditor } from './OverridesEditor'
 
 export default function AdminFeatureAccessRoute() {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4">
+    <div className="mx-auto flex w-full max-w-none flex-col gap-6 p-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Feature access</h1>
         <p className="text-muted-foreground mt-1 text-sm">

@@ -65,3 +65,19 @@ export function seedDefaultsMatrixPayload(): FeatureAccessDefaultsPayload {
     featureDefaults: [...buildFeatureDefaultRows()],
   }
 }
+
+function serializeDefaultsMatrix(matrix: DefaultsMatrix): string {
+  return JSON.stringify(
+    matrixToDefaultsPayload(matrix)
+      .featureDefaults.map((r) => `${r.orgType}\0${r.roleKey}\0${r.featureKey}\0${r.enabled}`)
+      .sort(),
+  )
+}
+
+export function defaultsMatricesEqual(a: DefaultsMatrix, b: DefaultsMatrix): boolean {
+  return serializeDefaultsMatrix(a) === serializeDefaultsMatrix(b)
+}
+
+export function cloneDefaultsMatrix(matrix: DefaultsMatrix): DefaultsMatrix {
+  return structuredClone(matrix)
+}

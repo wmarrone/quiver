@@ -1,5 +1,11 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
@@ -8,21 +14,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import {
-  FEATURE_SETS,
-  roleKeyDisplayLabel,
-  type FeatureKey,
-  type FeatureSetKey,
-  type RoleKey,
-} from '@quiver/types'
+import { roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
+  clearFeatureSetInOverridesMatrix,
+  cloneOverridesMatrix,
+  enableFeatureSetInOverridesMatrix,
   emptyOverridesMatrix,
   matrixToOverridesPayload,
+  overrideRoleColumnsForOrgType,
+  overridesMatricesEqual,
   overridesPayloadToMatrix,
-  OVERRIDE_ROLE_COLUMNS,
   type OverrideRoleColumn,
   type OverridesMatrix,
 } from './buildOverridesState'
@@ -51,23 +55,6 @@ function setOverrideFeatureCell(
   return { ...matrix, features: nextFeatures }
 }
 
-function clearFeatureSetInOverridesMatrix(
-  matrix: OverridesMatrix,
-  setKey: FeatureSetKey,
-): OverridesMatrix {
-  const def = FEATURE_SETS.find((s) => s.key === setKey)
-  if (def == null) {
-    return matrix
-  }
-  let m = matrix
-  for (const fk of def.features) {
-    for (const role of OVERRIDE_ROLE_COLUMNS) {
-      m = setOverrideFeatureCell(m, fk, role, 'inherit')
-    }
-  }
-  return m
-}
-
 function roleColumnLabel(role: string): string {
   if (role === '*') {
     return 'All Roles'
@@ -83,22 +70,39 @@ export function OverridesEditor() {
     queryFn: () => client.orgs.list({ includeDeactivated: false }),
   })
   const [orgSlug, setOrgSlug] = useState('')
+  const selectedOrg = useMemo(
+    () => (orgsQuery.data ?? []).find((o) => o.slug === orgSlug),
+    [orgsQuery.data, orgSlug],
+  )
+  const overrideColumns = useMemo(
+    () => (selectedOrg != null ? overrideRoleColumnsForOrgType(selectedOrg.type) : []),
+    [selectedOrg],
+  )
   const overridesQuery = useQuery({
     queryKey: ['featureAccessOverrides', orgSlug],
     queryFn: () => client.orgs.getFeatureAccessOverrides(orgSlug),
     enabled: orgSlug.length > 0,
   })
   const [matrix, setMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
+  const [savedMatrix, setSavedMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
+  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   useEffect(() => {
     if (overridesQuery.data != null) {
-      setMatrix(overridesPayloadToMatrix(overridesQuery.data))
+      const loaded = overridesPayloadToMatrix(overridesQuery.data)
+      setMatrix(cloneOverridesMatrix(loaded))
+      setSavedMatrix(cloneOverridesMatrix(loaded))
     }
   }, [overridesQuery.data])
 
+  const isDirty = useMemo(
+    () => !overridesMatricesEqual(matrix, savedMatrix, overrideColumns),
+    [matrix, savedMatrix, overrideColumns],
+  )
+
   const putOverrides = useMutation({
     mutationFn: async () => {
-      const body = matrixToOverridesPayload(matrix)
+      const body = matrixToOverridesPayload(matrix, overrideColumns)
       await client.orgs.putFeatureAccessOverrides(orgSlug, body)
     },
     onSuccess: async () => {
@@ -113,12 +117,23 @@ export function OverridesEditor() {
     mutationFn: () => client.orgs.deleteFeatureAccessOverrides(orgSlug),
     onSuccess: async () => {
       toast.success('Overrides cleared for this organization.')
-      setMatrix(emptyOverridesMatrix())
+      const empty = emptyOverridesMatrix()
+      setMatrix(empty)
+      setSavedMatrix(cloneOverridesMatrix(empty))
+      setAdvancedOpen(false)
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
     },
     onError: () => toast.error('Could not clear overrides.'),
   })
+
+  const discardChanges = () => {
+    setMatrix(cloneOverridesMatrix(savedMatrix))
+    toast.message('Unsaved changes discarded.')
+  }
+
+  const orgSelected = orgSlug.length > 0
+  const selectedOrgName = selectedOrg?.name ?? orgSlug
 
   return (
     <div className="space-y-4">
@@ -147,35 +162,73 @@ export function OverridesEditor() {
           </SelectContent>
         </Select>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={orgSlug.length === 0 || overridesQuery.isFetching}
-          onClick={() => void overridesQuery.refetch()}
-        >
-          Reload from server
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          disabled={orgSlug.length === 0 || deleteOverrides.isPending}
-          onClick={() => {
-            if (globalThis.confirm(`Clear all feature access overrides for ${orgSlug}?`)) {
-              deleteOverrides.mutate()
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!orgSelected || overridesQuery.isFetching}
+            onClick={() => void overridesQuery.refetch()}
+          >
+            Reload from server
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!isDirty || putOverrides.isPending || !orgSelected}
+            onClick={discardChanges}
+          >
+            Discard changes
+          </Button>
+          <Button
+            type="button"
+            disabled={
+              !isDirty || putOverrides.isPending || !orgSelected || overridesQuery.isLoading
             }
-          }}
-        >
-          Clear overrides (API)
-        </Button>
+            onClick={() => putOverrides.mutate()}
+          >
+            {putOverrides.isPending ? 'Saving…' : 'Save overrides'}
+          </Button>
+        </div>
         <Button
           type="button"
-          disabled={putOverrides.isPending || orgSlug.length === 0 || overridesQuery.isLoading}
-          onClick={() => putOverrides.mutate()}
+          variant="outline"
+          disabled={!orgSelected}
+          onClick={() => setAdvancedOpen(true)}
         >
-          Save overrides
+          Advanced
         </Button>
       </div>
+
+      <Dialog open={advancedOpen} onOpenChange={setAdvancedOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Advanced</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-muted-foreground text-sm">
+              <strong>Clear overrides</strong> deletes every feature access override row for{' '}
+              <strong>{selectedOrgName}</strong> in the database immediately. After clearing, this
+              organization falls back to global defaults only—nothing in the editor is saved
+              separately.
+            </p>
+            <p className="text-muted-foreground text-sm">
+              This action is audited on the server and cannot be undone from the UI. Any unsaved
+              edits in the editor will also be lost when the page reloads from the server.
+            </p>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteOverrides.isPending}
+                onClick={() => deleteOverrides.mutate()}
+              >
+                {deleteOverrides.isPending ? 'Clearing…' : 'Clear overrides'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {orgSlug.length === 0 ? (
         <p className="text-muted-foreground text-sm">Select an organization to edit overrides.</p>
@@ -185,7 +238,7 @@ export function OverridesEditor() {
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : (
         <AppFeatureAccessAccordion
-          roles={OVERRIDE_ROLE_COLUMNS}
+          roles={overrideColumns}
           roleLabel={roleColumnLabel}
           getFeatureAccess={(featureKey, role) =>
             matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'inherit'
@@ -196,7 +249,10 @@ export function OverridesEditor() {
             )
           }
           onClearFeatureSet={(setKey) =>
-            setMatrix((m) => clearFeatureSetInOverridesMatrix(m, setKey))
+            setMatrix((m) => clearFeatureSetInOverridesMatrix(m, setKey, overrideColumns))
+          }
+          onEnableFeatureSet={(setKey) =>
+            setMatrix((m) => enableFeatureSetInOverridesMatrix(m, setKey, overrideColumns))
           }
         />
       )}
