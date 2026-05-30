@@ -56,8 +56,8 @@ Clinical provider stays off.
 
 ### 3.4 Platform org
 
-- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell with full platform admin navigation (orgs, auth domains, relationships, feature access, and tools such as Bullseye Simulator when enabled). **Customer features** (acquisitions, org-admin, etc.) are **not** resolved for operators via the feature catalog; operators use impersonation to work as a specific customer user when they need that product surface.
-- **Platform user** — Platform org member **without** the admin flag, not impersonating. Uses the same **Operator** shell framing; sidebar links are limited to tools their **features** allow (for example Bullseye Simulator). **Admin** routes and APIs remain gated by the platform operator check (`homeIsAdmin`).
+- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell with platform admin navigation plus **standalone tools** enabled in Feature Access for `platform_admin` (see §4). Org-scoped customer features (users, locations, clinical review) still require impersonation.
+- **Platform user** — Platform org member **without** the admin flag, not impersonating. Same **Operator** shell; sidebar shows standalone tools only when enabled for `platform_user`. **Admin** routes and APIs remain gated by `homeIsAdmin`.
 
 ---
 
@@ -71,6 +71,8 @@ Capabilities are **feature keys** only (examples):
 | Organization admin | Manage users, Manage locations                          |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
+
+Some features are marked **`platformStandalone`** in the catalog (`acquisitions.*`, `vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and can appear under **Tools** in the operator-shell nav when enabled for `platform_admin` / `platform_user`.
 
 ---
 
@@ -97,8 +99,8 @@ There is **no parent “app”** gate — only features matter for customers.
 
 ### 5.4 Platform operators and impersonation
 
-- While **not** impersonating, a platform operator’s **customer** feature list from `GET /api/me/feature-access` is **empty** by design.
-- **Act as user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
+- While **not** impersonating, `GET /api/me/feature-access` returns only **`platformStandalone`** features enabled for the platform org and role (not org-admin, CDR, or `bullseye.viewer`).
+- **Act as user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves the full customer catalog for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
 
 ### 5.5 Audit
 

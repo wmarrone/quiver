@@ -1,5 +1,5 @@
 import { canAccessFeature } from '@/lib/featureAccess'
-import type { NavGroup } from '@quiver/core-ui/layouts'
+import type { NavGroup, NavMainItem } from '@quiver/core-ui/layouts'
 import type { SessionPrincipal } from '@quiver/types'
 import type { FeatureAccessResponse } from '@quiver/types'
 import {
@@ -25,47 +25,11 @@ export type NavBuildContext = {
   features: string[]
 }
 
-export function buildShellNav(ctx: NavBuildContext): NavGroup[] {
-  const { shell, principal } = ctx
-  const ac: FeatureAccessResponse = { features: ctx.features }
-
-  if (shell === 'operator') {
-    const items: NavGroup['items'] = []
-    if (principal.homeIsAdmin) {
-      items.push(
-        {
-          title: 'Org network',
-          url: '/admin/org-network',
-          icon: <GitBranch className="size-4" />,
-        },
-        {
-          title: 'Organizations',
-          url: '/admin/orgs',
-          icon: <Building2 className="size-4" />,
-        },
-        {
-          title: 'Auth Domains',
-          url: '/admin/auth-domains',
-          icon: <Fingerprint className="size-4" />,
-        },
-        {
-          title: 'Feature access',
-          url: '/admin/feature-access',
-          icon: <Settings2 className="size-4" />,
-        },
-      )
-    }
-    if (canAccessFeature(ac, 'bullseye.simulator')) {
-      items.push({
-        title: 'Bullseye Simulator',
-        url: '/bullseye/simulator',
-        icon: <FlaskConical className="size-4" />,
-      })
-    }
-    return [{ label: 'Platform admin', items }]
-  }
-
-  const items: NavGroup['items'] = []
+function appendCustomerProductNavItems(
+  items: NavMainItem[],
+  ac: FeatureAccessResponse,
+  opts: { includeLocations: boolean },
+): void {
   if (canAccessFeature(ac, 'acquisitions.summary')) {
     items.push({
       title: 'Acquisition summary',
@@ -111,7 +75,7 @@ export function buildShellNav(ctx: NavBuildContext): NavGroup[] {
   if (canAccessFeature(ac, 'org-admin.users.manage')) {
     items.push({ title: 'Users', url: '/users', icon: <Users className="size-4" /> })
   }
-  if (shell === 'practice' && canAccessFeature(ac, 'org-admin.locations.manage')) {
+  if (opts.includeLocations && canAccessFeature(ac, 'org-admin.locations.manage')) {
     items.push({ title: 'Locations', url: '/locations', icon: <MapPin className="size-4" /> })
   }
   if (canAccessFeature(ac, 'cdr.clinical-review.read')) {
@@ -121,6 +85,69 @@ export function buildShellNav(ctx: NavBuildContext): NavGroup[] {
       icon: <Stethoscope className="size-4" />,
     })
   }
+}
+
+function operatorAdminNavItems(principal: SessionPrincipal): NavMainItem[] {
+  if (!principal.homeIsAdmin) {
+    return []
+  }
+  return [
+    {
+      title: 'Org network',
+      url: '/admin/org-network',
+      icon: <GitBranch className="size-4" />,
+    },
+    {
+      title: 'Organizations',
+      url: '/admin/orgs',
+      icon: <Building2 className="size-4" />,
+    },
+    {
+      title: 'Auth Domains',
+      url: '/admin/auth-domains',
+      icon: <Fingerprint className="size-4" />,
+    },
+    {
+      title: 'Feature access',
+      url: '/admin/feature-access',
+      icon: <Settings2 className="size-4" />,
+    },
+  ]
+}
+
+/** Collect nav item URLs from built groups (for platform path allowlist). */
+export function navUrlsFromGroups(groups: NavGroup[]): string[] {
+  return groups.flatMap((g) => g.items.map((i) => i.url))
+}
+
+function isPathUnderNavUrl(pathname: string, url: string): boolean {
+  if (url === '/') {
+    return pathname === '/'
+  }
+  return pathname === url || pathname.startsWith(`${url}/`)
+}
+
+export function buildShellNav(ctx: NavBuildContext): NavGroup[] {
+  const { shell, principal } = ctx
+  const ac: FeatureAccessResponse = { features: ctx.features }
+
+  if (shell === 'operator') {
+    const adminItems = operatorAdminNavItems(principal)
+    const toolItems: NavMainItem[] = []
+    appendCustomerProductNavItems(toolItems, ac, { includeLocations: false })
+
+    const groups: NavGroup[] = []
+    if (adminItems.length > 0) {
+      groups.push({ label: 'Platform admin', items: adminItems })
+    }
+    if (toolItems.length > 0) {
+      groups.push({ label: 'Tools', items: toolItems })
+    }
+    return groups
+  }
+
+  const items: NavMainItem[] = []
+  appendCustomerProductNavItems(items, ac, { includeLocations: shell === 'practice' })
 
   const label = shell === 'practice' ? 'Practice' : shell === 'portfolio' ? 'Organization' : 'App'
 
@@ -135,12 +162,14 @@ export function platformDefaultPath(
   if (principal.homeIsAdmin) {
     return '/admin/orgs'
   }
-  const groups = buildShellNav({
-    shell: 'operator',
-    principal,
-    features: features.features,
-  })
-  return groups[0]?.items[0]?.url ?? '/bullseye/simulator'
+  const urls = navUrlsFromGroups(
+    buildShellNav({
+      shell: 'operator',
+      principal,
+      features: features.features,
+    }),
+  )
+  return urls[0] ?? '/bullseye/simulator'
 }
 
 /** Whether a pathname is reachable for the platform shell (nav + admin subtree rules). */
@@ -152,11 +181,12 @@ export function isPlatformPathAllowed(
   if (principal.homeIsAdmin && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
     return true
   }
-  if (
-    canAccessFeature(features, 'bullseye.simulator') &&
-    (pathname === '/bullseye/simulator' || pathname.startsWith('/bullseye/simulator/'))
-  ) {
-    return true
-  }
-  return false
+  const urls = navUrlsFromGroups(
+    buildShellNav({
+      shell: 'operator',
+      principal,
+      features: features.features,
+    }),
+  )
+  return urls.some((url) => isPathUnderNavUrl(pathname, url))
 }

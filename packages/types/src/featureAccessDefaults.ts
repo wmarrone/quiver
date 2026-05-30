@@ -7,10 +7,9 @@ import { type RoleKey } from './userRoles.js'
  * Role keys that can appear for a given organization type code, **for feature defaults**
  * (Feature Access admin matrix columns).
  *
- * Platform uses `platform_admin` / `platform_user` (see `roleKeysForUser`). Note: API
- * resolution still bypasses the catalog for non-impersonating platform *operators*; defaults
- * for those roles matter for consistency and if policy changes, while `platform_user` rows
- * are used for non-admin home users in the platform org.
+ * Platform uses `platform_admin` / `platform_user` (see `roleKeysForUser`). Defaults for
+ * `platformStandalone` features apply to non-impersonating platform home users (operator shell
+ * nav and API). Other customer features still require impersonation for platform operators.
  */
 export function roleKeysForOrgType(orgType: number): readonly RoleKey[] {
   if (orgType === PLATFORM_ORG_TYPE_CODE) {

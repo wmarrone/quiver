@@ -106,8 +106,18 @@ function basePrincipal(overrides: Partial<Principal>): Principal {
 }
 
 describe('FeatureAccessResolver', () => {
-  it('operator session returns no customer features', async () => {
-    const ds = makeDataSource({ featureDefaults: [], featureOverrides: [] })
+  it('operator session returns only enabled platformStandalone features', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: platformType,
+          roleKey: 'platform_admin',
+          featureKey: 'bullseye.simulator',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [],
+    })
     const p = testPrincipal({
       userId: 1,
       orgId: 1,
@@ -130,8 +140,41 @@ describe('FeatureAccessResolver', () => {
     })
     const r = new FeatureAccessResolver(ds, p)
     const access = await r.getAccess()
-    expect(access.features).toEqual([])
+    expect(access.features).toEqual(['bullseye.simulator'])
     expect(await r.isFeatureEnabled('acquisitions.summary')).toBe(false)
+    expect(await r.isFeatureEnabled('org-admin.users.manage')).toBe(false)
+  })
+
+  it('operator resolves standalone acquisitions when enabled in defaults', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: platformType,
+          roleKey: 'platform_admin',
+          featureKey: 'acquisitions.summary',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [],
+    })
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      orgSlug: 'plat',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['platform_admin'],
+      orgType: platformType,
+      effectiveOrgId: 1,
+      effectiveOrgSlug: 'plat',
+      effectiveOrgType: platformType,
+      homeOrgType: platformType,
+      homeIsAdmin: true,
+      actingAsUserId: null,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    const access = await r.getAccess()
+    expect(access.features).toContain('acquisitions.summary')
   })
 
   it('impersonating operator resolves features for the target (not as operator)', async () => {

@@ -64,6 +64,11 @@ export type FeatureDefinition = {
   readonly key: FeatureKey
   readonly label: string
   readonly description: string
+  /**
+   * When true, the feature may resolve for non-impersonating platform home users and
+   * appear in the operator-shell nav (no org-scoped customer infrastructure required).
+   */
+  readonly platformStandalone?: boolean
 }
 
 export const FEATURES: readonly FeatureDefinition[] = [
@@ -71,16 +76,19 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'acquisitions.summary',
     label: 'Acquisition summary',
     description: 'Acquisition summary dashboard.',
+    platformStandalone: true,
   },
   {
     key: 'acquisitions.pnl-summary',
     label: 'P&L summary',
     description: 'P&L summary view.',
+    platformStandalone: true,
   },
   {
     key: 'acquisitions.parameters',
     label: 'P&L parameters',
     description: 'P&L parameters / detail.',
+    platformStandalone: true,
   },
   {
     key: 'org-admin.users.manage',
@@ -101,6 +109,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'vcp.calculator',
     label: 'VCP Calculator',
     description: 'Value Creation Plan calculator dashboard.',
+    platformStandalone: true,
   },
   {
     key: 'bullseye.viewer',
@@ -111,8 +120,18 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'bullseye.simulator',
     label: 'Bullseye Simulator',
     description: 'Interactive REM fitting simulator with manual measurement inputs.',
+    platformStandalone: true,
   },
 ]
+
+/** Features that may appear in platform operator nav when enabled in Feature Access. */
+export const PLATFORM_STANDALONE_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.filter(
+  (f) => f.platformStandalone === true,
+).map((f) => f.key)
+
+export function isPlatformStandaloneFeature(featureKey: FeatureKey): boolean {
+  return PLATFORM_STANDALONE_FEATURE_KEYS.includes(featureKey)
+}
 
 const FEATURE_BY_SET = new Map<FeatureKey, FeatureSetKey>()
 for (const s of FEATURE_SETS) {

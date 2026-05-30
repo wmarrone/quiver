@@ -47,9 +47,15 @@ export default function App() {
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
                 <Route path="/valuation" element={<ValuationOutlet />}>
-                  <Route index element={<ValuationSummaryRoute />} />
-                  <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
-                  <Route path="parameters" element={<ValuationParametersRoute />} />
+                  <Route element={<RequireFeatureLayout feature="acquisitions.summary" />}>
+                    <Route index element={<ValuationSummaryRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="acquisitions.pnl-summary" />}>
+                    <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="acquisitions.parameters" />}>
+                    <Route path="parameters" element={<ValuationParametersRoute />} />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
@@ -57,9 +63,7 @@ export default function App() {
                 <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                   <Route path="/bullseye" element={<BullseyeRoute />} />
                 </Route>
-                <Route
-                  element={<RequireFeatureLayout feature="bullseye.simulator" allowOperator />}
-                >
+                <Route element={<RequireFeatureLayout feature="bullseye.simulator" />}>
                   <Route path="/bullseye/simulator" element={<BullseyeSimulatorRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>

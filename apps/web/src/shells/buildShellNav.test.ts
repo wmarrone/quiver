@@ -48,9 +48,28 @@ describe('buildShellNav', () => {
   })
 
   it('omits admin links for platform non-admin but keeps simulator when feature is on', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: false }),
+      features: ['bullseye.simulator'],
+    })
+    expect(groups.map((g) => g.label)).toEqual(['Tools'])
     const t = titles('operator', principal({ homeIsAdmin: false }), ['bullseye.simulator'])
     expect(t).not.toContain('Organizations')
     expect(t).toEqual(['Bullseye Simulator'])
+  })
+
+  it('shows standalone acquisitions in Tools group for operator when features enabled', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: ['acquisitions.summary', 'bullseye.simulator'],
+    })
+    expect(groups.map((g) => g.label)).toEqual(['Platform admin', 'Tools'])
+    const toolTitles = groups.find((g) => g.label === 'Tools')?.items.map((i) => i.title) ?? []
+    expect(toolTitles).toContain('Acquisition summary')
+    expect(toolTitles).toContain('Bullseye Simulator')
+    expect(toolTitles).not.toContain('Users')
   })
 
   it('uses Practice label and gates Locations to practice shell', () => {
@@ -85,7 +104,7 @@ describe('platform routing helpers', () => {
     ).toBe('/bullseye/simulator')
   })
 
-  it('allows /admin for admins and simulator path for non-admins with feature', () => {
+  it('allows /admin for admins and standalone tool paths from nav', () => {
     expect(
       isPlatformPathAllowed('/admin/orgs', principal({ homeIsAdmin: true }), { features: [] }),
     ).toBe(true)
@@ -97,6 +116,11 @@ describe('platform routing helpers', () => {
     expect(
       isPlatformPathAllowed('/bullseye/simulator', principal({ homeIsAdmin: false }), {
         features: ['bullseye.simulator'],
+      }),
+    ).toBe(true)
+    expect(
+      isPlatformPathAllowed('/valuation', principal({ homeIsAdmin: true }), {
+        features: ['acquisitions.summary'],
       }),
     ).toBe(true)
   })
