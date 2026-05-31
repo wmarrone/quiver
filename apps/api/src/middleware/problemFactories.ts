@@ -53,6 +53,15 @@ export const problems = {
       'This practice already has an active portfolio relationship with another network. Remove or end the existing portfolio relationship before assigning a new one.',
     )
   },
+  cdrOrgNotEligible: (res: Response): void => {
+    sendProblem(
+      res,
+      422,
+      PROBLEM_TYPES.cdrOrgNotEligible,
+      'Organization cannot store clinical data',
+      'Clinical data may only be stored for Audiology Practice and ENT Practice organizations.',
+    )
+  },
   holdingCycle: (res: Response): void => {
     sendProblem(
       res,

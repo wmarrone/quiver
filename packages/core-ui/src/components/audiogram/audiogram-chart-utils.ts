@@ -1,0 +1,113 @@
+import {
+  AUDIOGRAM_DB_HL_DOMAIN,
+  AUDIOGRAM_FREQUENCY_DOMAIN,
+  type AudiogramChartSeries,
+} from './audg-data.js'
+
+/** LineChart margin — keep in sync with audiogram-chart.tsx */
+export const AUDIOGRAM_CHART_MARGIN = { top: 12, right: 20, bottom: 24, left: 48 } as const
+
+const LOG_FREQ_MIN = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[0])
+const LOG_FREQ_MAX = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[1])
+const DB_RANGE = AUDIOGRAM_DB_HL_DOMAIN[1] - AUDIOGRAM_DB_HL_DOMAIN[0]
+
+export type PlottedPointHit = {
+  seriesKey: string
+  seriesLabel: string
+  frequencyHz: number
+  levelDb: number
+  status: string
+  masked: boolean
+  earSide: AudiogramChartSeries['earSide']
+}
+
+export function frequencyToPlotX(
+  frequencyHz: number,
+  plotWidth: number,
+  marginLeft: number,
+): number {
+  const logF = Math.log10(Math.max(frequencyHz, AUDIOGRAM_FREQUENCY_DOMAIN[0]))
+  const ratio = (logF - LOG_FREQ_MIN) / (LOG_FREQ_MAX - LOG_FREQ_MIN)
+  return marginLeft + ratio * plotWidth
+}
+
+export function levelToPlotY(levelDb: number, plotHeight: number, marginTop: number): number {
+  const ratio = (levelDb - AUDIOGRAM_DB_HL_DOMAIN[0]) / DB_RANGE
+  return marginTop + ratio * plotHeight
+}
+
+export function plotPointToScreen(
+  frequencyHz: number,
+  levelDb: number,
+  plotWidth: number,
+  plotHeight: number,
+  margin: typeof AUDIOGRAM_CHART_MARGIN,
+): { x: number; y: number } {
+  return {
+    x: frequencyToPlotX(frequencyHz, plotWidth, margin.left),
+    y: levelToPlotY(levelDb, plotHeight, margin.top),
+  }
+}
+
+const MAX_FREQ_LOG_DISTANCE = 0.5 / Math.LN2 // half octave in log2 space
+const MAX_DB_DISTANCE = 8
+
+export function findNearestPlottedPoint(
+  series: AudiogramChartSeries[],
+  pointerX: number,
+  pointerY: number,
+  plotWidth: number,
+  plotHeight: number,
+  margin: typeof AUDIOGRAM_CHART_MARGIN = AUDIOGRAM_CHART_MARGIN,
+): (PlottedPointHit & { screenX: number; screenY: number }) | null {
+  if (plotWidth <= 0 || plotHeight <= 0) return null
+
+  let best: (PlottedPointHit & { screenX: number; screenY: number; score: number }) | null = null
+
+  for (const s of series) {
+    for (const p of s.points) {
+      const { x, y } = plotPointToScreen(p.frequencyHz, p.levelDb, plotWidth, plotHeight, margin)
+      const dx = pointerX - x
+      const dy = pointerY - y
+      const pixelDist = Math.hypot(dx, dy)
+      const pointerFreq = frequencyFromPlotX(pointerX, plotWidth, margin.left)
+      const pointerDb = levelFromPlotY(pointerY, plotHeight, margin.top)
+      const log2Dist = Math.abs(Math.log2(p.frequencyHz) - Math.log2(pointerFreq))
+      const dbDist = Math.abs(p.levelDb - pointerDb)
+
+      if (log2Dist > MAX_FREQ_LOG_DISTANCE || dbDist > MAX_DB_DISTANCE) continue
+      if (pixelDist > 32) continue
+
+      const score = pixelDist + log2Dist * 24 + dbDist * 0.75
+      if (best == null || score < best.score) {
+        best = {
+          seriesKey: s.key,
+          seriesLabel: s.label,
+          frequencyHz: p.frequencyHz,
+          levelDb: p.levelDb,
+          status: p.status,
+          masked: p.masked,
+          earSide: s.earSide,
+          screenX: x,
+          screenY: y,
+          score,
+        }
+      }
+    }
+  }
+
+  if (best == null) return null
+  const { score: _score, ...hit } = best
+  return hit
+}
+
+function levelFromPlotY(plotY: number, plotHeight: number, marginTop: number): number {
+  const ratio = (plotY - marginTop) / plotHeight
+  return AUDIOGRAM_DB_HL_DOMAIN[0] + ratio * DB_RANGE
+}
+
+function frequencyFromPlotX(plotX: number, plotWidth: number, marginLeft: number): number {
+  const ratio = (plotX - marginLeft) / plotWidth
+  const logF = LOG_FREQ_MIN + ratio * (LOG_FREQ_MAX - LOG_FREQ_MIN)
+  return 10 ** logF
+}

@@ -1,0 +1,183 @@
+'use client'
+
+import type { ReactNode, Ref } from 'react'
+
+import type { AudiogramSymbolKind } from './audg-data.js'
+
+export type AudiogramSymbolProps = {
+  cx: number
+  cy: number
+  color: string
+  kind: AudiogramSymbolKind
+  noResponse?: boolean
+  captureRef?: Ref<SVGCircleElement>
+}
+
+const STROKE_WIDTH = 2
+const SIZE = 5
+
+function NoResponseArrow({
+  cx,
+  cy,
+  color,
+  earSide,
+}: {
+  cx: number
+  cy: number
+  color: string
+  earSide: 'left' | 'right'
+}) {
+  const len = 7
+  if (earSide === 'right') {
+    return (
+      <line
+        x1={cx}
+        y1={cy + SIZE}
+        x2={cx - len}
+        y2={cy + SIZE + len}
+        stroke={color}
+        strokeWidth={STROKE_WIDTH}
+        strokeLinecap="round"
+      />
+    )
+  }
+  return (
+    <line
+      x1={cx}
+      y1={cy + SIZE}
+      x2={cx + len}
+      y2={cy + SIZE + len}
+      stroke={color}
+      strokeWidth={STROKE_WIDTH}
+      strokeLinecap="round"
+    />
+  )
+}
+
+export function AudiogramSymbol({
+  cx,
+  cy,
+  color,
+  kind,
+  noResponse = false,
+  captureRef,
+}: AudiogramSymbolProps) {
+  const sw = STROKE_WIDTH
+  const s = SIZE
+
+  let marker: ReactNode = null
+
+  switch (kind) {
+    case 'ac_right_circle':
+    case 'unknown_circle':
+      marker = <circle cx={cx} cy={cy} r={s} fill="none" stroke={color} strokeWidth={sw} />
+      break
+    case 'ac_right_triangle':
+      marker = (
+        <polygon
+          points={`${cx},${cy - s} ${cx - s},${cy + s - 1} ${cx + s},${cy + s - 1}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+        />
+      )
+      break
+    case 'ac_left_cross':
+    case 'unknown_cross':
+      marker = (
+        <g stroke={color} strokeWidth={sw} strokeLinecap="round">
+          <line x1={cx - s} y1={cy - s} x2={cx + s} y2={cy + s} />
+          <line x1={cx - s} y1={cy + s} x2={cx + s} y2={cy - s} />
+        </g>
+      )
+      break
+    case 'ac_left_square':
+    case 'unknown_square':
+      marker = (
+        <rect
+          x={cx - s + 1}
+          y={cy - s + 1}
+          width={2 * s - 2}
+          height={2 * s - 2}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+        />
+      )
+      break
+    case 'bc_right_bracket':
+      marker = (
+        <path
+          d={`M ${cx + s} ${cy - s} L ${cx - 1} ${cy - s} L ${cx - 1} ${cy + s} L ${cx + s} ${cy + s}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )
+      break
+    case 'bc_right_bracket_masked':
+      marker = (
+        <path
+          d={`M ${cx + s} ${cy - s} L ${cx - 2} ${cy - s} L ${cx - 2} ${cy + s} L ${cx + s} ${cy + s}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+        />
+      )
+      break
+    case 'bc_left_bracket':
+      marker = (
+        <path
+          d={`M ${cx - s} ${cy - s} L ${cx + 1} ${cy - s} L ${cx + 1} ${cy + s} L ${cx - s} ${cy + s}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )
+      break
+    case 'bc_left_bracket_masked':
+      marker = (
+        <path
+          d={`M ${cx - s} ${cy - s} L ${cx + 2} ${cy - s} L ${cx + 2} ${cy + s} L ${cx - s} ${cy + s}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+        />
+      )
+      break
+    default:
+      marker = <circle cx={cx} cy={cy} r={s} fill="none" stroke={color} strokeWidth={sw} />
+  }
+
+  const arrowEar =
+    kind.startsWith('bc_left') ||
+    kind.startsWith('ac_left') ||
+    kind === 'unknown_cross' ||
+    kind === 'unknown_square'
+      ? 'left'
+      : 'right'
+
+  return (
+    <g>
+      <circle
+        ref={captureRef}
+        cx={cx}
+        cy={cy}
+        r={12}
+        fill="transparent"
+        stroke="none"
+        pointerEvents="all"
+      />
+      {marker}
+      {noResponse ? <NoResponseArrow cx={cx} cy={cy} color={color} earSide={arrowEar} /> : null}
+    </g>
+  )
+}

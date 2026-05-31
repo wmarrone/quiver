@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createOrgRequestSchema, orgEditFormSchema } from '../schemas/orgs.js'
+import { createOrgRequestSchema, ehrBindingFormSchema, orgEditFormSchema } from '../schemas/orgs.js'
 
 describe('createOrgRequestSchema (API, strict)', () => {
   it('accepts minimal valid body', () => {
@@ -48,5 +48,17 @@ describe('orgEditFormSchema', () => {
       isHipaaCe: false,
     })
     expect(r.success).toBe(false)
+  })
+})
+
+describe('ehrBindingFormSchema', () => {
+  it('requires practice id when EHR system is set', () => {
+    const r = ehrBindingFormSchema.safeParse({ ehrSystem: 1, ehrPracticeId: '  ' })
+    expect(r.success).toBe(false)
+  })
+
+  it('accepts Suno binding', () => {
+    const r = ehrBindingFormSchema.safeParse({ ehrSystem: 1, ehrPracticeId: 'practice-1' })
+    expect(r.success).toBe(true)
   })
 })

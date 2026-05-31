@@ -7,6 +7,19 @@ import {
   AuthDomain,
   AuthDomainOrgMembership,
   AuthOtpAttempt,
+  CdrAppointmentType,
+  CdrEhrUser,
+  CdrIngestionRun,
+  CdrInvoice,
+  CdrLineItem,
+  CdrPayment,
+  CdrPatient,
+  CdrPatientDevice,
+  CdrPatientMeasure,
+  CdrPatientPolicy,
+  CdrSourceCapture,
+  CdrVisit,
+  OrgEhrConnection,
   ExpressSession,
   FeatureDefault,
   Location,
@@ -31,6 +44,22 @@ import { AuthDomainOrgMembership1745644800010 } from '../migrations/174564480001
 import { UserOrgMembership1745644800011 } from '../migrations/1745644800011-UserOrgMembership'
 import { OrgIsPracticeGroup1745644800012 } from '../migrations/1745644800012-OrgIsPracticeGroup'
 import { VcpCalculatorFeature1745644800013 } from '../migrations/1745644800013-VcpCalculatorFeature'
+import { CdrInitialSchema1745645100001 } from '../migrations/1745645100001-CdrInitialSchema'
+import { OrgEhrConnectionFields1745645100003 } from '../migrations/1745645100002-OrgEhrConnectionFields'
+import { OrgEhrConnectionTable1745645100003 } from '../migrations/1745645100003-OrgEhrConnectionTable'
+import { CdrClinicAndEhrUser1745645100004 } from '../migrations/1745645100004-CdrClinicAndEhrUser'
+import { CdrClinicalReviewFeature1745645100005 } from '../migrations/1745645100005-CdrClinicalReviewFeature'
+import { LocationEhrProjectionAndDropCdrClinic1745645100006 } from '../migrations/1745645100006-LocationEhrProjectionAndDropCdrClinic'
+import { UserOrgMembershipEhrUser1745645100007 } from '../migrations/1745645100007-UserOrgMembershipEhrUser'
+import { CdrVisitAndAppointmentType1745645100008 } from '../migrations/1745645100008-CdrVisitAndAppointmentType'
+import { OrgEhrConnectionHarvestState1745645100009 } from '../migrations/1745645100009-OrgEhrConnectionHarvestState'
+import { CdrPatientDevice1745645100010 } from '../migrations/1745645100010-CdrPatientDevice'
+import { CdrPatientMeasure1745645100011 } from '../migrations/1745645100011-CdrPatientMeasure'
+import { BullseyeViewerFeature1745645100012 } from '../migrations/1745645100012-BullseyeViewerFeature'
+import { BullseyeSimulatorFeature1745645100013 } from '../migrations/1745645100013-BullseyeSimulatorFeature'
+import { CdrInvoiceAndLineItem1745645100014 } from '../migrations/1745645100014-CdrInvoiceAndLineItem'
+import { CdrInvoiceBillingProjectionFields1745645100015 } from '../migrations/1745645100015-CdrInvoiceBillingProjectionFields'
+import { CdrPayment1745645100016 } from '../migrations/1745645100016-CdrPayment'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -53,7 +82,8 @@ export const AppDataSource = new DataSource({
   timezone: 'Z',
   ssl: loadDbSslOptions(),
   synchronize: false,
-  logging: process.env.NODE_ENV === 'development',
+  /** Query logging floods `pnpm dev` — set TYPEORM_LOG_QUERIES=true to enable. */
+  logging: process.env.TYPEORM_LOG_QUERIES === 'true',
   entities: [
     Org,
     OrgRelationship,
@@ -68,6 +98,19 @@ export const AppDataSource = new DataSource({
     Location,
     AuditLog,
     ExpressSession,
+    CdrIngestionRun,
+    CdrInvoice,
+    CdrLineItem,
+    CdrPayment,
+    CdrSourceCapture,
+    CdrAppointmentType,
+    CdrEhrUser,
+    CdrPatient,
+    CdrPatientDevice,
+    CdrPatientMeasure,
+    CdrPatientPolicy,
+    CdrVisit,
+    OrgEhrConnection,
   ],
   migrations: [
     InitialSchema1745644800000,
@@ -84,6 +127,22 @@ export const AppDataSource = new DataSource({
     UserOrgMembership1745644800011,
     OrgIsPracticeGroup1745644800012,
     VcpCalculatorFeature1745644800013,
+    CdrInitialSchema1745645100001,
+    OrgEhrConnectionFields1745645100003,
+    OrgEhrConnectionTable1745645100003,
+    CdrClinicAndEhrUser1745645100004,
+    CdrClinicalReviewFeature1745645100005,
+    LocationEhrProjectionAndDropCdrClinic1745645100006,
+    UserOrgMembershipEhrUser1745645100007,
+    CdrVisitAndAppointmentType1745645100008,
+    OrgEhrConnectionHarvestState1745645100009,
+    CdrPatientDevice1745645100010,
+    CdrPatientMeasure1745645100011,
+    BullseyeViewerFeature1745645100012,
+    BullseyeSimulatorFeature1745645100013,
+    CdrInvoiceAndLineItem1745645100014,
+    CdrInvoiceBillingProjectionFields1745645100015,
+    CdrPayment1745645100016,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -38,6 +38,11 @@ export class SecretsLoader {
     return `quiver/${env}/auth-domain/${authDomainSlug}/client_secret`
   }
 
+  /** Per-org EHR API bearer token (see docs/cdr-ingest-and-clinical-review-operations.md). */
+  static secretNameOrgEhrBearerToken(env: string, orgSlug: string, ehrKey: string): string {
+    return `quiver/${env}/org/${orgSlug}/ehr/${ehrKey}/bearer_token`
+  }
+
   async getSecretString(
     secretId: string,
     options?: { forceRefresh?: boolean; ttlMs?: number },

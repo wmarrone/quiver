@@ -5,6 +5,10 @@ export type OrgResponse = {
   name: string
   type: number
   isHipaaCe: boolean
+  /** `EHR_SYSTEMS` code when this org is bound to an EHR instance; otherwise null. */
+  ehrSystem: number | null
+  /** Vendor practice / tenant id (e.g. Suno `practice.id`); null when unset. */
+  ehrPracticeId: string | null
   /**
    * When true, this Network org is a practice group: one legal practice operating on multiple EHR
    * instances. The SPA renders it with a practice-group indicator rather than a generic network tile.
@@ -27,6 +31,8 @@ export type CreateOrgRequest = {
   type: number
   slug?: string
   isHipaaCe?: boolean
+  ehrSystem?: number
+  ehrPracticeId?: string
   isPracticeGroup?: boolean
 }
 
@@ -35,6 +41,10 @@ export type PatchOrgRequest = {
   type?: number
   slug?: string
   isHipaaCe?: boolean
+  /** Set to `null` to clear EHR vendor binding. */
+  ehrSystem?: number | null
+  /** Set to `null` to clear vendor practice id. */
+  ehrPracticeId?: string | null
   isPracticeGroup?: boolean
   /** Set to `null` to reactivate a deactivated organization. */
   deactivatedAt?: string | null

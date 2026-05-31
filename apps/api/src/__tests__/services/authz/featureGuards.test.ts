@@ -126,6 +126,57 @@ describe('featureGuards', () => {
     expect(mockIsFeatureEnabled).not.toHaveBeenCalled()
   })
 
+  it('requireFeatureOrOperator: operator denied standalone feature when resolver denies', async () => {
+    mockIsFeatureEnabled.mockResolvedValue(false)
+    const m = requireFeatureOrOperator(ds, 'bullseye.simulator')
+    const { res, state } = makeRes()
+    const next = vi.fn()
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      orgSlug: 'plat',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['platform_admin'],
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      effectiveOrgId: 1,
+      effectiveOrgSlug: 'plat',
+      effectiveOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      actingAsUserId: null,
+    })
+    await m(makeReq(p), res, next)
+    expect(state.statusCode).toBe(403)
+    expect(mockIsFeatureEnabled).toHaveBeenCalledWith('bullseye.simulator')
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('requireFeatureOrOperator: operator allowed standalone feature when resolver allows', async () => {
+    mockIsFeatureEnabled.mockResolvedValue(true)
+    const m = requireFeatureOrOperator(ds, 'bullseye.simulator')
+    const { res } = makeRes()
+    const next = vi.fn()
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      orgSlug: 'plat',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['platform_admin'],
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      effectiveOrgId: 1,
+      effectiveOrgSlug: 'plat',
+      effectiveOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      actingAsUserId: null,
+    })
+    await m(makeReq(p), res, next)
+    expect(mockIsFeatureEnabled).toHaveBeenCalledWith('bullseye.simulator')
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
   it('requireFeatureOrOperator: impersonating session uses feature resolver', async () => {
     mockIsFeatureEnabled.mockResolvedValue(true)
     const m = requireFeatureOrOperator(ds, 'org-admin.users.manage')

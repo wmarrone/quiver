@@ -1,0 +1,215 @@
+import { ORG_TYPES } from '@quiver/types'
+import type { SessionPrincipal } from '@quiver/types'
+import type { NavGroup } from '@quiver/core-ui/layouts'
+import { describe, expect, it } from 'vitest'
+import { buildShellNav, isPlatformPathAllowed, platformDefaultPath } from './buildShellNav'
+
+const PLATFORM = ORG_TYPES.find((t) => t.key === 'platform')!.code
+
+const FORBIDDEN_LABELS = ['Platform admin', 'Tools', 'Practice', 'Organization'] as const
+
+function principal(partial: Partial<SessionPrincipal>): SessionPrincipal {
+  return {
+    id: 1,
+    slug: 'u-1',
+    email: 'u@example.com',
+    firstName: 'Test',
+    lastName: 'User',
+    orgId: 1,
+    orgSlug: 'org',
+    orgType: PLATFORM,
+    isAdmin: false,
+    isProvider: false,
+    cognitoSub: null,
+    canAccessPhi: true,
+    homeUserId: 1,
+    homeOrgId: 1,
+    homeOrgType: PLATFORM,
+    homeIsAdmin: false,
+    ...partial,
+  }
+}
+
+function groupLabels(
+  shell: 'operator' | 'practice' | 'portfolio',
+  p: SessionPrincipal,
+  features: string[],
+): string[] {
+  return buildShellNav({ shell, principal: p, features })
+    .map((g) => g.label)
+    .filter((l): l is string => l != null && l !== '')
+}
+
+function flattenNavTitles(groups: NavGroup[]): string[] {
+  return groups.flatMap((g) =>
+    g.items.flatMap((i) => [i.title, ...(i.items?.map((s) => s.title) ?? [])]),
+  )
+}
+
+function categoryGroup(groups: NavGroup[], categoryLabel: string): NavGroup | undefined {
+  return groups.find((g) => g.label === categoryLabel)
+}
+
+describe('buildShellNav', () => {
+  it('never uses shell or org-type labels in the sidebar', () => {
+    const cases: Array<{
+      shell: 'operator' | 'practice' | 'portfolio'
+      p: SessionPrincipal
+      features: string[]
+    }> = [
+      {
+        shell: 'operator',
+        p: principal({ homeIsAdmin: true }),
+        features: ['acquisitions.summary', 'bullseye.simulator'],
+      },
+      {
+        shell: 'operator',
+        p: principal({ homeIsAdmin: false }),
+        features: ['bullseye.simulator'],
+      },
+      {
+        shell: 'practice',
+        p: principal({ orgType: 2, homeOrgType: 2 }),
+        features: ['vcp.calculator', 'cdr.clinical-review.read'],
+      },
+    ]
+    for (const { shell, p, features } of cases) {
+      for (const label of groupLabels(shell, p, features)) {
+        expect(FORBIDDEN_LABELS).not.toContain(label)
+      }
+    }
+  })
+
+  it('omits Operational when no items exist', () => {
+    const labels = groupLabels('operator', principal({ homeIsAdmin: true }), ['bullseye.simulator'])
+    expect(labels).not.toContain('Operational')
+  })
+
+  it('includes operator admin under Admin with section subgroups', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: ['bullseye.simulator'],
+    })
+    const admin = categoryGroup(groups, 'Admin')
+    expect(admin).toBeDefined()
+    expect(admin?.items.map((i) => i.title)).toEqual(
+      expect.arrayContaining(['Organizations', 'Auth Domains', 'Feature access']),
+    )
+    const t = flattenNavTitles(groups)
+    expect(t).toContain('Org network')
+    expect(t).toContain('Organizations')
+    expect(t).toContain('Auth Domains')
+    expect(t).toContain('Feature access')
+    expect(categoryGroup(groups, 'Clinical')?.items.map((i) => i.title)).toContain(
+      'Bullseye Simulator',
+    )
+    expect(t).toContain('Bullseye Simulator')
+  })
+
+  it('omits Admin for platform non-admin but keeps Clinical', () => {
+    const labels = groupLabels('operator', principal({ homeIsAdmin: false }), [
+      'bullseye.simulator',
+    ])
+    expect(labels).toEqual(['Clinical'])
+    const t = flattenNavTitles(
+      buildShellNav({
+        shell: 'operator',
+        principal: principal({ homeIsAdmin: false }),
+        features: ['bullseye.simulator'],
+      }),
+    )
+    expect(t).not.toContain('Organizations')
+    expect(t).toEqual(['Bullseye Simulator'])
+  })
+
+  it('places acquisitions under Financial and bullseye under Clinical', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: ['acquisitions.summary', 'bullseye.simulator'],
+    })
+    expect(
+      groupLabels('operator', principal({ homeIsAdmin: true }), [
+        'acquisitions.summary',
+        'bullseye.simulator',
+      ]),
+    ).toEqual(expect.arrayContaining(['Admin', 'Financial', 'Clinical']))
+
+    const financial = categoryGroup(groups, 'Financial')
+    expect(financial?.items.map((i) => i.title)).toEqual(['Acquisition summary'])
+
+    const clinical = categoryGroup(groups, 'Clinical')
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator'])
+  })
+
+  it('uses Organization admin under Admin and gates Locations to practice shell', () => {
+    const features = ['org-admin.users.manage', 'org-admin.locations.manage']
+    const practice = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features,
+    })
+    expect(practice.map((g) => g.label)).toEqual(['Admin'])
+    expect(categoryGroup(practice, 'Admin')?.items.map((i) => i.title)).toEqual([
+      'Organization admin',
+    ])
+    expect(categoryGroup(practice, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
+      'Users',
+      'Locations',
+    ])
+
+    const portfolio = buildShellNav({
+      shell: 'portfolio',
+      principal: principal({ orgType: 1, homeOrgType: 1 }),
+      features,
+    })
+    expect(portfolio.map((g) => g.label)).toEqual(['Admin'])
+    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual(['Users'])
+  })
+
+  it('places clinical review and vcp under Clinical and Financial', () => {
+    const groups = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features: ['cdr.clinical-review.read', 'vcp.calculator'],
+    })
+    expect(groups.map((g) => g.label)).toEqual(['Financial', 'Clinical'])
+    expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
+    expect(categoryGroup(groups, 'Financial')?.items[0]?.title).toBe('VCP Calculator')
+  })
+})
+
+describe('platform routing helpers', () => {
+  it('defaults admins to /admin/orgs and non-admins to first nav item', () => {
+    expect(platformDefaultPath(principal({ homeIsAdmin: true }), { features: [] })).toBe(
+      '/admin/orgs',
+    )
+    expect(
+      platformDefaultPath(principal({ homeIsAdmin: false }), {
+        features: ['bullseye.simulator'],
+      }),
+    ).toBe('/bullseye/simulator')
+  })
+
+  it('allows /admin for admins and standalone tool paths from nav', () => {
+    expect(
+      isPlatformPathAllowed('/admin/orgs', principal({ homeIsAdmin: true }), { features: [] }),
+    ).toBe(true)
+    expect(
+      isPlatformPathAllowed('/admin/orgs', principal({ homeIsAdmin: false }), {
+        features: ['bullseye.simulator'],
+      }),
+    ).toBe(false)
+    expect(
+      isPlatformPathAllowed('/bullseye/simulator', principal({ homeIsAdmin: false }), {
+        features: ['bullseye.simulator'],
+      }),
+    ).toBe(true)
+    expect(
+      isPlatformPathAllowed('/valuation', principal({ homeIsAdmin: true }), {
+        features: ['acquisitions.summary'],
+      }),
+    ).toBe(true)
+  })
+})

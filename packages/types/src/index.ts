@@ -40,15 +40,168 @@ export {
   type RoleKey,
 } from './userRoles.js'
 export {
+  EHR_SYSTEMS,
+  EHR_SYSTEM_BY_CODE,
+  EHR_SYSTEM_BY_KEY,
+  isEhrSystemKey,
+  type EhrSystemDefinition,
+  type EhrSystemKey,
+} from './ehrSystems.js'
+export {
+  CDR_IMPORT_MECHANISMS,
+  CDR_IMPORT_MECHANISM_BY_CODE,
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  isCdrImportMechanismKey,
+  type CdrImportMechanismDefinition,
+  type CdrImportMechanismKey,
+} from './cdrImportMechanisms.js'
+export {
+  MEASURE_CLASSES,
+  MEASURE_CLASS_BY_CODE,
+  isMeasureClassCode,
+  type MeasureClassCode,
+  type MeasureClassDefinition,
+} from './measureClasses.js'
+export {
+  MEASURE_TYPES,
+  MEASURE_TYPE_BY_CODE,
+  isMeasureTypeCode,
+  type MeasureTypeCode,
+  type MeasureTypeDefinition,
+} from './measureTypes.js'
+export {
+  EAR_SIDES,
+  EAR_SIDE_BY_CODE,
+  EAR_SIDE_BY_KEY,
+  isEarSideKey,
+  type EarSideDefinition,
+  type EarSideKey,
+} from './earSides.js'
+export {
+  PHONE_TYPES,
+  PHONE_TYPE_BY_CODE,
+  PHONE_TYPE_BY_KEY,
+  isPhoneTypeKey,
+  type PhoneTypeDefinition,
+  type PhoneTypeKey,
+} from './phoneTypes.js'
+export {
+  PERSON_TITLES,
+  PERSON_TITLE_BY_CODE,
+  PERSON_TITLE_BY_KEY,
+  isPersonTitleKey,
+  type PersonTitleDefinition,
+  type PersonTitleKey,
+} from './personTitles.js'
+export {
+  MARITAL_STATUSES,
+  MARITAL_STATUS_BY_CODE,
+  MARITAL_STATUS_BY_KEY,
+  isMaritalStatusKey,
+  type MaritalStatusDefinition,
+  type MaritalStatusKey,
+} from './maritalStatuses.js'
+export {
+  COMMUNICATION_METHODS,
+  COMMUNICATION_METHOD_BY_CODE,
+  COMMUNICATION_METHOD_BY_KEY,
+  isCommunicationMethodKey,
+  type CommunicationMethodDefinition,
+  type CommunicationMethodKey,
+} from './communicationMethods.js'
+export {
+  CRM_SEGMENTS,
+  CRM_SEGMENT_BY_CODE,
+  CRM_SEGMENT_BY_KEY,
+  isCrmSegmentKey,
+  type CrmSegmentDefinition,
+  type CrmSegmentKey,
+} from './crmSegments.js'
+export {
+  POLICY_TYPES,
+  POLICY_TYPE_BY_CODE,
+  POLICY_TYPE_BY_KEY,
+  isPolicyTypeKey,
+  type PolicyTypeDefinition,
+  type PolicyTypeKey,
+} from './policyTypes.js'
+export {
+  POLICY_RANKS,
+  POLICY_RANK_BY_CODE,
+  POLICY_RANK_BY_KEY,
+  isPolicyRankKey,
+  type PolicyRankDefinition,
+  type PolicyRankKey,
+} from './policyRanks.js'
+export {
+  PAYER_TYPES,
+  PAYER_TYPE_BY_CODE,
+  PAYER_TYPE_BY_KEY,
+  isPayerTypeKey,
+  type PayerTypeDefinition,
+  type PayerTypeKey,
+} from './payerTypes.js'
+export {
+  POLICYHOLDER_RELATIONSHIPS,
+  POLICYHOLDER_RELATIONSHIP_BY_CODE,
+  POLICYHOLDER_RELATIONSHIP_BY_KEY,
+  isPolicyholderRelationshipKey,
+  type PolicyholderRelationshipDefinition,
+  type PolicyholderRelationshipKey,
+} from './policyholderRelationships.js'
+export {
+  CONTACT_RELATIONSHIPS,
+  CONTACT_RELATIONSHIP_BY_CODE,
+  CONTACT_RELATIONSHIP_BY_KEY,
+  isContactRelationshipKey,
+  type ContactRelationshipDefinition,
+  type ContactRelationshipKey,
+} from './contactRelationships.js'
+export {
+  APPOINTMENT_STATUSES,
+  APPOINTMENT_STATUS_BY_KEY,
+  isAppointmentStatusKey,
+  type AppointmentStatusDefinition,
+  type AppointmentStatusKey,
+} from './appointmentStatuses.js'
+export {
+  appointmentsHarvestStateSchema,
+  harvestStateSchema,
+  patientMeasuresHarvestStateSchema,
+  type AppointmentsHarvestState,
+  type AppointmentWindowResult,
+  type HarvestState,
+  type PatientMeasuresHarvestState,
+} from './cdr/harvestState.js'
+export {
   FEATURES,
   FEATURES_BY_SET,
   FEATURE_KEYS,
   FEATURE_SETS,
+  NAV_CATEGORIES,
+  NAV_SECTIONS,
+  PLATFORM_STANDALONE_FEATURE_KEYS,
   featureSetKeyForFeature,
+  featuresInNavSection,
+  isPlatformStandaloneFeature,
+  allNavSectionKeysForFeatureAccess,
+  navCategoriesForFeatureAccess,
+  navCategoriesOrdered,
+  navSectionDefinition,
+  navSectionForFeature,
+  navSectionHasFeatures,
+  navSectionsForFeatureAccess,
+  navSectionsForShell,
+  navSectionsInCategory,
   type FeatureDefinition,
   type FeatureKey,
   type FeatureSetDefinition,
   type FeatureSetKey,
+  type NavCategoryDefinition,
+  type NavCategoryKey,
+  type NavSectionDefinition,
+  type NavSectionKey,
+  type NavShellKey,
 } from './featureCatalog.js'
 export {
   buildFeatureDefaultRows,
@@ -101,6 +254,70 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
+export type {
+  CdrClinicalMeasuresSyncRunResponse,
+  CdrIngestionRunAppointmentWindow,
+  CdrIngestionRunKindError,
+  CdrIngestionRunListResponse,
+  CdrIngestionRunPatientMeasurePatient,
+  CdrIngestionRunSummary,
+} from './api/cdrIngestionRuns.js'
+export type {
+  CdrPatientDetailResponse,
+  CdrPatientListItem,
+  CdrPatientListResponse,
+  CdrPatientPolicyItem,
+  CdrPatientVisitItem,
+  CdrPatientMeasureItem,
+  CdrPatientDeviceItem,
+  CdrPatientInvoiceItem,
+  CdrPatientInvoiceLineItem,
+  CdrPatientPaymentItem,
+  CdrPatientClinicRef,
+  CdrPatientProviderRef,
+  CdrAppointmentTypeRef,
+  CdrSourceCaptureSummary,
+} from './api/cdrPatients.js'
+export type {
+  CdrInvoiceDetailResponse,
+  CdrInvoiceListItem,
+  CdrInvoiceListResponse,
+  CdrLineItemListItem,
+  CdrLineItemListResponse,
+} from './api/cdrInvoices.js'
+export type {
+  CdrPaymentDetailResponse,
+  CdrPaymentInvoiceRef,
+  CdrPaymentLineItemRef,
+  CdrPaymentListItem,
+  CdrPaymentListResponse,
+} from './api/cdrPayments.js'
+export type {
+  BullseyeBandId,
+  BullseyeBandSummary,
+  BullseyeComputeRequest,
+  BullseyeComputeResponse,
+  BullseyeConfigOverrides,
+  BullseyeEarCalc,
+  BullseyeEarFreqMap,
+  BullseyeEarSide,
+  BullseyeMeasurementMaps,
+  BullseyeSign,
+  BullseyeSimulateRequest,
+} from './api/bullseye.js'
+export type {
+  AppointmentsHarvestStateResponse,
+  OrgEhrConnectionCountsByKind,
+  OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportPaymentsCsvResponse,
+  OrgEhrConnectionResponse,
+  OrgEhrConnectionSyncResponse,
+  OrgEhrConnectionTestResponse,
+  PatientMeasuresHarvestStateResponse,
+  PutBearerTokenRequest,
+  SyncAppointmentsFromRequest,
+} from './api/orgEhrConnections.js'
+export { putBearerTokenSchema, syncAppointmentsFromSchema } from './api/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   FeatureAccessDefaultsPayload,
@@ -112,10 +329,12 @@ export type {
 export {
   createOrgFormSchema,
   createOrgRequestSchema,
+  ehrBindingFormSchema,
   orgEditFormSchema,
   patchOrgFormSchema,
   patchOrgRequestSchema,
   type CreateOrgFormValues,
+  type EhrBindingFormValues,
   type OrgEditFormValues,
   type PatchOrgFormValues,
 } from './schemas/orgs.js'

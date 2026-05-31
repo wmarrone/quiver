@@ -16,6 +16,8 @@ const platformOrg = {
   name: 'Platform',
   type: ORG_TYPE_BY_KEY.get('platform')!.code,
   isHipaaCe: false,
+  ehrSystem: null,
+  ehrPracticeId: null,
   isPracticeGroup: false,
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
@@ -32,6 +34,8 @@ const server = setupServer(
         name: (posted as { name: string }).name,
         type: (posted as { type: number }).type,
         isHipaaCe: false,
+        ehrSystem: null,
+        ehrPracticeId: null,
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
         updatedAt: '2025-01-01T00:00:00.000Z',
@@ -109,5 +113,7 @@ describe('OrgForm', () => {
       isHipaaCe: false,
     })
     expect(patched as object).not.toHaveProperty('type')
+    expect(patched as object).not.toHaveProperty('ehrSystem')
+    expect(patched as object).not.toHaveProperty('ehrPracticeId')
   })
 })

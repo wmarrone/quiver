@@ -10,6 +10,9 @@ import {
 import { createMeApi, type MeApi } from './me.js'
 import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
+import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
+import { createCdrApi, type CdrApi } from './cdr.js'
+import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -86,6 +89,9 @@ export class ApiClient implements ApiRequester {
   readonly authDomains: AuthDomainsApi
   readonly users: UsersApi
   readonly locations: LocationsApi
+  readonly orgEhrConnections: OrgEhrConnectionsApi
+  readonly cdr: CdrApi
+  readonly bullseye: BullseyeApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -99,6 +105,9 @@ export class ApiClient implements ApiRequester {
     this.authDomains = createAuthDomainsApi(this)
     this.users = createUsersApi(this)
     this.locations = createLocationsApi(this)
+    this.orgEhrConnections = createOrgEhrConnectionsApi(this)
+    this.cdr = createCdrApi(this)
+    this.bullseye = createBullseyeApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */
@@ -138,15 +147,22 @@ export class ApiClient implements ApiRequester {
       headers.set('X-Org-Context', options.xOrgContext)
     }
     const hasBody = options?.body !== undefined && method !== 'GET' && method !== 'DELETE'
-    if (hasBody) {
-      headers.set('Content-Type', 'application/json')
+    if (hasBody && !headers.has('Content-Type')) {
+      headers.set(
+        'Content-Type',
+        typeof options?.body === 'string' ? 'text/plain;charset=UTF-8' : 'application/json',
+      )
     }
     const parseJsonOpt = options && 'parseJson' in options ? options.parseJson : undefined
     const res = await this.fetchImpl(url, {
       method,
       credentials: 'include',
       headers,
-      body: hasBody ? JSON.stringify(options?.body) : undefined,
+      body: hasBody
+        ? typeof options?.body === 'string'
+          ? options.body
+          : JSON.stringify(options?.body)
+        : undefined,
       signal: options?.signal,
     })
     const ct = res.headers.get('content-type')

@@ -1,0 +1,99 @@
+import { canAccessFeature } from '@/lib/featureAccess'
+import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
+import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
+import { featuresInNavSection, navCategoriesOrdered, navSectionsInCategory } from '@quiver/types'
+import type { SessionPrincipal } from '@quiver/types'
+import {
+  FEATURE_NAV_LINKS,
+  isOperatorNavSection,
+  OPERATOR_NAV_LINKS,
+  type NavLinkDefinition,
+} from './navRegistry'
+
+export type BuildFeatureNavGroupsOptions = {
+  shell: NavShellKey
+  principal: SessionPrincipal
+  features: FeatureAccessResponse
+  includeLocations: boolean
+}
+
+function linkToNavItem(link: NavLinkDefinition): NavMainItem {
+  return { title: link.title, url: link.url, icon: link.icon }
+}
+
+function linksToSubItems(links: NavLinkDefinition[]): NavSubItem[] {
+  return links.map((l) => ({ title: l.title, url: l.url }))
+}
+
+/** One flat link, or a collapsible section when multiple links. */
+function sectionToNavItems(links: NavLinkDefinition[], sectionLabel: string): NavMainItem[] {
+  if (links.length === 0) {
+    return []
+  }
+  if (links.length === 1) {
+    return [linkToNavItem(links[0]!)]
+  }
+  const first = links[0]!
+  return [
+    {
+      title: sectionLabel,
+      url: first.url,
+      icon: first.icon,
+      items: linksToSubItems(links),
+    },
+  ]
+}
+
+function shouldIncludeFeature(
+  featureKey: FeatureKey,
+  ac: FeatureAccessResponse,
+  includeLocations: boolean,
+): boolean {
+  if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
+    return false
+  }
+  return canAccessFeature(ac, featureKey)
+}
+
+function buildSectionLinks(
+  opts: BuildFeatureNavGroupsOptions,
+  sectionKey: NavSectionKey,
+): NavLinkDefinition[] {
+  const { shell, principal, features: ac } = opts
+
+  if (isOperatorNavSection(sectionKey)) {
+    if (shell !== 'operator' || !principal.homeIsAdmin) {
+      return []
+    }
+    return [...OPERATOR_NAV_LINKS[sectionKey]]
+  }
+
+  const links: NavLinkDefinition[] = []
+  for (const feat of featuresInNavSection(sectionKey)) {
+    if (!shouldIncludeFeature(feat.key, ac, opts.includeLocations)) {
+      continue
+    }
+    links.push(FEATURE_NAV_LINKS[feat.key])
+  }
+  return links
+}
+
+export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
+  const { shell } = opts
+  const groups: NavGroup[] = []
+
+  for (const category of navCategoriesOrdered()) {
+    const categoryItems: NavMainItem[] = []
+
+    for (const section of navSectionsInCategory(category.key, shell)) {
+      const links = buildSectionLinks(opts, section.key)
+      categoryItems.push(...sectionToNavItems(links, section.label))
+    }
+
+    if (categoryItems.length > 0) {
+      groups.push({ label: category.label, items: categoryItems })
+    }
+  }
+
+  return groups
+}

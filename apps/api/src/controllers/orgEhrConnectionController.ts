@@ -1,0 +1,671 @@
+import type { Request, RequestHandler, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import type {
+  CdrIngestionRunListResponse,
+  OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportPaymentsCsvResponse,
+  OrgEhrConnectionResponse,
+  OrgEhrConnectionSyncResponse,
+  OrgEhrConnectionTestResponse,
+} from '@quiver/types'
+import {
+  putBearerTokenSchema,
+  syncAppointmentsFromSchema,
+  CDR_IMPORT_MECHANISM_BY_CODE,
+} from '@quiver/types'
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
+import { SunoClient, SunoAuthError } from '../cdr/adapters/suno'
+import {
+  getEnvName,
+  getSunoApiBaseUrl,
+  getSunoAppointmentBackfillEarliestEpoch,
+} from '../config/env'
+import { CdrIngestionRun } from '../entities/CdrIngestionRun'
+import { Org } from '../entities/Org'
+import { OrgEhrConnection } from '../entities/OrgEhrConnection'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { parseBody } from '../util/zodBody'
+import { requireSlugParam } from '../util/resourceSlug'
+import { previewBearerToken } from '../services/cdr/bearerTokenPreview'
+import { CdrHarvestService, ehrKeyForOrg } from '../services/cdr/CdrHarvestService'
+import {
+  extractAppointmentWindows,
+  extractKindErrors,
+  extractPatientMeasurePatients,
+} from '../services/cdr/ingestionRunSummary'
+import {
+  deleteOrgEhrBearerToken,
+  getOrgEhrBearerToken,
+  putOrgEhrBearerToken,
+} from '../services/cdr/OrgEhrSecretWriter'
+import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+import { isPracticeOrgTypeCode } from '@quiver/types'
+
+import { CdrBillingCsvImportService } from '../services/cdr/CdrBillingCsvImportService'
+import { CdrPaymentsCsvImportService } from '../services/cdr/CdrPaymentsCsvImportService'
+import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
+import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
+import { parseHarvestState } from '../services/cdr/harvestState'
+import {
+  parseAppointmentRangeFromMoment,
+  validateAppointmentRangeFromMoment,
+} from '../services/cdr/appointmentHarvestWindows'
+
+export type OrgEhrConnectionControllerDeps = {
+  dataSource: DataSource
+  secrets: SecretsLoader
+  secretsManagerClient: SecretsManagerClient
+}
+
+function emptyCountsByKind() {
+  return {
+    clinic: 0,
+    ehr_user: 0,
+    appointment_type: 0,
+    patient: 0,
+    patient_policy: 0,
+    visit: 0,
+    device: 0,
+    noah_clinical: 0,
+    invoice: 0,
+    line_item: 0,
+    payment: 0,
+  }
+}
+
+function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null): {
+  clinic: number
+  ehr_user: number
+  appointment_type: number
+  patient: number
+  patient_policy: number
+  visit: number
+  device: number
+  noah_clinical: number
+  invoice: number
+  line_item: number
+  payment: number
+} {
+  const seen = errorsSummary?.records_seen_by_kind
+  if (seen == null || typeof seen !== 'object') {
+    return emptyCountsByKind()
+  }
+  const s = seen as Record<string, number>
+  return {
+    clinic: s.clinic ?? 0,
+    ehr_user: s.ehr_user ?? 0,
+    appointment_type: s.appointment_type ?? 0,
+    patient: s.patient ?? 0,
+    patient_policy: s.patient_policy ?? 0,
+    visit: s.visit ?? 0,
+    device: s.device ?? 0,
+    noah_clinical: s.noah_clinical ?? 0,
+    invoice: s.invoice ?? 0,
+    line_item: s.line_item ?? 0,
+    payment: s.payment ?? 0,
+  }
+}
+
+function importMechanismKeyForRun(run: CdrIngestionRun) {
+  return CDR_IMPORT_MECHANISM_BY_CODE.get(run.importMechanism)?.key ?? 'api_harvest'
+}
+
+function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
+  clinic: number
+  ehr_user: number
+  appointment_type: number
+  patient: number
+  patient_policy: number
+  visit: number
+  device: number
+  noah_clinical: number
+  invoice: number
+  line_item: number
+  payment: number
+} {
+  const written = errorsSummary?.records_written_by_kind
+  if (written == null || typeof written !== 'object') {
+    return emptyCountsByKind()
+  }
+  const w = written as Record<string, number>
+  return {
+    clinic: w.clinic ?? 0,
+    ehr_user: w.ehr_user ?? 0,
+    appointment_type: w.appointment_type ?? 0,
+    patient: w.patient ?? 0,
+    patient_policy: w.patient_policy ?? 0,
+    visit: w.visit ?? 0,
+    device: w.device ?? 0,
+    noah_clinical: w.noah_clinical ?? 0,
+    invoice: w.invoice ?? 0,
+    line_item: w.line_item ?? 0,
+    payment: w.payment ?? 0,
+  }
+}
+
+function connectionToResponse(
+  connection: OrgEhrConnection | null,
+  lastRun: CdrIngestionRun | null,
+): OrgEhrConnectionResponse {
+  if (connection == null) {
+    return {
+      bearerTokenConfigured: false,
+      bearerTokenPreview: null,
+      bearerTokenRotatedAt: null,
+      lastTest: null,
+      lastSync: null,
+      appointmentsHarvestState: null,
+      patientMeasuresHarvestState: null,
+    }
+  }
+
+  const parsedHarvestState = parseHarvestState(connection.harvestState)
+  const harvest = parsedHarvestState.appointments
+  const patientMeasures = parsedHarvestState.patientMeasures
+
+  return {
+    bearerTokenConfigured: true,
+    bearerTokenPreview: connection.bearerTokenPreview,
+    bearerTokenRotatedAt:
+      connection.bearerTokenRotatedAt != null
+        ? connection.bearerTokenRotatedAt.toISOString()
+        : null,
+    lastTest:
+      connection.lastTestAt != null
+        ? {
+            at: connection.lastTestAt.toISOString(),
+            status: connection.lastTestStatus ?? 'unknown',
+            ...(connection.lastTestError != null ? { error: connection.lastTestError } : {}),
+          }
+        : null,
+    lastSync:
+      connection.lastSyncAt != null
+        ? {
+            at: connection.lastSyncAt.toISOString(),
+            status: connection.lastSyncStatus ?? 'unknown',
+            runSlug: lastRun?.slug ?? null,
+            countsByKind: extractCountsByKind(lastRun?.errorsSummary ?? null),
+          }
+        : null,
+    appointmentsHarvestState: {
+      forwardThroughMoment: harvest?.forwardThroughMoment ?? null,
+      backfillFromMoment: harvest?.backfillFromMoment ?? null,
+      backfillCompletedAt: harvest?.backfillCompletedAt ?? null,
+      earliestBackfillEpoch: getSunoAppointmentBackfillEarliestEpoch().toISOString(),
+    },
+    patientMeasuresHarvestState: {
+      nextPatientId: patientMeasures?.nextPatientId ?? null,
+      fullPassCompletedAt: patientMeasures?.fullPassCompletedAt ?? null,
+    },
+  }
+}
+
+export function createOrgEhrConnectionController(deps: OrgEhrConnectionControllerDeps): {
+  get: RequestHandler
+  put: RequestHandler
+  remove: RequestHandler
+  test: RequestHandler
+  sync: RequestHandler
+  syncAppointments: RequestHandler
+  syncClinicalMeasures: RequestHandler
+  importBillingCsv: RequestHandler
+  importPaymentsCsv: RequestHandler
+  listRuns: RequestHandler
+} {
+  const harvestService = new CdrHarvestService(deps)
+  const billingImportService = new CdrBillingCsvImportService(deps)
+  const paymentsImportService = new CdrPaymentsCsvImportService(deps)
+
+  async function loadOrgBySlug(slug: string): Promise<Org | null> {
+    return deps.dataSource.getRepository(Org).findOne({ where: { slug } })
+  }
+
+  async function loadConnection(orgId: number): Promise<{
+    connection: OrgEhrConnection | null
+    lastRun: CdrIngestionRun | null
+  }> {
+    const connection = await deps.dataSource
+      .getRepository(OrgEhrConnection)
+      .findOne({ where: { orgId } })
+    let lastRun: CdrIngestionRun | null = null
+    if (connection?.lastSyncRunId != null) {
+      lastRun = await deps.dataSource.getRepository(CdrIngestionRun).findOne({
+        where: { id: connection.lastSyncRunId },
+      })
+    }
+    return { connection, lastRun }
+  }
+
+  return {
+    get: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const { connection, lastRun } = await loadConnection(org.id)
+      res.json(connectionToResponse(connection, lastRun))
+    },
+
+    put: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, putBearerTokenSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type) || org.ehrSystem == null) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Invalid org',
+          'EHR connection requires a practice org with ehrSystem configured.',
+        )
+        return
+      }
+
+      const preview = previewBearerToken(body.value.bearerToken)
+      const ehrKey = ehrKeyForOrg(org)
+      const { secretArn } = await putOrgEhrBearerToken(
+        deps.secretsManagerClient,
+        deps.secrets,
+        getEnvName(),
+        org.slug,
+        ehrKey,
+        body.value.bearerToken,
+      )
+
+      const repo = deps.dataSource.getRepository(OrgEhrConnection)
+      let connection = await repo.findOne({ where: { orgId: org.id } })
+      const now = new Date()
+      if (connection == null) {
+        connection = repo.create({
+          orgId: org.id,
+          bearerTokenSecretArn: secretArn,
+          bearerTokenPreview: preview,
+          bearerTokenRotatedAt: now,
+        })
+      } else {
+        connection.bearerTokenSecretArn = secretArn
+        connection.bearerTokenPreview = preview
+        connection.bearerTokenRotatedAt = now
+      }
+      await repo.save(connection)
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: CDR_AUDIT_ACTIONS.orgEhrConnection.upserted,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: { bearerTokenPreview: preview, orgSlug: org.slug },
+        })
+      }
+
+      const { lastRun } = await loadConnection(org.id)
+      res.json(connectionToResponse(connection, lastRun))
+    },
+
+    remove: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        res.status(204).end()
+        return
+      }
+      await deleteOrgEhrBearerToken(
+        deps.secretsManagerClient,
+        deps.secrets,
+        connection.bearerTokenSecretArn,
+      )
+      await deps.dataSource.getRepository(OrgEhrConnection).remove(connection)
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: CDR_AUDIT_ACTIONS.orgEhrConnection.deleted,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: { orgSlug: org.slug },
+        })
+      }
+      res.status(204).end()
+    },
+
+    test: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'EHR connection not configured')
+        return
+      }
+
+      try {
+        const token = await getOrgEhrBearerToken(deps.secrets, connection.bearerTokenSecretArn, {
+          forceRefresh: true,
+        })
+        const client = new SunoClient({ baseUrl: getSunoApiBaseUrl(), token })
+        const result = await client.verifyCredentials()
+        const now = new Date()
+        await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+          lastTestAt: now,
+          lastTestStatus: 'success',
+          lastTestError: null,
+        })
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: { orgSlug: org.slug, practiceId: result.practice.id },
+          })
+        }
+        const payload: OrgEhrConnectionTestResponse = {
+          status: 'success',
+          practice: result.practice,
+        }
+        res.json(payload)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+          lastTestAt: new Date(),
+          lastTestStatus: 'failed',
+          lastTestError: message,
+        })
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.testFailed,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: { orgSlug: org.slug, error: message },
+          })
+        }
+        const status = e instanceof SunoAuthError ? 401 : 502
+        sendProblem(res, status, PROBLEM_TYPES.upstreamError, 'Connection test failed', message)
+      }
+    },
+
+    sync: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null)
+        const payload: OrgEhrConnectionSyncResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Sync failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    syncAppointments: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      const parsed = parseBody(req.body, syncAppointmentsFromSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const now = new Date()
+      const fromMoment = parseAppointmentRangeFromMoment(parsed.value.fromMoment)
+      const validationError = validateAppointmentRangeFromMoment(fromMoment, now)
+      if (validationError != null) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, validationError)
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runAppointmentBackfill(
+          org.id,
+          fromMoment,
+          req.principal?.userId ?? null,
+        )
+        const payload: OrgEhrConnectionSyncResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Appointment sync failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    syncClinicalMeasures: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runClinicalMeasuresBackfill(
+          org.id,
+          req.principal?.userId ?? null,
+        )
+        const payload: OrgEhrConnectionSyncResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Clinical measures sync failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    importBillingCsv: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type) || org.ehrSystem == null) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Invalid org',
+          'Billing CSV import requires a practice org with ehrSystem configured.',
+        )
+        return
+      }
+
+      const csvText = typeof req.body === 'string' ? req.body : ''
+      if (csvText.trim().length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'CSV body is required')
+        return
+      }
+
+      const fileNameHeader = req.header('x-import-filename')
+      const fileName =
+        fileNameHeader != null && fileNameHeader.trim().length > 0
+          ? fileNameHeader.trim()
+          : 'billing-import.csv'
+
+      try {
+        const { runSlug } = await billingImportService.runBillingCsvImport({
+          orgId: org.id,
+          actorUserId: req.principal?.userId ?? null,
+          fileName,
+          csvText,
+        })
+        const payload: OrgEhrConnectionImportBillingCsvResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        if (e instanceof SunoLineItemsCsvParseError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid CSV', e.message)
+          return
+        }
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Billing CSV import failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    importPaymentsCsv: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type) || org.ehrSystem == null) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Invalid org',
+          'Payments CSV import requires a practice org with ehrSystem configured.',
+        )
+        return
+      }
+
+      const csvText = typeof req.body === 'string' ? req.body : ''
+      if (csvText.trim().length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'CSV body is required')
+        return
+      }
+
+      const fileNameHeader = req.header('x-import-filename')
+      const fileName =
+        fileNameHeader != null && fileNameHeader.trim().length > 0
+          ? fileNameHeader.trim()
+          : 'payments-import.csv'
+
+      try {
+        const { runSlug } = await paymentsImportService.runPaymentsCsvImport({
+          orgId: org.id,
+          actorUserId: req.principal?.userId ?? null,
+          fileName,
+          csvText,
+        })
+        const payload: OrgEhrConnectionImportPaymentsCsvResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        if (e instanceof SunoPaymentsCsvParseError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid CSV', e.message)
+          return
+        }
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Payments CSV import failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    listRuns: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const limit = Math.min(parseInt(String(req.query.limit ?? '20'), 10) || 20, 100)
+      const runs = await deps.dataSource.getRepository(CdrIngestionRun).find({
+        where: { orgId: org.id },
+        order: { startedAt: 'DESC' },
+        take: limit,
+      })
+      const payload: CdrIngestionRunListResponse = {
+        items: runs.map((run) => ({
+          slug: run.slug,
+          status: run.status,
+          startedAt: run.startedAt.toISOString(),
+          finishedAt: run.finishedAt != null ? run.finishedAt.toISOString() : null,
+          recordsSeen: run.recordsSeen,
+          recordsWritten: run.recordsWritten,
+          recordsSkipped: run.recordsSkipped,
+          importMechanismKey: importMechanismKeyForRun(run),
+          countsByKind: extractCountsByKind(run.errorsSummary),
+          countsSeenByKind: extractCountsSeenByKind(run.errorsSummary),
+          kindErrors: extractKindErrors(run.errorsSummary),
+          appointmentWindows: extractAppointmentWindows(run.errorsSummary),
+          patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),
+        })),
+      }
+      res.json(payload)
+    },
+  }
+}

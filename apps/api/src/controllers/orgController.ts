@@ -2,7 +2,12 @@ import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
 import type { OrgListResponse, OrgResponse, PatchOrgRequest } from '@quiver/types'
 import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
-import { ORG_TYPE_BY_CODE, ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import {
+  EHR_SYSTEM_BY_CODE,
+  ORG_TYPE_BY_CODE,
+  ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+} from '@quiver/types'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
@@ -20,6 +25,26 @@ function isHipaaCePracticeType(typeCode: number): boolean {
   return typeCode === AUD_PRACTICE_TYPE_CODE || typeCode === ENT_PRACTICE_TYPE_CODE
 }
 
+function ehrPracticeIdNonEmpty(v: string | null | undefined): boolean {
+  return v != null && v.trim().length > 0
+}
+
+function validateEhrBinding(
+  ehrSystem: number | null,
+  ehrPracticeId: string | null,
+): { ok: true } | { ok: false; message: string } {
+  if (ehrPracticeIdNonEmpty(ehrPracticeId) && ehrSystem == null) {
+    return {
+      ok: false,
+      message: 'ehrSystem is required when ehrPracticeId is set',
+    }
+  }
+  if (ehrSystem != null && !EHR_SYSTEM_BY_CODE.has(ehrSystem)) {
+    return { ok: false, message: 'ehrSystem is not a known EHR system code' }
+  }
+  return { ok: true }
+}
+
 function orgToResponse(o: Org): OrgResponse {
   return {
     id: o.id,
@@ -27,6 +52,8 @@ function orgToResponse(o: Org): OrgResponse {
     name: o.name,
     type: o.type,
     isHipaaCe: o.isHipaaCe,
+    ehrSystem: o.ehrSystem,
+    ehrPracticeId: o.ehrPracticeId,
     isPracticeGroup: o.isPracticeGroup,
     deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
     createdAt: o.createdAt.toISOString(),
@@ -161,6 +188,17 @@ export function createOrgController(dataSource: DataSource): {
         }
       }
       const isCe = isHipaaCePracticeType(parsed.value.type) || (parsed.value.isHipaaCe ?? false)
+      const ehrSystem = parsed.value.ehrSystem ?? null
+      const ehrPracticeIdRaw =
+        parsed.value.ehrPracticeId != null && parsed.value.ehrPracticeId.trim() !== ''
+          ? parsed.value.ehrPracticeId.trim()
+          : null
+      const ehrPracticeId = ehrSystem == null ? null : ehrPracticeIdRaw
+      const ehrCheck = validateEhrBinding(ehrSystem, ehrPracticeId)
+      if (!ehrCheck.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ehrCheck.message)
+        return
+      }
       const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
       const o = repo.create({
         name: parsed.value.name,
@@ -169,6 +207,8 @@ export function createOrgController(dataSource: DataSource): {
         isPracticeGroup:
           parsed.value.type === networkTypeCode ? (parsed.value.isPracticeGroup ?? false) : false,
         deactivatedAt: null,
+        ehrSystem,
+        ehrPracticeId,
         ...(parsed.value.slug != null ? { slug: parsed.value.slug } : {}),
       })
       try {
@@ -195,7 +235,14 @@ export function createOrgController(dataSource: DataSource): {
             action: 'ORG_CREATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug, name: o.name, type: o.type, isHipaaCe: o.isHipaaCe },
+            details: {
+              slug: o.slug,
+              name: o.name,
+              type: o.type,
+              isHipaaCe: o.isHipaaCe,
+              ehrSystem: o.ehrSystem,
+              ehrPracticeId: o.ehrPracticeId,
+            },
           },
           p,
         )
@@ -271,6 +318,29 @@ export function createOrgController(dataSource: DataSource): {
         }
         o.slug = parsed.value.slug
       }
+
+      let nextEhrSystem = o.ehrSystem
+      let nextEhrPracticeId = o.ehrPracticeId
+      if (parsed.value.ehrSystem !== undefined) {
+        nextEhrSystem = parsed.value.ehrSystem
+      }
+      if (parsed.value.ehrPracticeId !== undefined) {
+        nextEhrPracticeId =
+          parsed.value.ehrPracticeId != null && parsed.value.ehrPracticeId.trim() !== ''
+            ? parsed.value.ehrPracticeId.trim()
+            : null
+      }
+      if (nextEhrSystem == null) {
+        nextEhrPracticeId = null
+      }
+      const ehrCheck = validateEhrBinding(nextEhrSystem, nextEhrPracticeId)
+      if (!ehrCheck.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ehrCheck.message)
+        return
+      }
+      o.ehrSystem = nextEhrSystem
+      o.ehrPracticeId = nextEhrPracticeId
+
       try {
         await repo.save(o)
       } catch (e) {

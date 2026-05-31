@@ -1,6 +1,7 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
 import { DataSource } from 'typeorm'
 import { createOrgController } from '../controllers/orgController'
+import { createOrgEhrConnectionController } from '../controllers/orgEhrConnectionController'
 import { createAuthDomainController } from '../controllers/authDomainController'
 import { createOrgRelationshipController } from '../controllers/orgRelationshipController'
 import { createOrgNetworkController } from '../controllers/orgNetworkController'
@@ -16,18 +17,39 @@ export function createOrgsRouter(
 ): ReturnType<typeof Router> {
   const r = Router()
   const dataSource: DataSource = d instanceof DataSource ? d : d.dataSource
+  const hasAuthDomains = !(d instanceof DataSource)
   const c = createOrgController(dataSource)
   const relC = createOrgRelationshipController(dataSource)
   const netC = createOrgNetworkController(dataSource)
   const fac = createOrgFeatureAccessController(dataSource)
   const operator = requireOperator()
-  const hasAuthDomains = !(d instanceof DataSource)
   if (hasAuthDomains) {
     const adC = createAuthDomainController(
       buildAuthDomainControllerDeps(d as MountAuthDomainRoutesDeps),
     )
+    const ehrC = createOrgEhrConnectionController(d as MountAuthDomainRoutesDeps)
     r.get('/:orgSlug/auth-domains', operator, adC.listByOrg)
     r.post('/:orgSlug/auth-domains', operator, adC.createForOrg)
+    r.get('/:slug/ehr-connection', operator, ehrC.get)
+    r.put('/:slug/ehr-connection', operator, ehrC.put)
+    r.delete('/:slug/ehr-connection', operator, ehrC.remove)
+    r.post('/:slug/ehr-connection/test', operator, ehrC.test)
+    r.post('/:slug/ehr-connection/sync', operator, ehrC.sync)
+    r.post('/:slug/ehr-connection/sync-appointments', operator, ehrC.syncAppointments)
+    r.post('/:slug/ehr-connection/sync-clinical-measures', operator, ehrC.syncClinicalMeasures)
+    r.post(
+      '/:slug/ehr-connection/import-billing-csv',
+      operator,
+      express.text({ type: ['text/csv', 'text/plain'], limit: '10mb' }),
+      ehrC.importBillingCsv,
+    )
+    r.post(
+      '/:slug/ehr-connection/import-payments-csv',
+      operator,
+      express.text({ type: ['text/csv', 'text/plain'], limit: '10mb' }),
+      ehrC.importPaymentsCsv,
+    )
+    r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
   }
   r.get('/network', operator, netC.getWholeNetwork)
   r.get('/:slug/feature-access/overrides', operator, fac.getOverrides)

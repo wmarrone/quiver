@@ -7,6 +7,10 @@ import type { Principal } from '../../types/principal'
 import { clientIpFromRequest } from '../../util/request'
 
 export type AuditLogEvent = {
+  /**
+   * Logical verb for the row. Identity actions use `user.create`, etc.; CDR uses the
+   * reserved strings in [`cdrAuditActions.ts`](../audit/cdrAuditActions.ts).
+   */
   action: string
   resourceType: string
   resourceId: number

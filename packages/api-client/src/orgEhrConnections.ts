@@ -1,0 +1,100 @@
+import type {
+  CdrIngestionRunListResponse,
+  OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportPaymentsCsvResponse,
+  OrgEhrConnectionResponse,
+  OrgEhrConnectionSyncResponse,
+  OrgEhrConnectionTestResponse,
+  PutBearerTokenRequest,
+  SyncAppointmentsFromRequest,
+} from '@quiver/types'
+import type { ApiRequester } from './client.js'
+
+export type OrgEhrConnectionsApi = {
+  get(orgSlug: string): Promise<OrgEhrConnectionResponse>
+  put(orgSlug: string, body: PutBearerTokenRequest): Promise<OrgEhrConnectionResponse>
+  remove(orgSlug: string): Promise<void>
+  test(orgSlug: string): Promise<OrgEhrConnectionTestResponse>
+  sync(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
+  syncAppointments(
+    orgSlug: string,
+    body: SyncAppointmentsFromRequest,
+  ): Promise<OrgEhrConnectionSyncResponse>
+  syncClinicalMeasures(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
+  importBillingCsv(
+    orgSlug: string,
+    csvText: string,
+    fileName?: string,
+  ): Promise<OrgEhrConnectionImportBillingCsvResponse>
+  importPaymentsCsv(
+    orgSlug: string,
+    csvText: string,
+    fileName?: string,
+  ): Promise<OrgEhrConnectionImportPaymentsCsvResponse>
+  listRuns(orgSlug: string, limit?: number): Promise<CdrIngestionRunListResponse>
+}
+
+export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnectionsApi {
+  const base = (orgSlug: string) => `/api/orgs/${encodeURIComponent(orgSlug)}/ehr-connection`
+  return {
+    get(orgSlug) {
+      return client.request<OrgEhrConnectionResponse>('GET', base(orgSlug))
+    },
+    put(orgSlug, body) {
+      return client.request<OrgEhrConnectionResponse>('PUT', base(orgSlug), { body })
+    },
+    remove(orgSlug) {
+      return client.request<void>('DELETE', base(orgSlug))
+    },
+    test(orgSlug) {
+      return client.request<OrgEhrConnectionTestResponse>('POST', `${base(orgSlug)}/test`)
+    },
+    sync(orgSlug) {
+      return client.request<OrgEhrConnectionSyncResponse>('POST', `${base(orgSlug)}/sync`)
+    },
+    syncAppointments(orgSlug, body) {
+      return client.request<OrgEhrConnectionSyncResponse>(
+        'POST',
+        `${base(orgSlug)}/sync-appointments`,
+        { body },
+      )
+    },
+    syncClinicalMeasures(orgSlug) {
+      return client.request<OrgEhrConnectionSyncResponse>(
+        'POST',
+        `${base(orgSlug)}/sync-clinical-measures`,
+      )
+    },
+    importBillingCsv(orgSlug, csvText, fileName) {
+      return client.request<OrgEhrConnectionImportBillingCsvResponse>(
+        'POST',
+        `${base(orgSlug)}/import-billing-csv`,
+        {
+          body: csvText,
+          headers: {
+            'Content-Type': 'text/csv',
+            ...(fileName != null ? { 'X-Import-Filename': fileName } : {}),
+          },
+        },
+      )
+    },
+    importPaymentsCsv(orgSlug, csvText, fileName) {
+      return client.request<OrgEhrConnectionImportPaymentsCsvResponse>(
+        'POST',
+        `${base(orgSlug)}/import-payments-csv`,
+        {
+          body: csvText,
+          headers: {
+            'Content-Type': 'text/csv',
+            ...(fileName != null ? { 'X-Import-Filename': fileName } : {}),
+          },
+        },
+      )
+    },
+    listRuns(orgSlug, limit) {
+      return client.request<CdrIngestionRunListResponse>('GET', `${base(orgSlug)}/runs`, {
+        query: limit != null ? { limit } : undefined,
+      })
+    },
+  }
+}
