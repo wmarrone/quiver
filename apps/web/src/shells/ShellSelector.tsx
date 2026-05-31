@@ -32,7 +32,7 @@ function buildShellConfig(
 export function ShellSelector() {
   const location = useLocation()
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
-  const { data: access, isLoading: accessLoading } = useFeatureAccessQuery()
+  const { data: access, isLoading: accessLoading } = useFeatureAccessQuery({ scope: 'shell' })
   const client = useApiClient()
   const qc = useQueryClient()
   const { theme, toggleTheme } = useTheme()
