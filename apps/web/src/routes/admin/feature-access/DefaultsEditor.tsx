@@ -31,6 +31,7 @@ import {
   type FeatureAccessColumnGroup,
 } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
+import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
 const DEFAULTS_COLUMN_GROUPS: readonly FeatureAccessColumnGroup[] = ORG_TYPES.map((ot) => ({
   id: String(ot.code),
@@ -93,6 +94,10 @@ function clearFeatureSetInDefaultsMatrix(
     const roles = roleKeysForOrgType(ot.code)
     for (const fk of def.features) {
       for (const role of roles) {
+        const columnId = `${ot.code}:${role}`
+        if (!shouldShowFeatureAccessSwitch(fk, columnId)) {
+          continue
+        }
         m = setFeatureCell(m, ot.code, fk, role, 'inherit')
       }
     }
@@ -113,6 +118,10 @@ function enableFeatureSetInDefaultsMatrix(
     const roles = roleKeysForOrgType(ot.code)
     for (const fk of def.features) {
       for (const role of roles) {
+        const columnId = `${ot.code}:${role}`
+        if (!shouldShowFeatureAccessSwitch(fk, columnId)) {
+          continue
+        }
         m = setFeatureCell(m, ot.code, fk, role, 'enabled')
       }
     }

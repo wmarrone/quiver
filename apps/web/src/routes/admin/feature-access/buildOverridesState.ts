@@ -9,6 +9,7 @@ import {
 } from '@quiver/types'
 
 import type { AccessTriState } from './buildDefaultsState'
+import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
 /** Override role column: canonical roles plus org-wide `*`. */
 export const OVERRIDE_ROLE_COLUMNS = [...ROLE_KEYS, '*'] as const
@@ -61,6 +62,7 @@ export function clearFeatureSetInOverridesMatrix(
   matrix: OverridesMatrix,
   setKey: FeatureSetKey,
   columns: readonly OverrideRoleColumn[],
+  orgType: number,
 ): OverridesMatrix {
   const def = FEATURE_SETS.find((s) => s.key === setKey)
   if (def == null) {
@@ -69,6 +71,9 @@ export function clearFeatureSetInOverridesMatrix(
   let m = matrix
   for (const fk of def.features) {
     for (const role of columns) {
+      if (!shouldShowFeatureAccessSwitch(fk, role, { effectiveOrgType: orgType })) {
+        continue
+      }
       m = setOverrideFeatureCell(m, fk, role, 'inherit')
     }
   }
@@ -79,6 +84,7 @@ export function enableFeatureSetInOverridesMatrix(
   matrix: OverridesMatrix,
   setKey: FeatureSetKey,
   columns: readonly OverrideRoleColumn[],
+  orgType: number,
 ): OverridesMatrix {
   const def = FEATURE_SETS.find((s) => s.key === setKey)
   if (def == null) {
@@ -87,6 +93,9 @@ export function enableFeatureSetInOverridesMatrix(
   let m = matrix
   for (const fk of def.features) {
     for (const role of columns) {
+      if (!shouldShowFeatureAccessSwitch(fk, role, { effectiveOrgType: orgType })) {
+        continue
+      }
       m = setOverrideFeatureCell(m, fk, role, 'enabled')
     }
   }

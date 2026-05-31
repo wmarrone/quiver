@@ -17,6 +17,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { FEATURE_SETS, FEATURES_BY_SET, type FeatureKey, type FeatureSetKey } from '@quiver/types'
 import type { AccessTriState } from './buildDefaultsState'
+import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
 export type FeatureAccessRoleColumn = string
 
@@ -39,6 +40,8 @@ type AppFeatureAccessAccordionBaseProps = {
   onClearFeatureSet?: (setKey: FeatureSetKey) => void
   /** When set, shows a control to enable every toggle in the set. */
   onEnableFeatureSet?: (setKey: FeatureSetKey) => void
+  /** Per-org overrides: org type of the selected organization (for platform column switch rules). */
+  effectiveOrgType?: number
 }
 
 type FlatColumnsProps = AppFeatureAccessAccordionBaseProps & {
@@ -83,6 +86,7 @@ function FeatureSetMatrix({
   columnLabel,
   getFeatureAccess,
   onFeatureAccessChange,
+  effectiveOrgType,
 }: {
   feats: readonly { key: FeatureKey; label: string }[]
   columns: FeatureAccessTableColumn[]
@@ -94,6 +98,8 @@ function FeatureSetMatrix({
     columnId: FeatureAccessRoleColumn,
     next: AccessTriState,
   ) => void
+  /** When set (per-org overrides), platform-role columns use this org type for switch visibility. */
+  effectiveOrgType?: number
 }) {
   return (
     <div className="overflow-x-auto rounded-md border">
@@ -146,20 +152,23 @@ function FeatureSetMatrix({
             <TableRow key={f.key}>
               <TableCell className="bg-background sticky left-0 z-10 text-sm">{f.label}</TableCell>
               {columns.map((col) => {
-                const v = getFeatureAccess(f.key, col.id)
-                const checked = v === 'enabled'
+                const showSwitch = shouldShowFeatureAccessSwitch(f.key, col.id, {
+                  effectiveOrgType,
+                })
                 return (
                   <TableCell key={col.id} className="p-1">
-                    <div className="flex justify-center">
-                      <Switch
-                        size="sm"
-                        checked={checked}
-                        onCheckedChange={(on) =>
-                          onFeatureAccessChange(f.key, col.id, on ? 'enabled' : 'inherit')
-                        }
-                        aria-label={`${f.label} for ${columnLabel(col.id)}`}
-                      />
-                    </div>
+                    {showSwitch ? (
+                      <div className="flex justify-center">
+                        <Switch
+                          size="sm"
+                          checked={getFeatureAccess(f.key, col.id) === 'enabled'}
+                          onCheckedChange={(on) =>
+                            onFeatureAccessChange(f.key, col.id, on ? 'enabled' : 'inherit')
+                          }
+                          aria-label={`${f.label} for ${columnLabel(col.id)}`}
+                        />
+                      </div>
+                    ) : null}
                   </TableCell>
                 )
               })}
@@ -236,6 +245,7 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
                     columnLabel={columnLabel}
                     getFeatureAccess={getFeatureAccess}
                     onFeatureAccessChange={onFeatureAccessChange}
+                    effectiveOrgType={props.effectiveOrgType}
                   />
                 </CardContent>
               </AccordionContent>

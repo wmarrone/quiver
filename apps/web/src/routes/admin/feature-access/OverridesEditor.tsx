@@ -240,6 +240,7 @@ export function OverridesEditor() {
         <AppFeatureAccessAccordion
           roles={overrideColumns}
           roleLabel={roleColumnLabel}
+          effectiveOrgType={selectedOrg?.type}
           getFeatureAccess={(featureKey, role) =>
             matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'inherit'
           }
@@ -249,10 +250,18 @@ export function OverridesEditor() {
             )
           }
           onClearFeatureSet={(setKey) =>
-            setMatrix((m) => clearFeatureSetInOverridesMatrix(m, setKey, overrideColumns))
+            setMatrix((m) =>
+              selectedOrg != null
+                ? clearFeatureSetInOverridesMatrix(m, setKey, overrideColumns, selectedOrg.type)
+                : m,
+            )
           }
           onEnableFeatureSet={(setKey) =>
-            setMatrix((m) => enableFeatureSetInOverridesMatrix(m, setKey, overrideColumns))
+            setMatrix((m) =>
+              selectedOrg != null
+                ? enableFeatureSetInOverridesMatrix(m, setKey, overrideColumns, selectedOrg.type)
+                : m,
+            )
           }
         />
       )}
