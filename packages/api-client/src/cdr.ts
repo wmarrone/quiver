@@ -1,5 +1,8 @@
 import type {
   CdrClinicalMeasuresSyncRunResponse,
+  CdrInvoiceDetailResponse,
+  CdrInvoiceListResponse,
+  CdrLineItemListResponse,
   CdrPatientDetailResponse,
   CdrPatientListResponse,
   OrgEhrConnectionSyncResponse,
@@ -15,13 +18,58 @@ export type CdrPatientsListQuery = {
   hasInsurancePolicy?: boolean
 }
 
+export type CdrInvoicesListQuery = {
+  q?: string
+  patientSlug?: string
+  locationSlug?: string
+  staffSlug?: string
+  limit?: number
+  cursor?: string
+  includeDeactivated?: boolean
+}
+
+export type CdrLineItemsListQuery = {
+  q?: string
+  patientSlug?: string
+  invoiceSlug?: string
+  locationSlug?: string
+  staffSlug?: string
+  limit?: number
+  cursor?: string
+  includeDeactivated?: boolean
+}
+
 function ctx(xOrgContext?: string) {
   return xOrgContext != null ? { xOrgContext } : undefined
+}
+
+function listQueryParams(
+  query: CdrInvoicesListQuery | CdrLineItemsListQuery | undefined,
+): Record<string, string | number | boolean> {
+  if (query == null) return {}
+  return {
+    ...(query.q != null ? { q: query.q } : {}),
+    ...(query.patientSlug != null ? { patientSlug: query.patientSlug } : {}),
+    ...(query.locationSlug != null ? { locationSlug: query.locationSlug } : {}),
+    ...(query.staffSlug != null ? { staffSlug: query.staffSlug } : {}),
+    ...(query.limit != null ? { limit: query.limit } : {}),
+    ...(query.cursor != null ? { cursor: query.cursor } : {}),
+    ...(query.includeDeactivated != null ? { includeDeactivated: query.includeDeactivated } : {}),
+    ...('invoiceSlug' in query && query.invoiceSlug != null
+      ? { invoiceSlug: query.invoiceSlug }
+      : {}),
+  }
 }
 
 export type CdrApi = {
   listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
   getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
+  listInvoices(query?: CdrInvoicesListQuery, xOrgContext?: string): Promise<CdrInvoiceListResponse>
+  getInvoice(slug: string, xOrgContext?: string): Promise<CdrInvoiceDetailResponse>
+  listLineItems(
+    query?: CdrLineItemsListQuery,
+    xOrgContext?: string,
+  ): Promise<CdrLineItemListResponse>
   syncPatientClinicalMeasures(
     slug: string,
     xOrgContext?: string,
@@ -54,6 +102,25 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         `/api/cdr/patients/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
+    },
+    listInvoices(query, xOrgContext) {
+      return client.request<CdrInvoiceListResponse>('GET', '/api/cdr/invoices', {
+        ...ctx(xOrgContext),
+        query: listQueryParams(query),
+      })
+    },
+    getInvoice(slug, xOrgContext) {
+      return client.request<CdrInvoiceDetailResponse>(
+        'GET',
+        `/api/cdr/invoices/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
+    },
+    listLineItems(query, xOrgContext) {
+      return client.request<CdrLineItemListResponse>('GET', '/api/cdr/line-items', {
+        ...ctx(xOrgContext),
+        query: listQueryParams(query),
+      })
     },
     syncPatientClinicalMeasures(slug, xOrgContext) {
       return client.request<OrgEhrConnectionSyncResponse>(

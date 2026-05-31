@@ -107,10 +107,13 @@ Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOC
 
 Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can open **Clinical Data Review** in the practice shell:
 
-- **List / search** — `/clinical-review`
-- **Patient detail** — demographics, insurance policies, **visits** (recent 50), and (with PHI access) appointment notes + raw vendor JSON from captures
+- **Patients** — `/clinical-review` — list / search patients; patient detail with demographics, policies, visits, **invoices**, devices, measures
+- **Invoices** — `/clinical-review/invoices` — org-wide invoice browse; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); invoice detail at `/clinical-review/invoices/{slug}`
+- **Line items** — `/clinical-review/line-items` — flat line-item browse with CPT, tax, cost, and paid amounts
 
 Platform operators reach the same UI from **Platform admin → Organizations → {practice} → Clinical Data Review** on the org detail page (Audiology / ENT practices), or directly at `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
+
+After deploying billing projection changes, **re-upload** the Line Items CSV (same file is fine — capture dedupes, fact rows re-project).
 
 ## Rotate or delete token
 

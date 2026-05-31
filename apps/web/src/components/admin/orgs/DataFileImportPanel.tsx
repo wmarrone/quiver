@@ -48,8 +48,14 @@ function formatRunDuration(startedAt: string, finishedAt: string | null): string
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`
 }
 
-function isFileImportRun(run: { countsByKind: { invoice: number; line_item: number } }): boolean {
-  return run.countsByKind.invoice > 0 || run.countsByKind.line_item > 0
+function isFileImportRun(run: {
+  importMechanismKey: string
+  countsSeenByKind: { invoice: number; line_item: number }
+}): boolean {
+  return (
+    run.importMechanismKey === 'batch_file' &&
+    (run.countsSeenByKind.invoice > 0 || run.countsSeenByKind.line_item > 0)
+  )
 }
 
 export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
@@ -158,8 +164,8 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
                     <TableCell className="text-muted-foreground text-xs">
                       {formatRunDuration(run.startedAt, run.finishedAt)}
                     </TableCell>
-                    <TableCell className="text-xs">{run.countsByKind.invoice}</TableCell>
-                    <TableCell className="text-xs">{run.countsByKind.line_item}</TableCell>
+                    <TableCell className="text-xs">{run.countsSeenByKind.invoice}</TableCell>
+                    <TableCell className="text-xs">{run.countsSeenByKind.line_item}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

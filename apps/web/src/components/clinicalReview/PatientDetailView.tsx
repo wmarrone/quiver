@@ -13,11 +13,13 @@ import { Link } from 'react-router-dom'
 type PatientDetailViewProps = {
   patientSlug: string
   backPath?: string
+  invoicesListPath?: string
 }
 
 export function PatientDetailView({
   patientSlug,
   backPath = '/clinical-review',
+  invoicesListPath = '/clinical-review/invoices',
 }: PatientDetailViewProps) {
   const detailQuery = useCdrPatient(patientSlug)
   const sessionQuery = useSessionQuery()
@@ -54,7 +56,7 @@ export function PatientDetailView({
       <DemographicsCard data={data} />
       <PoliciesCard data={data} />
       <VisitsCard data={data} />
-      <InvoicesCard data={data} />
+      <InvoicesCard data={data} invoicesListPath={invoicesListPath} />
       <DevicesCard data={data} />
       <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
     </div>

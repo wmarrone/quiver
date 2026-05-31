@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   projectCdrInvoiceFromSunoCsv,
+  projectCdrLineItemFromSunoCsv,
   sumInvoiceLineTotalsCents,
   sunoCsvInvoiceStatusToKey,
 } from '../sunoInvoiceProjections'
@@ -100,5 +101,21 @@ describe('sunoInvoiceProjections', () => {
     expect(projected.totalAmountCents).toBe('11500')
     expect(projected.status).toBe('completed')
     expect(projected.currency).toBe('USD')
+    expect(projected.clinicName).toBe('Springfield')
+    expect(projected.paymentSource).toBeNull()
+    expect(projected.issuedAt?.toISOString()).toBe('2026-05-11T00:00:00.000Z')
+  })
+
+  it('projects line tax, cost, and paid amounts', () => {
+    const line = payload.lines[0]!
+    line.cpt_code = '92557'
+    line.line_tax_cents = 100
+    line.cost_cents = 5000
+    line.line_amount_paid_cents = 8500
+    const projected = projectCdrLineItemFromSunoCsv('1001', line)
+    expect(projected.cptCode).toBe('92557')
+    expect(projected.lineTaxCents).toBe('100')
+    expect(projected.costCents).toBe('5000')
+    expect(projected.lineAmountPaidCents).toBe('8500')
   })
 })

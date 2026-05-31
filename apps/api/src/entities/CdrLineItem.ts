@@ -44,6 +44,9 @@ export class CdrLineItem {
   @Column({ type: 'varchar', length: 255, nullable: true })
   description!: string | null
 
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'cpt_code' })
+  cptCode!: string | null
+
   @Column({ type: 'decimal', precision: 12, scale: 3, nullable: true })
   quantity!: string | null
 
@@ -52,6 +55,30 @@ export class CdrLineItem {
 
   @Column({ type: 'bigint', nullable: true, name: 'total_amount_cents' })
   totalAmountCents!: string | null
+
+  @Column({ type: 'boolean', nullable: true })
+  taxable!: boolean | null
+
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'tax_rate' })
+  taxRate!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'taxable_amount_cents' })
+  taxableAmountCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'line_tax_cents' })
+  lineTaxCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'cost_cents' })
+  costCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'line_amount_paid_cents' })
+  lineAmountPaidCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'line_amount_adjusted_cents' })
+  lineAmountAdjustedCents!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'line_amount_returned_cents' })
+  lineAmountReturnedCents!: string | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

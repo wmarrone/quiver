@@ -7,6 +7,7 @@ export type CdrIngestionRunKindError = {
 }
 
 import type { AppointmentWindowResult } from '../cdr/harvestState.js'
+import type { CdrImportMechanismKey } from '../cdrImportMechanisms.js'
 
 export type CdrIngestionRunAppointmentWindow = AppointmentWindowResult
 
@@ -42,7 +43,21 @@ export type CdrIngestionRunSummary = {
   recordsSeen: number
   recordsWritten: number
   recordsSkipped: number
+  importMechanismKey: CdrImportMechanismKey
   countsByKind: {
+    clinic: number
+    ehr_user: number
+    appointment_type: number
+    patient: number
+    patient_policy: number
+    visit: number
+    device: number
+    noah_clinical: number
+    invoice: number
+    line_item: number
+  }
+  /** Rows processed per kind (includes re-imports where captures deduped). */
+  countsSeenByKind: {
     clinic: number
     ehr_user: number
     appointment_type: number

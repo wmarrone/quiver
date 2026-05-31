@@ -272,9 +272,18 @@ export type {
   CdrPatientDeviceItem,
   CdrPatientInvoiceItem,
   CdrPatientInvoiceLineItem,
+  CdrPatientClinicRef,
+  CdrPatientProviderRef,
   CdrAppointmentTypeRef,
   CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
+export type {
+  CdrInvoiceDetailResponse,
+  CdrInvoiceListItem,
+  CdrInvoiceListResponse,
+  CdrLineItemListItem,
+  CdrLineItemListResponse,
+} from './api/cdrInvoices.js'
 export type {
   BullseyeBandId,
   BullseyeBandSummary,

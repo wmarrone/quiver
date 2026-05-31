@@ -4,7 +4,6 @@ import type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrPatientDetailResponse,
   CdrPatientListResponse,
-  CdrSourceCaptureSummary,
   OrgEhrConnectionSyncResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
@@ -25,19 +24,7 @@ import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
 import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
-
-function toCaptureSummary(
-  capture: CdrSourceCapture,
-  includeRawPayload: boolean,
-): CdrSourceCaptureSummary {
-  return {
-    slug: capture.slug,
-    ehrRecordKind: capture.ehrRecordKind,
-    payloadHash: capture.payloadHash,
-    lastSeenAt: capture.lastSeenAt.toISOString(),
-    ...(includeRawPayload ? { rawPayload: capture.rawPayload } : {}),
-  }
-}
+import { serializeInvoiceItem, toCaptureSummary } from './cdrInvoiceSerialize'
 
 function patientListItem(p: CdrPatient) {
   return {
@@ -195,9 +182,17 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const deviceById = new Map<number, CdrPatientDevice>()
       for (const d of devices) deviceById.set(d.id, d)
 
-      const locationIds = [...new Set(visits.map((v) => v.locationId).filter((id) => id != null))]
+      const locationIds = [
+        ...new Set([
+          ...visits.map((v) => v.locationId).filter((id) => id != null),
+          ...invoices.map((inv) => inv.locationId).filter((id) => id != null),
+        ]),
+      ]
       const providerIds = [
-        ...new Set(visits.map((v) => v.providerEhrUserId).filter((id) => id != null)),
+        ...new Set([
+          ...visits.map((v) => v.providerEhrUserId).filter((id) => id != null),
+          ...invoices.map((inv) => inv.staffEhrUserId).filter((id) => id != null),
+        ]),
       ]
       const appointmentTypeIds = [
         ...new Set(visits.map((v) => v.appointmentTypeId).filter((id) => id != null)),
@@ -395,21 +390,20 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         invoices: invoices.map((invoice) => {
           const invoiceCapture = captureById.get(invoice.sourceCaptureId) ?? null
           const lines = lineItemsByInvoiceId.get(invoice.id) ?? []
-          return {
-            slug: invoice.slug,
-            issuedAt: invoice.issuedAt != null ? invoice.issuedAt.toISOString() : null,
-            status: invoice.status,
-            totalAmountCents: invoice.totalAmountCents,
-            currency: invoice.currency,
-            lineItems: lines.map((line) => ({
-              slug: line.slug,
-              description: line.description,
-              quantity: line.quantity,
-              unitAmountCents: line.unitAmountCents,
-              totalAmountCents: line.totalAmountCents,
-            })),
-            latestCapture: invoiceCapture != null ? toCaptureSummary(invoiceCapture, canPhi) : null,
-          }
+          const location =
+            invoice.locationId != null ? (locationById.get(invoice.locationId) ?? null) : null
+          const staffUser =
+            invoice.staffEhrUserId != null
+              ? (providerById.get(invoice.staffEhrUserId) ?? null)
+              : null
+          return serializeInvoiceItem({
+            invoice,
+            lineItems: lines,
+            location,
+            staff: staffUser,
+            invoiceCapture,
+            canPhi,
+          })
         }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',

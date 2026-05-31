@@ -1,5 +1,15 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
-import type { CdrPatientDetailResponse } from '@quiver/types'
+import {
+  formatBillingCents,
+  formatBillingDate,
+  formatInvoiceStatus,
+  formatPaymentSource,
+} from '@/components/clinicalReview/billingFormatters'
+import type {
+  CdrPatientClinicRef,
+  CdrPatientDetailResponse,
+  CdrPatientProviderRef,
+} from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -13,30 +23,73 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useState } from 'react'
+import { Link } from 'react-router-dom'
 
-function formatDate(iso: string | null): string {
-  if (iso == null) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString()
+type InvoicesCardProps = {
+  data: CdrPatientDetailResponse
+  invoicesListPath?: string
 }
 
-function formatCents(cents: string | null): string {
-  if (cents == null) return '—'
-  const value = Number.parseInt(cents, 10)
-  if (!Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(
-    value / 100,
-  )
+function ClinicLink({
+  clinicName,
+  location,
+  invoicesListPath,
+}: {
+  clinicName: string | null
+  location: CdrPatientClinicRef | null
+  invoicesListPath: string
+}) {
+  if (location != null) {
+    return (
+      <Link
+        className="text-primary hover:underline"
+        to={`${invoicesListPath}?location=${encodeURIComponent(location.slug)}`}
+      >
+        {location.name ?? clinicName ?? location.slug}
+      </Link>
+    )
+  }
+  return <>{clinicName ?? '—'}</>
 }
 
-export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
+function StaffLink({
+  staffName,
+  staff,
+  invoicesListPath,
+}: {
+  staffName: string | null
+  staff: CdrPatientProviderRef | null
+  invoicesListPath: string
+}) {
+  if (staff != null) {
+    return (
+      <Link
+        className="text-primary hover:underline"
+        to={`${invoicesListPath}?staff=${encodeURIComponent(staff.slug)}`}
+      >
+        {staff.fullName ?? staffName ?? staff.slug}
+      </Link>
+    )
+  }
+  return <>{staffName ?? '—'}</>
+}
+
+export function InvoicesCard({
+  data,
+  invoicesListPath = '/clinical-review/invoices',
+}: InvoicesCardProps) {
   const [openSlug, setOpenSlug] = useState<string | null>(null)
+  const patientFilter = `${invoicesListPath}?patient=${encodeURIComponent(data.patient.slug)}`
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>Invoices</CardTitle>
+        {data.invoices.length > 0 ? (
+          <Link className="text-primary text-sm hover:underline" to={patientFilter}>
+            View all invoices
+          </Link>
+        ) : null}
       </CardHeader>
       <CardContent>
         {data.invoices.length === 0 ? (
@@ -48,6 +101,9 @@ export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
                 <TableRow>
                   <TableHead className="w-8" />
                   <TableHead>Service date</TableHead>
+                  <TableHead>Clinic</TableHead>
+                  <TableHead>Staff</TableHead>
+                  <TableHead>Payment</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Lines</TableHead>
                   <TableHead className="text-right">Total</TableHead>
@@ -57,6 +113,7 @@ export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
               <TableBody>
                 {data.invoices.map((invoice) => {
                   const expanded = openSlug === invoice.slug
+                  const detailPath = `${invoicesListPath}/${encodeURIComponent(invoice.slug)}`
                   return (
                     <Fragment key={invoice.slug}>
                       <TableRow>
@@ -74,18 +131,37 @@ export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
                           </Button>
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-xs">
-                          {formatDate(invoice.issuedAt)}
+                          {formatBillingDate(invoice.issuedAt)}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <ClinicLink
+                            clinicName={invoice.clinicName}
+                            location={invoice.location}
+                            invoicesListPath={invoicesListPath}
+                          />
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <StaffLink
+                            staffName={invoice.staffName}
+                            staff={invoice.staff}
+                            invoicesListPath={invoicesListPath}
+                          />
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {formatPaymentSource(invoice.paymentSourceName, invoice.paymentSource)}
                         </TableCell>
                         <TableCell>
                           {invoice.status != null ? (
-                            <Badge variant="outline">{invoice.status}</Badge>
+                            <Badge variant="outline">{formatInvoiceStatus(invoice.status)}</Badge>
                           ) : (
                             '—'
                           )}
                         </TableCell>
                         <TableCell className="text-sm">{invoice.lineItems.length}</TableCell>
                         <TableCell className="text-right text-sm">
-                          {formatCents(invoice.totalAmountCents)}
+                          <Link className="text-primary hover:underline" to={detailPath}>
+                            {formatBillingCents(invoice.totalAmountCents)}
+                          </Link>
                         </TableCell>
                         <TableCell className="text-right">
                           <RawPayloadTrigger
@@ -101,20 +177,27 @@ export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
                           key={`${invoice.slug}-lines`}
                           className="bg-muted/30 hover:bg-muted/30"
                         >
-                          <TableCell colSpan={6} className="p-0">
+                          <TableCell colSpan={9} className="p-0">
                             <div className="px-4 py-3">
                               <Table>
                                 <TableHeader>
                                   <TableRow>
+                                    <TableHead>CPT</TableHead>
                                     <TableHead>Item</TableHead>
                                     <TableHead>Qty</TableHead>
                                     <TableHead className="text-right">Unit</TableHead>
+                                    <TableHead className="text-right">Tax</TableHead>
+                                    <TableHead className="text-right">Cost</TableHead>
+                                    <TableHead className="text-right">Paid</TableHead>
                                     <TableHead className="text-right">Line total</TableHead>
                                   </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                   {invoice.lineItems.map((line) => (
                                     <TableRow key={line.slug}>
+                                      <TableCell className="font-mono text-xs">
+                                        {line.cptCode ?? '—'}
+                                      </TableCell>
                                       <TableCell className="text-sm">
                                         {line.description ?? '—'}
                                       </TableCell>
@@ -122,10 +205,19 @@ export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
                                         {line.quantity ?? '—'}
                                       </TableCell>
                                       <TableCell className="text-right text-sm">
-                                        {formatCents(line.unitAmountCents)}
+                                        {formatBillingCents(line.unitAmountCents)}
                                       </TableCell>
                                       <TableCell className="text-right text-sm">
-                                        {formatCents(line.totalAmountCents)}
+                                        {formatBillingCents(line.lineTaxCents)}
+                                      </TableCell>
+                                      <TableCell className="text-right text-sm">
+                                        {formatBillingCents(line.costCents)}
+                                      </TableCell>
+                                      <TableCell className="text-right text-sm">
+                                        {formatBillingCents(line.lineAmountPaidCents)}
+                                      </TableCell>
+                                      <TableCell className="text-right text-sm">
+                                        {formatBillingCents(line.totalAmountCents)}
                                       </TableCell>
                                     </TableRow>
                                   ))}
@@ -141,7 +233,12 @@ export function InvoicesCard({ data }: { data: CdrPatientDetailResponse }) {
               </TableBody>
             </Table>
             {data.invoices.length >= 50 ? (
-              <p className="text-muted-foreground mt-3 text-xs">Showing 50 most recent invoices.</p>
+              <p className="text-muted-foreground mt-3 text-xs">
+                Showing 50 most recent invoices.{' '}
+                <Link className="text-primary hover:underline" to={patientFilter}>
+                  View all
+                </Link>
+              </p>
             ) : null}
           </>
         )}

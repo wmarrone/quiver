@@ -10,8 +10,15 @@ import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
+import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices'
+import AdminClinicalReviewInvoiceDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices/[invoiceSlug]'
+import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinical-review/line-items'
+import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
+import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
+import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
+import ClinicalReviewLineItemsRoute from '@/routes/clinical-review/line-items'
 import AdminOrgUsersRoute from '@/routes/admin/orgs/[slug]/users'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
@@ -73,11 +80,16 @@ export default function App() {
                   <Route path="/locations" element={<OrgLocationsRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
-                  <Route path="/clinical-review" element={<ClinicalReviewRoute />} />
-                  <Route
-                    path="/clinical-review/:patientSlug"
-                    element={<ClinicalReviewPatientRoute />}
-                  />
+                  <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
+                    <Route index element={<ClinicalReviewRoute />} />
+                    <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
+                    <Route
+                      path="invoices/:invoiceSlug"
+                      element={<ClinicalReviewInvoiceDetailRoute />}
+                    />
+                    <Route path="line-items" element={<ClinicalReviewLineItemsRoute />} />
+                    <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
+                  </Route>
                 </Route>
                 <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />
@@ -86,11 +98,16 @@ export default function App() {
                   <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
                   <Route path="orgs/:slug/users" element={<AdminOrgUsersRoute />} />
                   <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
-                  <Route path="orgs/:slug/clinical-review" element={<AdminClinicalReviewRoute />} />
-                  <Route
-                    path="orgs/:slug/clinical-review/:patientSlug"
-                    element={<AdminClinicalReviewPatientRoute />}
-                  />
+                  <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
+                    <Route index element={<AdminClinicalReviewRoute />} />
+                    <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
+                    <Route
+                      path="invoices/:invoiceSlug"
+                      element={<AdminClinicalReviewInvoiceDetailRoute />}
+                    />
+                    <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                    <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                  </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />

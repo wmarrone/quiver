@@ -97,17 +97,32 @@ export type CdrPatientDeviceItem = {
 export type CdrPatientInvoiceLineItem = {
   slug: string
   description: string | null
+  cptCode: string | null
   quantity: string | null
   unitAmountCents: string | null
   totalAmountCents: string | null
+  lineTaxCents: string | null
+  costCents: string | null
+  lineAmountPaidCents: string | null
+  lineAmountAdjustedCents: string | null
+  lineAmountReturnedCents: string | null
 }
 
 export type CdrPatientInvoiceItem = {
   slug: string
+  ehrId: string | null
   issuedAt: string | null
   status: string | null
   totalAmountCents: string | null
   currency: string
+  clinicName: string | null
+  staffName: string | null
+  location: CdrPatientClinicRef | null
+  staff: CdrPatientProviderRef | null
+  paymentSource: string | null
+  paymentSourceName: string | null
+  managedCarePlan: string | null
+  insurancePolicy: string | null
   lineItems: CdrPatientInvoiceLineItem[]
   latestCapture: CdrSourceCaptureSummary | null
 }

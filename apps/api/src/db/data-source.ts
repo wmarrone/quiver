@@ -57,6 +57,7 @@ import { CdrPatientMeasure1745645100011 } from '../migrations/1745645100011-CdrP
 import { BullseyeViewerFeature1745645100012 } from '../migrations/1745645100012-BullseyeViewerFeature'
 import { BullseyeSimulatorFeature1745645100013 } from '../migrations/1745645100013-BullseyeSimulatorFeature'
 import { CdrInvoiceAndLineItem1745645100014 } from '../migrations/1745645100014-CdrInvoiceAndLineItem'
+import { CdrInvoiceBillingProjectionFields1745645100015 } from '../migrations/1745645100015-CdrInvoiceBillingProjectionFields'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -137,6 +138,7 @@ export const AppDataSource = new DataSource({
     BullseyeViewerFeature1745645100012,
     BullseyeSimulatorFeature1745645100013,
     CdrInvoiceAndLineItem1745645100014,
+    CdrInvoiceBillingProjectionFields1745645100015,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

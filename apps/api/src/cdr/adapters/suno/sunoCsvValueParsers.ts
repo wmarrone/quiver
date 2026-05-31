@@ -12,6 +12,17 @@ export function parseSunoCsvMoneyToCents(raw: string): number | null {
 export function parseSunoCsvDateToIso(raw: string): string | null {
   const trimmed = raw.trim()
   if (trimmed.length === 0) return null
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
+  if (isoMatch != null) {
+    const year = Number.parseInt(isoMatch[1]!, 10)
+    const month = Number.parseInt(isoMatch[2]!, 10)
+    const day = Number.parseInt(isoMatch[3]!, 10)
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null
+    const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    const d = new Date(`${iso}T00:00:00.000Z`)
+    if (Number.isNaN(d.getTime())) return null
+    return iso
+  }
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed)
   if (match == null) return null
   const month = Number.parseInt(match[1]!, 10)

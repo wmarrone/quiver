@@ -19,6 +19,10 @@ export function sunoCsvInvoiceStatusToKey(rawStatus: string): string | null {
   return SUNO_CSV_INVOICE_STATUS_TO_KEY[rawStatus] ?? null
 }
 
+function centsOrNull(value: number | null | undefined): string | null {
+  return value != null ? String(value) : null
+}
+
 export function projectCdrInvoiceFromSunoCsv(payload: SunoCsvInvoicePayload): Partial<CdrInvoice> {
   const totalCents = payload.lines.reduce((sum, line) => sum + (line.line_total_cents ?? 0), 0)
   return {
@@ -27,6 +31,12 @@ export function projectCdrInvoiceFromSunoCsv(payload: SunoCsvInvoicePayload): Pa
     totalAmountCents: String(totalCents),
     currency: 'USD',
     status: sunoCsvInvoiceStatusToKey(payload.status) ?? payload.status.toLowerCase(),
+    clinicName: payload.clinic,
+    staffName: payload.staff,
+    paymentSource: payload.payment_source,
+    paymentSourceName: payload.payment_source_name,
+    managedCarePlan: payload.managed_care_plan,
+    insurancePolicy: payload.insurance_policy,
     deactivatedAt: null,
   }
 }
@@ -38,9 +48,18 @@ export function projectCdrLineItemFromSunoCsv(
   return {
     ehrId: lineEhrIdForCsvLine(invoiceNo, line),
     description: line.item,
+    cptCode: line.cpt_code,
     quantity: line.quantity,
-    unitAmountCents: line.unit_price_cents != null ? String(line.unit_price_cents) : null,
-    totalAmountCents: line.line_total_cents != null ? String(line.line_total_cents) : null,
+    unitAmountCents: centsOrNull(line.unit_price_cents),
+    totalAmountCents: centsOrNull(line.line_total_cents),
+    taxable: line.taxable,
+    taxRate: line.tax_rate,
+    taxableAmountCents: centsOrNull(line.taxable_amount_cents),
+    lineTaxCents: centsOrNull(line.line_tax_cents),
+    costCents: centsOrNull(line.cost_cents),
+    lineAmountPaidCents: centsOrNull(line.line_amount_paid_cents),
+    lineAmountAdjustedCents: centsOrNull(line.line_amount_adjusted_cents),
+    lineAmountReturnedCents: centsOrNull(line.line_returned_amount_cents),
     deactivatedAt: null,
   }
 }

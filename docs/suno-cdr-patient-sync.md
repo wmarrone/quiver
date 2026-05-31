@@ -161,17 +161,17 @@ Per-window results appear in `cdr_ingestion_run.errors_summary.appointment_windo
 
 ### Column mapping (selected)
 
-| CSV column                                                       | CDR destination                                                                                                                                              |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Invoice No.`                                                    | `cdr_invoice.ehr_id`; capture group key                                                                                                                      |
-| `Service Date`                                                   | `cdr_invoice.issued_at`                                                                                                                                      |
-| `Status`                                                         | `cdr_invoice.status` (`Completed` → `completed`, `Ready To Bill` → `ready_to_bill`, `Draft` → `draft`, `In Billing` → `in_billing`, `Canceled` → `canceled`) |
-| `Patient ID`                                                     | patient lookup (`cdr_patient.ehr_id`)                                                                                                                        |
-| `Item`                                                           | `cdr_line_item.description`                                                                                                                                  |
-| `Quantity`                                                       | `cdr_line_item.quantity`                                                                                                                                     |
-| `Unit Price`                                                     | `cdr_line_item.unit_amount_cents`                                                                                                                            |
-| `Line Total`                                                     | `cdr_line_item.total_amount_cents`                                                                                                                           |
-| CPT, Type, payment source, staff, clinic, tax, cost, adjustments | `cdr_source_capture.raw_payload` only (v1)                                                                                                                   |
+| CSV column                                                         | CDR destination                                                                                                                                              |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Invoice No.`                                                      | `cdr_invoice.ehr_id`; capture group key                                                                                                                      |
+| `Service Date`                                                     | `cdr_invoice.issued_at`                                                                                                                                      |
+| `Status`                                                           | `cdr_invoice.status` (`Completed` → `completed`, `Ready To Bill` → `ready_to_bill`, `Draft` → `draft`, `In Billing` → `in_billing`, `Canceled` → `canceled`) |
+| `Patient ID`                                                       | patient lookup (`cdr_patient.ehr_id`)                                                                                                                        |
+| `Item`                                                             | `cdr_line_item.description`                                                                                                                                  |
+| `Quantity`                                                         | `cdr_line_item.quantity`                                                                                                                                     |
+| `Unit Price`                                                       | `cdr_line_item.unit_amount_cents`                                                                                                                            |
+| `Line Total`                                                       | `cdr_line_item.total_amount_cents`                                                                                                                           |
+| CPT, Type, payment source, staff, clinic, tax, cost, paid/adjusted | Projected to `cdr_invoice` / `cdr_line_item` on import; full CSV row remains in `cdr_source_capture.raw_payload`                                             |
 
 Patient first/last name columns are **not** stored in slim capture (PHI minimization).
 

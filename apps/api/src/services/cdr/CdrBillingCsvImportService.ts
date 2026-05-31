@@ -10,6 +10,11 @@ import {
   projectCdrLineItemFromSunoCsv,
 } from '../../cdr/adapters/suno/sunoInvoiceProjections'
 import {
+  buildBillingCsvReferenceCache,
+  resolveBillingCsvReferenceIds,
+  type BillingCsvReferenceCache,
+} from '../../cdr/adapters/suno/sunoBillingCsvReferenceResolve'
+import {
   parseSunoLineItemsCsv,
   type ParsedSunoLineItemsCsv,
   type SunoCsvInvoicePayload,
@@ -89,8 +94,14 @@ export class CdrBillingCsvImportService {
       counts.invoice.seen = parsed.invoices.length
       counts.line_item.seen = parsed.rowCount
 
+      const referenceCache = await buildBillingCsvReferenceCache(
+        this.deps.dataSource.manager,
+        org.id,
+        org.ehrSystem!,
+      )
+
       for (const invoice of parsed.invoices) {
-        await this.importInvoiceGroup(org, run, invoice, counts)
+        await this.importInvoiceGroup(org, run, invoice, counts, referenceCache)
       }
 
       await this.finalizeRun(run, parsed.rowCount, counts, 'succeeded', null)
@@ -105,6 +116,7 @@ export class CdrBillingCsvImportService {
     run: CdrIngestionRun,
     invoice: SunoCsvInvoicePayload,
     counts: BillingImportCounts,
+    referenceCache: BillingCsvReferenceCache,
   ): Promise<void> {
     await this.deps.dataSource.transaction(async (manager) => {
       const patient = await manager.getRepository(CdrPatient).findOne({
@@ -134,17 +146,19 @@ export class CdrBillingCsvImportService {
         runId: run.id,
       })
 
-      if (!wasNew) {
-        return
-      }
-
+      const refs = resolveBillingCsvReferenceIds(referenceCache, invoice.clinic, invoice.staff)
       const invoicePartial = projectCdrInvoiceFromSunoCsv(invoice)
       const { id: invoiceId, isNew: invoiceIsNew } = await this.upsertFact(
         manager,
         CdrInvoice,
         org.id,
         org.ehrSystem!,
-        { ...invoicePartial, patientId: patient.id },
+        {
+          ...invoicePartial,
+          patientId: patient.id,
+          locationId: refs.locationId,
+          staffEhrUserId: refs.staffEhrUserId,
+        },
         captureId,
       )
       if (invoiceId == null) {
@@ -152,8 +166,8 @@ export class CdrBillingCsvImportService {
         return
       }
 
-      counts.invoice.written++
-      if (invoiceIsNew) {
+      if (wasNew && invoiceIsNew) {
+        counts.invoice.written++
         await this.auditFact(org.id, run.actorUserId, {
           action: CDR_AUDIT_ACTIONS.invoice.create,
           resourceType: 'cdr_invoice',
@@ -177,8 +191,8 @@ export class CdrBillingCsvImportService {
           captureId,
         )
         if (lineId == null) continue
-        counts.line_item.written++
-        if (lineIsNew) {
+        if (wasNew && lineIsNew) {
+          counts.line_item.written++
           await this.auditFact(org.id, run.actorUserId, {
             action: CDR_AUDIT_ACTIONS.lineItem.create,
             resourceType: 'cdr_line_item',

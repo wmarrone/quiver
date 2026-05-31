@@ -7,7 +7,11 @@ import type {
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
 } from '@quiver/types'
-import { putBearerTokenSchema, syncAppointmentsFromSchema } from '@quiver/types'
+import {
+  putBearerTokenSchema,
+  syncAppointmentsFromSchema,
+  CDR_IMPORT_MECHANISM_BY_CODE,
+} from '@quiver/types'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { SunoClient, SunoAuthError } from '../cdr/adapters/suno'
@@ -64,6 +68,41 @@ function emptyCountsByKind() {
     invoice: 0,
     line_item: 0,
   }
+}
+
+function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null): {
+  clinic: number
+  ehr_user: number
+  appointment_type: number
+  patient: number
+  patient_policy: number
+  visit: number
+  device: number
+  noah_clinical: number
+  invoice: number
+  line_item: number
+} {
+  const seen = errorsSummary?.records_seen_by_kind
+  if (seen == null || typeof seen !== 'object') {
+    return emptyCountsByKind()
+  }
+  const s = seen as Record<string, number>
+  return {
+    clinic: s.clinic ?? 0,
+    ehr_user: s.ehr_user ?? 0,
+    appointment_type: s.appointment_type ?? 0,
+    patient: s.patient ?? 0,
+    patient_policy: s.patient_policy ?? 0,
+    visit: s.visit ?? 0,
+    device: s.device ?? 0,
+    noah_clinical: s.noah_clinical ?? 0,
+    invoice: s.invoice ?? 0,
+    line_item: s.line_item ?? 0,
+  }
+}
+
+function importMechanismKeyForRun(run: CdrIngestionRun) {
+  return CDR_IMPORT_MECHANISM_BY_CODE.get(run.importMechanism)?.key ?? 'api_harvest'
 }
 
 function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
@@ -553,7 +592,9 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           recordsSeen: run.recordsSeen,
           recordsWritten: run.recordsWritten,
           recordsSkipped: run.recordsSkipped,
+          importMechanismKey: importMechanismKeyForRun(run),
           countsByKind: extractCountsByKind(run.errorsSummary),
+          countsSeenByKind: extractCountsSeenByKind(run.errorsSummary),
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
           patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),

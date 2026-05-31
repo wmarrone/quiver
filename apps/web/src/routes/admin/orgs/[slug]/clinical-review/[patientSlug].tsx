@@ -48,7 +48,11 @@ export default function AdminClinicalReviewPatientRoute() {
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <PatientDetailView patientSlug={pSlug} backPath={listPath} />
+      <PatientDetailView
+        patientSlug={pSlug}
+        backPath={listPath}
+        invoicesListPath={`${listPath}/invoices`}
+      />
     </div>
   )
 }

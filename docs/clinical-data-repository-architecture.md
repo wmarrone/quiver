@@ -362,19 +362,20 @@ Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping 
 
 ## 15. Billing CSV limitations (v1)
 
-| Limitation                   | Impact                                                                                                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Manual operator workflow     | Export **Reports → Sales → Line Items** (all filters off) from Suno and upload CSV — no billing equivalent of "Run sync now"          |
-| No live Suno billing API     | Import does not use bearer token; data stale until next upload                                                                        |
-| Patients must pre-exist      | Unknown `Patient ID` skips the invoice group                                                                                          |
-| Synthetic line `ehr_id`      | No stable Suno line-item id in export                                                                                                 |
-| Fragile header contract      | Parser rejects files whose header ≠ exact 42 columns                                                                                  |
-| Export scope is opaque       | CSV reflects whatever the operator exported — use **Reports → Sales → Line Items** with all filters off for the most complete extract |
-| Invoice total derived        | `total_amount_cents` = sum of line `Line Total` values                                                                                |
-| Rich fields in capture only  | CPT, payment source, staff, clinic, tax remain in `raw_payload`                                                                       |
-| No payment entity            | Paid/adjusted amounts in JSON only                                                                                                    |
-| Re-import soft-deletes lines | Absent lines get `deactivated_at`; never hard-deleted                                                                                 |
-| PHI in transit               | CSV contains patient names; slim capture strips names before persist                                                                  |
+| Limitation                   | Impact                                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manual operator workflow     | Export **Reports → Sales → Line Items** (all filters off) from Suno and upload CSV — no billing equivalent of "Run sync now"                                        |
+| No live Suno billing API     | Import does not use bearer token; data stale until next upload                                                                                                      |
+| Patients must pre-exist      | Unknown `Patient ID` skips the invoice group                                                                                                                        |
+| Synthetic line `ehr_id`      | No stable Suno line-item id in export                                                                                                                               |
+| Fragile header contract      | Parser rejects files whose header ≠ exact 42 columns                                                                                                                |
+| Export scope is opaque       | CSV reflects whatever the operator exported — use **Reports → Sales → Line Items** with all filters off for the most complete extract                               |
+| Invoice total derived        | `total_amount_cents` = sum of line `Line Total` values                                                                                                              |
+| Clinic/staff name matching   | CSV has display names only — import resolves `location_id` / `staff_ehr_user_id` by case-insensitive name match against API-harvested rows; run clinical sync first |
+| Re-upload refreshes facts    | Identical CSV re-import dedupes captures but still re-projects invoice/line fact columns (idempotent upsert)                                                        |
+| No payment entity            | Payment source stored on invoice; not linked to `cdr_patient_policy`                                                                                                |
+| Re-import soft-deletes lines | Absent lines get `deactivated_at`; never hard-deleted                                                                                                               |
+| PHI in transit               | CSV contains patient names; slim capture strips names before persist                                                                                                |
 
 Operator FAQ: [clinical-data-repository-operations.md § FAQ](./clinical-data-repository-operations.md#9-faq).
 

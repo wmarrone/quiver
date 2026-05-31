@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { InvoicesCard } from '@/components/clinicalReview/PatientDetail/InvoicesCard'
 import type { CdrPatientDetailResponse } from '@quiver/types'
 
@@ -40,24 +41,32 @@ function sampleDetail(): CdrPatientDetailResponse {
     invoices: [
       {
         slug: 'inv1',
+        ehrId: '9001',
         issuedAt: '2026-05-11T00:00:00.000Z',
         status: 'completed',
         totalAmountCents: '11500',
         currency: 'USD',
+        clinicName: 'Springfield',
+        staffName: 'Beth Gidman',
+        location: { slug: 'loc1', name: 'Springfield' },
+        staff: { slug: 'staff1', fullName: 'Beth Gidman' },
+        paymentSource: 'Private Pay',
+        paymentSourceName: 'Private Pay',
+        managedCarePlan: null,
+        insurancePolicy: null,
         lineItems: [
           {
             slug: 'line1',
             description: 'Service A',
+            cptCode: '92557',
             quantity: '1',
             unitAmountCents: '8500',
             totalAmountCents: '8500',
-          },
-          {
-            slug: 'line2',
-            description: 'Accessory B',
-            quantity: '1',
-            unitAmountCents: '3000',
-            totalAmountCents: '3000',
+            lineTaxCents: '0',
+            costCents: '5000',
+            lineAmountPaidCents: '8500',
+            lineAmountAdjustedCents: '0',
+            lineAmountReturnedCents: '0',
           },
         ],
         latestCapture: null,
@@ -69,11 +78,17 @@ function sampleDetail(): CdrPatientDetailResponse {
 }
 
 describe('InvoicesCard', () => {
-  it('renders invoice total and line count', () => {
-    render(<InvoicesCard data={sampleDetail()} />)
+  it('renders invoice billing context and line fields', () => {
+    render(
+      <MemoryRouter>
+        <InvoicesCard data={sampleDetail()} />
+      </MemoryRouter>,
+    )
     expect(screen.getByText('Invoices')).toBeInTheDocument()
     expect(screen.getByText('$115.00')).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument()
-    expect(screen.getByText('completed')).toBeInTheDocument()
+    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.getByText('Springfield')).toBeInTheDocument()
+    expect(screen.getByText('Private Pay')).toBeInTheDocument()
+    expect(screen.getByText('View all invoices')).toBeInTheDocument()
   })
 })
