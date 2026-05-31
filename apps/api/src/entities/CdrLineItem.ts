@@ -44,6 +44,12 @@ export class CdrLineItem {
   @Column({ type: 'varchar', length: 255, nullable: true })
   description!: string | null
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  type!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  subtype!: string | null
+
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'cpt_code' })
   cptCode!: string | null
 

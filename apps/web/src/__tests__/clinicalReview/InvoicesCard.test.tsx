@@ -58,6 +58,8 @@ function sampleDetail(): CdrPatientDetailResponse {
           {
             slug: 'line1',
             description: 'Service A',
+            type: 'Service',
+            subtype: 'Other',
             cptCode: '92557',
             quantity: '1',
             unitAmountCents: '8500',
@@ -72,6 +74,7 @@ function sampleDetail(): CdrPatientDetailResponse {
         latestCapture: null,
       },
     ],
+    payments: [],
     latestCapture: null,
     rawPayloadAccess: 'denied',
   }

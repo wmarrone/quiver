@@ -19,6 +19,10 @@ import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
 import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
 import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
 import ClinicalReviewLineItemsRoute from '@/routes/clinical-review/line-items'
+import ClinicalReviewPaymentsRoute from '@/routes/clinical-review/payments'
+import ClinicalReviewPaymentDetailRoute from '@/routes/clinical-review/payments/[paymentSlug]'
+import AdminClinicalReviewPaymentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/payments'
+import AdminClinicalReviewPaymentDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/payments/[paymentSlug]'
 import AdminOrgUsersRoute from '@/routes/admin/orgs/[slug]/users'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
@@ -88,6 +92,11 @@ export default function App() {
                       element={<ClinicalReviewInvoiceDetailRoute />}
                     />
                     <Route path="line-items" element={<ClinicalReviewLineItemsRoute />} />
+                    <Route path="payments" element={<ClinicalReviewPaymentsRoute />} />
+                    <Route
+                      path="payments/:paymentSlug"
+                      element={<ClinicalReviewPaymentDetailRoute />}
+                    />
                     <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
                   </Route>
                 </Route>
@@ -106,6 +115,11 @@ export default function App() {
                       element={<AdminClinicalReviewInvoiceDetailRoute />}
                     />
                     <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                    <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
+                    <Route
+                      path="payments/:paymentSlug"
+                      element={<AdminClinicalReviewPaymentDetailRoute />}
+                    />
                     <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />

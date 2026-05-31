@@ -77,6 +77,7 @@ export function InvoiceDetailView({
   backPath,
 }: InvoiceDetailViewProps) {
   const invoicesBase = `${basePath}/invoices`
+  const paymentsBase = `${basePath}/payments`
   const listBack = backPath ?? invoicesBase
   const detailQuery = useCdrInvoice(invoiceSlug)
 
@@ -110,6 +111,13 @@ export function InvoiceDetailView({
             to={`${basePath}/${encodeURIComponent(data.patient.slug)}`}
           >
             {patientName}
+          </Link>
+          {' · '}
+          <Link
+            className="text-primary hover:underline"
+            to={`${paymentsBase}?invoice=${encodeURIComponent(data.slug)}`}
+          >
+            View payments
           </Link>
         </p>
       </div>

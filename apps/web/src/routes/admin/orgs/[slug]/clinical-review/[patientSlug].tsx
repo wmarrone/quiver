@@ -52,6 +52,7 @@ export default function AdminClinicalReviewPatientRoute() {
         patientSlug={pSlug}
         backPath={listPath}
         invoicesListPath={`${listPath}/invoices`}
+        paymentsListPath={`${listPath}/payments`}
       />
     </div>
   )

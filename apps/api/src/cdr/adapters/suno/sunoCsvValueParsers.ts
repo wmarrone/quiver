@@ -2,10 +2,14 @@
 export function parseSunoCsvMoneyToCents(raw: string): number | null {
   const trimmed = raw.trim()
   if (trimmed.length === 0) return null
-  const normalized = trimmed.replace(/^\$/, '').replace(/,/g, '')
+  let normalized = trimmed.replace(/,/g, '')
+  const negative = normalized.startsWith('-')
+  if (negative) normalized = normalized.slice(1)
+  normalized = normalized.replace(/^\$/, '')
   const value = Number.parseFloat(normalized)
   if (!Number.isFinite(value)) return null
-  return Math.round(value * 100)
+  const cents = Math.round(value * 100)
+  return negative ? -cents : cents
 }
 
 /** Parses `MM/DD/YYYY` to UTC midnight ISO date (`YYYY-MM-DD`). */

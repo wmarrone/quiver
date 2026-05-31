@@ -35,3 +35,25 @@ export function formatPaymentSource(
   if (paymentSource != null && paymentSource.length > 0) return paymentSource
   return '—'
 }
+
+const TRANSACTION_TYPE_LABELS: Record<string, string> = {
+  payment: 'Payment',
+  refund: 'Refund',
+  credit_payment: 'Credit Payment',
+}
+
+export function formatTransactionType(type: string | null): string {
+  if (type == null) return '—'
+  return TRANSACTION_TYPE_LABELS[type] ?? type.replace(/_/g, ' ')
+}
+
+export function formatSignedBillingCents(cents: string | null): string {
+  if (cents == null) return '—'
+  const value = Number.parseInt(cents, 10)
+  if (!Number.isFinite(value)) return '—'
+  const formatted = new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: 'USD',
+  }).format(Math.abs(value) / 100)
+  return value < 0 ? `-${formatted}` : formatted
+}

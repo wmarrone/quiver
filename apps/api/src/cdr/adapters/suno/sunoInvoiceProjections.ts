@@ -48,6 +48,8 @@ export function projectCdrLineItemFromSunoCsv(
   return {
     ehrId: lineEhrIdForCsvLine(invoiceNo, line),
     description: line.item,
+    type: line.type,
+    subtype: line.subtype,
     cptCode: line.cpt_code,
     quantity: line.quantity,
     unitAmountCents: centsOrNull(line.unit_price_cents),

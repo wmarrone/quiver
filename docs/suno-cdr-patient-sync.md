@@ -192,6 +192,24 @@ CSV has no stable line-item id. Lines use `{invoiceNo}:{occurrenceKey}` where `o
 
 Full list: [clinical-data-repository-architecture.md § Billing CSV limitations](./clinical-data-repository-architecture.md#billing-csv-limitations-v1).
 
+## Billing — Payments CSV (v1)
+
+**Export path:** Suno UI → **Reports → Payments** — enable **Refunds** and **Credit Payments**; include all 29 columns.
+
+**Import:** Platform admin → org → **Data file imports** → **Import payments CSV** → `POST /api/orgs/:slug/ehr-connection/import-payments-csv`.
+
+| CSV column                                                  | CDR destination                                             |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| `Invoice Number`                                            | `cdr_payment.invoice_id` (FK lookup)                        |
+| `Date`                                                      | `cdr_payment.paid_at`                                       |
+| `Patient ID`                                                | patient lookup; skip if missing                             |
+| `Clinic`, `Staff`                                           | name columns + FK resolve (same as line items)              |
+| `Payment Method`, `Transaction Type`, `Amount`              | fact columns                                                |
+| `Product Type`, `Product Subtype`, `Description`            | import-time keys for `line_item_id` (not stored on payment) |
+| `Tilled *`, `QBO ID`, `Sync Status`, `Supervising Provider` | capture only                                                |
+
+One capture per row (`ehr_record_kind = payment`). `ehr_id` = `Charge ID` when present, else synthetic `{invoiceNo}:{occurrenceKey}`.
+
 ## Billing — future API harvest
 
 **Vendor ask checklist:**

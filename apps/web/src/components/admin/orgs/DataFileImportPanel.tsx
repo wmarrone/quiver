@@ -1,5 +1,6 @@
 import {
   useImportOrgBillingCsvMutation,
+  useImportOrgPaymentsCsvMutation,
   useOrgEhrConnectionRuns,
 } from '@/hooks/useOrgEhrConnection'
 import type { OrgResponse } from '@quiver/types'
@@ -50,18 +51,35 @@ function formatRunDuration(startedAt: string, finishedAt: string | null): string
 
 function isFileImportRun(run: {
   importMechanismKey: string
-  countsSeenByKind: { invoice: number; line_item: number }
+  countsSeenByKind: { invoice: number; line_item: number; payment: number }
 }): boolean {
   return (
     run.importMechanismKey === 'batch_file' &&
-    (run.countsSeenByKind.invoice > 0 || run.countsSeenByKind.line_item > 0)
+    (run.countsSeenByKind.invoice > 0 ||
+      run.countsSeenByKind.line_item > 0 ||
+      run.countsSeenByKind.payment > 0)
   )
+}
+
+function fileImportKindLabel(run: {
+  countsSeenByKind: { invoice: number; line_item: number; payment: number }
+}): string {
+  const { invoice, line_item, payment } = run.countsSeenByKind
+  if (payment > 0 && invoice === 0 && line_item === 0) {
+    return 'Payments CSV'
+  }
+  if (invoice > 0 || line_item > 0) {
+    return 'Line items CSV'
+  }
+  return 'File import'
 }
 
 export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
   const importBillingCsvMutation = useImportOrgBillingCsvMutation(org.slug)
+  const importPaymentsCsvMutation = useImportOrgPaymentsCsvMutation(org.slug)
   const runsQuery = useOrgEhrConnectionRuns(org.slug, org.ehrSystem != null)
   const billingCsvInputRef = useRef<HTMLInputElement>(null)
+  const paymentsCsvInputRef = useRef<HTMLInputElement>(null)
 
   const fileImportRuns = runsQuery.data?.items.filter(isFileImportRun).slice(0, 10) ?? []
   const importRunning = runsQuery.data?.items.some((r) => r.status === 'running') ?? false
@@ -77,6 +95,21 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
     } finally {
       if (billingCsvInputRef.current != null) {
         billingCsvInputRef.current.value = ''
+      }
+    }
+  }
+
+  async function handlePaymentsCsvSelected(file: File | undefined) {
+    if (file == null) return
+    try {
+      const csvText = await file.text()
+      await importPaymentsCsvMutation.mutateAsync({ csvText, fileName: file.name })
+      toast.success('Payments CSV import started')
+    } catch {
+      toast.error('Failed to import payments CSV')
+    } finally {
+      if (paymentsCsvInputRef.current != null) {
+        paymentsCsvInputRef.current.value = ''
       }
     }
   }
@@ -127,6 +160,39 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
           </div>
         </div>
 
+        <div className="space-y-3 rounded-lg border p-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">Suno payments</h3>
+            <p className="text-muted-foreground text-sm">
+              In Suno, open <strong>Reports → Payments</strong>. Enable filters for{' '}
+              <strong>Refunds</strong> and <strong>Credit Payments</strong>, include all columns in
+              the download, then upload CSV here. Import line items first for best invoice and
+              line-item linking.
+            </p>
+          </div>
+          <div>
+            <input
+              ref={paymentsCsvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => void handlePaymentsCsvSelected(e.target.files?.[0])}
+            />
+            <Button
+              variant="outline"
+              disabled={importPaymentsCsvMutation.isPending}
+              onClick={() => paymentsCsvInputRef.current?.click()}
+            >
+              {importPaymentsCsvMutation.isPending ? (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              ) : (
+                <Upload className="mr-2 size-4" />
+              )}
+              Import payments CSV
+            </Button>
+          </div>
+        </div>
+
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Recent file imports</h3>
           {runsQuery.isLoading ? (
@@ -136,10 +202,12 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Status</TableHead>
+                  <TableHead>Type</TableHead>
                   <TableHead>Started</TableHead>
                   <TableHead>Duration</TableHead>
                   <TableHead>Invoices</TableHead>
                   <TableHead>Line items</TableHead>
+                  <TableHead>Payments</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -158,6 +226,7 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
                         {run.status}
                       </Badge>
                     </TableCell>
+                    <TableCell className="text-sm">{fileImportKindLabel(run)}</TableCell>
                     <TableCell className="text-muted-foreground text-xs">
                       {new Date(run.startedAt).toLocaleString()}
                     </TableCell>
@@ -166,13 +235,14 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
                     </TableCell>
                     <TableCell className="text-xs">{run.countsSeenByKind.invoice}</TableCell>
                     <TableCell className="text-xs">{run.countsSeenByKind.line_item}</TableCell>
+                    <TableCell className="text-xs">{run.countsSeenByKind.payment}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           ) : (
             <p className="text-muted-foreground text-sm">
-              No billing file imports yet.{importRunning ? ' An import is in progress.' : ''}
+              No file imports yet.{importRunning ? ' An import is in progress.' : ''}
             </p>
           )}
         </div>

@@ -117,5 +117,7 @@ describe('sunoInvoiceProjections', () => {
     expect(projected.lineTaxCents).toBe('100')
     expect(projected.costCents).toBe('5000')
     expect(projected.lineAmountPaidCents).toBe('8500')
+    expect(projected.type).toBe('Fee')
+    expect(projected.subtype).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import { DemographicsCard } from '@/components/clinicalReview/PatientDetail/DemographicsCard'
 import { DevicesCard } from '@/components/clinicalReview/PatientDetail/DevicesCard'
 import { InvoicesCard } from '@/components/clinicalReview/PatientDetail/InvoicesCard'
+import { PaymentsCard } from '@/components/clinicalReview/PatientDetail/PaymentsCard'
 import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/MeasuresCard'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
 import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
@@ -14,12 +15,14 @@ type PatientDetailViewProps = {
   patientSlug: string
   backPath?: string
   invoicesListPath?: string
+  paymentsListPath?: string
 }
 
 export function PatientDetailView({
   patientSlug,
   backPath = '/clinical-review',
   invoicesListPath = '/clinical-review/invoices',
+  paymentsListPath = '/clinical-review/payments',
 }: PatientDetailViewProps) {
   const detailQuery = useCdrPatient(patientSlug)
   const sessionQuery = useSessionQuery()
@@ -57,6 +60,11 @@ export function PatientDetailView({
       <PoliciesCard data={data} />
       <VisitsCard data={data} />
       <InvoicesCard data={data} invoicesListPath={invoicesListPath} />
+      <PaymentsCard
+        data={data}
+        paymentsListPath={paymentsListPath}
+        invoicesBasePath={invoicesListPath.replace(/\/invoices\/?$/, '/invoices')}
+      />
       <DevicesCard data={data} />
       <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
     </div>

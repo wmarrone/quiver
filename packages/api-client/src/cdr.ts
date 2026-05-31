@@ -3,6 +3,8 @@ import type {
   CdrInvoiceDetailResponse,
   CdrInvoiceListResponse,
   CdrLineItemListResponse,
+  CdrPaymentDetailResponse,
+  CdrPaymentListResponse,
   CdrPatientDetailResponse,
   CdrPatientListResponse,
   OrgEhrConnectionSyncResponse,
@@ -32,8 +34,22 @@ export type CdrLineItemsListQuery = {
   q?: string
   patientSlug?: string
   invoiceSlug?: string
+  lineItemSlug?: string
   locationSlug?: string
   staffSlug?: string
+  limit?: number
+  cursor?: string
+  includeDeactivated?: boolean
+}
+
+export type CdrPaymentsListQuery = {
+  q?: string
+  patientSlug?: string
+  invoiceSlug?: string
+  lineItemSlug?: string
+  locationSlug?: string
+  staffSlug?: string
+  transactionType?: string
   limit?: number
   cursor?: string
   includeDeactivated?: boolean
@@ -44,7 +60,7 @@ function ctx(xOrgContext?: string) {
 }
 
 function listQueryParams(
-  query: CdrInvoicesListQuery | CdrLineItemsListQuery | undefined,
+  query: CdrInvoicesListQuery | CdrLineItemsListQuery | CdrPaymentsListQuery | undefined,
 ): Record<string, string | number | boolean> {
   if (query == null) return {}
   return {
@@ -58,6 +74,12 @@ function listQueryParams(
     ...('invoiceSlug' in query && query.invoiceSlug != null
       ? { invoiceSlug: query.invoiceSlug }
       : {}),
+    ...('lineItemSlug' in query && query.lineItemSlug != null
+      ? { lineItemSlug: query.lineItemSlug }
+      : {}),
+    ...('transactionType' in query && query.transactionType != null
+      ? { transactionType: query.transactionType }
+      : {}),
   }
 }
 
@@ -70,6 +92,8 @@ export type CdrApi = {
     query?: CdrLineItemsListQuery,
     xOrgContext?: string,
   ): Promise<CdrLineItemListResponse>
+  listPayments(query?: CdrPaymentsListQuery, xOrgContext?: string): Promise<CdrPaymentListResponse>
+  getPayment(slug: string, xOrgContext?: string): Promise<CdrPaymentDetailResponse>
   syncPatientClinicalMeasures(
     slug: string,
     xOrgContext?: string,
@@ -121,6 +145,19 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         ...ctx(xOrgContext),
         query: listQueryParams(query),
       })
+    },
+    listPayments(query, xOrgContext) {
+      return client.request<CdrPaymentListResponse>('GET', '/api/cdr/payments', {
+        ...ctx(xOrgContext),
+        query: listQueryParams(query),
+      })
+    },
+    getPayment(slug, xOrgContext) {
+      return client.request<CdrPaymentDetailResponse>(
+        'GET',
+        `/api/cdr/payments/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
     },
     syncPatientClinicalMeasures(slug, xOrgContext) {
       return client.request<OrgEhrConnectionSyncResponse>(

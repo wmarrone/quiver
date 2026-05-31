@@ -43,6 +43,12 @@ export function createOrgsRouter(
       express.text({ type: ['text/csv', 'text/plain'], limit: '10mb' }),
       ehrC.importBillingCsv,
     )
+    r.post(
+      '/:slug/ehr-connection/import-payments-csv',
+      operator,
+      express.text({ type: ['text/csv', 'text/plain'], limit: '10mb' }),
+      ehrC.importPaymentsCsv,
+    )
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
   }
   r.get('/network', operator, netC.getWholeNetwork)

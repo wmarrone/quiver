@@ -11,6 +11,7 @@ import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { CdrInvoice } from '../entities/CdrInvoice'
 import { CdrLineItem } from '../entities/CdrLineItem'
+import { CdrPayment } from '../entities/CdrPayment'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
 import { CdrPatientDevice } from '../entities/CdrPatientDevice'
@@ -25,6 +26,7 @@ import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSumma
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
 import { serializeInvoiceItem, toCaptureSummary } from './cdrInvoiceSerialize'
+import { serializePaymentItem } from './cdrPaymentSerialize'
 
 function patientListItem(p: CdrPatient) {
   return {
@@ -145,6 +147,12 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         take: 50,
       })
 
+      const payments = await dataSource.getRepository(CdrPayment).find({
+        where: { patientId: patient.id, orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
+        order: { paidAt: 'DESC', slug: 'DESC' },
+        take: 50,
+      })
+
       const lineItemsByInvoiceId = new Map<string, CdrLineItem[]>()
       if (invoices.length > 0) {
         const lineItems = await dataSource.getRepository(CdrLineItem).find({
@@ -186,12 +194,14 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         ...new Set([
           ...visits.map((v) => v.locationId).filter((id) => id != null),
           ...invoices.map((inv) => inv.locationId).filter((id) => id != null),
+          ...payments.map((pay) => pay.locationId).filter((id) => id != null),
         ]),
       ]
       const providerIds = [
         ...new Set([
           ...visits.map((v) => v.providerEhrUserId).filter((id) => id != null),
           ...invoices.map((inv) => inv.staffEhrUserId).filter((id) => id != null),
+          ...payments.map((pay) => pay.staffEhrUserId).filter((id) => id != null),
         ]),
       ]
       const appointmentTypeIds = [
@@ -216,6 +226,33 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           .getRepository(CdrAppointmentType)
           .findBy({ id: In(appointmentTypeIds) })
         for (const t of types) appointmentTypeById.set(t.id, t)
+      }
+
+      const invoiceById = new Map<string, CdrInvoice>()
+      for (const inv of invoices) invoiceById.set(inv.id, inv)
+      const paymentInvoiceIds = [
+        ...new Set(
+          payments
+            .map((pay) => pay.invoiceId)
+            .filter((id): id is string => id != null && !invoiceById.has(id)),
+        ),
+      ]
+      if (paymentInvoiceIds.length > 0) {
+        const linkedInvoices = await dataSource.getRepository(CdrInvoice).findBy({
+          id: In(paymentInvoiceIds),
+        })
+        for (const inv of linkedInvoices) invoiceById.set(inv.id, inv)
+      }
+
+      const lineItemById = new Map<string, CdrLineItem>()
+      const paymentLineItemIds = [
+        ...new Set(payments.map((pay) => pay.lineItemId).filter((id): id is string => id != null)),
+      ]
+      if (paymentLineItemIds.length > 0) {
+        const linkedLineItems = await dataSource.getRepository(CdrLineItem).findBy({
+          id: In(paymentLineItemIds),
+        })
+        for (const line of linkedLineItems) lineItemById.set(line.id, line)
       }
 
       let preferredClinic: { slug: string; name: string | null } | null = null
@@ -258,6 +295,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           ...policyCaptureIds,
           ...visits.map((v) => v.sourceCaptureId),
           ...invoices.map((inv) => inv.sourceCaptureId),
+          ...payments.map((pay) => pay.sourceCaptureId),
           ...measures.map((m) => m.sourceCaptureId).filter((id): id is string => id != null),
           ...devices.map((d) => d.sourceCaptureId).filter((id): id is string => id != null),
         ]),
@@ -402,6 +440,28 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             location,
             staff: staffUser,
             invoiceCapture,
+            canPhi,
+          })
+        }),
+        payments: payments.map((payment) => {
+          const paymentCapture = captureById.get(payment.sourceCaptureId) ?? null
+          const invoice =
+            payment.invoiceId != null ? (invoiceById.get(payment.invoiceId) ?? null) : null
+          const lineItem =
+            payment.lineItemId != null ? (lineItemById.get(payment.lineItemId) ?? null) : null
+          const location =
+            payment.locationId != null ? (locationById.get(payment.locationId) ?? null) : null
+          const staffUser =
+            payment.staffEhrUserId != null
+              ? (providerById.get(payment.staffEhrUserId) ?? null)
+              : null
+          return serializePaymentItem({
+            payment,
+            invoice,
+            lineItem,
+            location,
+            staff: staffUser,
+            paymentCapture,
             canPhi,
           })
         }),

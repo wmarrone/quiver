@@ -32,6 +32,7 @@ export type {
   CdrApi,
   CdrInvoicesListQuery,
   CdrLineItemsListQuery,
+  CdrPaymentsListQuery,
   CdrPatientsListQuery,
 } from './cdr.js'
 export type { BullseyeApi } from './bullseye.js'

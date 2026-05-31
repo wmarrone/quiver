@@ -163,3 +163,20 @@ Billing is **not** part of "Run sync now". Operators import Suno **Line Items** 
 **Clinical Data Review:** patient detail shows an **Invoices** card (50 most recent) when `cdr.clinical-review.read` is enabled.
 
 Limitations: [clinical-data-repository-architecture.md § Billing CSV limitations](./clinical-data-repository-architecture.md#billing-csv-limitations-v1).
+
+## Import payments CSV
+
+Payments are imported separately from line items.
+
+1. In Suno: **Reports → Payments** → enable **Refunds** and **Credit Payments** filters → include all columns → download CSV.
+2. In Quiver: **Platform admin → Organizations → {practice} → Data file imports**.
+3. Click **Import payments CSV** and choose the file.
+4. **Recent file imports** shows `payment` counts (uses `countsSeenByKind`, so re-uploads appear even when captures dedupe).
+
+**Prerequisites:** clinical sync for patients; line-items import recommended so `invoice_id` and `line_item_id` FKs resolve. Unknown `Patient ID` rows are skipped.
+
+**Line-item linking:** import matches `Product Type` / `Product Subtype` / `Description` from the payments CSV to `Type` / `Subtype` / `Item` on line items within the same invoice. Ambiguous or invoice-level payments (`Multiple`/`Multiple`) stay unlinked.
+
+**Clinical Data Review:** **Payments** tab plus a **Payments** card on patient detail (50 most recent).
+
+Limitations: [clinical-data-repository-architecture.md § Payments CSV limitations](./clinical-data-repository-architecture.md#payments-csv-limitations-v1).

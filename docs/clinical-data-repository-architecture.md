@@ -373,11 +373,40 @@ Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping 
 | Invoice total derived        | `total_amount_cents` = sum of line `Line Total` values                                                                                                              |
 | Clinic/staff name matching   | CSV has display names only — import resolves `location_id` / `staff_ehr_user_id` by case-insensitive name match against API-harvested rows; run clinical sync first |
 | Re-upload refreshes facts    | Identical CSV re-import dedupes captures but still re-projects invoice/line fact columns (idempotent upsert)                                                        |
-| No payment entity            | Payment source stored on invoice; not linked to `cdr_patient_policy`                                                                                                |
+| Invoice payment source only  | `payment_source` on invoice is not linked to `cdr_patient_policy`; individual transactions live in `cdr_payment`                                                    |
 | Re-import soft-deletes lines | Absent lines get `deactivated_at`; never hard-deleted                                                                                                               |
 | PHI in transit               | CSV contains patient names; slim capture strips names before persist                                                                                                |
 
 Operator FAQ: [clinical-data-repository-operations.md § FAQ](./clinical-data-repository-operations.md#9-faq).
+
+---
+
+## 15b. Payments import (CSV v1)
+
+Implemented in [`CdrPaymentsCsvImportService`](../apps/api/src/services/cdr/CdrPaymentsCsvImportService.ts) and [`sunoPaymentsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoPaymentsCsvParser.ts).
+
+| Aspect            | Behavior                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Mechanism**     | `import_mechanism = batch_file`                                                                                      |
+| **Operator path** | `POST /api/orgs/:slug/ehr-connection/import-payments-csv`                                                            |
+| **Source**        | Suno **Reports → Payments** — enable Refunds + Credit Payments; all 29 columns                                       |
+| **Capture kind**  | One `cdr_source_capture` row per payment row (`ehr_record_kind = payment`)                                           |
+| **Line linking**  | `Product Type` / `Product Subtype` / `Description` → `cdr_payment.line_item_id` when uniquely matched within invoice |
+| **Patient gate**  | Skip row when `Patient ID` not in `cdr_patient`                                                                      |
+| **Re-import**     | Upsert only — no deactivation of absent payments                                                                     |
+
+---
+
+## 15c. Payments CSV limitations (v1)
+
+| Limitation                 | Impact                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Manual operator workflow   | Export **Reports → Payments** with Refunds + Credit Payments enabled                                   |
+| No live Suno payments API  | CSV only — no bearer token                                                                             |
+| Line-item link best-effort | ~28% of sample rows unmatched (invoice-level `Multiple` payments, refunds with narrative descriptions) |
+| Empty Charge ID            | Synthetic `ehr_id` `{invoiceNo}:{occurrenceKey}` for cash/check/refunds                                |
+| Tilled/QBO fields          | Capture only — not fact columns                                                                        |
+| No payment deactivation    | Partial re-uploads do not tombstone missing rows                                                       |
 
 ---
 

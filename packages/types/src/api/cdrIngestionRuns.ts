@@ -55,6 +55,7 @@ export type CdrIngestionRunSummary = {
     noah_clinical: number
     invoice: number
     line_item: number
+    payment: number
   }
   /** Rows processed per kind (includes re-imports where captures deduped). */
   countsSeenByKind: {
@@ -68,6 +69,7 @@ export type CdrIngestionRunSummary = {
     noah_clinical: number
     invoice: number
     line_item: number
+    payment: number
   }
   /** Present when status is `partial` or `failed` and a harvest phase threw. */
   kindErrors: CdrIngestionRunKindError[]

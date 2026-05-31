@@ -12,13 +12,14 @@
 | `cdr_patient_measure`  | [`1745645100011-CdrPatientMeasure.ts`](../apps/api/src/migrations/1745645100011-CdrPatientMeasure.ts)                   | Suno NOAH sessions per patient; JSON-normalized captures; optional `visit_id` + `device_id` FKs            |
 | `cdr_invoice`          | [`1745645100014-CdrInvoiceAndLineItem.ts`](../apps/api/src/migrations/1745645100014-CdrInvoiceAndLineItem.ts)           | Suno **Line Items report CSV** via `import_mechanism = batch_file` (not `api_harvest`)                     |
 | `cdr_line_item`        | same                                                                                                                    | Synthetic line `ehr_id` with occurrence index; grouped invoice capture                                     |
+| `cdr_payment`          | [`1745645100016-CdrPayment.ts`](../apps/api/src/migrations/1745645100016-CdrPayment.ts)                                 | Suno **Payments report CSV** via `batch_file`; optional FKs to invoice + line item                         |
 
 Harvest cursors live in `org_ehr_connection.harvest_state` JSON ([`1745645100009-OrgEhrConnectionHarvestState.ts`](../apps/api/src/migrations/1745645100009-OrgEhrConnectionHarvestState.ts)):
 
 - `appointments` — visit backfill / forward windows
 - `patientMeasures` — round-robin NOAH batch cursor (`nextPatientId`, default 10 patients/run)
 
-**Billing ingest is separate:** operator CSV upload on **Data file imports** (`POST …/import-billing-csv`). See [Billing CSV limitations](clinical-data-repository-architecture.md#billing-csv-limitations-v1) and [Import billing CSV](cdr-ingest-and-clinical-review-operations.md#import-billing-csv).
+**Billing ingest is separate:** operator CSV upload on **Data file imports** (`POST …/import-billing-csv` and `POST …/import-payments-csv`). See [Import billing CSV](cdr-ingest-and-clinical-review-operations.md#import-billing-csv) and [Import payments CSV](cdr-ingest-and-clinical-review-operations.md#import-payments-csv).
 
 ## Still deferred
 
@@ -34,6 +35,7 @@ Future work (not deferred tables): API-based billing harvest when Suno ships par
 | **2a** | `cdr_appointment_type`, `cdr_visit`                                            | Live                          |
 | **2b** | `cdr_patient_device`, `cdr_patient_measure`                                    | Live (clinical harvest slice) |
 | **2c** | `cdr_invoice`, `cdr_line_item`                                                 | Live (CSV `batch_file` v1)    |
+| **2d** | `cdr_payment`                                                                  | Live (Payments CSV v1)        |
 
 ```mermaid
 flowchart LR

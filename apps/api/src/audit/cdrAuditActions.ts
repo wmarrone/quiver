@@ -65,6 +65,11 @@ export const CDR_AUDIT_ACTIONS = {
     update: 'cdr_line_item.update',
     deactivate: 'cdr_line_item.deactivate',
   },
+  payment: {
+    create: 'cdr_payment.create',
+    update: 'cdr_payment.update',
+    deactivate: 'cdr_payment.deactivate',
+  },
 } as const
 
 type Leaf<T> = T extends Record<string, infer V> ? V : never

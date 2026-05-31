@@ -1,3 +1,7 @@
+import type { CdrPatientPaymentItem } from './cdrPayments.js'
+
+export type { CdrPatientPaymentItem }
+
 export type CdrPatientListItem = {
   slug: string
   givenName: string | null
@@ -106,6 +110,8 @@ export type CdrPatientInvoiceLineItem = {
   lineAmountPaidCents: string | null
   lineAmountAdjustedCents: string | null
   lineAmountReturnedCents: string | null
+  type: string | null
+  subtype: string | null
 }
 
 export type CdrPatientInvoiceItem = {
@@ -153,6 +159,7 @@ export type CdrPatientDetailResponse = {
   measures: CdrPatientMeasureItem[]
   devices: CdrPatientDeviceItem[]
   invoices: CdrPatientInvoiceItem[]
+  payments: CdrPatientPaymentItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }

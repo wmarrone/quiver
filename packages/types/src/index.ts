@@ -272,6 +272,7 @@ export type {
   CdrPatientDeviceItem,
   CdrPatientInvoiceItem,
   CdrPatientInvoiceLineItem,
+  CdrPatientPaymentItem,
   CdrPatientClinicRef,
   CdrPatientProviderRef,
   CdrAppointmentTypeRef,
@@ -284,6 +285,13 @@ export type {
   CdrLineItemListItem,
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
+export type {
+  CdrPaymentDetailResponse,
+  CdrPaymentInvoiceRef,
+  CdrPaymentLineItemRef,
+  CdrPaymentListItem,
+  CdrPaymentListResponse,
+} from './api/cdrPayments.js'
 export type {
   BullseyeBandId,
   BullseyeBandSummary,
@@ -301,6 +309,7 @@ export type {
   AppointmentsHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportPaymentsCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,

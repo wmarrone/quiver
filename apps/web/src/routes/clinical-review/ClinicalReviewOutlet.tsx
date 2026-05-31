@@ -31,10 +31,11 @@ export function ClinicalReviewOutlet() {
         <NavLink to={`${basePath}/line-items`} className={({ isActive }) => tabClass(isActive)}>
           Line items
         </NavLink>
+        <NavLink to={`${basePath}/payments`} className={({ isActive }) => tabClass(isActive)}>
+          Payments
+        </NavLink>
       </nav>
       <Outlet />
     </div>
   )
 }
-
-export { useClinicalReviewBasePath }

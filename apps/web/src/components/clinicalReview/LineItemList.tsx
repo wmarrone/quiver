@@ -16,6 +16,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 type LineItemListProps = {
   basePath?: string
@@ -24,6 +25,9 @@ type LineItemListProps = {
 
 export function LineItemList({ basePath = '/clinical-review', contextLabel }: LineItemListProps) {
   const invoicesBase = `${basePath}/invoices`
+  const paymentsBase = `${basePath}/payments`
+  const [searchParams] = useSearchParams()
+  const lineItemFilter = searchParams.get('lineItem') ?? undefined
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
 
@@ -34,6 +38,7 @@ export function LineItemList({ basePath = '/clinical-review', contextLabel }: Li
 
   const listQuery = useCdrLineItems({
     q: debouncedSearch.length > 0 ? debouncedSearch : undefined,
+    lineItemSlug: lineItemFilter,
     limit: 50,
   })
 
@@ -122,7 +127,12 @@ export function LineItemList({ basePath = '/clinical-review', contextLabel }: Li
                   {formatBillingCents(row.costCents)}
                 </TableCell>
                 <TableCell className="text-right text-sm">
-                  {formatBillingCents(row.lineAmountPaidCents)}
+                  <Link
+                    className="text-primary hover:underline"
+                    to={`${paymentsBase}?lineItem=${encodeURIComponent(row.slug)}`}
+                  >
+                    {formatBillingCents(row.lineAmountPaidCents)}
+                  </Link>
                 </TableCell>
                 <TableCell className="text-right text-sm">
                   <Link

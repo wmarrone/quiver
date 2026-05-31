@@ -197,6 +197,8 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         typeof req.query.patientSlug === 'string' ? req.query.patientSlug.trim() : ''
       const invoiceSlug =
         typeof req.query.invoiceSlug === 'string' ? req.query.invoiceSlug.trim() : ''
+      const lineItemSlug =
+        typeof req.query.lineItemSlug === 'string' ? req.query.lineItemSlug.trim() : ''
       const locationSlug =
         typeof req.query.locationSlug === 'string' ? req.query.locationSlug.trim() : ''
       const staffSlug = typeof req.query.staffSlug === 'string' ? req.query.staffSlug.trim() : ''
@@ -243,6 +245,9 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       }
       if (invoiceSlug.length > 0) {
         qb.andWhere('invoice.slug = :invoiceSlug', { invoiceSlug })
+      }
+      if (lineItemSlug.length > 0) {
+        qb.andWhere('line.slug = :lineItemSlug', { lineItemSlug })
       }
       if (locationSlug.length > 0) {
         qb.andWhere('location.slug = :locationSlug', { locationSlug })

@@ -22,6 +22,7 @@ export type OrgEhrConnectionCountsByKind = {
   noah_clinical: number
   invoice: number
   line_item: number
+  payment: number
 }
 
 export type AppointmentsHarvestStateResponse = {
@@ -58,6 +59,10 @@ export type OrgEhrConnectionSyncResponse = {
 }
 
 export type OrgEhrConnectionImportBillingCsvResponse = {
+  runSlug: string
+}
+
+export type OrgEhrConnectionImportPaymentsCsvResponse = {
   runSlug: string
 }
 

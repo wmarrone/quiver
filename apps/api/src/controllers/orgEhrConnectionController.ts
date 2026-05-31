@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
   OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportPaymentsCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
@@ -42,7 +43,9 @@ import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 
 import { CdrBillingCsvImportService } from '../services/cdr/CdrBillingCsvImportService'
+import { CdrPaymentsCsvImportService } from '../services/cdr/CdrPaymentsCsvImportService'
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
+import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
 import {
   parseAppointmentRangeFromMoment,
@@ -67,6 +70,7 @@ function emptyCountsByKind() {
     noah_clinical: 0,
     invoice: 0,
     line_item: 0,
+    payment: 0,
   }
 }
 
@@ -81,6 +85,7 @@ function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null):
   noah_clinical: number
   invoice: number
   line_item: number
+  payment: number
 } {
   const seen = errorsSummary?.records_seen_by_kind
   if (seen == null || typeof seen !== 'object') {
@@ -98,6 +103,7 @@ function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null):
     noah_clinical: s.noah_clinical ?? 0,
     invoice: s.invoice ?? 0,
     line_item: s.line_item ?? 0,
+    payment: s.payment ?? 0,
   }
 }
 
@@ -116,6 +122,7 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   noah_clinical: number
   invoice: number
   line_item: number
+  payment: number
 } {
   const written = errorsSummary?.records_written_by_kind
   if (written == null || typeof written !== 'object') {
@@ -133,6 +140,7 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
     noah_clinical: w.noah_clinical ?? 0,
     invoice: w.invoice ?? 0,
     line_item: w.line_item ?? 0,
+    payment: w.payment ?? 0,
   }
 }
 
@@ -202,10 +210,12 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   syncAppointments: RequestHandler
   syncClinicalMeasures: RequestHandler
   importBillingCsv: RequestHandler
+  importPaymentsCsv: RequestHandler
   listRuns: RequestHandler
 } {
   const harvestService = new CdrHarvestService(deps)
   const billingImportService = new CdrBillingCsvImportService(deps)
+  const paymentsImportService = new CdrPaymentsCsvImportService(deps)
 
   async function loadOrgBySlug(slug: string): Promise<Org | null> {
     return deps.dataSource.getRepository(Org).findOne({ where: { slug } })
@@ -564,6 +574,61 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           409,
           PROBLEM_TYPES.conflict,
           'Billing CSV import failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    importPaymentsCsv: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type) || org.ehrSystem == null) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Invalid org',
+          'Payments CSV import requires a practice org with ehrSystem configured.',
+        )
+        return
+      }
+
+      const csvText = typeof req.body === 'string' ? req.body : ''
+      if (csvText.trim().length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'CSV body is required')
+        return
+      }
+
+      const fileNameHeader = req.header('x-import-filename')
+      const fileName =
+        fileNameHeader != null && fileNameHeader.trim().length > 0
+          ? fileNameHeader.trim()
+          : 'payments-import.csv'
+
+      try {
+        const { runSlug } = await paymentsImportService.runPaymentsCsvImport({
+          orgId: org.id,
+          actorUserId: req.principal?.userId ?? null,
+          fileName,
+          csvText,
+        })
+        const payload: OrgEhrConnectionImportPaymentsCsvResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        if (e instanceof SunoPaymentsCsvParseError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid CSV', e.message)
+          return
+        }
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Payments CSV import failed',
           e instanceof Error ? e.message : String(e),
         )
       }
