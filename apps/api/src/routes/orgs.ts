@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
 import { DataSource } from 'typeorm'
 import { createOrgController } from '../controllers/orgController'
 import { createOrgEhrConnectionController } from '../controllers/orgEhrConnectionController'
@@ -37,6 +37,12 @@ export function createOrgsRouter(
     r.post('/:slug/ehr-connection/sync', operator, ehrC.sync)
     r.post('/:slug/ehr-connection/sync-appointments', operator, ehrC.syncAppointments)
     r.post('/:slug/ehr-connection/sync-clinical-measures', operator, ehrC.syncClinicalMeasures)
+    r.post(
+      '/:slug/ehr-connection/import-billing-csv',
+      operator,
+      express.text({ type: ['text/csv', 'text/plain'], limit: '10mb' }),
+      ehrC.importBillingCsv,
+    )
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
   }
   r.get('/network', operator, netC.getWholeNetwork)

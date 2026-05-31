@@ -94,6 +94,24 @@ export type CdrPatientDeviceItem = {
   latestCapture: CdrSourceCaptureSummary | null
 }
 
+export type CdrPatientInvoiceLineItem = {
+  slug: string
+  description: string | null
+  quantity: string | null
+  unitAmountCents: string | null
+  totalAmountCents: string | null
+}
+
+export type CdrPatientInvoiceItem = {
+  slug: string
+  issuedAt: string | null
+  status: string | null
+  totalAmountCents: string | null
+  currency: string
+  lineItems: CdrPatientInvoiceLineItem[]
+  latestCapture: CdrSourceCaptureSummary | null
+}
+
 export type CdrPatientDetailResponse = {
   patient: CdrPatientListItem & {
     middleName: string | null
@@ -119,6 +137,7 @@ export type CdrPatientDetailResponse = {
   visits: CdrPatientVisitItem[]
   measures: CdrPatientMeasureItem[]
   devices: CdrPatientDeviceItem[]
+  invoices: CdrPatientInvoiceItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }

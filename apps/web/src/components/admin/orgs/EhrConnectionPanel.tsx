@@ -67,8 +67,10 @@ function formatCounts(counts: {
   visit: number
   device: number
   noah_clinical: number
+  invoice: number
+  line_item: number
 }): string {
-  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.appointment_type} types, ${counts.patient} patients, ${counts.patient_policy} policies, ${counts.visit} visits, ${counts.device} devices, ${counts.noah_clinical} measures`
+  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.appointment_type} types, ${counts.patient} patients, ${counts.patient_policy} policies, ${counts.visit} visits, ${counts.device} devices, ${counts.noah_clinical} measures, ${counts.invoice} invoices, ${counts.line_item} line items`
 }
 
 function formatPatientMeasureHarvest(stats: CdrIngestionRunPatientMeasurePatient): string {

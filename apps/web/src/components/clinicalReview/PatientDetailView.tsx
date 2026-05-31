@@ -1,5 +1,6 @@
 import { DemographicsCard } from '@/components/clinicalReview/PatientDetail/DemographicsCard'
 import { DevicesCard } from '@/components/clinicalReview/PatientDetail/DevicesCard'
+import { InvoicesCard } from '@/components/clinicalReview/PatientDetail/InvoicesCard'
 import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/MeasuresCard'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
 import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
@@ -53,6 +54,7 @@ export function PatientDetailView({
       <DemographicsCard data={data} />
       <PoliciesCard data={data} />
       <VisitsCard data={data} />
+      <InvoicesCard data={data} />
       <DevicesCard data={data} />
       <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
     </div>

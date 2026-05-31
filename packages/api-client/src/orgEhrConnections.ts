@@ -1,5 +1,6 @@
 import type {
   CdrIngestionRunListResponse,
+  OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
@@ -19,6 +20,11 @@ export type OrgEhrConnectionsApi = {
     body: SyncAppointmentsFromRequest,
   ): Promise<OrgEhrConnectionSyncResponse>
   syncClinicalMeasures(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
+  importBillingCsv(
+    orgSlug: string,
+    csvText: string,
+    fileName?: string,
+  ): Promise<OrgEhrConnectionImportBillingCsvResponse>
   listRuns(orgSlug: string, limit?: number): Promise<CdrIngestionRunListResponse>
 }
 
@@ -51,6 +57,19 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
       return client.request<OrgEhrConnectionSyncResponse>(
         'POST',
         `${base(orgSlug)}/sync-clinical-measures`,
+      )
+    },
+    importBillingCsv(orgSlug, csvText, fileName) {
+      return client.request<OrgEhrConnectionImportBillingCsvResponse>(
+        'POST',
+        `${base(orgSlug)}/import-billing-csv`,
+        {
+          body: csvText,
+          headers: {
+            'Content-Type': 'text/csv',
+            ...(fileName != null ? { 'X-Import-Filename': fileName } : {}),
+          },
+        },
       )
     },
     listRuns(orgSlug, limit) {

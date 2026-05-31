@@ -84,6 +84,18 @@ export function useSyncOrgEhrAppointmentsFromMutation(orgSlug: string) {
   })
 }
 
+export function useImportOrgBillingCsvMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { csvText: string; fileName?: string }) =>
+      client.orgEhrConnections.importBillingCsv(orgSlug, input.csvText, input.fileName),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+    },
+  })
+}
+
 export function useSyncOrgEhrClinicalMeasuresMutation(orgSlug: string) {
   const client = useApiClient()
   const qc = useQueryClient()

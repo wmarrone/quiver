@@ -1,7 +1,7 @@
 # Deferred CDR entities (phase 2)
 
-TypeORM entity classes for `cdr_invoice`, `cdr_line_item`, `cdr_patient_device`, and `cdr_patient_measure`. They are **not** registered in `data-source.ts` and are **not** exported from `entities/index.ts` until each activation slice runs.
+All phase-2 CDR entities are **activated**. This folder is reserved for future deferred slices only.
 
-`cdr_visit` and `cdr_appointment_type` were activated in migration `1745645100008-CdrVisitAndAppointmentType`.
+Previously quarantined here: `cdr_invoice`, `cdr_line_item` — moved to [`../`](../) in phase **2c** (migration [`1745645100014-CdrInvoiceAndLineItem.ts`](../migrations/1745645100014-CdrInvoiceAndLineItem.ts)).
 
-When activating the remaining tables: move entity files back to `entities/`, export them, register `CdrClinicalEntitiesPhase2` from `migrations/deferred/`, and run migrations.
+When activating new deferred tables in a future slice: add entity stubs here, DDL under `migrations/deferred/`, then promote via a numbered migration and register in `data-source.ts`.

@@ -2,6 +2,7 @@ import { AuthDomainCreateWizard } from '@/components/admin/authDomains/AuthDomai
 import { AuthDomainDetailPanel } from '@/components/admin/authDomains/AuthDomainDetailPanel'
 import { OrgOverviewPanel } from '@/components/admin/orgs/OrgOverviewPanel'
 import { EhrConnectionPanel } from '@/components/admin/orgs/EhrConnectionPanel'
+import { DataFileImportPanel } from '@/components/admin/orgs/DataFileImportPanel'
 import { RelationshipTypesHelp } from '@/components/admin/orgs/RelationshipTypesHelp'
 import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { useAuthDomainsList } from '@/hooks/useAuthDomain'
@@ -263,7 +264,12 @@ export default function AdminOrgDetailRoute() {
         </CardContent>
       </Card>
 
-      {showLocationsCard ? <EhrConnectionPanel org={org} /> : null}
+      {showLocationsCard ? (
+        <>
+          <EhrConnectionPanel org={org} />
+          <DataFileImportPanel org={org} />
+        </>
+      ) : null}
 
       <Dialog open={networkGraphOpen} onOpenChange={setNetworkGraphOpen}>
         <DialogContent className="flex max-h-[min(92vh,900px)] min-h-0 max-w-[min(96vw,1100px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">

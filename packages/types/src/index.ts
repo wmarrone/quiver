@@ -270,6 +270,8 @@ export type {
   CdrPatientVisitItem,
   CdrPatientMeasureItem,
   CdrPatientDeviceItem,
+  CdrPatientInvoiceItem,
+  CdrPatientInvoiceLineItem,
   CdrAppointmentTypeRef,
   CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
@@ -289,6 +291,7 @@ export type {
 export type {
   AppointmentsHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
+  OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,

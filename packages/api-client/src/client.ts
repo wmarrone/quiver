@@ -147,15 +147,22 @@ export class ApiClient implements ApiRequester {
       headers.set('X-Org-Context', options.xOrgContext)
     }
     const hasBody = options?.body !== undefined && method !== 'GET' && method !== 'DELETE'
-    if (hasBody) {
-      headers.set('Content-Type', 'application/json')
+    if (hasBody && !headers.has('Content-Type')) {
+      headers.set(
+        'Content-Type',
+        typeof options?.body === 'string' ? 'text/plain;charset=UTF-8' : 'application/json',
+      )
     }
     const parseJsonOpt = options && 'parseJson' in options ? options.parseJson : undefined
     const res = await this.fetchImpl(url, {
       method,
       credentials: 'include',
       headers,
-      body: hasBody ? JSON.stringify(options?.body) : undefined,
+      body: hasBody
+        ? typeof options?.body === 'string'
+          ? options.body
+          : JSON.stringify(options?.body)
+        : undefined,
       signal: options?.signal,
     })
     const ct = res.headers.get('content-type')

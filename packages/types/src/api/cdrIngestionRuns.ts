@@ -51,6 +51,8 @@ export type CdrIngestionRunSummary = {
     visit: number
     device: number
     noah_clinical: number
+    invoice: number
+    line_item: number
   }
   /** Present when status is `partial` or `failed` and a harvest phase threw. */
   kindErrors: CdrIngestionRunKindError[]

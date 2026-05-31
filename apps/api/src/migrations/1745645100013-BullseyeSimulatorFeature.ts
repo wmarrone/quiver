@@ -14,7 +14,7 @@ export class BullseyeSimulatorFeature1745645100013 implements MigrationInterface
   public async up(queryRunner: QueryRunner): Promise<void> {
     for (const row of BULLSEYE_SIMULATOR_DEFAULT_SEED) {
       await queryRunner.query(
-        `INSERT INTO \`feature_default\` (\`org_type\`, \`role_key\`, \`feature_key\`, \`enabled\`, \`created_at\`, \`updated_at\`)
+        `INSERT IGNORE INTO \`feature_default\` (\`org_type\`, \`role_key\`, \`feature_key\`, \`enabled\`, \`created_at\`, \`updated_at\`)
          VALUES (?, ?, ?, ?, NOW(3), NOW(3))`,
         [row.orgType, row.roleKey, row.featureKey, row.enabled ? 1 : 0],
       )

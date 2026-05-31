@@ -4,9 +4,9 @@
 
 ## Scope
 
-**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure`).
+**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure`), **billing** (→ `cdr_invoice`, `cdr_line_item` via Line Items CSV).
 
-**Still deferred:** billing (`cdr_invoice`, `cdr_line_item`) — see [CDR — Deferred clinical entities](cdr-deferred-clinical-entities.md).
+**Billing v1:** CSV `batch_file` only — no partner billing REST endpoints in Suno v1 doc (Dec 2025). See [§ Billing — Line Items CSV (v1)](#billing--line-items-csv-v1).
 
 Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
 
@@ -152,3 +152,54 @@ Cursors stored in `org_ehr_connection.harvest_state.appointments`:
 - `backfillCompletedAt` — set when history reaches epoch
 
 Per-window results appear in `cdr_ingestion_run.errors_summary.appointment_windows[]`. A failed window does not advance its cursor; a successful forward window still commits if a later backward window fails.
+
+## Billing — Line Items CSV (v1)
+
+**Export path:** Suno → **Reports → Sales → Line Items** (turn off all filters) → download CSV (42 columns, case-sensitive header).
+
+**Import:** Platform admin → org → **Data file imports** → **Import billing CSV** → `POST /api/orgs/:slug/ehr-connection/import-billing-csv` (`import_mechanism = batch_file`).
+
+### Column mapping (selected)
+
+| CSV column                                                       | CDR destination                                                                                                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Invoice No.`                                                    | `cdr_invoice.ehr_id`; capture group key                                                                                                                      |
+| `Service Date`                                                   | `cdr_invoice.issued_at`                                                                                                                                      |
+| `Status`                                                         | `cdr_invoice.status` (`Completed` → `completed`, `Ready To Bill` → `ready_to_bill`, `Draft` → `draft`, `In Billing` → `in_billing`, `Canceled` → `canceled`) |
+| `Patient ID`                                                     | patient lookup (`cdr_patient.ehr_id`)                                                                                                                        |
+| `Item`                                                           | `cdr_line_item.description`                                                                                                                                  |
+| `Quantity`                                                       | `cdr_line_item.quantity`                                                                                                                                     |
+| `Unit Price`                                                     | `cdr_line_item.unit_amount_cents`                                                                                                                            |
+| `Line Total`                                                     | `cdr_line_item.total_amount_cents`                                                                                                                           |
+| CPT, Type, payment source, staff, clinic, tax, cost, adjustments | `cdr_source_capture.raw_payload` only (v1)                                                                                                                   |
+
+Patient first/last name columns are **not** stored in slim capture (PHI minimization).
+
+### Capture + hash
+
+One `cdr_source_capture` per invoice group (`ehr_record_kind = invoice`) with embedded `lines[]`. Hash recipe: [`sunoInvoiceCsvHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoInvoiceCsvHashRecipe.ts) v1.
+
+### Synthetic line `ehr_id`
+
+CSV has no stable line-item id. Lines use `{invoiceNo}:{occurrenceKey}` where `occurrenceKey` is a content hash plus 1-based occurrence index among duplicate rows within the invoice (bilateral HA dispenses).
+
+## Billing — limitations (CSV v1)
+
+- Manual export from **Reports → Sales → Line Items** (all filters off) + upload (not part of "Run sync now")
+- Patients must exist in CDR before import
+- Overlapping re-exports dedupe unchanged invoices
+- Export date/filter scope is whatever the operator chose in Suno
+
+Full list: [clinical-data-repository-architecture.md § Billing CSV limitations](./clinical-data-repository-architecture.md#billing-csv-limitations-v1).
+
+## Billing — future API harvest
+
+**Vendor ask checklist:**
+
+- [ ] Partner endpoints: `/v1/invoices/`, `/v1/sales/`, or `/v1/line-items/` with stable line-item ids
+- [ ] Pagination and practice scoping (same as other v1 lists)
+- [ ] Date-window / incremental filters (`updated_at` or equivalent)
+- [ ] Status enum documentation matching CSV values
+- [ ] OpenAPI spec
+
+**Migration considerations:** new hash recipes at higher `hash_version`; CSV rows with synthetic line ids remain valid; optional backfill to native ids when API lands. See [clinical-data-repository-architecture.md § Billing — path to API harvest](./clinical-data-repository-architecture.md#billing--path-to-api-harvest).

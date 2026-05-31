@@ -10,9 +10,9 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import { Org } from '../Org'
+import { Org } from './Org'
 import { CdrInvoice } from './CdrInvoice'
-import { CdrSourceCapture } from '../CdrSourceCapture'
+import { CdrSourceCapture } from './CdrSourceCapture'
 
 @Entity('cdr_line_item')
 @Index('IX_cdr_line_item_org_deactivated', ['orgId', 'deactivatedAt'])

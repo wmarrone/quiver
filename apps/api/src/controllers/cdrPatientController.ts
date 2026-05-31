@@ -1,5 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express'
-import { In } from 'typeorm'
+import { In, IsNull } from 'typeorm'
 import type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrPatientDetailResponse,
@@ -10,6 +10,8 @@ import type {
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
+import { CdrInvoice } from '../entities/CdrInvoice'
+import { CdrLineItem } from '../entities/CdrLineItem'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
 import { CdrPatientDevice } from '../entities/CdrPatientDevice'
@@ -150,6 +152,29 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         take: 50,
       })
 
+      const invoices = await dataSource.getRepository(CdrInvoice).find({
+        where: { patientId: patient.id, orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
+        order: { issuedAt: 'DESC', slug: 'DESC' },
+        take: 50,
+      })
+
+      const lineItemsByInvoiceId = new Map<string, CdrLineItem[]>()
+      if (invoices.length > 0) {
+        const lineItems = await dataSource.getRepository(CdrLineItem).find({
+          where: {
+            orgId: p.effectiveOrgId,
+            invoiceId: In(invoices.map((inv) => inv.id)),
+            deactivatedAt: IsNull(),
+          },
+          order: { slug: 'ASC' },
+        })
+        for (const line of lineItems) {
+          const bucket = lineItemsByInvoiceId.get(line.invoiceId) ?? []
+          bucket.push(line)
+          lineItemsByInvoiceId.set(line.invoiceId, bucket)
+        }
+      }
+
       const visitById = new Map<string, CdrVisit>()
       for (const v of visits) visitById.set(v.id, v)
 
@@ -237,6 +262,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           ...(patientCaptureId != null ? [patientCaptureId] : []),
           ...policyCaptureIds,
           ...visits.map((v) => v.sourceCaptureId),
+          ...invoices.map((inv) => inv.sourceCaptureId),
           ...measures.map((m) => m.sourceCaptureId).filter((id): id is string => id != null),
           ...devices.map((d) => d.sourceCaptureId).filter((id): id is string => id != null),
         ]),
@@ -364,6 +390,25 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             ear: device.ear,
             observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
             latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
+          }
+        }),
+        invoices: invoices.map((invoice) => {
+          const invoiceCapture = captureById.get(invoice.sourceCaptureId) ?? null
+          const lines = lineItemsByInvoiceId.get(invoice.id) ?? []
+          return {
+            slug: invoice.slug,
+            issuedAt: invoice.issuedAt != null ? invoice.issuedAt.toISOString() : null,
+            status: invoice.status,
+            totalAmountCents: invoice.totalAmountCents,
+            currency: invoice.currency,
+            lineItems: lines.map((line) => ({
+              slug: line.slug,
+              description: line.description,
+              quantity: line.quantity,
+              unitAmountCents: line.unitAmountCents,
+              totalAmountCents: line.totalAmountCents,
+            })),
+            latestCapture: invoiceCapture != null ? toCaptureSummary(invoiceCapture, canPhi) : null,
           }
         }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,

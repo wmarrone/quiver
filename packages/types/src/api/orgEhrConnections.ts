@@ -20,6 +20,8 @@ export type OrgEhrConnectionCountsByKind = {
   visit: number
   device: number
   noah_clinical: number
+  invoice: number
+  line_item: number
 }
 
 export type AppointmentsHarvestStateResponse = {
@@ -53,6 +55,10 @@ export type OrgEhrConnectionSyncResponse = {
   runSlug: string
   /** Set for per-patient clinical sync — Suno list patient id used in the NOAH sessions URL. */
   patientEhrId?: string
+}
+
+export type OrgEhrConnectionImportBillingCsvResponse = {
+  runSlug: string
 }
 
 /** ISO date (`YYYY-MM-DD`) or full ISO-8601 datetime for appointment range sync. */

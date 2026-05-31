@@ -8,7 +8,7 @@
 
 This guide explains **what** the CDR stores, **who** may have clinical data, and **how** imports relate to runs and captures. For table columns and indexes, use the architectural reference.
 
-**V1 scope:** clinics, vendor staff, patients, and insurance policies (via ingest). Visits, invoices, line items, devices, and audiologic measures are designed but not migrated yet — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md).
+**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest**; **billing (invoices + line items) via Line Items CSV upload** (`batch_file`). All phase-2 tables are migrated — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md).
 
 Two structural notes that often come up in scoping:
 
@@ -103,6 +103,7 @@ Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see 
 | **Quiver user**         | A login on the platform (`user` table). One per human; not tied to a single org.                                                                 |
 | **Vendor staff**        | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                               |
 | **Hybrid `location`**   | The single `location` table holds both manually entered sites and EHR-harvested clinics; harvested rows are recognizable by a non-null `ehr_id`. |
+| **`batch_file` run**    | An ingestion run created by operator file upload (e.g. Suno Line Items CSV). Distinct from **`api_harvest`** (bearer-token sync).                |
 
 ---
 
@@ -146,3 +147,15 @@ In the same `location` table the admin UI uses. Harvested rows carry `ehr_system
 
 **Can a Quiver user be linked to their EHR staff record?**  
 Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched.
+
+**Why don't invoices appear after sync?**  
+Billing is not part of API harvest. Export **Suno → Reports → Sales → Line Items** (all filters off) from Suno and use **Import billing CSV** under **Data file imports** on the org admin page. The patient must already exist from clinical sync.
+
+**Can I re-upload the same billing file?**  
+Yes — unchanged invoices dedupe at the capture layer; changed rows re-project; lines removed from an invoice group get `deactivated_at`.
+
+**Can I upload overlapping date ranges?**  
+Yes — unchanged invoices dedupe (no duplicate fact rows). Each upload creates a new run; `records_written` reflects only new/changed captures.
+
+**What's missing vs Suno for billing?**  
+Manual export and upload — no automatic billing refresh until partner API harvest ships.

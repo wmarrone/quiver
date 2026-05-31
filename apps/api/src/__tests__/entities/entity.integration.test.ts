@@ -6,6 +6,9 @@ import { ORG_TYPE_BY_KEY, generateSlug } from '@quiver/types'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { CdrEhrUser } from '../../entities/CdrEhrUser'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { CdrInvoice } from '../../entities/CdrInvoice'
+import { CdrLineItem } from '../../entities/CdrLineItem'
+import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
@@ -387,6 +390,89 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     await ehrUserRepo.delete(staff.id)
     const refreshed = await memRepo.findOneBy({ userId: u.id, orgId: o.id })
     expect(refreshed?.cdrEhrUserId).toBeNull()
+  })
+
+  it('cdr_invoice and cdr_line_item enforce org-scoped ehr_id uniqueness', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeAudPracticeOrg('Billing entities')
+    o.slug = generateSlug()
+    o.ehrSystem = 1
+    await orgRepo.save(o)
+
+    const runRepo = AppDataSource.getRepository(CdrIngestionRun)
+    const run = new CdrIngestionRun()
+    run.orgId = o.id
+    run.slug = generateSlug()
+    run.importMechanism = 1
+    run.sourceRef = 'billing-test.csv'
+    run.startedAt = new Date()
+    run.status = 'succeeded'
+    await runRepo.save(run)
+
+    const capRepo = AppDataSource.getRepository(CdrSourceCapture)
+    const cap = new CdrSourceCapture()
+    cap.orgId = o.id
+    cap.slug = generateSlug()
+    cap.firstRunId = run.id
+    cap.lastRunId = run.id
+    cap.ehrSystem = 1
+    cap.ehrRecordKind = 'invoice'
+    cap.ehrRecordId = 'inv-1'
+    cap.payloadHash = 'c'.repeat(64)
+    cap.hashVersion = 1
+    cap.rawPayload = { id: 'inv-1', lines: [] }
+    cap.firstSeenAt = new Date()
+    cap.lastSeenAt = new Date()
+    await capRepo.save(cap)
+
+    const patientRepo = AppDataSource.getRepository(CdrPatient)
+    const patient = new CdrPatient()
+    patient.orgId = o.id
+    patient.slug = generateSlug()
+    patient.ehrSystem = 1
+    patient.ehrId = 'pat-1'
+    patient.deactivatedAt = null
+    await patientRepo.save(patient)
+
+    const invoiceRepo = AppDataSource.getRepository(CdrInvoice)
+    const invoice = new CdrInvoice()
+    invoice.orgId = o.id
+    invoice.slug = generateSlug()
+    invoice.patientId = patient.id
+    invoice.sourceCaptureId = cap.id
+    invoice.ehrSystem = 1
+    invoice.ehrId = 'inv-1'
+    invoice.totalAmountCents = '5000'
+    invoice.currency = 'USD'
+    invoice.status = 'completed'
+    invoice.deactivatedAt = null
+    await invoiceRepo.save(invoice)
+
+    const lineRepo = AppDataSource.getRepository(CdrLineItem)
+    const line = new CdrLineItem()
+    line.orgId = o.id
+    line.slug = generateSlug()
+    line.invoiceId = invoice.id
+    line.sourceCaptureId = cap.id
+    line.ehrSystem = 1
+    line.ehrId = 'inv-1:abc:1'
+    line.description = 'Test line'
+    line.quantity = '1'
+    line.unitAmountCents = '5000'
+    line.totalAmountCents = '5000'
+    line.deactivatedAt = null
+    await lineRepo.save(line)
+
+    const dupLine = new CdrLineItem()
+    dupLine.orgId = o.id
+    dupLine.slug = generateSlug()
+    dupLine.invoiceId = invoice.id
+    dupLine.sourceCaptureId = cap.id
+    dupLine.ehrSystem = 1
+    dupLine.ehrId = 'inv-1:abc:1'
+    dupLine.description = 'Dup'
+    dupLine.deactivatedAt = null
+    await expect(lineRepo.save(dupLine)).rejects.toThrow(QueryFailedError)
   })
 
   it('assertOrgEligibleForCdrWrite rejects platform org; allows aud practice', async () => {

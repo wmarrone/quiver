@@ -119,6 +119,34 @@ export {
   type EarSideKey,
 } from './sunoEarSide'
 export {
+  SUNO_INVOICE_CSV_V1_HASH_VERSION,
+  buildSunoInvoiceCsvSlimCapture,
+  buildSunoInvoiceCsvV1HashInput,
+  hashSunoInvoiceCsvV1Payload,
+} from './sunoInvoiceCsvHashRecipe'
+export {
+  projectCdrInvoiceFromSunoCsv,
+  projectCdrLineItemFromSunoCsv,
+  sumInvoiceLineTotalsCents,
+  sunoCsvInvoiceStatusToKey,
+} from './sunoInvoiceProjections'
+export {
+  SUNO_LINE_ITEMS_CSV_COLUMNS,
+  SunoLineItemsCsvParseError,
+  buildLineBaseKey,
+  lineEhrIdForCsvLine,
+  parseSunoLineItemsCsv,
+  type ParsedSunoLineItemsCsv,
+  type SunoCsvInvoicePayload,
+  type SunoCsvLinePayload,
+} from './sunoLineItemsCsvParser'
+export {
+  parseSunoCsvBoolean,
+  parseSunoCsvDateToIso,
+  parseSunoCsvDateToUtcDate,
+  parseSunoCsvMoneyToCents,
+} from './sunoCsvValueParsers'
+export {
   SUNO_PATIENT_V1_HASH_VERSION,
   buildSunoPatientV1HashInput,
   canonicalizeJson,

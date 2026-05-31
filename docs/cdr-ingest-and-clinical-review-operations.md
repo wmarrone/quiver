@@ -143,3 +143,20 @@ Platform operators only (`/admin/orgs/:slug`).
 
 **Can practice admins set the token?**  
 Not in v1; customer org-admin EHR settings are deferred.
+
+## Import billing CSV
+
+Billing is **not** part of "Run sync now". Operators import Suno **Line Items** exports separately.
+
+1. In Suno: **Reports → Sales → Line Items** → turn off all report filters → download CSV.
+2. In Quiver: **Platform admin → Organizations → {practice} → Data file imports**.
+3. Click **Import billing CSV** and choose the file.
+4. Watch **Recent file imports** in the same section (or **Recent EHR Sync Runs** for all ingestion activity) — billing runs use `import_mechanism = batch_file` and show `invoice` / `line_item` counts.
+
+**Prerequisites:** run clinical sync first so `cdr_patient` rows exist. Invoices whose `Patient ID` is unknown are skipped (check `records_skipped`).
+
+**Re-import:** unchanged invoices dedupe; changed invoices re-project; lines removed from an invoice group get `deactivated_at`.
+
+**Clinical Data Review:** patient detail shows an **Invoices** card (50 most recent) when `cdr.clinical-review.read` is enabled.
+
+Limitations: [clinical-data-repository-architecture.md § Billing CSV limitations](./clinical-data-repository-architecture.md#billing-csv-limitations-v1).

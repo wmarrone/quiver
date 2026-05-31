@@ -2,6 +2,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
+  OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
@@ -36,6 +37,8 @@ import {
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 
+import { CdrBillingCsvImportService } from '../services/cdr/CdrBillingCsvImportService'
+import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
 import {
   parseAppointmentRangeFromMoment,
@@ -58,6 +61,8 @@ function emptyCountsByKind() {
     visit: 0,
     device: 0,
     noah_clinical: 0,
+    invoice: 0,
+    line_item: 0,
   }
 }
 
@@ -70,6 +75,8 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   visit: number
   device: number
   noah_clinical: number
+  invoice: number
+  line_item: number
 } {
   const written = errorsSummary?.records_written_by_kind
   if (written == null || typeof written !== 'object') {
@@ -85,6 +92,8 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
     visit: w.visit ?? 0,
     device: w.device ?? 0,
     noah_clinical: w.noah_clinical ?? 0,
+    invoice: w.invoice ?? 0,
+    line_item: w.line_item ?? 0,
   }
 }
 
@@ -153,9 +162,11 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   sync: RequestHandler
   syncAppointments: RequestHandler
   syncClinicalMeasures: RequestHandler
+  importBillingCsv: RequestHandler
   listRuns: RequestHandler
 } {
   const harvestService = new CdrHarvestService(deps)
+  const billingImportService = new CdrBillingCsvImportService(deps)
 
   async function loadOrgBySlug(slug: string): Promise<Org | null> {
     return deps.dataSource.getRepository(Org).findOne({ where: { slug } })
@@ -459,6 +470,61 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           409,
           PROBLEM_TYPES.conflict,
           'Clinical measures sync failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
+    importBillingCsv: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type) || org.ehrSystem == null) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Invalid org',
+          'Billing CSV import requires a practice org with ehrSystem configured.',
+        )
+        return
+      }
+
+      const csvText = typeof req.body === 'string' ? req.body : ''
+      if (csvText.trim().length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'CSV body is required')
+        return
+      }
+
+      const fileNameHeader = req.header('x-import-filename')
+      const fileName =
+        fileNameHeader != null && fileNameHeader.trim().length > 0
+          ? fileNameHeader.trim()
+          : 'billing-import.csv'
+
+      try {
+        const { runSlug } = await billingImportService.runBillingCsvImport({
+          orgId: org.id,
+          actorUserId: req.principal?.userId ?? null,
+          fileName,
+          csvText,
+        })
+        const payload: OrgEhrConnectionImportBillingCsvResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        if (e instanceof SunoLineItemsCsvParseError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid CSV', e.message)
+          return
+        }
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Billing CSV import failed',
           e instanceof Error ? e.message : String(e),
         )
       }
