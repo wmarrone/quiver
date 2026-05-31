@@ -15,7 +15,14 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { FEATURE_SETS, FEATURES_BY_SET, type FeatureKey, type FeatureSetKey } from '@quiver/types'
+import {
+  allNavSectionKeysForFeatureAccess,
+  featuresInNavSection,
+  navCategoriesForFeatureAccess,
+  navSectionsForFeatureAccess,
+  type FeatureKey,
+  type NavSectionKey,
+} from '@quiver/types'
 import type { AccessTriState } from './buildDefaultsState'
 import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
@@ -36,10 +43,10 @@ type AppFeatureAccessAccordionBaseProps = {
     columnId: FeatureAccessRoleColumn,
     next: AccessTriState,
   ) => void
-  /** When set, shows a control to clear every toggle in the set (inherit / no explicit allow). */
-  onClearFeatureSet?: (setKey: FeatureSetKey) => void
-  /** When set, shows a control to enable every toggle in the set. */
-  onEnableFeatureSet?: (setKey: FeatureSetKey) => void
+  /** When set, shows a control to clear every toggle in the section (inherit / no explicit allow). */
+  onClearNavSection?: (sectionKey: NavSectionKey) => void
+  /** When set, shows a control to enable every toggle in the section. */
+  onEnableNavSection?: (sectionKey: NavSectionKey) => void
   /** Per-org overrides: org type of the selected organization (for platform column switch rules). */
   effectiveOrgType?: number
 }
@@ -180,79 +187,136 @@ function FeatureSetMatrix({
   )
 }
 
+function FeatureAccessSectionCard({
+  sectionKey,
+  sectionLabel,
+  feats,
+  showSectionActions,
+  onEnableNavSection,
+  onClearNavSection,
+  matrixProps,
+}: {
+  sectionKey: NavSectionKey
+  sectionLabel: string
+  feats: ReturnType<typeof featuresInNavSection>
+  showSectionActions: boolean
+  onEnableNavSection?: (sectionKey: NavSectionKey) => void
+  onClearNavSection?: (sectionKey: NavSectionKey) => void
+  matrixProps: Pick<
+    AppFeatureAccessAccordionProps,
+    'getFeatureAccess' | 'onFeatureAccessChange' | 'effectiveOrgType'
+  > & {
+    columns: FeatureAccessTableColumn[]
+    columnGroups: FeatureAccessColumnGroup[] | null
+    columnLabel: (columnId: string) => string
+  }
+}) {
+  return (
+    <AccordionItem
+      key={sectionKey}
+      value={sectionKey}
+      className="border-none [&>:first-child]:w-full"
+    >
+      <Card size="sm">
+        <AccordionTrigger className="w-full items-center gap-2 px-4 py-3 hover:no-underline">
+          <span className="flex-1 text-left text-sm font-medium">{sectionLabel}</span>
+          {showSectionActions ? (
+            <div className="flex shrink-0 items-center gap-2">
+              {onEnableNavSection != null ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onEnableNavSection(sectionKey)
+                  }}
+                >
+                  Turn on section
+                </Button>
+              ) : null}
+              {onClearNavSection != null ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onClearNavSection(sectionKey)
+                  }}
+                >
+                  Turn off section
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </AccordionTrigger>
+        <AccordionContent className="pb-0">
+          <CardContent className="pb-4 pt-0">
+            <FeatureSetMatrix
+              feats={[...feats]}
+              columns={matrixProps.columns}
+              columnGroups={matrixProps.columnGroups}
+              columnLabel={matrixProps.columnLabel}
+              getFeatureAccess={matrixProps.getFeatureAccess}
+              onFeatureAccessChange={matrixProps.onFeatureAccessChange}
+              effectiveOrgType={matrixProps.effectiveOrgType}
+            />
+          </CardContent>
+        </AccordionContent>
+      </Card>
+    </AccordionItem>
+  )
+}
+
 export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps) {
-  const { getFeatureAccess, onFeatureAccessChange, onClearFeatureSet, onEnableFeatureSet } = props
+  const { getFeatureAccess, onFeatureAccessChange, onClearNavSection, onEnableNavSection } = props
   const { columns, columnGroups, columnLabel } = resolveColumns(props)
-  const showSetActions = onClearFeatureSet != null || onEnableFeatureSet != null
+  const showSectionActions = onClearNavSection != null || onEnableNavSection != null
+  const categories = navCategoriesForFeatureAccess()
+  const defaultOpen = allNavSectionKeysForFeatureAccess()
+
+  const matrixProps = {
+    columns,
+    columnGroups,
+    columnLabel,
+    getFeatureAccess,
+    onFeatureAccessChange,
+    effectiveOrgType: props.effectiveOrgType,
+  }
 
   return (
-    <Accordion
-      type="multiple"
-      className="space-y-3"
-      defaultValue={[...FEATURE_SETS.map((s) => s.key)]}
-    >
-      {FEATURE_SETS.map((set) => {
-        const feats = FEATURES_BY_SET.get(set.key) ?? []
-        if (feats.length === 0) {
+    <div className="space-y-8">
+      {categories.map((category) => {
+        const sections = navSectionsForFeatureAccess(category.key)
+        if (sections.length === 0) {
           return null
         }
         return (
-          <AccordionItem
-            key={set.key}
-            value={set.key}
-            className="border-none [&>:first-child]:w-full"
-          >
-            <Card size="sm">
-              <AccordionTrigger className="w-full items-center gap-2 px-4 py-3 hover:no-underline">
-                <span className="flex-1 text-left text-sm font-medium">{set.label}</span>
-                {showSetActions ? (
-                  <div className="flex shrink-0 items-center gap-2">
-                    {onEnableFeatureSet != null ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onEnableFeatureSet(set.key)
-                        }}
-                      >
-                        Turn on set
-                      </Button>
-                    ) : null}
-                    {onClearFeatureSet != null ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onClearFeatureSet(set.key)
-                        }}
-                      >
-                        Turn off set
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </AccordionTrigger>
-              <AccordionContent className="pb-0">
-                <CardContent className="pb-4 pt-0">
-                  <FeatureSetMatrix
+          <div key={category.key} className="space-y-3">
+            <h2 className="text-muted-foreground px-1 text-xs font-semibold uppercase tracking-wide">
+              {category.label}
+            </h2>
+            <Accordion type="multiple" className="space-y-3" defaultValue={defaultOpen}>
+              {sections.map((section) => {
+                const feats = featuresInNavSection(section.key)
+                return (
+                  <FeatureAccessSectionCard
+                    key={section.key}
+                    sectionKey={section.key}
+                    sectionLabel={section.label}
                     feats={feats}
-                    columns={columns}
-                    columnGroups={columnGroups}
-                    columnLabel={columnLabel}
-                    getFeatureAccess={getFeatureAccess}
-                    onFeatureAccessChange={onFeatureAccessChange}
-                    effectiveOrgType={props.effectiveOrgType}
+                    showSectionActions={showSectionActions}
+                    onEnableNavSection={onEnableNavSection}
+                    onClearNavSection={onClearNavSection}
+                    matrixProps={matrixProps}
                   />
-                </CardContent>
-              </AccordionContent>
-            </Card>
-          </AccordionItem>
+                )
+              })}
+            </Accordion>
+          </div>
         )
       })}
-    </Accordion>
+    </div>
   )
 }

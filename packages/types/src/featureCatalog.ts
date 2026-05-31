@@ -19,6 +19,69 @@ export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
 export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data' | 'vcp' | 'bullseye'
 
+/** Web shell keys — used to limit which nav sections appear per shell. */
+export type NavShellKey = 'operator' | 'practice' | 'portfolio'
+
+/** Top-level sidebar categories (master groupings). */
+export type NavCategoryKey = 'admin' | 'financial' | 'operational' | 'clinical'
+
+export type NavCategoryDefinition = {
+  readonly key: NavCategoryKey
+  readonly label: string
+  readonly sortOrder: number
+}
+
+export const NAV_CATEGORIES: readonly NavCategoryDefinition[] = [
+  { key: 'admin', label: 'Admin', sortOrder: 10 },
+  { key: 'financial', label: 'Financial', sortOrder: 20 },
+  { key: 'operational', label: 'Operational', sortOrder: 30 },
+  { key: 'clinical', label: 'Clinical', sortOrder: 40 },
+] as const
+
+/** Sidebar section keys (product/task domains; not org types). */
+export type NavSectionKey =
+  | 'organizations'
+  | 'identity'
+  | 'access-control'
+  | 'acquisitions'
+  | 'org-admin'
+  | 'clinical-data'
+  | 'vcp'
+  | 'bullseye'
+
+export type NavSectionDefinition = {
+  readonly key: NavSectionKey
+  readonly category: NavCategoryKey
+  readonly label: string
+  readonly sortOrder: number
+  /** When set, section is only built for these shells. Omit for all shells (feature-gated). */
+  readonly shells?: readonly NavShellKey[]
+}
+
+/** Presentation-only sidebar grouping (independent of FEATURE_SETS where needed). */
+export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
+  {
+    key: 'organizations',
+    category: 'admin',
+    label: 'Organizations',
+    sortOrder: 10,
+    shells: ['operator'],
+  },
+  { key: 'identity', category: 'admin', label: 'Identity', sortOrder: 20, shells: ['operator'] },
+  {
+    key: 'access-control',
+    category: 'admin',
+    label: 'Access',
+    sortOrder: 30,
+    shells: ['operator'],
+  },
+  { key: 'org-admin', category: 'admin', label: 'Organization admin', sortOrder: 40 },
+  { key: 'acquisitions', category: 'financial', label: 'Acquisitions', sortOrder: 10 },
+  { key: 'vcp', category: 'financial', label: 'VCP', sortOrder: 20 },
+  { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
+  { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
+] as const
+
 export type FeatureSetDefinition = {
   readonly key: FeatureSetKey
   readonly label: string
@@ -64,6 +127,7 @@ export type FeatureDefinition = {
   readonly key: FeatureKey
   readonly label: string
   readonly description: string
+  readonly navSection: NavSectionKey
   /**
    * When true, the feature may resolve for non-impersonating platform home users and
    * appear in the operator-shell nav (no org-scoped customer infrastructure required).
@@ -76,50 +140,59 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'acquisitions.summary',
     label: 'Acquisition summary',
     description: 'Acquisition summary dashboard.',
+    navSection: 'acquisitions',
     platformStandalone: true,
   },
   {
     key: 'acquisitions.pnl-summary',
     label: 'P&L summary',
     description: 'P&L summary view.',
+    navSection: 'acquisitions',
     platformStandalone: true,
   },
   {
     key: 'acquisitions.parameters',
     label: 'P&L parameters',
     description: 'P&L parameters / detail.',
+    navSection: 'acquisitions',
     platformStandalone: true,
   },
   {
     key: 'org-admin.users.manage',
     label: 'Manage users',
     description: 'Invite and manage users in the organization.',
+    navSection: 'org-admin',
   },
   {
     key: 'org-admin.locations.manage',
     label: 'Manage locations',
     description: 'Manage clinic locations (practices by default).',
+    navSection: 'org-admin',
   },
   {
     key: 'cdr.clinical-review.read',
     label: 'Clinical Data Review',
     description: 'Search and review patients synced from the connected EHR.',
+    navSection: 'clinical-data',
   },
   {
     key: 'vcp.calculator',
     label: 'VCP Calculator',
     description: 'Value Creation Plan calculator dashboard.',
+    navSection: 'vcp',
     platformStandalone: true,
   },
   {
     key: 'bullseye.viewer',
     label: 'Bullseye Viewer',
     description: 'Visualize REM fitting accuracy with the bullseye chart.',
+    navSection: 'bullseye',
   },
   {
     key: 'bullseye.simulator',
     label: 'Bullseye Simulator',
     description: 'Interactive REM fitting simulator with manual measurement inputs.',
+    navSection: 'bullseye',
     platformStandalone: true,
   },
 ]
@@ -158,3 +231,69 @@ export const FEATURES_BY_SET: ReadonlyMap<FeatureSetKey, readonly FeatureDefinit
   }
   return m
 })()
+
+const FEATURE_BY_KEY = new Map(FEATURES.map((f) => [f.key, f]))
+
+export function navSectionForFeature(featureKey: FeatureKey): NavSectionKey {
+  const f = FEATURE_BY_KEY.get(featureKey)
+  if (f == null) {
+    throw new Error(`Unknown feature key: ${featureKey}`)
+  }
+  return f.navSection
+}
+
+const NAV_SECTION_BY_KEY = new Map(NAV_SECTIONS.map((s) => [s.key, s]))
+
+export function navSectionDefinition(sectionKey: NavSectionKey): NavSectionDefinition {
+  const s = NAV_SECTION_BY_KEY.get(sectionKey)
+  if (s == null) {
+    throw new Error(`Unknown nav section: ${sectionKey}`)
+  }
+  return s
+}
+
+/** Features in catalog order for a nav section. */
+export function featuresInNavSection(sectionKey: NavSectionKey): readonly FeatureDefinition[] {
+  return FEATURES.filter((f) => f.navSection === sectionKey)
+}
+
+export function navSectionsForShell(shell: NavShellKey): readonly NavSectionDefinition[] {
+  return [...NAV_SECTIONS]
+    .filter((s) => s.shells == null || s.shells.includes(shell))
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
+export function navCategoriesOrdered(): readonly NavCategoryDefinition[] {
+  return [...NAV_CATEGORIES].sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
+export function navSectionsInCategory(
+  category: NavCategoryKey,
+  shell: NavShellKey,
+): readonly NavSectionDefinition[] {
+  return navSectionsForShell(shell).filter((s) => s.category === category)
+}
+
+/** Nav sections that contain at least one feature (Feature Access admin UI). */
+export function navSectionHasFeatures(sectionKey: NavSectionKey): boolean {
+  return featuresInNavSection(sectionKey).length > 0
+}
+
+export function navSectionsForFeatureAccess(
+  category: NavCategoryKey,
+): readonly NavSectionDefinition[] {
+  return [...NAV_SECTIONS]
+    .filter((s) => s.category === category && navSectionHasFeatures(s.key))
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
+/** Categories that have at least one feature-bearing section (omits empty Operational). */
+export function navCategoriesForFeatureAccess(): readonly NavCategoryDefinition[] {
+  return navCategoriesOrdered().filter((cat) =>
+    NAV_SECTIONS.some((s) => s.category === cat.key && navSectionHasFeatures(s.key)),
+  )
+}
+
+export function allNavSectionKeysForFeatureAccess(): NavSectionKey[] {
+  return NAV_SECTIONS.filter((s) => navSectionHasFeatures(s.key)).map((s) => s.key)
+}

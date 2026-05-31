@@ -1,11 +1,11 @@
 import type { OrgFeatureAccessOverridesPayload } from '@quiver/types'
 import {
   FEATURE_KEYS,
-  FEATURE_SETS,
+  featuresInNavSection,
   ROLE_KEYS,
   roleKeysForOrgType,
   type FeatureKey,
-  type FeatureSetKey,
+  type NavSectionKey,
 } from '@quiver/types'
 
 import type { AccessTriState } from './buildDefaultsState'
@@ -58,18 +58,15 @@ export function matrixToOverridesPayload(
   return { featureOverrides }
 }
 
-export function clearFeatureSetInOverridesMatrix(
+export function clearNavSectionInOverridesMatrix(
   matrix: OverridesMatrix,
-  setKey: FeatureSetKey,
+  sectionKey: NavSectionKey,
   columns: readonly OverrideRoleColumn[],
   orgType: number,
 ): OverridesMatrix {
-  const def = FEATURE_SETS.find((s) => s.key === setKey)
-  if (def == null) {
-    return matrix
-  }
+  const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
-  for (const fk of def.features) {
+  for (const fk of featureKeys) {
     for (const role of columns) {
       if (!shouldShowFeatureAccessSwitch(fk, role, { effectiveOrgType: orgType })) {
         continue
@@ -80,18 +77,15 @@ export function clearFeatureSetInOverridesMatrix(
   return m
 }
 
-export function enableFeatureSetInOverridesMatrix(
+export function enableNavSectionInOverridesMatrix(
   matrix: OverridesMatrix,
-  setKey: FeatureSetKey,
+  sectionKey: NavSectionKey,
   columns: readonly OverrideRoleColumn[],
   orgType: number,
 ): OverridesMatrix {
-  const def = FEATURE_SETS.find((s) => s.key === setKey)
-  if (def == null) {
-    return matrix
-  }
+  const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
-  for (const fk of def.features) {
+  for (const fk of featureKeys) {
     for (const role of columns) {
       if (!shouldShowFeatureAccessSwitch(fk, role, { effectiveOrgType: orgType })) {
         continue

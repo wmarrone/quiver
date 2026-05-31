@@ -13,7 +13,7 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; **defaults** and optional **per-org overrides** live in the database.
 3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, buying group, support service, franchisor, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
-Engineering also defines **feature sets** (e.g. Acquisitions, Organization admin) — presentation-only groupings for the Feature Access admin screens, not persisted rows.
+Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
 
 ---
 
@@ -118,7 +118,16 @@ Changes to defaults and overrides emit audit rows with structured **feature** di
 
 Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 
-Route guards still enforce **features** on the server; shells only control **navigation** grouping.
+**Sidebar headings** use two levels in `@quiver/types`:
+
+1. **Nav categories** (`NAV_CATEGORIES`) — **Admin**, **Financial**, **Operational**, **Clinical**. Empty categories (e.g. Operational today) are omitted.
+2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. Acquisitions and VCP under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin).
+
+They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. acquisitions) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
+
+Shells (`operator` / `practice` / `portfolio`) still choose which sections can appear and filters such as hiding **Locations** outside the practice shell.
+
+Route guards still enforce **features** on the server; shells and nav sections only control **navigation** layout.
 
 ---
 

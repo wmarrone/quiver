@@ -19,9 +19,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
-  clearFeatureSetInOverridesMatrix,
+  clearNavSectionInOverridesMatrix,
   cloneOverridesMatrix,
-  enableFeatureSetInOverridesMatrix,
+  enableNavSectionInOverridesMatrix,
   emptyOverridesMatrix,
   matrixToOverridesPayload,
   overrideRoleColumnsForOrgType,
@@ -249,17 +249,22 @@ export function OverridesEditor() {
               setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
             )
           }
-          onClearFeatureSet={(setKey) =>
+          onClearNavSection={(sectionKey) =>
             setMatrix((m) =>
               selectedOrg != null
-                ? clearFeatureSetInOverridesMatrix(m, setKey, overrideColumns, selectedOrg.type)
+                ? clearNavSectionInOverridesMatrix(m, sectionKey, overrideColumns, selectedOrg.type)
                 : m,
             )
           }
-          onEnableFeatureSet={(setKey) =>
+          onEnableNavSection={(sectionKey) =>
             setMatrix((m) =>
               selectedOrg != null
-                ? enableFeatureSetInOverridesMatrix(m, setKey, overrideColumns, selectedOrg.type)
+                ? enableNavSectionInOverridesMatrix(
+                    m,
+                    sectionKey,
+                    overrideColumns,
+                    selectedOrg.type,
+                  )
                 : m,
             )
           }

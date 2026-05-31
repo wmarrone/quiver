@@ -7,12 +7,12 @@ import {
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
 import {
-  FEATURE_SETS,
+  featuresInNavSection,
   ORG_TYPES,
   roleKeyDisplayLabel,
   roleKeysForOrgType,
   type FeatureKey,
-  type FeatureSetKey,
+  type NavSectionKey,
   type RoleKey,
 } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -81,18 +81,15 @@ function setFeatureCell(
   return { ...matrix, features: nextFeatures }
 }
 
-function clearFeatureSetInDefaultsMatrix(
+function clearNavSectionInDefaultsMatrix(
   matrix: DefaultsMatrix,
-  setKey: FeatureSetKey,
+  sectionKey: NavSectionKey,
 ): DefaultsMatrix {
-  const def = FEATURE_SETS.find((s) => s.key === setKey)
-  if (def == null) {
-    return matrix
-  }
+  const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
   for (const ot of ORG_TYPES) {
     const roles = roleKeysForOrgType(ot.code)
-    for (const fk of def.features) {
+    for (const fk of featureKeys) {
       for (const role of roles) {
         const columnId = `${ot.code}:${role}`
         if (!shouldShowFeatureAccessSwitch(fk, columnId)) {
@@ -105,18 +102,15 @@ function clearFeatureSetInDefaultsMatrix(
   return m
 }
 
-function enableFeatureSetInDefaultsMatrix(
+function enableNavSectionInDefaultsMatrix(
   matrix: DefaultsMatrix,
-  setKey: FeatureSetKey,
+  sectionKey: NavSectionKey,
 ): DefaultsMatrix {
-  const def = FEATURE_SETS.find((s) => s.key === setKey)
-  if (def == null) {
-    return matrix
-  }
+  const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
   for (const ot of ORG_TYPES) {
     const roles = roleKeysForOrgType(ot.code)
-    for (const fk of def.features) {
+    for (const fk of featureKeys) {
       for (const role of roles) {
         const columnId = `${ot.code}:${role}`
         if (!shouldShowFeatureAccessSwitch(fk, columnId)) {
@@ -252,9 +246,11 @@ export function DefaultsEditor() {
           const { orgType, role } = parseDefaultsColumnId(columnId)
           setMatrix((m) => setFeatureCell(m, orgType, featureKey, role, next))
         }}
-        onClearFeatureSet={(setKey) => setMatrix((m) => clearFeatureSetInDefaultsMatrix(m, setKey))}
-        onEnableFeatureSet={(setKey) =>
-          setMatrix((m) => enableFeatureSetInDefaultsMatrix(m, setKey))
+        onClearNavSection={(sectionKey) =>
+          setMatrix((m) => clearNavSectionInDefaultsMatrix(m, sectionKey))
+        }
+        onEnableNavSection={(sectionKey) =>
+          setMatrix((m) => enableNavSectionInDefaultsMatrix(m, sectionKey))
         }
       />
     </div>

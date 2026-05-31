@@ -1,0 +1,112 @@
+import type { FeatureKey, NavSectionKey } from '@quiver/types'
+import {
+  Building2,
+  Calculator,
+  FlaskConical,
+  Fingerprint,
+  GitBranch,
+  LayoutGrid,
+  MapPin,
+  Settings2,
+  Stethoscope,
+  Table2,
+  Target,
+  TrendingUp,
+  Users,
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+
+export type NavLinkDefinition = {
+  title: string
+  url: string
+  icon: ReactNode
+}
+
+export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
+  'acquisitions.summary': {
+    title: 'Acquisition summary',
+    url: '/valuation',
+    icon: <TrendingUp className="size-4" />,
+  },
+  'acquisitions.pnl-summary': {
+    title: 'P&L summary',
+    url: '/valuation/pnl-summary',
+    icon: <Table2 className="size-4" />,
+  },
+  'acquisitions.parameters': {
+    title: 'P&L detail',
+    url: '/valuation/parameters',
+    icon: <LayoutGrid className="size-4" />,
+  },
+  'org-admin.users.manage': {
+    title: 'Users',
+    url: '/users',
+    icon: <Users className="size-4" />,
+  },
+  'org-admin.locations.manage': {
+    title: 'Locations',
+    url: '/locations',
+    icon: <MapPin className="size-4" />,
+  },
+  'cdr.clinical-review.read': {
+    title: 'Clinical Data Review',
+    url: '/clinical-review',
+    icon: <Stethoscope className="size-4" />,
+  },
+  'vcp.calculator': {
+    title: 'VCP Calculator',
+    url: '/vcp',
+    icon: <Calculator className="size-4" />,
+  },
+  'bullseye.viewer': {
+    title: 'Bullseye Viewer',
+    url: '/bullseye',
+    icon: <Target className="size-4" />,
+  },
+  'bullseye.simulator': {
+    title: 'Bullseye Simulator',
+    url: '/bullseye/simulator',
+    icon: <FlaskConical className="size-4" />,
+  },
+}
+
+export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control'
+
+export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkDefinition[]> = {
+  organizations: [
+    {
+      title: 'Org network',
+      url: '/admin/org-network',
+      icon: <GitBranch className="size-4" />,
+    },
+    {
+      title: 'Organizations',
+      url: '/admin/orgs',
+      icon: <Building2 className="size-4" />,
+    },
+  ],
+  identity: [
+    {
+      title: 'Auth Domains',
+      url: '/admin/auth-domains',
+      icon: <Fingerprint className="size-4" />,
+    },
+  ],
+  'access-control': [
+    {
+      title: 'Feature access',
+      url: '/admin/feature-access',
+      icon: <Settings2 className="size-4" />,
+    },
+  ],
+}
+
+const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
+  'organizations',
+  'identity',
+  'access-control',
+])
+
+export function isOperatorNavSection(section: NavSectionKey): section is OperatorNavSectionKey {
+  return OPERATOR_SECTION_KEYS.has(section)
+}
