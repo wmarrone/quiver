@@ -1,9 +1,15 @@
 import { buildAudgFromEarFreqMap } from '@/components/bullseye/bullseyeAudgUtils'
 import type { BullseyeComputeResponse, BullseyeMeasurementMaps } from '@quiver/types'
-import { AudiogramRemPanel } from '@quiver/core-ui/components/audiogram'
+import {
+  AudiogramChart,
+  hasPlottableAudiogram,
+  parseAudgData,
+  toChartSeries,
+} from '@quiver/core-ui/components/audiogram'
 import { BullseyeChart } from '@quiver/core-ui/components/bullseye'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { cn } from '@quiver/core-ui/lib/utils'
+import * as React from 'react'
 
 type BullseyeChartsPanelProps = {
   /** Raw AUDG measure payload (Viewer) or omit when using measurements. */
@@ -32,24 +38,25 @@ export function BullseyeChartsPanel({
   const audiogramSource =
     audgData ?? (measurements != null ? buildAudgFromEarFreqMap(measurements.audiogram) : null)
 
+  const audg = React.useMemo(
+    () => (audiogramSource != null ? parseAudgData(audiogramSource) : null),
+    [audiogramSource],
+  )
+  const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
+  const plottable = audiogramSource != null && hasPlottableAudiogram(audiogramSource)
+
   return (
     <div className={cn('grid gap-4 lg:grid-cols-2', isLoading && 'opacity-60')}>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Audiogram & Real-Ear</CardTitle>
+          <CardTitle className="text-base">Audiogram</CardTitle>
         </CardHeader>
         <CardContent>
-          {audiogramSource != null ? (
-            <AudiogramRemPanel
-              audgData={audiogramSource}
-              remMeasurements={{
-                targetRem: result.measurements.targetRem,
-                actualRem: result.measurements.actualRem,
-                targetRemUnit: result.targetRemUnit,
-                signalLevelDbSpl: result.inputLevelDbSpl,
-              }}
-            />
-          ) : null}
+          {plottable ? (
+            <AudiogramChart series={series} />
+          ) : (
+            <p className="text-muted-foreground text-sm">No threshold points to display.</p>
+          )}
         </CardContent>
       </Card>
       <Card>

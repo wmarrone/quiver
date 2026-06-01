@@ -1,6 +1,6 @@
 import type { BullseyeEarFreqMap } from '@quiver/types'
 
-/** Build minimal AUDG v1 for AudiogramRemPanel from ear-frequency maps. */
+/** Build minimal AUDG v1 for the audiogram chart from ear-frequency maps. */
 export function buildAudgFromEarFreqMap(audiogram: BullseyeEarFreqMap): unknown {
   const ears: Array<{
     earSide: 'left' | 'right'
