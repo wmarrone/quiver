@@ -2,6 +2,7 @@
  * REM target SPL semantics — field meanings and Noah mapping: docs/noah-suno-data-fidelity.md §3.4
  */
 
+import { gainDb, reigDb, reigFromSplComponents } from '@quiver/types'
 import { isRecord } from './guards'
 
 function parseNum(v: unknown): number | null {
@@ -13,7 +14,13 @@ function parseNum(v: unknown): number | null {
   return null
 }
 
-export type RemPoint = { frequencyHz: number; levelDb: number }
+export type RemPoint = {
+  frequencyHz: number
+  /** Output SPL (legacy when input/output not stored separately). */
+  levelDb: number
+  inputDb?: number
+  outputDb?: number
+}
 
 export type RemCurveKind = 'aided' | 'unaided' | 'occluded' | 'insertion' | 'other'
 
@@ -88,10 +95,97 @@ export function pickRemTargetsBySignalLevel(
 }
 
 export function levelAtFrequency(points: RemPoint[], freq: number): number | undefined {
+  const pt = pointAtExactRemFrequency(points, freq)
+  return pt?.levelDb
+}
+
+/** Max relative frequency distance when mapping Noah REM points to Bullseye Hz columns. */
+export const BULLSEYE_REM_NEAREST_MAX_RELATIVE_DELTA = 0.15
+
+function pointAtExactRemFrequency(points: RemPoint[], freq: number): RemPoint | undefined {
   const exact = points.find((p) => p.frequencyHz === freq)
-  if (exact != null) return exact.levelDb
-  const close = points.find((p) => Math.abs(p.frequencyHz - freq) < 1)
-  return close?.levelDb
+  if (exact != null) return exact
+  return points.find((p) => Math.abs(p.frequencyHz - freq) < 1)
+}
+
+/** Closest REM point within relative tolerance (e.g. 1587 Hz → Bullseye 1500 Hz). */
+export function pointAtRemFrequency(points: RemPoint[], freq: number): RemPoint | undefined {
+  const exact = pointAtExactRemFrequency(points, freq)
+  if (exact != null) return exact
+  if (points.length === 0 || freq <= 0) return undefined
+
+  let best: RemPoint | undefined
+  let bestDist = Infinity
+  for (const pt of points) {
+    const relDist = Math.abs(pt.frequencyHz - freq) / freq
+    if (relDist <= BULLSEYE_REM_NEAREST_MAX_RELATIVE_DELTA && relDist < bestDist) {
+      best = pt
+      bestDist = relDist
+    }
+  }
+  return best
+}
+
+export function levelAtRemFrequency(points: RemPoint[], freq: number): number | undefined {
+  return pointAtRemFrequency(points, freq)?.levelDb
+}
+
+function ioAtFrequency(
+  points: RemPoint[],
+  freq: number,
+): { inputDb: number | undefined; outputDb: number | undefined } {
+  const pt = pointAtRemFrequency(points, freq)
+  if (pt == null) return { inputDb: undefined, outputDb: undefined }
+  const outputDb = pt.outputDb ?? pt.levelDb
+  const inputDb = pt.inputDb
+  return { inputDb, outputDb }
+}
+
+/** Real-ear response gain: output − input. Requires both I/O fields (no SPL fallback). */
+export function gainAtFrequency(points: RemPoint[], freq: number): number | undefined {
+  const { inputDb, outputDb } = ioAtFrequency(points, freq)
+  if (outputDb == null || inputDb == null) return undefined
+  return gainDb(outputDb, inputDb)
+}
+
+/** Precomputed insertion gain from RealEarInsertionResponse (Output is already REIG). */
+function insertionGainAtFrequency(points: RemPoint[], freq: number): number | undefined {
+  return levelAtRemFrequency(points, freq)
+}
+
+export function reurSplAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  if (resolved.unaidedCurve == null) return undefined
+  return levelAtRemFrequency(resolved.unaidedCurve.points, freq)
+}
+
+export function rearSplAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  if (resolved.aidedCurve == null) return undefined
+  return levelAtRemFrequency(resolved.aidedCurve.points, freq)
+}
+
+/** True when both aided and unaided curves store reference/input mic levels at a frequency. */
+export function remGainComponentsAvailable(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): boolean {
+  const unaidedIo = resolved.unaidedCurve
+    ? ioAtFrequency(resolved.unaidedCurve.points, freq)
+    : { inputDb: undefined, outputDb: undefined }
+  const aidedIo = resolved.aidedCurve
+    ? ioAtFrequency(resolved.aidedCurve.points, freq)
+    : { inputDb: undefined, outputDb: undefined }
+  return (
+    unaidedIo.inputDb != null &&
+    unaidedIo.outputDb != null &&
+    aidedIo.inputDb != null &&
+    aidedIo.outputDb != null
+  )
 }
 
 export function interpolateSplAtHz(points: RemPoint[], freqHz: number): number | undefined {
@@ -200,18 +294,68 @@ export function resolveRemsForBullseye(
   }
 }
 
-/** Gain-mode actual: insertion curve, else aided − unaided per frequency. */
+/** Bullseye actual REIG at a frequency (REAG − REUG when I/O is available). */
 export function gainModeActualAtFrequency(
   resolved: ResolvedRemsForBullseye,
   freq: number,
 ): number | undefined {
+  return reigAtFrequency(resolved, freq)
+}
+
+export function reugGainAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  if (resolved.unaidedCurve == null) return undefined
+  return gainAtFrequency(resolved.unaidedCurve.points, freq)
+}
+
+export function reagGainAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  if (resolved.aidedCurve == null) return undefined
+  return gainAtFrequency(resolved.aidedCurve.points, freq)
+}
+
+/**
+ * REIG = REAG − REUG from aided/unaided I/O.
+ * Falls back to stored insertion gain, then output-only SPL difference for legacy data.
+ */
+export function reigAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  const unaidedIo = resolved.unaidedCurve
+    ? ioAtFrequency(resolved.unaidedCurve.points, freq)
+    : { inputDb: undefined, outputDb: undefined }
+  const aidedIo = resolved.aidedCurve
+    ? ioAtFrequency(resolved.aidedCurve.points, freq)
+    : { inputDb: undefined, outputDb: undefined }
+
+  const fromComponents = reigFromSplComponents(
+    unaidedIo.inputDb,
+    unaidedIo.outputDb,
+    aidedIo.inputDb,
+    aidedIo.outputDb,
+  )
+  if (fromComponents != null) return fromComponents
+
+  const reug = reugGainAtFrequency(resolved, freq)
+  const reag = reagGainAtFrequency(resolved, freq)
+  if (reug != null && reag != null) return reigDb(reag, reug)
+
   if (resolved.insertionCurve != null) {
-    const fromInsertion = levelAtFrequency(resolved.insertionCurve.points, freq)
+    const fromInsertion = insertionGainAtFrequency(resolved.insertionCurve.points, freq)
     if (fromInsertion != null) return fromInsertion
   }
-  const aided = resolved.aidedCurve ? levelAtFrequency(resolved.aidedCurve.points, freq) : undefined
+
+  // Legacy fallback: Output-only curves (aided SPL − unaided SPL)
+  const aided = resolved.aidedCurve
+    ? levelAtRemFrequency(resolved.aidedCurve.points, freq)
+    : undefined
   const unaided = resolved.unaidedCurve
-    ? levelAtFrequency(resolved.unaidedCurve.points, freq)
+    ? levelAtRemFrequency(resolved.unaidedCurve.points, freq)
     : undefined
   if (aided != null && unaided != null) return aided - unaided
   return undefined

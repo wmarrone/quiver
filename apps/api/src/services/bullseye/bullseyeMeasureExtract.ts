@@ -11,23 +11,35 @@ import {
 } from '../../cdr/adapters/suno/sunoNoahHimsaProjections'
 import {
   gainModeActualAtFrequency,
-  levelAtFrequency,
+  levelAtRemFrequency,
+  reagGainAtFrequency,
+  rearSplAtFrequency,
   resolveRemsForBullseye,
+  reugGainAtFrequency,
+  reurSplAtFrequency,
 } from '../../cdr/adapters/suno/remTargetSpl'
+import type { BullseyeTargetProvenance } from '@quiver/types'
 
 export type BullseyeEarFreqValues = {
   left: Partial<Record<BullseyeFrequency, number>>
   right: Partial<Record<BullseyeFrequency, number>>
 }
 
-export type BullseyeRemUnit = 'spl' | 'gain'
+export type BullseyeRemUnit = 'gain'
 
 export type BullseyeExtractedMeasurements = {
   audiogram: BullseyeEarFreqValues
   targetRem: BullseyeEarFreqValues
   actualRem: BullseyeEarFreqValues
+  reugGain: BullseyeEarFreqValues
+  reagGain: BullseyeEarFreqValues
+  /** Unaided eardrum SPL (REUR) when gain I/O is unavailable in stored REM data. */
+  reurSpl: BullseyeEarFreqValues
+  /** Aided eardrum SPL (REAR @ presentation level) when gain I/O is unavailable. */
+  rearSpl: BullseyeEarFreqValues
   targetRemUnit: BullseyeRemUnit
   signalLevelDbSpl: number
+  targetProvenance?: BullseyeTargetProvenance
 }
 
 function parseAudg(data: unknown): AudgDataV1 | null {
@@ -44,7 +56,7 @@ function levelAtBullseyeFrequency(
   points: Array<{ frequencyHz: number; levelDb: number }>,
   freq: BullseyeFrequency,
 ): number | undefined {
-  return levelAtFrequency(points, freq)
+  return levelAtRemFrequency(points, freq)
 }
 
 function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
@@ -70,33 +82,17 @@ function applyRemsToMaps(
   rems: RemsDataV1,
   targetRem: BullseyeEarFreqValues,
   actualRem: BullseyeEarFreqValues,
-): BullseyeRemUnit {
-  if (rems.earSide !== 'left' && rems.earSide !== 'right') return 'spl'
+  reugGain: BullseyeEarFreqValues,
+  reagGain: BullseyeEarFreqValues,
+  reurSpl: BullseyeEarFreqValues,
+  rearSpl: BullseyeEarFreqValues,
+): void {
+  if (rems.earSide !== 'left' && rems.earSide !== 'right') return
   const side = rems.earSide
   const resolved = resolveRemsForBullseye(rems, BULLSEYE_INPUT_LEVEL_DB_SPL)
 
-  if (resolved.targetMode === 'spl') {
-    const splTargets = resolved.targetSpl ?? []
-    for (const freq of BULLSEYE_FREQUENCIES) {
-      const level = levelAtBullseyeFrequency(splTargets, freq)
-      if (level != null) {
-        targetRem[side][freq] = level
-      }
-    }
-    const aided = resolved.aidedCurve
-    if (aided != null) {
-      for (const freq of BULLSEYE_FREQUENCIES) {
-        const level = levelAtBullseyeFrequency(aided.points, freq)
-        if (level != null) {
-          actualRem[side][freq] = level
-        }
-      }
-    }
-    return 'spl'
-  }
-
   for (const freq of BULLSEYE_FREQUENCIES) {
-    const targetLevel = levelAtBullseyeFrequency(resolved.targetGains, freq)
+    const targetLevel = levelAtRemFrequency(resolved.targetGains, freq)
     if (targetLevel != null) {
       targetRem[side][freq] = targetLevel
     }
@@ -104,40 +100,62 @@ function applyRemsToMaps(
     if (actualLevel != null) {
       actualRem[side][freq] = actualLevel
     }
+    const reug = reugGainAtFrequency(resolved, freq)
+    if (reug != null) {
+      reugGain[side][freq] = reug
+    }
+    const reag = reagGainAtFrequency(resolved, freq)
+    if (reag != null) {
+      reagGain[side][freq] = reag
+    }
+    const reur = reurSplAtFrequency(resolved, freq)
+    if (reur != null) {
+      reurSpl[side][freq] = reur
+    }
+    const rear = rearSplAtFrequency(resolved, freq)
+    if (rear != null) {
+      rearSpl[side][freq] = rear
+    }
   }
-  return 'gain'
 }
 
 function extractRemEarMaps(remsList: RemsDataV1[]): {
   targetRem: BullseyeEarFreqValues
   actualRem: BullseyeEarFreqValues
-  targetRemUnit: BullseyeRemUnit
+  reugGain: BullseyeEarFreqValues
+  reagGain: BullseyeEarFreqValues
+  reurSpl: BullseyeEarFreqValues
+  rearSpl: BullseyeEarFreqValues
   signalLevelDbSpl: number
 } {
   const targetRem: BullseyeEarFreqValues = { left: {}, right: {} }
   const actualRem: BullseyeEarFreqValues = { left: {}, right: {} }
-  let targetRemUnit: BullseyeRemUnit = 'spl'
+  const reugGain: BullseyeEarFreqValues = { left: {}, right: {} }
+  const reagGain: BullseyeEarFreqValues = { left: {}, right: {} }
+  const reurSpl: BullseyeEarFreqValues = { left: {}, right: {} }
+  const rearSpl: BullseyeEarFreqValues = { left: {}, right: {} }
   let signalLevelDbSpl = BULLSEYE_INPUT_LEVEL_DB_SPL
 
   for (const rems of remsList) {
-    const unit = applyRemsToMaps(rems, targetRem, actualRem)
-    targetRemUnit = unit
+    applyRemsToMaps(rems, targetRem, actualRem, reugGain, reagGain, reurSpl, rearSpl)
     const resolved = resolveRemsForBullseye(rems, BULLSEYE_INPUT_LEVEL_DB_SPL)
     signalLevelDbSpl = resolved.signalLevelDbSpl
   }
 
-  return { targetRem, actualRem, targetRemUnit, signalLevelDbSpl }
+  return { targetRem, actualRem, reugGain, reagGain, reurSpl, rearSpl, signalLevelDbSpl }
 }
 
 export function extractBullseyeMeasurements(
   audgData: unknown,
   remsDataList: unknown[],
+  options?: { targetProvenance?: BullseyeTargetProvenance },
 ): BullseyeExtractedMeasurements | null {
   const audiogram = extractAudiogramFromAudg(audgData)
   const remsList = remsDataList.map(parseRems).filter((r): r is RemsDataV1 => r != null)
   if (remsList.length === 0) return null
 
-  const { targetRem, actualRem, targetRemUnit, signalLevelDbSpl } = extractRemEarMaps(remsList)
+  const { targetRem, actualRem, reugGain, reagGain, reurSpl, rearSpl, signalLevelDbSpl } =
+    extractRemEarMaps(remsList)
 
   const hasRemData =
     Object.keys(targetRem.left).length +
@@ -147,7 +165,18 @@ export function extractBullseyeMeasurements(
     0
   if (!hasRemData) return null
 
-  return { audiogram, targetRem, actualRem, targetRemUnit, signalLevelDbSpl }
+  return {
+    audiogram,
+    targetRem,
+    actualRem,
+    reugGain,
+    reagGain,
+    reurSpl,
+    rearSpl,
+    targetRemUnit: 'gain',
+    signalLevelDbSpl,
+    targetProvenance: options?.targetProvenance,
+  }
 }
 
 export function toEarFreqMap(values: BullseyeEarFreqValues): {
@@ -188,7 +217,131 @@ export function earFreqMapsToMeasurements(maps: {
     audiogram: mapToEarFreqValues(maps.audiogram),
     targetRem: mapToEarFreqValues(maps.targetRem),
     actualRem: mapToEarFreqValues(maps.actualRem),
-    targetRemUnit: 'spl',
+    reugGain: { left: {}, right: {} },
+    reagGain: { left: {}, right: {} },
+    reurSpl: { left: {}, right: {} },
+    rearSpl: { left: {}, right: {} },
+    targetRemUnit: 'gain',
     signalLevelDbSpl: BULLSEYE_INPUT_LEVEL_DB_SPL,
   }
+}
+
+/** Merge target gains from a fallback REM measure into primary ear maps. */
+export function mergeTargetGainsFromFallback(
+  primary: RemsDataV1,
+  fallback: RemsDataV1,
+): RemsDataV1 {
+  if (primary.earSide !== fallback.earSide) return primary
+  const resolvedPrimary = resolveRemsForBullseye(primary, BULLSEYE_INPUT_LEVEL_DB_SPL)
+  if (resolvedPrimary.targetGains.length > 0) return primary
+
+  const resolvedFallback = resolveRemsForBullseye(fallback, BULLSEYE_INPUT_LEVEL_DB_SPL)
+  if (resolvedFallback.targetGains.length === 0) return primary
+
+  return {
+    ...primary,
+    targetGains: resolvedFallback.targetGains,
+    signalLevelDbSpl: resolvedFallback.signalLevelDbSpl ?? primary.signalLevelDbSpl,
+    targetMode: 'gain',
+  }
+}
+
+/** Returns true when the REM measure has NAL target gains at the Bullseye input level. */
+export function remsHasTargetGains(rems: RemsDataV1): boolean {
+  const resolved = resolveRemsForBullseye(rems, BULLSEYE_INPUT_LEVEL_DB_SPL)
+  return resolved.targetGains.length > 0
+}
+
+export type RemMeasureRef = {
+  slug: string
+  observedAt: Date | null
+  data: unknown
+}
+
+function measureObservedAtMs(observedAt: Date | null): number {
+  return observedAt?.getTime() ?? 0
+}
+
+function findTargetFallbackMeasure(
+  current: RemMeasureRef,
+  currentRems: RemsDataV1,
+  audgObservedAt: Date | null,
+  candidates: RemMeasureRef[],
+): RemMeasureRef | null {
+  const audgMs = measureObservedAtMs(audgObservedAt)
+  const currentMs = measureObservedAtMs(current.observedAt)
+
+  const eligible = candidates
+    .filter((m) => {
+      if (m.slug === current.slug) return false
+      const parsed = parseRems(m.data)
+      if (parsed == null) return false
+      if (parsed.earSide !== currentRems.earSide) return false
+      if (!remsHasTargetGains(parsed)) return false
+      const ms = measureObservedAtMs(m.observedAt)
+      if (audgMs > 0 && ms < audgMs) return false
+      if (currentMs > 0 && ms > currentMs) return false
+      return true
+    })
+    .sort((a, b) => measureObservedAtMs(b.observedAt) - measureObservedAtMs(a.observedAt))
+
+  return eligible[0] ?? null
+}
+
+export function resolveRemsWithTargetFallback(params: {
+  audgObservedAt: Date | null
+  selectedMeasures: RemMeasureRef[]
+  allPatientRemMeasures: RemMeasureRef[]
+}): { remsDataList: unknown[]; targetProvenance?: BullseyeTargetProvenance } {
+  const { audgObservedAt, selectedMeasures, allPatientRemMeasures } = params
+  const remsDataList: unknown[] = []
+  let fallbackUsed: RemMeasureRef | null = null
+
+  for (const measure of selectedMeasures) {
+    const parsed = parseRems(measure.data)
+    if (parsed == null) continue
+
+    if (remsHasTargetGains(parsed)) {
+      remsDataList.push(measure.data)
+      continue
+    }
+
+    const fallback = findTargetFallbackMeasure(
+      measure,
+      parsed,
+      audgObservedAt,
+      allPatientRemMeasures,
+    )
+    if (fallback == null) {
+      remsDataList.push(measure.data)
+      continue
+    }
+
+    const fallbackRems = parseRems(fallback.data)
+    if (fallbackRems == null) {
+      remsDataList.push(measure.data)
+      continue
+    }
+
+    remsDataList.push(mergeTargetGainsFromFallback(parsed, fallbackRems))
+    if (fallbackUsed == null) fallbackUsed = fallback
+  }
+
+  const targetProvenance: BullseyeTargetProvenance | undefined =
+    fallbackUsed != null
+      ? {
+          source: 'prior_session',
+          priorRemMeasureSlug: fallbackUsed.slug,
+          priorMeasureDate: fallbackUsed.observedAt?.toISOString().slice(0, 10),
+        }
+      : undefined
+
+  return { remsDataList, targetProvenance }
+}
+
+export function selectedMeasuresLackTargets(measures: RemMeasureRef[]): boolean {
+  return measures.some((m) => {
+    const parsed = parseRems(m.data)
+    return parsed != null && !remsHasTargetGains(parsed)
+  })
 }

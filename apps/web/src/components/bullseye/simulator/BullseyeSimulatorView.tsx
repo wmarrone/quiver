@@ -1,29 +1,34 @@
 import { BullseyeCalculationsTable } from '@/components/bullseye/BullseyeCalculationsTable'
 import { BullseyeChartsPanel } from '@/components/bullseye/BullseyeChartsPanel'
+import { useSplitByEar } from '@/components/bullseye/BullseyeEarTableLayout'
 import {
   DEFAULT_BULLSEYE_CONFIG,
   type BullseyeConfig,
 } from '@/components/bullseye/BullseyeConfigControls'
-import { defaultBullseyeMeasurements } from '@/components/bullseye/bullseyeDefaultMeasurements'
 import { BULLSEYE_STANDARD_FREQUENCIES } from '@/components/bullseye/bullseyeTableUtils'
 import { BullseyeEditableMeasurementsTable } from '@/components/bullseye/simulator/BullseyeEditableMeasurementsTable'
 import {
   BullseyeSimulatorConfigDialog,
   formatSimulatorConfigSummary,
 } from '@/components/bullseye/simulator/BullseyeSimulatorConfigDialog'
+import {
+  defaultBullseyeSimulatorState,
+  resolveSimulatorMeasurements,
+  type BullseyeSimulatorState,
+} from '@/components/bullseye/simulator/bullseyeSimulatorState'
 import { useBullseyeSimulateMutation } from '@/hooks/useBullseyeCompute'
-import type { BullseyeMeasurementMaps } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
 import { Loader2, Settings2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 export function BullseyeSimulatorView() {
-  const [measurements, setMeasurements] = useState<BullseyeMeasurementMaps>(
-    defaultBullseyeMeasurements(),
+  const [simulatorState, setSimulatorState] = useState<BullseyeSimulatorState>(
+    defaultBullseyeSimulatorState(),
   )
   const [config, setConfig] = useState<BullseyeConfig>(DEFAULT_BULLSEYE_CONFIG)
   const [configOpen, setConfigOpen] = useState(false)
+  const { splitByEar, setSplitByEar } = useSplitByEar()
   const simulateMutation = useBullseyeSimulateMutation()
 
   useEffect(() => {
@@ -39,7 +44,7 @@ export function BullseyeSimulatorView() {
   useEffect(() => {
     const timer = setTimeout(() => {
       simulateMutation.mutate({
-        measurements,
+        measurements: resolveSimulatorMeasurements(simulatorState),
         config: {
           rings: config.rings,
           breakpoints: config.breakpoints,
@@ -48,11 +53,12 @@ export function BullseyeSimulatorView() {
       })
     }, 300)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce measurements + config
-  }, [measurements, config])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce state + config
+  }, [simulatorState, config])
 
   const result = simulateMutation.data
   const isLoading = simulateMutation.isPending
+  const chartMeasurements = resolveSimulatorMeasurements(simulatorState)
 
   function updateWeights(weights: Record<string, number>) {
     setConfig({ ...config, weights })
@@ -66,10 +72,10 @@ export function BullseyeSimulatorView() {
           <p className="text-muted-foreground text-sm">
             {result != null ? (
               <>
-                Input level: <strong>{result.inputLevelDbSpl} dB SPL</strong>
+                REIG at <strong>{result.inputLevelDbSpl} dB SPL</strong> presentation level
               </>
             ) : (
-              'Enter measurements to explore REM fitting accuracy.'
+              'Enter REIG measurements to explore fitting accuracy.'
             )}
             {isLoading ? (
               <span className="ml-2 inline-flex items-center gap-1">
@@ -89,18 +95,31 @@ export function BullseyeSimulatorView() {
       </div>
 
       {result != null ? (
-        <BullseyeChartsPanel measurements={measurements} result={result} isLoading={isLoading} />
+        <BullseyeChartsPanel
+          measurements={chartMeasurements}
+          result={result}
+          isLoading={isLoading}
+        />
       ) : null}
 
       <Card>
         <CardContent className="pt-6">
           <BullseyeEditableMeasurementsTable
             frequencies={[...BULLSEYE_STANDARD_FREQUENCIES]}
-            measurements={measurements}
+            state={simulatorState}
             weights={config.weights}
             result={result ?? null}
-            onChange={setMeasurements}
+            onStateChange={setSimulatorState}
             onWeightsChange={updateWeights}
+            splitByEar={splitByEar}
+            onSplitByEarChange={setSplitByEar}
+            calculateReig={simulatorState.actualReigEntryMode === 'components'}
+            onCalculateReigChange={(checked) =>
+              setSimulatorState({
+                ...simulatorState,
+                actualReigEntryMode: checked ? 'components' : 'direct',
+              })
+            }
           />
         </CardContent>
       </Card>
@@ -108,7 +127,7 @@ export function BullseyeSimulatorView() {
       {result != null ? (
         <Card>
           <CardContent className={isLoading ? 'pt-6 opacity-60' : 'pt-6'}>
-            <BullseyeCalculationsTable result={result} />
+            <BullseyeCalculationsTable result={result} splitByEar={splitByEar} showHeader={false} />
           </CardContent>
         </Card>
       ) : null}

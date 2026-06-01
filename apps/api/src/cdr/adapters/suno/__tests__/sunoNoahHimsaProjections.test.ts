@@ -212,7 +212,33 @@ describe('sunoNoahHimsaProjections', () => {
     expect(data?.targetGains).toHaveLength(2)
     expect(data?.targetGains?.[0]).toEqual({ frequencyHz: 1000, levelDb: 75 })
     expect(data?.targetSpl?.find((p) => p.frequencyHz === 1000)?.levelDb).toBe(130)
-    expect(data?.targetMode).toBe('spl')
+    expect(data?.targetMode).toBe('gain')
+  })
+
+  it('stores Input and Output separately on REM response points', () => {
+    const data = projectRemsFromHimsa(
+      {
+        HIMSARemStandard: {
+          '@Version': '500',
+          RealEarData: {
+            EarSide: 'Right',
+            RealEarAidedResponse: [
+              {
+                Point: [{ Frequency: '1000', Input: '54', Output: '60.3' }],
+              },
+            ],
+          },
+        },
+      },
+      'right',
+    )
+    const aided = data?.curves.find((c) => c.kind === 'aided')
+    expect(aided?.points[0]).toMatchObject({
+      frequencyHz: 1000,
+      levelDb: 60.3,
+      inputDb: 54,
+      outputDb: 60.3,
+    })
   })
 
   it('projects REM targets when Suno wraps Targets as an array', () => {
@@ -296,7 +322,7 @@ describe('sunoNoahHimsaProjections', () => {
     expect(data?.targetGains?.[0]?.levelDb).toBe(21)
     const aided = data?.curves.find((c) => c.kind === 'aided')
     expect(aided?.points).toHaveLength(1)
-    expect(aided?.points[0]).toEqual({ frequencyHz: 1000, levelDb: 65 })
+    expect(aided?.points[0]).toMatchObject({ frequencyHz: 1000, levelDb: 65, outputDb: 65 })
   })
 
   it('projects QuickSIN SPCH from vendor JSON', () => {

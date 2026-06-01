@@ -18,8 +18,8 @@ describe('computeBullseye', () => {
     const result = computeBullseye({ measurements: prototypeBullseyeMeasurements() })
     const f4000 = result.perFrequency['4000']
     expect(f4000).toBeDefined()
-    expect(f4000!.right.absError).toBe(15)
-    expect(f4000!.right.sign).toBe('over')
+    expect(f4000!.right.absError).toBeCloseTo(39.6, 1)
+    expect(f4000!.right.sign).toBe('under')
     expect(f4000!.left.sign).toBe('under')
   })
 
@@ -43,8 +43,10 @@ describe('computeBullseye', () => {
 
   it('exposes targetRemUnit and inputLevelDbSpl on the response', () => {
     const result = computeBullseye({ measurements: prototypeBullseyeMeasurements() })
-    expect(result.targetRemUnit).toBe('spl')
+    expect(result.targetRemUnit).toBe('gain')
     expect(result.inputLevelDbSpl).toBe(65)
+    expect(result.measurements.reugGain).toBeDefined()
+    expect(result.measurements.reagGain).toBeDefined()
   })
 
   it('applies operator config overrides for rings and breakpoints', () => {
