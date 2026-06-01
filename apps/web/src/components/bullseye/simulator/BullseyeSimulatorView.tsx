@@ -4,23 +4,33 @@ import {
   DEFAULT_BULLSEYE_CONFIG,
   type BullseyeConfig,
 } from '@/components/bullseye/BullseyeConfigControls'
-import { defaultBullseyeMeasurements } from '@/components/bullseye/bullseyeDefaultMeasurements'
 import { BULLSEYE_STANDARD_FREQUENCIES } from '@/components/bullseye/bullseyeTableUtils'
 import { BullseyeEditableMeasurementsTable } from '@/components/bullseye/simulator/BullseyeEditableMeasurementsTable'
 import {
   BullseyeSimulatorConfigDialog,
   formatSimulatorConfigSummary,
 } from '@/components/bullseye/simulator/BullseyeSimulatorConfigDialog'
+import {
+  defaultBullseyeSimulatorState,
+  resolveSimulatorMeasurements,
+  type ActualReigEntryMode,
+  type BullseyeSimulatorState,
+} from '@/components/bullseye/simulator/bullseyeSimulatorState'
 import { useBullseyeSimulateMutation } from '@/hooks/useBullseyeCompute'
-import type { BullseyeMeasurementMaps } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
+import { Label } from '@quiver/core-ui/components/ui/label'
 import { Loader2, Settings2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+const ENTRY_MODE_OPTIONS: Array<{ value: ActualReigEntryMode; label: string }> = [
+  { value: 'direct', label: 'Enter REIG directly' },
+  { value: 'components', label: 'Calculate from components' },
+]
+
 export function BullseyeSimulatorView() {
-  const [measurements, setMeasurements] = useState<BullseyeMeasurementMaps>(
-    defaultBullseyeMeasurements(),
+  const [simulatorState, setSimulatorState] = useState<BullseyeSimulatorState>(
+    defaultBullseyeSimulatorState(),
   )
   const [config, setConfig] = useState<BullseyeConfig>(DEFAULT_BULLSEYE_CONFIG)
   const [configOpen, setConfigOpen] = useState(false)
@@ -39,7 +49,7 @@ export function BullseyeSimulatorView() {
   useEffect(() => {
     const timer = setTimeout(() => {
       simulateMutation.mutate({
-        measurements,
+        measurements: resolveSimulatorMeasurements(simulatorState),
         config: {
           rings: config.rings,
           breakpoints: config.breakpoints,
@@ -48,11 +58,12 @@ export function BullseyeSimulatorView() {
       })
     }, 300)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce measurements + config
-  }, [measurements, config])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce state + config
+  }, [simulatorState, config])
 
   const result = simulateMutation.data
   const isLoading = simulateMutation.isPending
+  const chartMeasurements = resolveSimulatorMeasurements(simulatorState)
 
   function updateWeights(weights: Record<string, number>) {
     setConfig({ ...config, weights })
@@ -66,10 +77,10 @@ export function BullseyeSimulatorView() {
           <p className="text-muted-foreground text-sm">
             {result != null ? (
               <>
-                Input level: <strong>{result.inputLevelDbSpl} dB SPL</strong>
+                REIG at <strong>{result.inputLevelDbSpl} dB SPL</strong> presentation level
               </>
             ) : (
-              'Enter measurements to explore REM fitting accuracy.'
+              'Enter REIG measurements to explore fitting accuracy.'
             )}
             {isLoading ? (
               <span className="ml-2 inline-flex items-center gap-1">
@@ -89,17 +100,41 @@ export function BullseyeSimulatorView() {
       </div>
 
       {result != null ? (
-        <BullseyeChartsPanel measurements={measurements} result={result} isLoading={isLoading} />
+        <BullseyeChartsPanel
+          measurements={chartMeasurements}
+          result={result}
+          isLoading={isLoading}
+        />
       ) : null}
 
       <Card>
         <CardContent className="pt-6">
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <Label className="text-sm font-medium">Actual REIG entry</Label>
+            <div className="flex flex-wrap gap-2">
+              {ENTRY_MODE_OPTIONS.map((option) => (
+                <Button
+                  key={option.value}
+                  type="button"
+                  size="sm"
+                  variant={
+                    simulatorState.actualReigEntryMode === option.value ? 'default' : 'outline'
+                  }
+                  onClick={() =>
+                    setSimulatorState({ ...simulatorState, actualReigEntryMode: option.value })
+                  }
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+          </div>
           <BullseyeEditableMeasurementsTable
             frequencies={[...BULLSEYE_STANDARD_FREQUENCIES]}
-            measurements={measurements}
+            state={simulatorState}
             weights={config.weights}
             result={result ?? null}
-            onChange={setMeasurements}
+            onStateChange={setSimulatorState}
             onWeightsChange={updateWeights}
           />
         </CardContent>

@@ -11,7 +11,12 @@ import { computeBullseye } from '../services/bullseye/bullseyeEngine'
 import {
   earFreqMapsToMeasurements,
   extractBullseyeMeasurements,
+  remsHasTargetGains,
+  resolveRemsWithTargetFallback,
+  selectedMeasuresLackTargets,
+  type RemMeasureRef,
 } from '../services/bullseye/bullseyeMeasureExtract'
+import { remsDataV1Schema } from '../cdr/adapters/suno/sunoNoahHimsaProjections'
 import { noahSessionIdFromCapturePayload } from '../services/bullseye/noahSessionFromCapture'
 import { isOperator } from '../services/authz/operatorAccess'
 import { BULLSEYE_FREQUENCIES } from '../services/bullseye/bullseyeConfig'
@@ -166,7 +171,7 @@ export function createBullseyeController(dataSource: DataSource): {
         return
       }
 
-      const remsDataList: unknown[] = [remsMeasure.data]
+      const selectedRemMeasures: CdrPatientMeasure[] = [remsMeasure]
       if (remsMeasure.visitId != null) {
         const siblingRems = await measureRepo.find({
           where: {
@@ -199,11 +204,59 @@ export function createBullseyeController(dataSource: DataSource): {
               m.sourceCaptureId != null ? (sessionByCaptureId.get(m.sourceCaptureId) ?? null) : null
             if (siblingSessionId !== selectedSessionId) continue
           }
-          remsDataList.push(m.data)
+          selectedRemMeasures.push(m)
         }
       }
 
-      const measurements = extractBullseyeMeasurements(audgMeasure.data, remsDataList)
+      const toMeasureRef = (m: CdrPatientMeasure): RemMeasureRef => ({
+        slug: m.slug,
+        observedAt: m.observedAt,
+        data: m.data,
+      })
+
+      const selectedRefs = selectedRemMeasures.map(toMeasureRef)
+      let remsDataList: unknown[]
+      let targetProvenance: ReturnType<typeof resolveRemsWithTargetFallback>['targetProvenance']
+
+      if (selectedMeasuresLackTargets(selectedRefs)) {
+        const allRemMeasures = await measureRepo.find({
+          where: {
+            patientId: patient.id,
+            orgId: p.effectiveOrgId,
+            typeCode: 'REMS',
+          },
+          order: { observedAt: 'DESC' },
+        })
+        const allRefs = allRemMeasures.filter((m) => m.data != null).map(toMeasureRef)
+        const resolved = resolveRemsWithTargetFallback({
+          audgObservedAt: audgMeasure.observedAt,
+          selectedMeasures: selectedRefs,
+          allPatientRemMeasures: allRefs,
+        })
+        remsDataList = resolved.remsDataList
+        targetProvenance = resolved.targetProvenance
+
+        const stillMissingTargets = remsDataList.some((data) => {
+          const parsed = remsDataV1Schema.safeParse(data)
+          return parsed.success && !remsHasTargetGains(parsed.data)
+        })
+        if (stillMissingTargets) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.badRequest,
+            'Unable to extract bullseye measurements',
+            'No NAL-NL2 target block at 65 dB SPL was found in the selected or prior REM sessions.',
+          )
+          return
+        }
+      } else {
+        remsDataList = selectedRefs.map((m) => m.data)
+      }
+
+      const measurements = extractBullseyeMeasurements(audgMeasure.data, remsDataList, {
+        targetProvenance,
+      })
       if (measurements == null) {
         sendProblem(
           res,

@@ -3,7 +3,7 @@ import {
   BULLSEYE_ALIGNED_TABLE_CLASS,
   BullseyeFrequencyColGroup,
 } from '@/components/bullseye/BullseyeFrequencyColGroup'
-import type { BullseyeComputeResponse, BullseyeMeasurementMaps } from '@quiver/types'
+import type { BullseyeComputeResponse } from '@quiver/types'
 import {
   Table,
   TableBody,
@@ -29,31 +29,23 @@ type BullseyeMeasurementsTableProps = {
 }
 
 const MEASUREMENT_ROWS: Array<{
-  label: string | ((result: BullseyeComputeResponse) => string)
-  key: keyof BullseyeMeasurementMaps
+  label: string
+  key: keyof BullseyeComputeResponse['measurements']
 }> = [
-  { label: 'Audiogram', key: 'audiogram' },
-  {
-    label: (result) => (result.targetRemUnit === 'gain' ? 'Target REIG (dB)' : 'Target SPL (dB)'),
-    key: 'targetRem',
-  },
-  {
-    label: (result) =>
-      result.targetRemUnit === 'gain' ? 'Actual insertion (dB)' : 'Actual REM SPL (dB)',
-    key: 'actualRem',
-  },
+  { label: 'Audiogram (dB HL)', key: 'audiogram' },
+  { label: 'REUG Gain (dB)', key: 'reugGain' },
+  { label: 'REAG Gain (dB)', key: 'reagGain' },
+  { label: 'Target Gain (NAL-NL2 REIG) (dB)', key: 'targetRem' },
+  { label: 'Actual REIG (dB)', key: 'actualRem' },
 ]
 
 export function BullseyeMeasurementsTable({ result }: BullseyeMeasurementsTableProps) {
-  const levelNote =
-    result.inputLevelDbSpl != null
-      ? `REM values at ${result.inputLevelDbSpl} dB SPL presentation level.`
-      : null
+  const levelNote = `REIG at ${result.inputLevelDbSpl} dB SPL presentation level.`
 
   return (
     <div className="overflow-x-auto">
       <h3 className="mb-2 text-sm font-semibold">Measurements</h3>
-      {levelNote != null ? <p className="text-muted-foreground mb-2 text-xs">{levelNote}</p> : null}
+      <p className="text-muted-foreground mb-2 text-xs">{levelNote}</p>
       <Table className={BULLSEYE_ALIGNED_TABLE_CLASS}>
         <BullseyeFrequencyColGroup frequencies={result.frequencies} />
         <TableHeader>
@@ -79,9 +71,7 @@ export function BullseyeMeasurementsTable({ result }: BullseyeMeasurementsTableP
         <TableBody>
           {MEASUREMENT_ROWS.map((row) => (
             <TableRow key={row.key}>
-              <TableCell className="font-medium">
-                {typeof row.label === 'function' ? row.label(result) : row.label}
-              </TableCell>
+              <TableCell className="font-medium">{row.label}</TableCell>
               {result.frequencies.flatMap((freq) => {
                 const freqKey = String(freq)
                 return (['left', 'right'] as const).map((ear) => (

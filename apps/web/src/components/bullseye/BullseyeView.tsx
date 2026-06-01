@@ -12,6 +12,7 @@ import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { useBullseyeComputeMutation } from '@/hooks/useBullseyeCompute'
 import { useSessionQuery } from '@/hooks/useSession'
 import { isOperatorSession } from '@/lib/platformAdmin'
+import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Loader2 } from 'lucide-react'
@@ -95,7 +96,7 @@ export function BullseyeView() {
           <h1 className="text-2xl font-semibold tracking-tight">Bullseye Viewer</h1>
           {result != null ? (
             <p className="text-muted-foreground text-sm">
-              Input level: <strong>{result.inputLevelDbSpl} dB SPL</strong>
+              REIG at <strong>{result.inputLevelDbSpl} dB SPL</strong> presentation level
             </p>
           ) : (
             <p className="text-muted-foreground text-sm">
@@ -156,6 +157,22 @@ export function BullseyeView() {
           <BullseyeChartsPanel audgData={selectedAudgData} result={result} />
           <Card>
             <CardContent className="space-y-6 pt-6">
+              {result.targetProvenance?.source === 'prior_session' ? (
+                <Alert>
+                  <AlertTitle>NAL-NL2 targets from prior REM session</AlertTitle>
+                  <AlertDescription>
+                    NAL-NL2 targets were taken from a prior REM session
+                    {result.targetProvenance.priorMeasureDate != null
+                      ? ` on ${result.targetProvenance.priorMeasureDate}`
+                      : ''}
+                    {result.targetProvenance.priorRemMeasureSlug != null
+                      ? ` (${result.targetProvenance.priorRemMeasureSlug})`
+                      : ''}{' '}
+                    because the selected session has aided measurements but no target block at{' '}
+                    {result.inputLevelDbSpl} dB SPL.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               <BullseyeMeasurementsTable result={result} />
               <BullseyeCalculationsTable result={result} />
             </CardContent>

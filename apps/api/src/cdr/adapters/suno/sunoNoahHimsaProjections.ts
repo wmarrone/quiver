@@ -86,7 +86,13 @@ export const audgDataV1Schema = z.object({
     .optional(),
 })
 
-const remsPointV1Schema = z.object({ frequencyHz: z.number(), levelDb: z.number() })
+const remsPointV1Schema = z.object({
+  frequencyHz: z.number(),
+  /** Output SPL (legacy / backward compat when only one level stored). */
+  levelDb: z.number(),
+  inputDb: z.number().optional(),
+  outputDb: z.number().optional(),
+})
 
 const remsCurveV1Schema = z.object({
   kind: z.enum(['aided', 'unaided', 'occluded', 'insertion', 'other']),
@@ -408,10 +414,18 @@ function parseRemTargetPoint(pt: Record<string, unknown>): RemPointLocal | null 
 
 function parseRemResponsePoint(pt: Record<string, unknown>): RemPointLocal | null {
   const freq = parseNum(pt.Frequency ?? pt.StimulusFrequency)
-  const level = parseNum(pt.Output ?? pt.Input ?? pt.StimulusLevel ?? pt.Level)
-  if (freq == null || level == null) return null
-  if (pt.TargetGain != null && pt.Output == null && pt.Input == null) return null
-  return { frequencyHz: freq, levelDb: level }
+  const inputDb = parseNum(pt.Input)
+  const outputDb = parseNum(pt.Output ?? pt.StimulusLevel ?? pt.Level)
+  if (freq == null) return null
+  if (pt.TargetGain != null && outputDb == null && inputDb == null) return null
+  if (outputDb == null && inputDb == null) return null
+  const levelDb = outputDb ?? inputDb!
+  return {
+    frequencyHz: freq,
+    levelDb,
+    ...(inputDb != null ? { inputDb } : {}),
+    ...(outputDb != null ? { outputDb } : {}),
+  }
 }
 
 function collectRemTargetsFromBlock(wrapper: Record<string, unknown>): RemPointLocal[] {
@@ -492,12 +506,7 @@ export function projectRemsFromHimsa(
     targetGains.length > 0 && unaidedCurve != null
       ? computeTargetSpl(targetGains, unaidedCurve.points)
       : undefined
-  const targetMode =
-    targetSpl != null && targetSpl.length > 0
-      ? ('spl' as const)
-      : targetGains.length > 0
-        ? ('gain' as const)
-        : undefined
+  const targetMode = targetGains.length > 0 ? ('gain' as const) : undefined
 
   const measurementConditions = isRecord(std.MeasurementConditions)
     ? std.MeasurementConditions

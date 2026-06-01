@@ -51,16 +51,25 @@ export type BullseyeSimulateRequest = {
   config?: BullseyeConfigOverrides
 }
 
+export type BullseyeTargetProvenance = {
+  source: 'session' | 'prior_session'
+  priorRemMeasureSlug?: string
+  priorMeasureDate?: string
+}
+
 export type BullseyeComputeResponse = {
   inputLevelDbSpl: number
-  /** Whether targetRem / actualRem are both SPL ('spl') or REIG vs insertion gain ('gain'). */
-  targetRemUnit: 'spl' | 'gain'
+  /** Always 'gain' — targetRem and actualRem are NAL REIG targets vs actual REIG (dB). */
+  targetRemUnit: 'gain'
   frequencies: number[]
   measurements: {
     audiogram: BullseyeEarFreqMap
     targetRem: BullseyeEarFreqMap
     actualRem: BullseyeEarFreqMap
+    reugGain: BullseyeEarFreqMap
+    reagGain: BullseyeEarFreqMap
   }
+  targetProvenance?: BullseyeTargetProvenance
   perFrequency: Record<
     string,
     {

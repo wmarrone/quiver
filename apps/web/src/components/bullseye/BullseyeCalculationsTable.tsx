@@ -35,6 +35,7 @@ const CALCULATION_ROWS: Array<{
   label: string
   render: (calc: BullseyeEarCalc) => ReactNode
 }> = [
+  { label: 'REIG delta', render: (calc) => formatCell(calc.diff) },
   { label: 'Abs error', render: (calc) => formatCell(calc.absError) },
   { label: 'Wt error', render: (calc) => formatCell(calc.wtError) },
   { label: 'Sign', render: (calc) => formatSign(calc.sign) },

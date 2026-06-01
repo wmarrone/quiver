@@ -2,6 +2,7 @@
  * REM target SPL semantics — field meanings and Noah mapping: docs/noah-suno-data-fidelity.md §3.4
  */
 
+import { gainDb, reigDb, reigFromSplComponents } from '@quiver/types'
 import { isRecord } from './guards'
 
 function parseNum(v: unknown): number | null {
@@ -13,7 +14,13 @@ function parseNum(v: unknown): number | null {
   return null
 }
 
-export type RemPoint = { frequencyHz: number; levelDb: number }
+export type RemPoint = {
+  frequencyHz: number
+  /** Output SPL (legacy when input/output not stored separately). */
+  levelDb: number
+  inputDb?: number
+  outputDb?: number
+}
 
 export type RemCurveKind = 'aided' | 'unaided' | 'occluded' | 'insertion' | 'other'
 
@@ -92,6 +99,26 @@ export function levelAtFrequency(points: RemPoint[], freq: number): number | und
   if (exact != null) return exact.levelDb
   const close = points.find((p) => Math.abs(p.frequencyHz - freq) < 1)
   return close?.levelDb
+}
+
+function ioAtFrequency(
+  points: RemPoint[],
+  freq: number,
+): { inputDb: number | undefined; outputDb: number | undefined } {
+  const exact = points.find((p) => p.frequencyHz === freq)
+  const pt = exact ?? points.find((p) => Math.abs(p.frequencyHz - freq) < 1)
+  if (pt == null) return { inputDb: undefined, outputDb: undefined }
+  const outputDb = pt.outputDb ?? pt.levelDb
+  const inputDb = pt.inputDb
+  return { inputDb, outputDb }
+}
+
+/** Gain at frequency: output − input; falls back to levelDb when Input absent (legacy). */
+export function gainAtFrequency(points: RemPoint[], freq: number): number | undefined {
+  const { inputDb, outputDb } = ioAtFrequency(points, freq)
+  if (outputDb == null) return undefined
+  if (inputDb == null) return outputDb
+  return gainDb(outputDb, inputDb)
 }
 
 export function interpolateSplAtHz(points: RemPoint[], freqHz: number): number | undefined {
@@ -200,15 +227,59 @@ export function resolveRemsForBullseye(
   }
 }
 
-/** Gain-mode actual: insertion curve, else aided − unaided per frequency. */
+/** Gain-mode actual: insertion curve, else REIG from aided/unaided I/O components. */
 export function gainModeActualAtFrequency(
   resolved: ResolvedRemsForBullseye,
   freq: number,
 ): number | undefined {
   if (resolved.insertionCurve != null) {
-    const fromInsertion = levelAtFrequency(resolved.insertionCurve.points, freq)
+    const fromInsertion = gainAtFrequency(resolved.insertionCurve.points, freq)
     if (fromInsertion != null) return fromInsertion
   }
+  return reigAtFrequency(resolved, freq)
+}
+
+export function reugGainAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  if (resolved.unaidedCurve == null) return undefined
+  return gainAtFrequency(resolved.unaidedCurve.points, freq)
+}
+
+export function reagGainAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  if (resolved.aidedCurve == null) return undefined
+  return gainAtFrequency(resolved.aidedCurve.points, freq)
+}
+
+/** REIG = REAG − REUG from aided and unaided curve I/O at a frequency. */
+export function reigAtFrequency(
+  resolved: ResolvedRemsForBullseye,
+  freq: number,
+): number | undefined {
+  const reug = reugGainAtFrequency(resolved, freq)
+  const reag = reagGainAtFrequency(resolved, freq)
+  if (reug != null && reag != null) return reigDb(reag, reug)
+
+  const unaidedIo = resolved.unaidedCurve
+    ? ioAtFrequency(resolved.unaidedCurve.points, freq)
+    : { inputDb: undefined, outputDb: undefined }
+  const aidedIo = resolved.aidedCurve
+    ? ioAtFrequency(resolved.aidedCurve.points, freq)
+    : { inputDb: undefined, outputDb: undefined }
+
+  const fromComponents = reigFromSplComponents(
+    unaidedIo.inputDb,
+    unaidedIo.outputDb,
+    aidedIo.inputDb,
+    aidedIo.outputDb,
+  )
+  if (fromComponents != null) return fromComponents
+
+  // Legacy fallback: Output-only curves (aided SPL − unaided SPL)
   const aided = resolved.aidedCurve ? levelAtFrequency(resolved.aidedCurve.points, freq) : undefined
   const unaided = resolved.unaidedCurve
     ? levelAtFrequency(resolved.unaidedCurve.points, freq)
