@@ -68,6 +68,10 @@ export type BullseyeComputeResponse = {
     actualRem: BullseyeEarFreqMap
     reugGain: BullseyeEarFreqMap
     reagGain: BullseyeEarFreqMap
+    /** Present when imported REM lacks I/O — unaided eardrum SPL (REUR). */
+    reurSpl: BullseyeEarFreqMap
+    /** Present when imported REM lacks I/O — aided eardrum SPL (REAR). */
+    rearSpl: BullseyeEarFreqMap
   }
   targetProvenance?: BullseyeTargetProvenance
   perFrequency: Record<

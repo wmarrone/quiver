@@ -144,6 +144,8 @@ export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResp
       actualRem: toEarFreqMap(measurements.actualRem),
       reugGain: toEarFreqMap(measurements.reugGain),
       reagGain: toEarFreqMap(measurements.reagGain),
+      reurSpl: toEarFreqMap(measurements.reurSpl),
+      rearSpl: toEarFreqMap(measurements.rearSpl),
     },
     targetProvenance: measurements.targetProvenance,
     perFrequency,
@@ -269,6 +271,8 @@ export function prototypeBullseyeMeasurements(): BullseyeExtractedMeasurements {
         8000: 13,
       },
     ),
+    reurSpl: { left: {}, right: {} },
+    rearSpl: { left: {}, right: {} },
     targetRemUnit: 'gain',
     signalLevelDbSpl: BULLSEYE_INPUT_LEVEL_DB_SPL,
   }

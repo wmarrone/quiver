@@ -46,37 +46,78 @@ type BullseyeMeasurementsTableProps = {
   showHeader?: boolean
 }
 
-const MEASUREMENT_ROWS: Array<{
+type MeasurementRowDef = {
   label: string
   tooltip?: string
   key: keyof BullseyeComputeResponse['measurements']
-}> = [
-  { label: 'Audiogram (dB HL)', key: 'audiogram' },
-  { label: 'REUG Gain (dB)', key: 'reugGain' },
-  { label: 'REAG Gain (dB)', key: 'reagGain' },
-  { label: BULLSEYE_TARGET_GAIN_LABEL, tooltip: BULLSEYE_TARGET_GAIN_TOOLTIP, key: 'targetRem' },
-  { label: 'Actual REIG (dB)', key: 'actualRem' },
-]
+}
+
+function hasGainBreakdown(result: BullseyeComputeResponse): boolean {
+  for (const ear of BULLSEYE_EAR_ORDER) {
+    for (const freq of result.frequencies) {
+      const key = String(freq)
+      if (
+        result.measurements.reugGain[ear][key] != null ||
+        result.measurements.reagGain[ear][key] != null
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function measurementRowsForResult(result: BullseyeComputeResponse): MeasurementRowDef[] {
+  const shared = [
+    { label: 'Audiogram (dB HL)', key: 'audiogram' as const },
+    {
+      label: BULLSEYE_TARGET_GAIN_LABEL,
+      tooltip: BULLSEYE_TARGET_GAIN_TOOLTIP,
+      key: 'targetRem' as const,
+    },
+    { label: 'Actual REIG (dB)', key: 'actualRem' as const },
+  ]
+
+  if (hasGainBreakdown(result)) {
+    return [
+      shared[0]!,
+      { label: 'REUG Gain (dB)', key: 'reugGain' },
+      { label: 'REAG Gain (dB)', key: 'reagGain' },
+      shared[1]!,
+      shared[2]!,
+    ]
+  }
+
+  return [
+    shared[0]!,
+    { label: 'REUR (dB SPL)', key: 'reurSpl' },
+    { label: 'REAR (dB SPL)', key: 'rearSpl' },
+    shared[1]!,
+    shared[2]!,
+  ]
+}
 
 function MeasurementMetricRows({
   ear,
   frequencies,
   result,
+  rows,
   showEarGroupBorder = true,
 }: {
   ear: BullseyeEarSide
   frequencies: number[]
   result: BullseyeComputeResponse
+  rows: MeasurementRowDef[]
   showEarGroupBorder?: boolean
 }) {
   return (
     <>
-      {MEASUREMENT_ROWS.map((row, rowIndex) => (
+      {rows.map((row, rowIndex) => (
         <TableRow key={`${ear}-${row.key}`}>
           {rowIndex === 0 ? (
             <BullseyeRotatedEarHeadingCell
               ear={ear}
-              rowSpan={MEASUREMENT_ROWS.length}
+              rowSpan={rows.length}
               showEarGroupBorder={showEarGroupBorder}
             />
           ) : null}
@@ -85,7 +126,7 @@ function MeasurementMetricRows({
               'font-medium',
               earGroupMetricCellClassName({
                 rowIndex,
-                rowCount: MEASUREMENT_ROWS.length,
+                rowCount: rows.length,
                 enabled: showEarGroupBorder,
               }),
             )}
@@ -99,7 +140,7 @@ function MeasurementMetricRows({
                 key={`${row.key}-${freq}`}
                 className={earGroupDataCellClassName({
                   rowIndex,
-                  rowCount: MEASUREMENT_ROWS.length,
+                  rowCount: rows.length,
                   freqIndex: index,
                   freqCount: frequencies.length,
                   enabled: showEarGroupBorder,
@@ -146,10 +187,12 @@ function SingleEarMeasurementsTable({
   ear,
   frequencies,
   result,
+  rows,
 }: {
   ear: BullseyeEarSide
   frequencies: number[]
   result: BullseyeComputeResponse
+  rows: MeasurementRowDef[]
 }) {
   return (
     <div className="overflow-x-auto">
@@ -164,6 +207,7 @@ function SingleEarMeasurementsTable({
             ear={ear}
             frequencies={frequencies}
             result={result}
+            rows={rows}
             showEarGroupBorder={false}
           />
           <NormalizedWeightRow frequencies={frequencies} result={result} />
@@ -176,9 +220,11 @@ function SingleEarMeasurementsTable({
 function StackedMeasurementsTable({
   frequencies,
   result,
+  rows,
 }: {
   frequencies: number[]
   result: BullseyeComputeResponse
+  rows: MeasurementRowDef[]
 }) {
   return (
     <div className="overflow-x-auto">
@@ -190,7 +236,12 @@ function StackedMeasurementsTable({
         <TableBody>
           {BULLSEYE_EAR_ORDER.map((ear) => (
             <Fragment key={ear}>
-              <MeasurementMetricRows ear={ear} frequencies={frequencies} result={result} />
+              <MeasurementMetricRows
+                ear={ear}
+                frequencies={frequencies}
+                result={result}
+                rows={rows}
+              />
             </Fragment>
           ))}
           <NormalizedWeightRow frequencies={frequencies} result={result} />
@@ -206,7 +257,11 @@ export function BullseyeMeasurementsTable({
   onSplitByEarChange,
   showHeader = true,
 }: BullseyeMeasurementsTableProps) {
-  const levelNote = `REIG at ${result.inputLevelDbSpl} dB SPL presentation level.`
+  const gainBreakdown = hasGainBreakdown(result)
+  const rows = measurementRowsForResult(result)
+  const levelNote = gainBreakdown
+    ? `REIG at ${result.inputLevelDbSpl} dB SPL presentation level.`
+    : `REIG at ${result.inputLevelDbSpl} dB SPL. Gain components unavailable in imported data — showing REUR/REAR SPL; Actual REIG from insertion response.`
   const frequencies = result.frequencies
 
   return (
@@ -229,11 +284,12 @@ export function BullseyeMeasurementsTable({
               ear={ear}
               frequencies={frequencies}
               result={result}
+              rows={rows}
             />
           ))}
         </BullseyeSplitEarGrid>
       ) : (
-        <StackedMeasurementsTable frequencies={frequencies} result={result} />
+        <StackedMeasurementsTable frequencies={frequencies} result={result} rows={rows} />
       )}
     </div>
   )

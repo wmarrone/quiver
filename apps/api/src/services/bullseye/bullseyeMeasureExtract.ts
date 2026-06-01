@@ -11,10 +11,12 @@ import {
 } from '../../cdr/adapters/suno/sunoNoahHimsaProjections'
 import {
   gainModeActualAtFrequency,
-  levelAtFrequency,
+  levelAtRemFrequency,
   reagGainAtFrequency,
+  rearSplAtFrequency,
   resolveRemsForBullseye,
   reugGainAtFrequency,
+  reurSplAtFrequency,
 } from '../../cdr/adapters/suno/remTargetSpl'
 import type { BullseyeTargetProvenance } from '@quiver/types'
 
@@ -31,6 +33,10 @@ export type BullseyeExtractedMeasurements = {
   actualRem: BullseyeEarFreqValues
   reugGain: BullseyeEarFreqValues
   reagGain: BullseyeEarFreqValues
+  /** Unaided eardrum SPL (REUR) when gain I/O is unavailable in stored REM data. */
+  reurSpl: BullseyeEarFreqValues
+  /** Aided eardrum SPL (REAR @ presentation level) when gain I/O is unavailable. */
+  rearSpl: BullseyeEarFreqValues
   targetRemUnit: BullseyeRemUnit
   signalLevelDbSpl: number
   targetProvenance?: BullseyeTargetProvenance
@@ -50,7 +56,7 @@ function levelAtBullseyeFrequency(
   points: Array<{ frequencyHz: number; levelDb: number }>,
   freq: BullseyeFrequency,
 ): number | undefined {
-  return levelAtFrequency(points, freq)
+  return levelAtRemFrequency(points, freq)
 }
 
 function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
@@ -78,13 +84,15 @@ function applyRemsToMaps(
   actualRem: BullseyeEarFreqValues,
   reugGain: BullseyeEarFreqValues,
   reagGain: BullseyeEarFreqValues,
+  reurSpl: BullseyeEarFreqValues,
+  rearSpl: BullseyeEarFreqValues,
 ): void {
   if (rems.earSide !== 'left' && rems.earSide !== 'right') return
   const side = rems.earSide
   const resolved = resolveRemsForBullseye(rems, BULLSEYE_INPUT_LEVEL_DB_SPL)
 
   for (const freq of BULLSEYE_FREQUENCIES) {
-    const targetLevel = levelAtBullseyeFrequency(resolved.targetGains, freq)
+    const targetLevel = levelAtRemFrequency(resolved.targetGains, freq)
     if (targetLevel != null) {
       targetRem[side][freq] = targetLevel
     }
@@ -100,6 +108,14 @@ function applyRemsToMaps(
     if (reag != null) {
       reagGain[side][freq] = reag
     }
+    const reur = reurSplAtFrequency(resolved, freq)
+    if (reur != null) {
+      reurSpl[side][freq] = reur
+    }
+    const rear = rearSplAtFrequency(resolved, freq)
+    if (rear != null) {
+      rearSpl[side][freq] = rear
+    }
   }
 }
 
@@ -108,21 +124,25 @@ function extractRemEarMaps(remsList: RemsDataV1[]): {
   actualRem: BullseyeEarFreqValues
   reugGain: BullseyeEarFreqValues
   reagGain: BullseyeEarFreqValues
+  reurSpl: BullseyeEarFreqValues
+  rearSpl: BullseyeEarFreqValues
   signalLevelDbSpl: number
 } {
   const targetRem: BullseyeEarFreqValues = { left: {}, right: {} }
   const actualRem: BullseyeEarFreqValues = { left: {}, right: {} }
   const reugGain: BullseyeEarFreqValues = { left: {}, right: {} }
   const reagGain: BullseyeEarFreqValues = { left: {}, right: {} }
+  const reurSpl: BullseyeEarFreqValues = { left: {}, right: {} }
+  const rearSpl: BullseyeEarFreqValues = { left: {}, right: {} }
   let signalLevelDbSpl = BULLSEYE_INPUT_LEVEL_DB_SPL
 
   for (const rems of remsList) {
-    applyRemsToMaps(rems, targetRem, actualRem, reugGain, reagGain)
+    applyRemsToMaps(rems, targetRem, actualRem, reugGain, reagGain, reurSpl, rearSpl)
     const resolved = resolveRemsForBullseye(rems, BULLSEYE_INPUT_LEVEL_DB_SPL)
     signalLevelDbSpl = resolved.signalLevelDbSpl
   }
 
-  return { targetRem, actualRem, reugGain, reagGain, signalLevelDbSpl }
+  return { targetRem, actualRem, reugGain, reagGain, reurSpl, rearSpl, signalLevelDbSpl }
 }
 
 export function extractBullseyeMeasurements(
@@ -134,7 +154,8 @@ export function extractBullseyeMeasurements(
   const remsList = remsDataList.map(parseRems).filter((r): r is RemsDataV1 => r != null)
   if (remsList.length === 0) return null
 
-  const { targetRem, actualRem, reugGain, reagGain, signalLevelDbSpl } = extractRemEarMaps(remsList)
+  const { targetRem, actualRem, reugGain, reagGain, reurSpl, rearSpl, signalLevelDbSpl } =
+    extractRemEarMaps(remsList)
 
   const hasRemData =
     Object.keys(targetRem.left).length +
@@ -150,6 +171,8 @@ export function extractBullseyeMeasurements(
     actualRem,
     reugGain,
     reagGain,
+    reurSpl,
+    rearSpl,
     targetRemUnit: 'gain',
     signalLevelDbSpl,
     targetProvenance: options?.targetProvenance,
@@ -196,6 +219,8 @@ export function earFreqMapsToMeasurements(maps: {
     actualRem: mapToEarFreqValues(maps.actualRem),
     reugGain: { left: {}, right: {} },
     reagGain: { left: {}, right: {} },
+    reurSpl: { left: {}, right: {} },
+    rearSpl: { left: {}, right: {} },
     targetRemUnit: 'gain',
     signalLevelDbSpl: BULLSEYE_INPUT_LEVEL_DB_SPL,
   }

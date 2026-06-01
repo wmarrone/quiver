@@ -1,0 +1,58 @@
+{
+  "noahStandardVersion": "500",
+  "earSide": "left",
+  "targetGains": [
+    { "frequencyHz": 250, "levelDb": 0.6 },
+    { "frequencyHz": 500, "levelDb": 0.4 },
+    { "frequencyHz": 1000, "levelDb": 13.9 },
+    { "frequencyHz": 1587, "levelDb": 25.1 },
+    { "frequencyHz": 2000, "levelDb": 34.8 },
+    { "frequencyHz": 3175, "levelDb": 40.4 },
+    { "frequencyHz": 4000, "levelDb": 40.9 },
+    { "frequencyHz": 6350, "levelDb": 32.2 },
+    { "frequencyHz": 8000, "levelDb": 30.3 }
+  ],
+  "signalLevelDbSpl": 65,
+  "targetMode": "spl",
+  "curves": [
+    {
+      "kind": "aided",
+      "signalLevelDbSpl": 65,
+      "points": [
+        { "frequencyHz": 250, "levelDb": 58.0 },
+        { "frequencyHz": 500, "levelDb": 53.3 },
+        { "frequencyHz": 1000, "levelDb": 54.4 },
+        { "frequencyHz": 2000, "levelDb": 73.6 },
+        { "frequencyHz": 4000, "levelDb": 48.8 },
+        { "frequencyHz": 8000, "levelDb": 64.3 }
+      ]
+    },
+    {
+      "kind": "unaided",
+      "signalLevelDbSpl": 70,
+      "points": [
+        { "frequencyHz": 250, "levelDb": 56.1 },
+        { "frequencyHz": 500, "levelDb": 53.6 },
+        { "frequencyHz": 1000, "levelDb": 54.0 },
+        { "frequencyHz": 2000, "levelDb": 73.2 },
+        { "frequencyHz": 4000, "levelDb": 61.7 },
+        { "frequencyHz": 8000, "levelDb": 62.8 }
+      ]
+    },
+    {
+      "kind": "insertion",
+      "signalLevelDbSpl": 65,
+      "points": [
+        { "frequencyHz": 250, "levelDb": 0.1 },
+        { "frequencyHz": 500, "levelDb": 0.7 },
+        { "frequencyHz": 1000, "levelDb": 6.2 },
+        { "frequencyHz": 1587, "levelDb": 15.7 },
+        { "frequencyHz": 2000, "levelDb": 12.1 },
+        { "frequencyHz": 3175, "levelDb": 13.2 },
+        { "frequencyHz": 4000, "levelDb": 1.3 },
+        { "frequencyHz": 6350, "levelDb": 17.1 },
+        { "frequencyHz": 8000, "levelDb": 19.4 }
+      ]
+    }
+  ]
+}
