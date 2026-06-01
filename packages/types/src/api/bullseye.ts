@@ -46,6 +46,31 @@ export type BullseyeComputeRequest = {
   config?: BullseyeConfigOverrides
 }
 
+/** Same body as compute — inspects REM/AUDG without scoring. */
+export type BullseyePreviewRequest = BullseyeComputeRequest
+
+export type BullseyeIssueCode =
+  | 'missing_rem_data'
+  | 'missing_targets'
+  | 'missing_actual'
+  | 'partial_frequency'
+
+export type BullseyeIssue = {
+  code: BullseyeIssueCode
+  severity: 'error' | 'warning'
+  message: string
+}
+
+export type BullseyePreviewResponse = {
+  inputLevelDbSpl: number
+  targetRemUnit: 'gain'
+  frequencies: number[]
+  measurements: BullseyeComputeResponse['measurements']
+  targetProvenance?: BullseyeTargetProvenance
+  issues: BullseyeIssue[]
+  canCompute: boolean
+}
+
 export type BullseyeSimulateRequest = {
   measurements: BullseyeMeasurementMaps
   config?: BullseyeConfigOverrides

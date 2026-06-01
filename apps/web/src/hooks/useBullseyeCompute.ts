@@ -1,7 +1,22 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { BullseyeComputeRequest, BullseyeSimulateRequest } from '@quiver/types'
-import { useMutation } from '@tanstack/react-query'
+import type {
+  BullseyeComputeRequest,
+  BullseyePreviewRequest,
+  BullseyeSimulateRequest,
+} from '@quiver/types'
+import { useMutation, useQuery } from '@tanstack/react-query'
+
+export function useBullseyePreviewQuery(body: BullseyePreviewRequest | null, enabled: boolean) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: ['bullseye', 'preview', xOrgContext, body],
+    enabled: enabled && body != null,
+    queryFn: () => client.bullseye.preview(body!, xOrgContext),
+    staleTime: 30_000,
+  })
+}
 
 export function useBullseyeComputeMutation() {
   const client = useApiClient()

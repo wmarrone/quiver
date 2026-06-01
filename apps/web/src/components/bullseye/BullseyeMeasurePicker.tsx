@@ -47,7 +47,7 @@ export function BullseyeMeasurePicker({
   }, [audgMeasureSlug, measures, onAudgMeasureSlugChange, onRemsMeasureSlugChange, remsMeasureSlug])
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <Label>Audiogram measure</Label>
         <Select

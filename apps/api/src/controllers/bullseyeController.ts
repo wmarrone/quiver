@@ -1,23 +1,11 @@
 import { z } from 'zod'
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
-import { In } from 'typeorm'
 import type { BullseyeComputeResponse } from '@quiver/types'
-import { CdrPatient } from '../entities/CdrPatient'
-import { CdrPatientMeasure } from '../entities/CdrPatientMeasure'
-import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { computeBullseye } from '../services/bullseye/bullseyeEngine'
-import {
-  earFreqMapsToMeasurements,
-  extractBullseyeMeasurements,
-  remsHasTargetGains,
-  resolveRemsWithTargetFallback,
-  selectedMeasuresLackTargets,
-  type RemMeasureRef,
-} from '../services/bullseye/bullseyeMeasureExtract'
-import { remsDataV1Schema } from '../cdr/adapters/suno/sunoNoahHimsaProjections'
-import { noahSessionIdFromCapturePayload } from '../services/bullseye/noahSessionFromCapture'
+import { loadBullseyeMeasureContext } from '../services/bullseye/bullseyeComputeLoad'
+import { earFreqMapsToMeasurements } from '../services/bullseye/bullseyeMeasureExtract'
 import { isOperator } from '../services/authz/operatorAccess'
 import { BULLSEYE_FREQUENCIES } from '../services/bullseye/bullseyeConfig'
 
@@ -71,6 +59,7 @@ function hasSimulatableRemData(maps: {
 
 export function createBullseyeController(dataSource: DataSource): {
   compute: RequestHandler
+  preview: RequestHandler
   simulate: RequestHandler
 } {
   return {
@@ -102,6 +91,48 @@ export function createBullseyeController(dataSource: DataSource): {
         configOverrides: config,
       })
       res.json(payload)
+    },
+
+    preview: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      if (p.canAccessPhi !== true) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'PHI access required',
+          'You do not have permission to view clinical measure data.',
+        )
+        return
+      }
+
+      const parsed = computeBodySchema.safeParse(req.body)
+      if (!parsed.success) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request body')
+        return
+      }
+
+      const loaded = await loadBullseyeMeasureContext(dataSource, {
+        orgId: p.effectiveOrgId,
+        patientSlug: parsed.data.patientSlug,
+        audgMeasureSlug: parsed.data.audgMeasureSlug,
+        remsMeasureSlug: parsed.data.remsMeasureSlug,
+      })
+
+      if (!loaded.ok) {
+        sendProblem(
+          res,
+          loaded.status,
+          loaded.status === 404 ? PROBLEM_TYPES.notFound : PROBLEM_TYPES.badRequest,
+          loaded.title,
+          loaded.detail,
+        )
+        return
+      }
+
+      res.json(loaded.preview)
     },
 
     compute: async (req: Request, res: Response) => {
@@ -138,132 +169,46 @@ export function createBullseyeController(dataSource: DataSource): {
         return
       }
 
-      const patient = await dataSource.getRepository(CdrPatient).findOne({
-        where: { slug: patientSlug, orgId: p.effectiveOrgId },
-      })
-      if (patient == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient not found')
-        return
-      }
-
-      const measureRepo = dataSource.getRepository(CdrPatientMeasure)
-      const audgMeasure = await measureRepo.findOne({
-        where: { slug: audgMeasureSlug, patientId: patient.id, orgId: p.effectiveOrgId },
-      })
-      const remsMeasure = await measureRepo.findOne({
-        where: { slug: remsMeasureSlug, patientId: patient.id, orgId: p.effectiveOrgId },
+      const loaded = await loadBullseyeMeasureContext(dataSource, {
+        orgId: p.effectiveOrgId,
+        patientSlug,
+        audgMeasureSlug,
+        remsMeasureSlug,
       })
 
-      if (audgMeasure == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Audiogram measure not found')
-        return
-      }
-      if (remsMeasure == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'REM measure not found')
-        return
-      }
-      if (audgMeasure.typeCode !== 'AUDG') {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Selected measure is not an audiogram')
-        return
-      }
-      if (remsMeasure.typeCode !== 'REMS') {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Selected measure is not a REM measure')
-        return
-      }
-
-      const selectedRemMeasures: CdrPatientMeasure[] = [remsMeasure]
-      if (remsMeasure.visitId != null) {
-        const siblingRems = await measureRepo.find({
-          where: {
-            patientId: patient.id,
-            orgId: p.effectiveOrgId,
-            typeCode: 'REMS',
-            visitId: remsMeasure.visitId,
-          },
-        })
-
-        const captureRepo = dataSource.getRepository(CdrSourceCapture)
-        const captureIds = [
-          remsMeasure.sourceCaptureId,
-          ...siblingRems.map((m) => m.sourceCaptureId),
-        ].filter((id): id is string => id != null)
-        const captures =
-          captureIds.length > 0 ? await captureRepo.find({ where: { id: In(captureIds) } }) : []
-        const sessionByCaptureId = new Map(
-          captures.map((c) => [c.id, noahSessionIdFromCapturePayload(c.rawPayload)]),
+      if (!loaded.ok) {
+        sendProblem(
+          res,
+          loaded.status,
+          loaded.status === 404 ? PROBLEM_TYPES.notFound : PROBLEM_TYPES.badRequest,
+          loaded.title,
+          loaded.detail,
         )
-        const selectedSessionId =
-          remsMeasure.sourceCaptureId != null
-            ? (sessionByCaptureId.get(remsMeasure.sourceCaptureId) ?? null)
-            : null
-
-        for (const m of siblingRems) {
-          if (m.slug === remsMeasure.slug || m.data == null) continue
-          if (selectedSessionId != null) {
-            const siblingSessionId =
-              m.sourceCaptureId != null ? (sessionByCaptureId.get(m.sourceCaptureId) ?? null) : null
-            if (siblingSessionId !== selectedSessionId) continue
-          }
-          selectedRemMeasures.push(m)
-        }
+        return
       }
 
-      const toMeasureRef = (m: CdrPatientMeasure): RemMeasureRef => ({
-        slug: m.slug,
-        observedAt: m.observedAt,
-        data: m.data,
-      })
+      const { measurements, preview } = loaded
 
-      const selectedRefs = selectedRemMeasures.map(toMeasureRef)
-      let remsDataList: unknown[]
-      let targetProvenance: ReturnType<typeof resolveRemsWithTargetFallback>['targetProvenance']
-
-      if (selectedMeasuresLackTargets(selectedRefs)) {
-        const allRemMeasures = await measureRepo.find({
-          where: {
-            patientId: patient.id,
-            orgId: p.effectiveOrgId,
-            typeCode: 'REMS',
-          },
-          order: { observedAt: 'DESC' },
-        })
-        const allRefs = allRemMeasures.filter((m) => m.data != null).map(toMeasureRef)
-        const resolved = resolveRemsWithTargetFallback({
-          audgObservedAt: audgMeasure.observedAt,
-          selectedMeasures: selectedRefs,
-          allPatientRemMeasures: allRefs,
-        })
-        remsDataList = resolved.remsDataList
-        targetProvenance = resolved.targetProvenance
-
-        const stillMissingTargets = remsDataList.some((data) => {
-          const parsed = remsDataV1Schema.safeParse(data)
-          return parsed.success && !remsHasTargetGains(parsed.data)
-        })
-        if (stillMissingTargets) {
-          sendProblem(
-            res,
-            422,
-            PROBLEM_TYPES.badRequest,
-            'Unable to extract bullseye measurements',
-            'No NAL-NL2 target block at 65 dB SPL was found in the selected or prior REM sessions.',
-          )
-          return
-        }
-      } else {
-        remsDataList = selectedRefs.map((m) => m.data)
-      }
-
-      const measurements = extractBullseyeMeasurements(audgMeasure.data, remsDataList, {
-        targetProvenance,
-      })
       if (measurements == null) {
         sendProblem(
           res,
           422,
           PROBLEM_TYPES.badRequest,
           'Unable to extract bullseye measurements',
-          'The selected measures do not contain plottable audiogram and REM data.',
+          'The selected measures do not contain plottable REM data.',
+        )
+        return
+      }
+
+      if (!preview.canCompute) {
+        const primary = preview.issues.find((i) => i.severity === 'error') ?? preview.issues[0]
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Unable to compute bullseye score',
+          primary?.message ??
+            'NAL-NL2 targets and actual REIG are required to compute a bullseye score.',
         )
         return
       }

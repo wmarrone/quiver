@@ -1,6 +1,8 @@
 import { BullseyeCalculationsTable } from '@/components/bullseye/BullseyeCalculationsTable'
 import { BullseyeChartsPanel } from '@/components/bullseye/BullseyeChartsPanel'
+import { previewToDisplayResult } from '@/components/bullseye/bullseyeDisplayUtils'
 import { useSplitByEar } from '@/components/bullseye/BullseyeEarTableLayout'
+import { BullseyeIssuesAlert } from '@/components/bullseye/BullseyeIssuesAlert'
 import { BullseyeMeasurePicker } from '@/components/bullseye/BullseyeMeasurePicker'
 import { BullseyeMeasurementsTable } from '@/components/bullseye/BullseyeMeasurementsTable'
 import {
@@ -10,15 +12,16 @@ import {
 } from '@/components/bullseye/BullseyeConfigControls'
 import { BullseyePatientPicker } from '@/components/bullseye/BullseyePatientPicker'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
-import { useBullseyeComputeMutation } from '@/hooks/useBullseyeCompute'
+import { useBullseyeComputeMutation, useBullseyePreviewQuery } from '@/hooks/useBullseyeCompute'
 import { useSessionQuery } from '@/hooks/useSession'
 import { isOperatorSession } from '@/lib/platformAdmin'
+import { ApiError } from '@quiver/api-client'
+import type { BullseyeComputeResponse } from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 
 export function BullseyeView() {
   const [patientSlug, setPatientSlug] = useState<string | null>(null)
@@ -39,6 +42,13 @@ export function BullseyeView() {
   const measures = patientQuery.data?.measures ?? []
   const canPhi = patientQuery.data?.rawPayloadAccess === 'granted'
 
+  const previewRequest =
+    patientSlug != null && audgMeasureSlug != null && remsMeasureSlug != null
+      ? { patientSlug, audgMeasureSlug, remsMeasureSlug }
+      : null
+
+  const previewQuery = useBullseyePreviewQuery(previewRequest, canPhi)
+
   const selectedAudgData = useMemo(() => {
     if (audgMeasureSlug == null) return null
     return measures.find((m) => m.slug === audgMeasureSlug)?.data ?? null
@@ -50,6 +60,11 @@ export function BullseyeView() {
     computeMutation.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when patient changes only
   }, [patientSlug])
+
+  useEffect(() => {
+    computeMutation.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when measure selection changes
+  }, [audgMeasureSlug, remsMeasureSlug])
 
   useEffect(() => {
     if (operatorConfig.rings !== operatorConfig.breakpoints.length) {
@@ -66,43 +81,59 @@ export function BullseyeView() {
 
   async function handleCompute() {
     if (patientSlug == null || audgMeasureSlug == null || remsMeasureSlug == null) {
-      toast.error('Select a patient and both measures before computing.')
       return
     }
-    try {
-      await computeMutation.mutateAsync({
-        patientSlug,
-        audgMeasureSlug,
-        remsMeasureSlug,
-        ...(showOperatorControls
-          ? {
-              config: {
-                rings: operatorConfig.rings,
-                breakpoints: operatorConfig.breakpoints,
-                weights: operatorConfig.weights,
-              },
-            }
-          : {}),
-      })
-    } catch {
-      toast.error('Bullseye computation failed.')
-    }
+    await computeMutation.mutateAsync({
+      patientSlug,
+      audgMeasureSlug,
+      remsMeasureSlug,
+      ...(showOperatorControls
+        ? {
+            config: {
+              rings: operatorConfig.rings,
+              breakpoints: operatorConfig.breakpoints,
+              weights: operatorConfig.weights,
+            },
+          }
+        : {}),
+    })
   }
 
-  const result = computeMutation.data
+  const computeResult = computeMutation.data
+  const preview = previewQuery.data
+  const computeFailed = computeMutation.isError
+  const computeError = computeMutation.error
+
+  const displayResult: BullseyeComputeResponse | null = useMemo(() => {
+    if (computeResult != null) return computeResult
+    if (preview != null) return previewToDisplayResult(preview)
+    return null
+  }, [computeResult, preview])
+
+  const showScore = computeResult != null
+  const showMeasurementPanel =
+    displayResult != null && selectedAudgData != null && (preview != null || computeResult != null)
+
+  const computeErrorTitle =
+    computeError instanceof ApiError ? computeError.title : 'Unable to compute bullseye score'
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Bullseye Viewer</h1>
-          {result != null ? (
+          {showScore && computeResult != null ? (
             <p className="text-muted-foreground text-sm">
-              REIG at <strong>{result.inputLevelDbSpl} dB SPL</strong> presentation level
+              REIG at <strong>{computeResult.inputLevelDbSpl} dB SPL</strong> presentation level
+            </p>
+          ) : preview != null ? (
+            <p className="text-muted-foreground text-sm">
+              REM data at <strong>{preview.inputLevelDbSpl} dB SPL</strong>
+              {preview.canCompute ? ' — ready to compute' : ' — score not available'}
             </p>
           ) : (
             <p className="text-muted-foreground text-sm">
-              Select patient measures to compute REM fitting accuracy.
+              Select patient measures to load REM data and compute fitting accuracy.
             </p>
           )}
         </div>
@@ -110,14 +141,16 @@ export function BullseyeView() {
           onClick={() => void handleCompute()}
           disabled={
             computeMutation.isPending ||
+            previewQuery.isFetching ||
             patientSlug == null ||
             audgMeasureSlug == null ||
             remsMeasureSlug == null ||
-            !canPhi
+            !canPhi ||
+            preview?.canCompute === false
           }
         >
           {computeMutation.isPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
-          Compute
+          Compute score
         </Button>
       </div>
 
@@ -142,49 +175,84 @@ export function BullseyeView() {
               onRemsMeasureSlugChange={setRemsMeasureSlug}
             />
           ) : null}
+          {previewQuery.isFetching && previewRequest != null ? (
+            <p className="text-muted-foreground text-sm">Loading REM measurements…</p>
+          ) : null}
+          {previewQuery.isError ? (
+            <p className="text-destructive text-sm">
+              {previewQuery.error instanceof ApiError
+                ? (previewQuery.error.detail ?? previewQuery.error.title)
+                : 'Could not load REM preview.'}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
       {showOperatorControls ? (
         <BullseyeConfigControls
           config={operatorConfig}
-          frequencies={result?.frequencies ?? [250, 500, 1000, 1500, 2000, 3000, 4000, 6000, 8000]}
+          frequencies={
+            displayResult?.frequencies ?? [250, 500, 1000, 1500, 2000, 3000, 4000, 6000, 8000]
+          }
           onChange={setOperatorConfig}
           title="Operator configuration"
         />
       ) : null}
 
-      {result != null && selectedAudgData != null ? (
+      {showMeasurementPanel && displayResult != null && selectedAudgData != null ? (
         <>
-          <BullseyeChartsPanel audgData={selectedAudgData} result={result} />
+          <BullseyeIssuesAlert
+            preview={preview}
+            computeError={computeFailed ? computeError : undefined}
+            computeTitle={computeFailed ? computeErrorTitle : undefined}
+          />
+
+          {!showScore ? (
+            <Alert>
+              <AlertTitle>Measurements preview</AlertTitle>
+              <AlertDescription>
+                Audiogram and REM values below are from the selected measures. Compute score when
+                NAL targets and actual REIG are complete enough to run the bullseye algorithm.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          <BullseyeChartsPanel
+            audgData={selectedAudgData}
+            result={displayResult}
+            showBullseyeChart={showScore}
+          />
+
           <Card>
             <CardContent className="space-y-6 pt-6">
-              {result.targetProvenance?.source === 'prior_session' ? (
+              {displayResult.targetProvenance?.source === 'prior_session' ? (
                 <Alert>
                   <AlertTitle>NAL-NL2 targets from prior REM session</AlertTitle>
                   <AlertDescription>
                     NAL-NL2 targets were taken from a prior REM session
-                    {result.targetProvenance.priorMeasureDate != null
-                      ? ` on ${result.targetProvenance.priorMeasureDate}`
+                    {displayResult.targetProvenance.priorMeasureDate != null
+                      ? ` on ${displayResult.targetProvenance.priorMeasureDate}`
                       : ''}
-                    {result.targetProvenance.priorRemMeasureSlug != null
-                      ? ` (${result.targetProvenance.priorRemMeasureSlug})`
+                    {displayResult.targetProvenance.priorRemMeasureSlug != null
+                      ? ` (${displayResult.targetProvenance.priorRemMeasureSlug})`
                       : ''}{' '}
                     because the selected session has aided measurements but no target block at{' '}
-                    {result.inputLevelDbSpl} dB SPL.
+                    {displayResult.inputLevelDbSpl} dB SPL.
                   </AlertDescription>
                 </Alert>
               ) : null}
               <BullseyeMeasurementsTable
-                result={result}
+                result={displayResult}
                 splitByEar={splitByEar}
                 onSplitByEarChange={setSplitByEar}
               />
-              <BullseyeCalculationsTable
-                result={result}
-                splitByEar={splitByEar}
-                showHeader={false}
-              />
+              {showScore ? (
+                <BullseyeCalculationsTable
+                  result={displayResult}
+                  splitByEar={splitByEar}
+                  showHeader={false}
+                />
+              ) : null}
             </CardContent>
           </Card>
         </>

@@ -18,6 +18,8 @@ type BullseyeChartsPanelProps = {
   measurements?: BullseyeMeasurementMaps
   result: BullseyeComputeResponse
   isLoading?: boolean
+  /** When false, only the audiogram card is shown (preview without a score). */
+  showBullseyeChart?: boolean
 }
 
 export function BullseyeChartsPanel({
@@ -25,6 +27,7 @@ export function BullseyeChartsPanel({
   measurements,
   result,
   isLoading = false,
+  showBullseyeChart = true,
 }: BullseyeChartsPanelProps) {
   const highlight =
     result.highlight.bandId != null && result.highlight.sign != null
@@ -46,20 +49,28 @@ export function BullseyeChartsPanel({
   const plottable = audiogramSource != null && hasPlottableAudiogram(audiogramSource)
 
   return (
-    <div className={cn('grid gap-4 lg:grid-cols-2', isLoading && 'opacity-60')}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Bullseye</CardTitle>
-        </CardHeader>
-        <CardContent className="flex justify-center">
-          <BullseyeChart
-            rings={result.chart.rings}
-            breakpoints={result.chart.breakpoints}
-            highlight={highlight}
-            className="h-[400px] w-full max-w-[400px]"
-          />
-        </CardContent>
-      </Card>
+    <div
+      className={cn(
+        'grid gap-4',
+        showBullseyeChart ? 'lg:grid-cols-2' : 'max-w-xl',
+        isLoading && 'opacity-60',
+      )}
+    >
+      {showBullseyeChart ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Bullseye</CardTitle>
+          </CardHeader>
+          <CardContent className="flex justify-center">
+            <BullseyeChart
+              rings={result.chart.rings}
+              breakpoints={result.chart.breakpoints}
+              highlight={highlight}
+              className="h-[400px] w-full max-w-[400px]"
+            />
+          </CardContent>
+        </Card>
+      ) : null}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Audiogram</CardTitle>

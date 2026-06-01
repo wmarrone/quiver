@@ -98,8 +98,19 @@ describe('bullseyeController', () => {
           data: {
             noahStandardVersion: '500',
             earSide: 'left',
-            targets: [{ frequencyHz: 1000, levelDb: 75 }],
-            curves: [{ kind: 'aided', points: [{ frequencyHz: 1000, levelDb: 72 }] }],
+            targetGains: [{ frequencyHz: 1000, levelDb: 13.9 }],
+            signalLevelDbSpl: 65,
+            curves: [
+              {
+                kind: 'unaided',
+                points: [{ frequencyHz: 1000, levelDb: 54, inputDb: 54.3, outputDb: 54 }],
+              },
+              {
+                kind: 'aided',
+                signalLevelDbSpl: 65,
+                points: [{ frequencyHz: 1000, levelDb: 60.3, inputDb: 54, outputDb: 60.3 }],
+              },
+            ],
           },
         }
       }

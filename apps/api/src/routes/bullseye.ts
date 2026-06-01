@@ -9,6 +9,7 @@ export function createBullseyeRouter(dataSource: DataSource): ReturnType<typeof 
   const simulatorGuard = requireFeature(dataSource, 'bullseye.simulator')
   const c = createBullseyeController(dataSource)
   r.post('/compute', viewerGuard, c.compute)
+  r.post('/preview', viewerGuard, c.preview)
   r.post('/simulate', simulatorGuard, c.simulate)
   return r
 }

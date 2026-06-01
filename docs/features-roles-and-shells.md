@@ -121,7 +121,7 @@ Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and 
 **Sidebar headings** use two levels in `@quiver/types`:
 
 1. **Nav categories** (`NAV_CATEGORIES`) — **Admin**, **Financial**, **Operational**, **Clinical**. Empty categories (e.g. Operational today) are omitted.
-2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. Acquisitions and VCP under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin).
+2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. Acquisitions and VCP under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin). Bullseye scoring: [clinical overview](./bullseye-clinical.md), [engineering spec](./bullseye-engineering.md).
 
 They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. acquisitions) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
 
