@@ -1,14 +1,29 @@
-import { formatBullseyeFreqLabel } from '@/components/bullseye/bullseyeTableUtils'
+import { Fragment } from 'react'
+import {
+  BULLSEYE_TARGET_GAIN_LABEL,
+  BULLSEYE_TARGET_GAIN_TOOLTIP,
+  BullseyeMetricRowLabel,
+} from '@/components/bullseye/BullseyeMetricRowLabel'
+import {
+  BULLSEYE_EAR_ORDER,
+  BullseyeEarHeadingSpacerCell,
+  BullseyeEarSubtableCaption,
+  BullseyeRotatedEarHeadingCell,
+  BullseyeSplitEarGrid,
+  BullseyeStackedFrequencyHeaderRow,
+  BullseyeTableCardHeader,
+  earGroupDataCellClassName,
+  earGroupMetricCellClassName,
+} from '@/components/bullseye/BullseyeEarTableLayout'
 import {
   BULLSEYE_ALIGNED_TABLE_CLASS,
-  BullseyeFrequencyColGroup,
+  BullseyeStackedEarColGroup,
 } from '@/components/bullseye/BullseyeFrequencyColGroup'
-import type { BullseyeComputeResponse } from '@quiver/types'
+import type { BullseyeComputeResponse, BullseyeEarSide } from '@quiver/types'
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
@@ -26,79 +41,200 @@ function formatNormalizedWeight(value: number | null | undefined): string {
 
 type BullseyeMeasurementsTableProps = {
   result: BullseyeComputeResponse
+  splitByEar?: boolean
+  onSplitByEarChange?: (value: boolean) => void
+  showHeader?: boolean
 }
 
 const MEASUREMENT_ROWS: Array<{
   label: string
+  tooltip?: string
   key: keyof BullseyeComputeResponse['measurements']
 }> = [
   { label: 'Audiogram (dB HL)', key: 'audiogram' },
   { label: 'REUG Gain (dB)', key: 'reugGain' },
   { label: 'REAG Gain (dB)', key: 'reagGain' },
-  { label: 'Target Gain (NAL-NL2 REIG) (dB)', key: 'targetRem' },
+  { label: BULLSEYE_TARGET_GAIN_LABEL, tooltip: BULLSEYE_TARGET_GAIN_TOOLTIP, key: 'targetRem' },
   { label: 'Actual REIG (dB)', key: 'actualRem' },
 ]
 
-export function BullseyeMeasurementsTable({ result }: BullseyeMeasurementsTableProps) {
-  const levelNote = `REIG at ${result.inputLevelDbSpl} dB SPL presentation level.`
+function MeasurementMetricRows({
+  ear,
+  frequencies,
+  result,
+  showEarGroupBorder = true,
+}: {
+  ear: BullseyeEarSide
+  frequencies: number[]
+  result: BullseyeComputeResponse
+  showEarGroupBorder?: boolean
+}) {
+  return (
+    <>
+      {MEASUREMENT_ROWS.map((row, rowIndex) => (
+        <TableRow key={`${ear}-${row.key}`}>
+          {rowIndex === 0 ? (
+            <BullseyeRotatedEarHeadingCell
+              ear={ear}
+              rowSpan={MEASUREMENT_ROWS.length}
+              showEarGroupBorder={showEarGroupBorder}
+            />
+          ) : null}
+          <TableCell
+            className={cn(
+              'font-medium',
+              earGroupMetricCellClassName({
+                rowIndex,
+                rowCount: MEASUREMENT_ROWS.length,
+                enabled: showEarGroupBorder,
+              }),
+            )}
+          >
+            <BullseyeMetricRowLabel label={row.label} tooltip={row.tooltip} />
+          </TableCell>
+          {frequencies.map((freq, index) => {
+            const freqKey = String(freq)
+            return (
+              <TableCell
+                key={`${row.key}-${freq}`}
+                className={earGroupDataCellClassName({
+                  rowIndex,
+                  rowCount: MEASUREMENT_ROWS.length,
+                  freqIndex: index,
+                  freqCount: frequencies.length,
+                  enabled: showEarGroupBorder,
+                  className: cn('text-center tabular-nums', index === 0 && 'border-l'),
+                })}
+              >
+                {formatCell(result.measurements[row.key][ear][freqKey])}
+              </TableCell>
+            )
+          })}
+        </TableRow>
+      ))}
+    </>
+  )
+}
 
+function NormalizedWeightRow({
+  frequencies,
+  result,
+}: {
+  frequencies: number[]
+  result: BullseyeComputeResponse
+}) {
+  return (
+    <TableRow>
+      <BullseyeEarHeadingSpacerCell />
+      <TableCell className="font-medium">Normalized weight</TableCell>
+      {frequencies.map((freq, index) => (
+        <TableCell
+          key={freq}
+          className={cn(
+            'bg-muted/40 text-muted-foreground text-center tabular-nums',
+            index === 0 && 'border-l',
+          )}
+        >
+          {formatNormalizedWeight(result.perFrequency[String(freq)]?.normalizedWeight)}
+        </TableCell>
+      ))}
+    </TableRow>
+  )
+}
+
+function SingleEarMeasurementsTable({
+  ear,
+  frequencies,
+  result,
+}: {
+  ear: BullseyeEarSide
+  frequencies: number[]
+  result: BullseyeComputeResponse
+}) {
   return (
     <div className="overflow-x-auto">
-      <h3 className="mb-2 text-sm font-semibold">Measurements</h3>
-      <p className="text-muted-foreground mb-2 text-xs">{levelNote}</p>
+      <BullseyeEarSubtableCaption ear={ear} />
       <Table className={BULLSEYE_ALIGNED_TABLE_CLASS}>
-        <BullseyeFrequencyColGroup frequencies={result.frequencies} />
+        <BullseyeStackedEarColGroup frequencies={frequencies} />
         <TableHeader>
-          <TableRow>
-            <TableHead rowSpan={2} className="align-bottom" aria-hidden />
-            {result.frequencies.map((freq) => (
-              <TableHead key={freq} colSpan={2} className="border-l text-center">
-                {formatBullseyeFreqLabel(freq)}
-              </TableHead>
-            ))}
-          </TableRow>
-          <TableRow>
-            {result.frequencies.flatMap((freq) => [
-              <TableHead key={`${freq}-l`} className="border-l text-center text-xs">
-                L
-              </TableHead>,
-              <TableHead key={`${freq}-r`} className="text-center text-xs">
-                R
-              </TableHead>,
-            ])}
-          </TableRow>
+          <BullseyeStackedFrequencyHeaderRow frequencies={frequencies} />
         </TableHeader>
         <TableBody>
-          {MEASUREMENT_ROWS.map((row) => (
-            <TableRow key={row.key}>
-              <TableCell className="font-medium">{row.label}</TableCell>
-              {result.frequencies.flatMap((freq) => {
-                const freqKey = String(freq)
-                return (['left', 'right'] as const).map((ear) => (
-                  <TableCell
-                    key={`${row.key}-${freq}-${ear}`}
-                    className={cn('text-center tabular-nums', ear === 'left' && 'border-l')}
-                  >
-                    {formatCell(result.measurements[row.key][ear][freqKey])}
-                  </TableCell>
-                ))
-              })}
-            </TableRow>
-          ))}
-          <TableRow>
-            <TableCell className="font-medium">Normalized weight</TableCell>
-            {result.frequencies.map((freq) => (
-              <TableCell
-                key={freq}
-                colSpan={2}
-                className="bg-muted/40 text-muted-foreground border-l text-center tabular-nums"
-              >
-                {formatNormalizedWeight(result.perFrequency[String(freq)]?.normalizedWeight)}
-              </TableCell>
-            ))}
-          </TableRow>
+          <MeasurementMetricRows
+            ear={ear}
+            frequencies={frequencies}
+            result={result}
+            showEarGroupBorder={false}
+          />
+          <NormalizedWeightRow frequencies={frequencies} result={result} />
         </TableBody>
       </Table>
+    </div>
+  )
+}
+
+function StackedMeasurementsTable({
+  frequencies,
+  result,
+}: {
+  frequencies: number[]
+  result: BullseyeComputeResponse
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <Table className={BULLSEYE_ALIGNED_TABLE_CLASS}>
+        <BullseyeStackedEarColGroup frequencies={frequencies} />
+        <TableHeader>
+          <BullseyeStackedFrequencyHeaderRow frequencies={frequencies} />
+        </TableHeader>
+        <TableBody>
+          {BULLSEYE_EAR_ORDER.map((ear) => (
+            <Fragment key={ear}>
+              <MeasurementMetricRows ear={ear} frequencies={frequencies} result={result} />
+            </Fragment>
+          ))}
+          <NormalizedWeightRow frequencies={frequencies} result={result} />
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+export function BullseyeMeasurementsTable({
+  result,
+  splitByEar = false,
+  onSplitByEarChange,
+  showHeader = true,
+}: BullseyeMeasurementsTableProps) {
+  const levelNote = `REIG at ${result.inputLevelDbSpl} dB SPL presentation level.`
+  const frequencies = result.frequencies
+
+  return (
+    <div>
+      {showHeader ? (
+        <BullseyeTableCardHeader
+          title="Measurements"
+          footnote={levelNote}
+          splitByEar={onSplitByEarChange != null ? splitByEar : undefined}
+          onSplitByEarChange={onSplitByEarChange}
+          splitToggleId="bullseye-measurements-split-by-ear"
+        />
+      ) : null}
+
+      {splitByEar ? (
+        <BullseyeSplitEarGrid>
+          {BULLSEYE_EAR_ORDER.map((ear) => (
+            <SingleEarMeasurementsTable
+              key={ear}
+              ear={ear}
+              frequencies={frequencies}
+              result={result}
+            />
+          ))}
+        </BullseyeSplitEarGrid>
+      ) : (
+        <StackedMeasurementsTable frequencies={frequencies} result={result} />
+      )}
     </div>
   )
 }

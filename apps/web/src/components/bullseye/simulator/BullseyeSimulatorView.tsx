@@ -1,5 +1,6 @@
 import { BullseyeCalculationsTable } from '@/components/bullseye/BullseyeCalculationsTable'
 import { BullseyeChartsPanel } from '@/components/bullseye/BullseyeChartsPanel'
+import { useSplitByEar } from '@/components/bullseye/BullseyeEarTableLayout'
 import {
   DEFAULT_BULLSEYE_CONFIG,
   type BullseyeConfig,
@@ -13,20 +14,13 @@ import {
 import {
   defaultBullseyeSimulatorState,
   resolveSimulatorMeasurements,
-  type ActualReigEntryMode,
   type BullseyeSimulatorState,
 } from '@/components/bullseye/simulator/bullseyeSimulatorState'
 import { useBullseyeSimulateMutation } from '@/hooks/useBullseyeCompute'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
-import { Label } from '@quiver/core-ui/components/ui/label'
 import { Loader2, Settings2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-
-const ENTRY_MODE_OPTIONS: Array<{ value: ActualReigEntryMode; label: string }> = [
-  { value: 'direct', label: 'Enter REIG directly' },
-  { value: 'components', label: 'Calculate from components' },
-]
 
 export function BullseyeSimulatorView() {
   const [simulatorState, setSimulatorState] = useState<BullseyeSimulatorState>(
@@ -34,6 +28,7 @@ export function BullseyeSimulatorView() {
   )
   const [config, setConfig] = useState<BullseyeConfig>(DEFAULT_BULLSEYE_CONFIG)
   const [configOpen, setConfigOpen] = useState(false)
+  const { splitByEar, setSplitByEar } = useSplitByEar()
   const simulateMutation = useBullseyeSimulateMutation()
 
   useEffect(() => {
@@ -109,26 +104,6 @@ export function BullseyeSimulatorView() {
 
       <Card>
         <CardContent className="pt-6">
-          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <Label className="text-sm font-medium">Actual REIG entry</Label>
-            <div className="flex flex-wrap gap-2">
-              {ENTRY_MODE_OPTIONS.map((option) => (
-                <Button
-                  key={option.value}
-                  type="button"
-                  size="sm"
-                  variant={
-                    simulatorState.actualReigEntryMode === option.value ? 'default' : 'outline'
-                  }
-                  onClick={() =>
-                    setSimulatorState({ ...simulatorState, actualReigEntryMode: option.value })
-                  }
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          </div>
           <BullseyeEditableMeasurementsTable
             frequencies={[...BULLSEYE_STANDARD_FREQUENCIES]}
             state={simulatorState}
@@ -136,6 +111,15 @@ export function BullseyeSimulatorView() {
             result={result ?? null}
             onStateChange={setSimulatorState}
             onWeightsChange={updateWeights}
+            splitByEar={splitByEar}
+            onSplitByEarChange={setSplitByEar}
+            calculateReig={simulatorState.actualReigEntryMode === 'components'}
+            onCalculateReigChange={(checked) =>
+              setSimulatorState({
+                ...simulatorState,
+                actualReigEntryMode: checked ? 'components' : 'direct',
+              })
+            }
           />
         </CardContent>
       </Card>
@@ -143,7 +127,7 @@ export function BullseyeSimulatorView() {
       {result != null ? (
         <Card>
           <CardContent className={isLoading ? 'pt-6 opacity-60' : 'pt-6'}>
-            <BullseyeCalculationsTable result={result} />
+            <BullseyeCalculationsTable result={result} splitByEar={splitByEar} showHeader={false} />
           </CardContent>
         </Card>
       ) : null}

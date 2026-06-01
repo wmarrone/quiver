@@ -49,18 +49,6 @@ export function BullseyeChartsPanel({
     <div className={cn('grid gap-4 lg:grid-cols-2', isLoading && 'opacity-60')}>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Audiogram</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {plottable ? (
-            <AudiogramChart series={series} />
-          ) : (
-            <p className="text-muted-foreground text-sm">No threshold points to display.</p>
-          )}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
           <CardTitle className="text-base">Bullseye</CardTitle>
         </CardHeader>
         <CardContent className="flex justify-center">
@@ -70,6 +58,18 @@ export function BullseyeChartsPanel({
             highlight={highlight}
             className="h-[400px] w-full max-w-[400px]"
           />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Audiogram</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {plottable ? (
+            <AudiogramChart series={series} />
+          ) : (
+            <p className="text-muted-foreground text-sm">No threshold points to display.</p>
+          )}
         </CardContent>
       </Card>
     </div>

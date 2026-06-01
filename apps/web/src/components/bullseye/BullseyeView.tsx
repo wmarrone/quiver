@@ -1,5 +1,6 @@
 import { BullseyeCalculationsTable } from '@/components/bullseye/BullseyeCalculationsTable'
 import { BullseyeChartsPanel } from '@/components/bullseye/BullseyeChartsPanel'
+import { useSplitByEar } from '@/components/bullseye/BullseyeEarTableLayout'
 import { BullseyeMeasurePicker } from '@/components/bullseye/BullseyeMeasurePicker'
 import { BullseyeMeasurementsTable } from '@/components/bullseye/BullseyeMeasurementsTable'
 import {
@@ -24,6 +25,7 @@ export function BullseyeView() {
   const [audgMeasureSlug, setAudgMeasureSlug] = useState<string | null>(null)
   const [remsMeasureSlug, setRemsMeasureSlug] = useState<string | null>(null)
   const [operatorConfig, setOperatorConfig] = useState<BullseyeConfig>(DEFAULT_BULLSEYE_CONFIG)
+  const { splitByEar, setSplitByEar } = useSplitByEar()
 
   const sessionQuery = useSessionQuery()
   const showOperatorControls = isOperatorSession(
@@ -173,8 +175,16 @@ export function BullseyeView() {
                   </AlertDescription>
                 </Alert>
               ) : null}
-              <BullseyeMeasurementsTable result={result} />
-              <BullseyeCalculationsTable result={result} />
+              <BullseyeMeasurementsTable
+                result={result}
+                splitByEar={splitByEar}
+                onSplitByEarChange={setSplitByEar}
+              />
+              <BullseyeCalculationsTable
+                result={result}
+                splitByEar={splitByEar}
+                showHeader={false}
+              />
             </CardContent>
           </Card>
         </>
