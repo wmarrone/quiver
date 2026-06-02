@@ -41,6 +41,8 @@ import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
+import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
+import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -70,6 +72,15 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
+                  <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="financial.dashboard.portfolio" />}>
+                  <Route
+                    path="/financial/portfolio"
+                    element={<PortfolioFinancialDashboardRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                   <Route path="/bullseye" element={<BullseyeRoute />} />

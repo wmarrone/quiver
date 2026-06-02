@@ -5,6 +5,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  LayoutDashboard,
   LayoutGrid,
   MapPin,
   Settings2,
@@ -67,6 +68,16 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Bullseye Simulator',
     url: '/bullseye/simulator',
     icon: <FlaskConical className="size-4" />,
+  },
+  'financial.dashboard.practice': {
+    title: 'Practice dashboard',
+    url: '/financial/practice',
+    icon: <LayoutDashboard className="size-4" />,
+  },
+  'financial.dashboard.portfolio': {
+    title: 'Portfolio dashboard',
+    url: '/financial/portfolio',
+    icon: <LayoutDashboard className="size-4" />,
   },
 }
 
