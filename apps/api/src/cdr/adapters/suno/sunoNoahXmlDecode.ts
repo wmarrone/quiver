@@ -225,6 +225,16 @@ export function extractSunoNoahActionId(action: unknown): string | null {
   return null
 }
 
+/** Prefer Noah ES action_id UUID; fall back to Suno row id when action_id absent. */
+export function extractNoahCanonicalActionId(action: unknown): string | null {
+  if (!isRecord(action)) return null
+  const actionId = action.action_id
+  if (typeof actionId === 'string' && actionId.trim().length > 0 && actionId.includes('-')) {
+    return actionId.trim()
+  }
+  return extractSunoNoahActionId(action)
+}
+
 export function extractSunoNoahActionDate(action: unknown): Date | null {
   if (!isRecord(action)) return null
   const raw = action.action_date

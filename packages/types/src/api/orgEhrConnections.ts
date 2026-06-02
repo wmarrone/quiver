@@ -66,6 +66,10 @@ export type OrgEhrConnectionImportPaymentsCsvResponse = {
   runSlug: string
 }
 
+export type OrgEhrConnectionImportNoahKbXmlResponse = {
+  runSlug: string
+}
+
 /** ISO date (`YYYY-MM-DD`) or full ISO-8601 datetime for appointment range sync. */
 export const syncAppointmentsFromSchema = z.object({
   fromMoment: z.string().min(1),

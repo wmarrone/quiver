@@ -2,6 +2,7 @@ import type { AppointmentWindowResult } from '@quiver/types'
 import type {
   CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
+  CdrIngestionRunNoahKbImportStats,
   CdrIngestionRunPatientMeasurePatient,
 } from '@quiver/types'
 
@@ -34,6 +35,45 @@ export function extractPatientMeasurePatients(
       },
     ]
   })
+}
+
+export function extractRunFatal(errorsSummary: Record<string, unknown> | null): string | null {
+  const fatal = errorsSummary?.fatal
+  return typeof fatal === 'string' && fatal.trim().length > 0 ? fatal.trim() : null
+}
+
+export function extractNoahKbImport(
+  errorsSummary: Record<string, unknown> | null,
+): CdrIngestionRunNoahKbImportStats | null {
+  const raw = errorsSummary?.noah_kb_import
+  if (raw == null || typeof raw !== 'object') return null
+  const e = raw as Record<string, unknown>
+  const scope = e.actionsSkippedByScope
+  const scopeObj =
+    scope != null && typeof scope === 'object' && !Array.isArray(scope)
+      ? (scope as Record<string, unknown>)
+      : null
+  return {
+    patientsSeen: typeof e.patientsSeen === 'number' ? e.patientsSeen : 0,
+    patientsMatched: typeof e.patientsMatched === 'number' ? e.patientsMatched : 0,
+    patientsSkipped: typeof e.patientsSkipped === 'number' ? e.patientsSkipped : 0,
+    patientsAmbiguous: typeof e.patientsAmbiguous === 'number' ? e.patientsAmbiguous : 0,
+    patientsMissingDob: typeof e.patientsMissingDob === 'number' ? e.patientsMissingDob : 0,
+    patientsEmpty: typeof e.patientsEmpty === 'number' ? e.patientsEmpty : 0,
+    noahPatientGuidWritten:
+      typeof e.noahPatientGuidWritten === 'number' ? e.noahPatientGuidWritten : 0,
+    actionsSeen: typeof e.actionsSeen === 'number' ? e.actionsSeen : 0,
+    actionsProjectable: typeof e.actionsProjectable === 'number' ? e.actionsProjectable : 0,
+    measuresWritten: typeof e.measuresWritten === 'number' ? e.measuresWritten : 0,
+    actionsSkipped: typeof e.actionsSkipped === 'number' ? e.actionsSkipped : 0,
+    decodeFailures: typeof e.decodeFailures === 'number' ? e.decodeFailures : 0,
+    contentDedupSkips: typeof e.contentDedupSkips === 'number' ? e.contentDedupSkips : 0,
+    actionsSkippedByScope: {
+      fitg: typeof scopeObj?.fitg === 'number' ? scopeObj.fitg : 0,
+      device: typeof scopeObj?.device === 'number' ? scopeObj.device : 0,
+    },
+    ...(typeof e.timezoneWarning === 'string' ? { timezoneWarning: e.timezoneWarning } : {}),
+  }
 }
 
 export function extractKindErrors(

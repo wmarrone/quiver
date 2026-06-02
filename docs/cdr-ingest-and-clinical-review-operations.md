@@ -180,3 +180,18 @@ Payments are imported separately from line items.
 **Clinical Data Review:** **Payments** tab plus a **Payments** card on patient detail (50 most recent).
 
 Limitations: [clinical-data-repository-architecture.md § Payments CSV limitations](./clinical-data-repository-architecture.md#payments-csv-limitations-v1).
+
+## Import NOAH KB export
+
+Bulk-hydrate clinical measures (AUDG, REMS, TYMP, SPCH) from a NOAH ES Knowledge Base practice XML export without Suno API throttling.
+
+1. **Prerequisite:** Run **Sync now** so patients exist in CDR (org-wide Noah measure sync not required).
+2. Export practice KB from NOAH ES (one XML file per upload, max 50 MB).
+3. **Platform admin → Organizations → {practice} → Data file imports** → **Import NOAH KB export**.
+4. Review **Recent file imports** — type **NOAH KB export**.
+
+**Patient matching:** primary `NOAHPatientGUID` → `cdr_patient.noah_patient_guid`; first import bootstraps GUID via normalized name + DOB when exactly one Suno patient matches. Unmatched patients are skipped (see run stats).
+
+**After import:** use per-patient **Sync from EHR** (clinical measures) for deltas, USLG, and `privateBlob` enrichment.
+
+Full reference: [noah-kb-export-import.md](./noah-kb-export-import.md). Future options (FITG import flag, multi-file upload): same doc §Future options.

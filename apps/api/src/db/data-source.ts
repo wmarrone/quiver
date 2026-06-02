@@ -60,6 +60,10 @@ import { BullseyeSimulatorFeature1745645100013 } from '../migrations/17456451000
 import { CdrInvoiceAndLineItem1745645100014 } from '../migrations/1745645100014-CdrInvoiceAndLineItem'
 import { CdrInvoiceBillingProjectionFields1745645100015 } from '../migrations/1745645100015-CdrInvoiceBillingProjectionFields'
 import { CdrPayment1745645100016 } from '../migrations/1745645100016-CdrPayment'
+import { FinancialDashboardFeatures1745645100017 } from '../migrations/1745645100017-FinancialDashboardFeatures'
+import { OperationalFeatures1745645100018 } from '../migrations/1745645100018-OperationalFeatures'
+import { CdrPatientNoahPatientGuid1745645100019 } from '../migrations/1745645100019-CdrPatientNoahPatientGuid'
+import { NoahMeasureEhrIdToActionGuid1745645100020 } from '../migrations/1745645100020-NoahMeasureEhrIdToActionGuid'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -143,6 +147,10 @@ export const AppDataSource = new DataSource({
     CdrInvoiceAndLineItem1745645100014,
     CdrInvoiceBillingProjectionFields1745645100015,
     CdrPayment1745645100016,
+    FinancialDashboardFeatures1745645100017,
+    OperationalFeatures1745645100018,
+    CdrPatientNoahPatientGuid1745645100019,
+    NoahMeasureEhrIdToActionGuid1745645100020,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

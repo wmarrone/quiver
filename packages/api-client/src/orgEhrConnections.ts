@@ -1,6 +1,7 @@
 import type {
   CdrIngestionRunListResponse,
   OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
@@ -31,6 +32,11 @@ export type OrgEhrConnectionsApi = {
     csvText: string,
     fileName?: string,
   ): Promise<OrgEhrConnectionImportPaymentsCsvResponse>
+  importNoahKbXml(
+    orgSlug: string,
+    xmlText: string,
+    fileName?: string,
+  ): Promise<OrgEhrConnectionImportNoahKbXmlResponse>
   listRuns(orgSlug: string, limit?: number): Promise<CdrIngestionRunListResponse>
 }
 
@@ -86,6 +92,19 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
           body: csvText,
           headers: {
             'Content-Type': 'text/csv',
+            ...(fileName != null ? { 'X-Import-Filename': fileName } : {}),
+          },
+        },
+      )
+    },
+    importNoahKbXml(orgSlug, xmlText, fileName) {
+      return client.request<OrgEhrConnectionImportNoahKbXmlResponse>(
+        'POST',
+        `${base(orgSlug)}/import-noah-kb-xml`,
+        {
+          body: xmlText,
+          headers: {
+            'Content-Type': 'text/xml',
             ...(fileName != null ? { 'X-Import-Filename': fileName } : {}),
           },
         },

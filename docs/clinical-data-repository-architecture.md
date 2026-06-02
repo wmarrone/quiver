@@ -360,6 +360,23 @@ Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping 
 
 ---
 
+## 15. Noah KB export import (v1)
+
+Implemented in [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts). Shares upsert with API harvest via [`noahClinicalUpsert.ts`](../apps/api/src/services/cdr/noahClinicalUpsert.ts).
+
+| Aspect               | Behavior                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| **Mechanism**        | `import_mechanism = batch_file`                                                       |
+| **Operator path**    | `POST /api/orgs/:slug/ehr-connection/import-noah-kb-xml` (raw XML, 50 MB limit)       |
+| **Patient key**      | `cdr_patient.noah_patient_guid` (migration `1745645100019`); bootstrap via name + DOB |
+| **Measure `ehr_id`** | `noah-kb:{hash}` — export has no action GUID                                          |
+| **Suno `ehr_id`**    | Noah `action_id` UUID (migration `1745645100020` from legacy numeric row id)          |
+| **v1 scope**         | AUDG, REMS, TYMP, SPCH only — FITG/device deferred                                    |
+
+Full operator + engineering reference: [noah-kb-export-import.md](./noah-kb-export-import.md). Future options (FITG flag, S3, multi-file): same doc §Future options.
+
+---
+
 ## 15. Billing CSV limitations (v1)
 
 | Limitation                   | Impact                                                                                                                                                              |

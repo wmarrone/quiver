@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
   OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
@@ -32,7 +33,9 @@ import { CdrHarvestService, ehrKeyForOrg } from '../services/cdr/CdrHarvestServi
 import {
   extractAppointmentWindows,
   extractKindErrors,
+  extractNoahKbImport,
   extractPatientMeasurePatients,
+  extractRunFatal,
 } from '../services/cdr/ingestionRunSummary'
 import {
   deleteOrgEhrBearerToken,
@@ -44,6 +47,10 @@ import { isPracticeOrgTypeCode } from '@quiver/types'
 
 import { CdrBillingCsvImportService } from '../services/cdr/CdrBillingCsvImportService'
 import { CdrPaymentsCsvImportService } from '../services/cdr/CdrPaymentsCsvImportService'
+import {
+  CdrNoahKbExportImportService,
+  NoahKbExportParseError,
+} from '../services/cdr/CdrNoahKbExportImportService'
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
@@ -211,11 +218,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   syncClinicalMeasures: RequestHandler
   importBillingCsv: RequestHandler
   importPaymentsCsv: RequestHandler
+  importNoahKbXml: RequestHandler
   listRuns: RequestHandler
 } {
   const harvestService = new CdrHarvestService(deps)
   const billingImportService = new CdrBillingCsvImportService(deps)
   const paymentsImportService = new CdrPaymentsCsvImportService(deps)
+  const noahKbImportService = new CdrNoahKbExportImportService(deps)
 
   async function loadOrgBySlug(slug: string): Promise<Org | null> {
     return deps.dataSource.getRepository(Org).findOne({ where: { slug } })
@@ -634,6 +643,61 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
     },
 
+    importNoahKbXml: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type) || org.ehrSystem == null) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Invalid org',
+          'NOAH KB import requires a practice org with ehrSystem configured.',
+        )
+        return
+      }
+
+      const xmlText = typeof req.body === 'string' ? req.body : ''
+      if (xmlText.trim().length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'XML body is required')
+        return
+      }
+
+      const fileNameHeader = req.header('x-import-filename')
+      const fileName =
+        fileNameHeader != null && fileNameHeader.trim().length > 0
+          ? fileNameHeader.trim()
+          : 'noah-kb-export.xml'
+
+      try {
+        const { runSlug } = await noahKbImportService.runNoahKbExportImport({
+          orgId: org.id,
+          actorUserId: req.principal?.userId ?? null,
+          fileName,
+          xmlText,
+        })
+        const payload: OrgEhrConnectionImportNoahKbXmlResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        if (e instanceof NoahKbExportParseError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid NOAH KB XML', e.message)
+          return
+        }
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'NOAH KB import failed',
+          e instanceof Error ? e.message : String(e),
+        )
+      }
+    },
+
     listRuns: async (req: Request, res: Response) => {
       const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
       if (slug == null) return
@@ -658,11 +722,14 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           recordsWritten: run.recordsWritten,
           recordsSkipped: run.recordsSkipped,
           importMechanismKey: importMechanismKeyForRun(run),
+          sourceRef: run.sourceRef,
           countsByKind: extractCountsByKind(run.errorsSummary),
           countsSeenByKind: extractCountsSeenByKind(run.errorsSummary),
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
           patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),
+          noahKbImport: extractNoahKbImport(run.errorsSummary),
+          fatal: extractRunFatal(run.errorsSummary),
         })),
       }
       res.json(payload)

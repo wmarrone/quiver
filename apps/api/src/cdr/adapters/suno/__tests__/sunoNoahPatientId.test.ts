@@ -6,7 +6,19 @@ import {
 import type { SunoClient } from '../SunoClient'
 
 describe('extractSunoNoahSessionsPatientEhrId', () => {
-  it('returns alternate patient_id when list id is numeric', () => {
+  it('returns noah_patient_id when list id is numeric', () => {
+    expect(
+      extractSunoNoahSessionsPatientEhrId(
+        {
+          id: 202,
+          noah_patient_id: '58ea7789-fc4a-4d34-a29a-be3d2ff1491b',
+        },
+        '202',
+      ),
+    ).toBe('58ea7789-fc4a-4d34-a29a-be3d2ff1491b')
+  })
+
+  it('does not trust top-level patient_id', () => {
     expect(
       extractSunoNoahSessionsPatientEhrId(
         {
@@ -15,7 +27,7 @@ describe('extractSunoNoahSessionsPatientEhrId', () => {
         },
         '202',
       ),
-    ).toBe('58ea7789-fc4a-4d34-a29a-be3d2ff1491b')
+    ).toBeNull()
   })
 
   it('returns null when no alternate id exists', () => {
@@ -35,7 +47,7 @@ describe('collectNoahSessionsForPatient', () => {
       },
       async getPatient(patientEhrId: string) {
         expect(patientEhrId).toBe(listId)
-        return { id: 202, patient_id: uuid }
+        return { id: 202, noah_patient_id: uuid }
       },
     } as unknown as SunoClient
 

@@ -1,6 +1,19 @@
 import type { NoahDecodeSource } from './sunoNoahXmlDecode'
 import { isRecord } from './guards'
 
+export function extractNoahSessionPatientGuid(session: unknown): string | null {
+  if (!isRecord(session)) return null
+  const direct = session.patient_id ?? session.patientId
+  if (typeof direct === 'string' && direct.includes('-')) return direct.trim()
+
+  const sessionData = session.session_data ?? session.sessionData
+  if (isRecord(sessionData)) {
+    const inner = sessionData.patientId ?? sessionData.patient_id
+    if (typeof inner === 'string' && inner.includes('-')) return inner.trim()
+  }
+  return null
+}
+
 export type SunoNoahSessionMeta = {
   session_id: string | number | null
   session_date: string | null
@@ -33,10 +46,11 @@ export function buildSunoNoahSessionMeta(
       : typeof session.sessionDate === 'string'
         ? session.sessionDate
         : null
+  const noahPatientGuid = extractNoahSessionPatientGuid(session)
   return {
     session_id: sessionId as string | number | null,
     session_date: sessionDate,
-    patient_id: patientEhrId,
+    patient_id: noahPatientGuid ?? patientEhrId,
   }
 }
 

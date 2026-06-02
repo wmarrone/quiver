@@ -38,7 +38,7 @@ For clinical meaning and chart interpretation, see [Bullseye — clinical overvi
 
 ## End-to-end pipeline
 
-Quiver does **not** call Noah or receive raw HIMSA REM XML directly. **Suno** syncs clinical data from Noah, normalizes it, and exposes it on the Partner API. Quiver harvests that API into the CDR, then Bullseye reads stored measure JSON.
+Quiver does **not** call Noah or receive raw HIMSA REM XML directly. Clinical measures enter CDR via **Suno API harvest** and/or **NOAH KB batch import**; Bullseye reads stored measure JSON only.
 
 ```mermaid
 flowchart TD

@@ -36,6 +36,10 @@ export class CdrPatient {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
+  /** Noah ES patient GUID — authoritative cross-source patient identity for KB import and noah-sessions. */
+  @Column({ type: 'varchar', length: 36, nullable: true, name: 'noah_patient_guid' })
+  noahPatientGuid!: string | null
+
   @Column({ type: 'varchar', length: 100, nullable: true, name: 'given_name' })
   givenName!: string | null
 
