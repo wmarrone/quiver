@@ -5,6 +5,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  LayoutDashboard,
   LayoutGrid,
   MapPin,
   Settings2,
@@ -13,6 +14,7 @@ import {
   Target,
   TrendingUp,
   Users,
+  Wrench,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -67,6 +69,26 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Bullseye Simulator',
     url: '/bullseye/simulator',
     icon: <FlaskConical className="size-4" />,
+  },
+  'financial.dashboard.practice': {
+    title: 'Practice dashboard',
+    url: '/financial/practice',
+    icon: <LayoutDashboard className="size-4" />,
+  },
+  'financial.dashboard.portfolio': {
+    title: 'Portfolio dashboard',
+    url: '/financial/portfolio',
+    icon: <LayoutDashboard className="size-4" />,
+  },
+  'operational.facilities.manage': {
+    title: 'Facilities management',
+    url: '/operational/facilities',
+    icon: <Building2 className="size-4" />,
+  },
+  'operational.equipment.manage': {
+    title: 'Equipment management',
+    url: '/operational/equipment',
+    icon: <Wrench className="size-4" />,
   },
 }
 

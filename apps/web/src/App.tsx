@@ -41,6 +41,10 @@ import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
+import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
+import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
+import FacilitiesManagementRoute from '@/routes/operational/facilities'
+import EquipmentManagementRoute from '@/routes/operational/equipment'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -71,6 +75,15 @@ export default function App() {
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
                 </Route>
+                <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
+                  <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="financial.dashboard.portfolio" />}>
+                  <Route
+                    path="/financial/portfolio"
+                    element={<PortfolioFinancialDashboardRoute />}
+                  />
+                </Route>
                 <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                   <Route path="/bullseye" element={<BullseyeRoute />} />
                 </Route>
@@ -82,6 +95,12 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.locations.manage" />}>
                   <Route path="/locations" element={<OrgLocationsRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
+                  <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="operational.equipment.manage" />}>
+                  <Route path="/operational/equipment" element={<EquipmentManagementRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                   <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>

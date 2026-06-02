@@ -14,10 +14,21 @@ export const FEATURE_KEYS = [
   'vcp.calculator',
   'bullseye.viewer',
   'bullseye.simulator',
+  'financial.dashboard.practice',
+  'financial.dashboard.portfolio',
+  'operational.facilities.manage',
+  'operational.equipment.manage',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
-export type FeatureSetKey = 'acquisitions' | 'org-admin' | 'clinical-data' | 'vcp' | 'bullseye'
+export type FeatureSetKey =
+  | 'acquisitions'
+  | 'org-admin'
+  | 'clinical-data'
+  | 'vcp'
+  | 'bullseye'
+  | 'financial-dashboard'
+  | 'operational'
 
 /** Web shell keys — used to limit which nav sections appear per shell. */
 export type NavShellKey = 'operator' | 'practice' | 'portfolio'
@@ -47,6 +58,9 @@ export type NavSectionKey =
   | 'org-admin'
   | 'clinical-data'
   | 'vcp'
+  | 'dashboard'
+  | 'facilities'
+  | 'equipment'
   | 'bullseye'
 
 export type NavSectionDefinition = {
@@ -78,6 +92,9 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'org-admin', category: 'admin', label: 'Organization admin', sortOrder: 40 },
   { key: 'acquisitions', category: 'financial', label: 'Acquisitions', sortOrder: 10 },
   { key: 'vcp', category: 'financial', label: 'VCP', sortOrder: 20 },
+  { key: 'dashboard', category: 'financial', label: 'Dashboard', sortOrder: 30 },
+  { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
+  { key: 'equipment', category: 'operational', label: 'Equipment', sortOrder: 20 },
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
 ] as const
@@ -120,6 +137,18 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'Bullseye',
     description: 'REM fitting bullseye visualization.',
     features: ['bullseye.viewer', 'bullseye.simulator'],
+  },
+  {
+    key: 'financial-dashboard',
+    label: 'Financial dashboard',
+    description: 'Practice and portfolio financial performance dashboards.',
+    features: ['financial.dashboard.practice', 'financial.dashboard.portfolio'],
+  },
+  {
+    key: 'operational',
+    label: 'Operational',
+    description: 'Facilities and equipment tracking for practice locations.',
+    features: ['operational.facilities.manage', 'operational.equipment.manage'],
   },
 ]
 
@@ -194,6 +223,31 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description: 'Interactive REM fitting simulator with manual measurement inputs.',
     navSection: 'bullseye',
     platformStandalone: true,
+  },
+  {
+    key: 'financial.dashboard.practice',
+    label: 'Practice dashboard',
+    description: 'Practice financial performance dashboard.',
+    navSection: 'dashboard',
+  },
+  {
+    key: 'financial.dashboard.portfolio',
+    label: 'Portfolio dashboard',
+    description: 'Portfolio rollup financial dashboard.',
+    navSection: 'dashboard',
+  },
+  {
+    key: 'operational.facilities.manage',
+    label: 'Facilities management',
+    description: 'Track and manage ownership, lease, and maintenance for practice locations.',
+    navSection: 'facilities',
+  },
+  {
+    key: 'operational.equipment.manage',
+    label: 'Equipment management',
+    description:
+      'Track audiology and related equipment, including financial history, calibration, and certification.',
+    navSection: 'equipment',
   },
 ]
 

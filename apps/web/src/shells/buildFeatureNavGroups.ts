@@ -46,10 +46,17 @@ function sectionToNavItems(links: NavLinkDefinition[], sectionLabel: string): Na
 
 function shouldIncludeFeature(
   featureKey: FeatureKey,
+  shell: NavShellKey,
   ac: FeatureAccessResponse,
   includeLocations: boolean,
 ): boolean {
   if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
+    return false
+  }
+  if (featureKey === 'financial.dashboard.practice' && shell !== 'practice') {
+    return false
+  }
+  if (featureKey === 'financial.dashboard.portfolio' && shell !== 'portfolio') {
     return false
   }
   return canAccessFeature(ac, featureKey)
@@ -70,7 +77,7 @@ function buildSectionLinks(
 
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
-    if (!shouldIncludeFeature(feat.key, ac, opts.includeLocations)) {
+    if (!shouldIncludeFeature(feat.key, shell, ac, opts.includeLocations)) {
       continue
     }
     links.push(FEATURE_NAV_LINKS[feat.key])

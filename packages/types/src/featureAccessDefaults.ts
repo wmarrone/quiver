@@ -40,6 +40,15 @@ function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
   if (feature === 'cdr.clinical-review.read' || feature === 'bullseye.viewer') {
     return role === 'practice_manager' || role === 'practice_provider' || role === 'practice_pcc'
   }
+  if (feature === 'financial.dashboard.practice') {
+    return role === 'practice_manager' || role === 'practice_provider' || role === 'practice_pcc'
+  }
+  if (feature === 'financial.dashboard.portfolio') {
+    return role === 'org_admin' || role === 'org_user'
+  }
+  if (feature === 'operational.facilities.manage' || feature === 'operational.equipment.manage') {
+    return role === 'practice_manager' || role === 'org_admin' || role === 'org_user'
+  }
   return false
 }
 

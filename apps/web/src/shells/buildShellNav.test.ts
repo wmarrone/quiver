@@ -85,6 +85,42 @@ describe('buildShellNav', () => {
     expect(labels).not.toContain('Operational')
   })
 
+  it('includes Operational in practice and portfolio shells when operational features are enabled', () => {
+    const operationalFeatures = ['operational.facilities.manage', 'operational.equipment.manage']
+
+    const practiceLabels = groupLabels(
+      'practice',
+      principal({ orgType: 2, homeOrgType: 2 }),
+      operationalFeatures,
+    )
+    expect(practiceLabels).toContain('Operational')
+    const practiceTitles = flattenNavTitles(
+      buildShellNav({
+        shell: 'practice',
+        principal: principal({ orgType: 2, homeOrgType: 2 }),
+        features: operationalFeatures,
+      }),
+    )
+    expect(practiceTitles).toContain('Facilities management')
+    expect(practiceTitles).toContain('Equipment management')
+
+    const portfolioLabels = groupLabels(
+      'portfolio',
+      principal({ orgType: 1, homeOrgType: 1 }),
+      operationalFeatures,
+    )
+    expect(portfolioLabels).toContain('Operational')
+    const portfolioTitles = flattenNavTitles(
+      buildShellNav({
+        shell: 'portfolio',
+        principal: principal({ orgType: 1, homeOrgType: 1 }),
+        features: operationalFeatures,
+      }),
+    )
+    expect(portfolioTitles).toContain('Facilities management')
+    expect(portfolioTitles).toContain('Equipment management')
+  })
+
   it('includes operator admin under Admin with section subgroups', () => {
     const groups = buildShellNav({
       shell: 'operator',
@@ -177,6 +213,26 @@ describe('buildShellNav', () => {
     expect(groups.map((g) => g.label)).toEqual(['Financial', 'Clinical'])
     expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
     expect(categoryGroup(groups, 'Financial')?.items[0]?.title).toBe('VCP Calculator')
+  })
+
+  it('shows practice dashboard only in practice shell and portfolio dashboard only in portfolio shell', () => {
+    const practice = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features: ['financial.dashboard.practice', 'financial.dashboard.portfolio'],
+    })
+    const practiceTitles = flattenNavTitles(practice)
+    expect(practiceTitles).toContain('Practice dashboard')
+    expect(practiceTitles).not.toContain('Portfolio dashboard')
+
+    const portfolio = buildShellNav({
+      shell: 'portfolio',
+      principal: principal({ orgType: 1, homeOrgType: 1 }),
+      features: ['financial.dashboard.practice', 'financial.dashboard.portfolio'],
+    })
+    const portfolioTitles = flattenNavTitles(portfolio)
+    expect(portfolioTitles).toContain('Portfolio dashboard')
+    expect(portfolioTitles).not.toContain('Practice dashboard')
   })
 })
 
