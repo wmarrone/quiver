@@ -26,6 +26,25 @@ export type CdrIngestionRunPatientMeasurePatient = {
   error?: string
 }
 
+/** NOAH KB XML batch import stats from `errors_summary.noah_kb_import`. */
+export type CdrIngestionRunNoahKbImportStats = {
+  patientsSeen: number
+  patientsMatched: number
+  patientsSkipped: number
+  patientsAmbiguous: number
+  patientsMissingDob: number
+  patientsEmpty: number
+  noahPatientGuidWritten: number
+  actionsSeen: number
+  actionsProjectable: number
+  measuresWritten: number
+  actionsSkipped: number
+  decodeFailures: number
+  contentDedupSkips: number
+  actionsSkippedByScope: { fitg: number; device: number }
+  timezoneWarning?: string
+}
+
 export type CdrClinicalMeasuresSyncRunResponse = {
   slug: string
   status: string
@@ -44,6 +63,8 @@ export type CdrIngestionRunSummary = {
   recordsWritten: number
   recordsSkipped: number
   importMechanismKey: CdrImportMechanismKey
+  /** Uploaded file name for batch_file imports; empty for live EHR sync runs. */
+  sourceRef: string
   countsByKind: {
     clinic: number
     ehr_user: number
@@ -77,6 +98,10 @@ export type CdrIngestionRunSummary = {
   appointmentWindows: CdrIngestionRunAppointmentWindow[] | null
   /** Per-patient NOAH stats when clinical measures harvest ran. */
   patientMeasurePatients: CdrIngestionRunPatientMeasurePatient[]
+  /** NOAH KB XML batch import stats when a file import run used that path. */
+  noahKbImport: CdrIngestionRunNoahKbImportStats | null
+  /** Top-level failure message for batch imports (parse error, DB error, etc.). */
+  fatal: string | null
 }
 
 export type CdrIngestionRunListResponse = {

@@ -17,19 +17,9 @@ export function extractSunoNoahSessionsPatientEhrId(
   listPatientEhrId: string,
 ): string | null {
   if (!isRecord(payload)) return null
-  const candidates = [
-    payload.patient_id,
-    payload.patientId,
-    payload.noah_patient_id,
-    payload.global_patient_id,
-  ]
-  for (const raw of candidates) {
-    const id = trimId(raw)
-    if (id != null && id !== listPatientEhrId) return id
-  }
-  const topLevelId = trimId(payload.id)
-  if (topLevelId != null && topLevelId !== listPatientEhrId && topLevelId.includes('-')) {
-    return topLevelId
+  const noahId = trimId(payload.noah_patient_id)
+  if (noahId != null && noahId !== listPatientEhrId && noahId.includes('-')) {
+    return noahId
   }
   return null
 }

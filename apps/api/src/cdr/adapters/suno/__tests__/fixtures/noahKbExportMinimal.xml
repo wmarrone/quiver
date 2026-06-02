@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pt:NOAH_Patients_Export xmlns:pt="http://www.himsa.com/Measurement/PatientExport.xsd">
+  <pt:Patient>
+    <pt:Patient>
+      <pt:NOAHPatientGUID>aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</pt:NOAHPatientGUID>
+      <pt:FirstName>Jane</pt:FirstName>
+      <pt:LastName>Example</pt:LastName>
+      <pt:DateofBirth>1980-05-15</pt:DateofBirth>
+      <pt:Actions>
+        <pt:Action>
+          <pt:TypeOfData>Audiogram</pt:TypeOfData>
+          <pt:Description>Test audiogram</pt:Description>
+          <pt:ActionDate>2024-06-01T10:30:00</pt:ActionDate>
+          <pt:LastModifiedDate>2024-06-01T10:30:00</pt:LastModifiedDate>
+          <pt:PublicData>
+            <HIMSAAudiometricStandard Version="500">
+              <ToneThresholdAudiogram>
+                <EarSide>Left</EarSide>
+                <TonePoints>
+                  <TonePoint>
+                    <StimulusFrequency>1000</StimulusFrequency>
+                    <StimulusLevel>25</StimulusLevel>
+                    <TonePointStatus>Normal</TonePointStatus>
+                    <Masked>false</Masked>
+                  </TonePoint>
+                </TonePoints>
+              </ToneThresholdAudiogram>
+            </HIMSAAudiometricStandard>
+          </pt:PublicData>
+        </pt:Action>
+        <pt:Action>
+          <pt:TypeOfData>Real Ear Messurement</pt:TypeOfData>
+          <pt:Description>REUR left</pt:Description>
+          <pt:ActionDate>2024-06-01T11:00:00</pt:ActionDate>
+          <pt:LastModifiedDate>2024-06-01T11:00:00</pt:LastModifiedDate>
+          <pt:PublicData>
+            <HIMSARemStandard Version="500">
+              <MeasurementType>RealEarUnaidedResponse</MeasurementType>
+              <EarSide>Left</EarSide>
+              <RealEarUnaidedResponse>
+                <Point>
+                  <Frequency>1000</Frequency>
+                  <Level>65</Level>
+                </Point>
+              </RealEarUnaidedResponse>
+            </HIMSARemStandard>
+          </pt:PublicData>
+        </pt:Action>
+      </pt:Actions>
+    </pt:Patient>
+  </pt:Patient>
+  <pt:Patient>
+    <pt:Patient>
+      <pt:NOAHPatientGUID>ffffffff-1111-2222-3333-444444444444</pt:NOAHPatientGUID>
+      <pt:FirstName>John</pt:FirstName>
+      <pt:LastName>Other</pt:LastName>
+      <pt:DateofBirth>1975-01-20</pt:DateofBirth>
+      <pt:Actions>
+        <pt:Action>
+          <pt:TypeOfData>Audiogram</pt:TypeOfData>
+          <pt:Description>Right ear test</pt:Description>
+          <pt:ActionDate>2024-07-10T14:00:00</pt:ActionDate>
+          <pt:LastModifiedDate>2024-07-10T14:00:00</pt:LastModifiedDate>
+          <pt:PublicData>
+            <HIMSAAudiometricStandard Version="500">
+              <ToneThresholdAudiogram>
+                <EarSide>Right</EarSide>
+                <TonePoints>
+                  <TonePoint>
+                    <StimulusFrequency>2000</StimulusFrequency>
+                    <StimulusLevel>30</StimulusLevel>
+                    <TonePointStatus>Normal</TonePointStatus>
+                    <Masked>false</Masked>
+                  </TonePoint>
+                </TonePoints>
+              </ToneThresholdAudiogram>
+            </HIMSAAudiometricStandard>
+          </pt:PublicData>
+        </pt:Action>
+      </pt:Actions>
+    </pt:Patient>
+  </pt:Patient>
+</pt:NOAH_Patients_Export>

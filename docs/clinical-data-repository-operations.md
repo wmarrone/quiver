@@ -8,7 +8,7 @@
 
 This guide explains **what** the CDR stores, **who** may have clinical data, and **how** imports relate to runs and captures. For table columns and indexes, use the architectural reference.
 
-**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest**; **billing (invoices + line items) via Line Items CSV upload** (`batch_file`). All phase-2 tables are migrated — see [cdr-deferred-clinical-entities.md](./cdr-deferred-clinical-entities.md).
+**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest** _or_ **NOAH KB XML batch import**; **billing (invoices + line items) via Line Items CSV upload** (`batch_file`). See [noah-kb-export-import.md](./noah-kb-export-import.md) for KB file import.
 
 Two structural notes that often come up in scoping:
 

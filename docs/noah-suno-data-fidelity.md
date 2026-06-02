@@ -2,11 +2,14 @@
 
 This document compares three layers for a single patient using local sandbox captures (not committed to git):
 
-| Layer                      | File                                                                                   | Role                                                                  |
-| -------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| NOAH Knowledge Base export | `_sandbox/hub-api-responses/noah-export-kb.xml`                                        | Ground truth from NOAH ES (legacy XML export)                         |
-| Suno Partner API           | `_sandbox/hub-api-responses/noah_sessions_for_patient.json`                            | `GET /v1/patients/{id}/noah-sessions/` (+ nested actions)             |
-| Quiver processing          | `apps/api/src/cdr/adapters/suno/*`, `apps/api/src/services/cdr/noahClinicalHarvest.ts` | Decode, route, project → `cdr_patient_measure` / `cdr_patient_device` |
+| Layer                      | File                                                                                           | Role                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| NOAH Knowledge Base export | `_sandbox/hub-api-responses/noah-export-kb.xml`                                                | Ground truth from NOAH ES (legacy XML export)                         |
+| Suno Partner API           | `_sandbox/hub-api-responses/noah_sessions_for_patient.json`                                    | `GET /v1/patients/{id}/noah-sessions/` (+ nested actions)             |
+| Quiver processing          | `apps/api/src/cdr/adapters/suno/*`, `apps/api/src/services/cdr/noahClinicalHarvest.ts`         | Decode, route, project → `cdr_patient_measure` / `cdr_patient_device` |
+| Quiver KB import           | [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts) | Batch XML file → same projections as API harvest                      |
+
+**KB import path:** see [noah-kb-export-import.md](./noah-kb-export-import.md).
 
 **Counts for this patient (2026-05-28 analysis):**
 

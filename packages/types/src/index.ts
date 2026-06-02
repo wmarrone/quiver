@@ -259,6 +259,7 @@ export type {
   CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
   CdrIngestionRunListResponse,
+  CdrIngestionRunNoahKbImportStats,
   CdrIngestionRunPatientMeasurePatient,
   CdrIngestionRunSummary,
 } from './api/cdrIngestionRuns.js'
@@ -315,6 +316,7 @@ export type {
   AppointmentsHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   OrgEhrConnectionImportBillingCsvResponse,
+  OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,

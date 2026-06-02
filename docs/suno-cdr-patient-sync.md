@@ -4,7 +4,7 @@
 
 ## Scope
 
-**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure`), **billing** (→ `cdr_invoice`, `cdr_line_item` via Line Items CSV).
+**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice`, `cdr_line_item` via Line Items CSV).
 
 **Billing v1:** CSV `batch_file` only — no partner billing REST endpoints in Suno v1 doc (Dec 2025). See [§ Billing — Line Items CSV (v1)](#billing--line-items-csv-v1).
 

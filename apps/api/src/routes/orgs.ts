@@ -49,6 +49,12 @@ export function createOrgsRouter(
       express.text({ type: ['text/csv', 'text/plain'], limit: '10mb' }),
       ehrC.importPaymentsCsv,
     )
+    r.post(
+      '/:slug/ehr-connection/import-noah-kb-xml',
+      operator,
+      express.text({ type: ['text/xml', 'application/xml', 'text/plain'], limit: '50mb' }),
+      ehrC.importNoahKbXml,
+    )
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
   }
   r.get('/network', operator, netC.getWholeNetwork)

@@ -1,17 +1,11 @@
-import { routeSunoNoahDataType } from './sunoNoahDataTypeMap'
+import { routeNoahClinicalDataType } from './noahExportTypeMap'
+import type { NoahClinicalAction } from './noahClinicalAction'
 import {
   buildSunoNoahActionSlimCapture,
-  buildSunoNoahSessionMeta,
   type SunoNoahActionSlimCapture,
 } from './sunoNoahActionSlimCapture'
 import { fitgMeasureEhrId, projectFitgFromNormalized } from './sunoNoahFittingProjections'
-import { isRecord } from './guards'
-import {
-  decodeSunoNoahAction,
-  extractSunoNoahActionDate,
-  extractSunoNoahActionId,
-  extractSunoNoahDataType,
-} from './sunoNoahXmlDecode'
+import { adaptSunoNoahAction } from './noahClinicalAction'
 import type { CdrPatientMeasurePartial } from './sunoPatientMeasureProjections'
 import type { EarSideKey } from './sunoEarSide'
 
@@ -22,51 +16,53 @@ export type FittingMeasureProjectionResult = {
   earSide: EarSideKey
 } | null
 
-function parseObservedAt(
-  action: unknown,
-  sessionMeta: { session_date: string | null },
-): Date | null {
+function parseObservedAt(clinical: NoahClinicalAction): Date | null {
   return (
-    extractSunoNoahActionDate(action) ??
-    (sessionMeta.session_date != null ? new Date(sessionMeta.session_date) : null)
+    clinical.actionDate ?? (clinical.sessionDate != null ? new Date(clinical.sessionDate) : null)
   )
 }
 
-export function buildFittingMeasureFromNoahAction(
-  action: unknown,
-  session: unknown,
-  patientEhrId: string,
-  decodeTimeoutMs?: number,
+export function buildFittingMeasureFromClinicalAction(
+  clinical: NoahClinicalAction,
 ): FittingMeasureProjectionResult | null {
-  const dataType = extractSunoNoahDataType(action)
+  const route = routeNoahClinicalDataType(
+    { dataType: clinical.dataType, typeOfData: clinical.typeOfData },
+    clinical.actionDescription,
+    clinical.normalized,
+  )
+  if (route.target !== 'device') return null
+
+  const dataType = clinical.dataType
   if (dataType == null) return null
-  const actionDescription =
-    isRecord(action) && typeof action.action_description === 'string'
-      ? action.action_description
-      : null
-  if (routeSunoNoahDataType(dataType, actionDescription).target !== 'device') {
-    return null
-  }
 
-  const actionEhrId = extractSunoNoahActionId(action)
-  if (actionEhrId == null) return null
-
-  const sessionMeta = buildSunoNoahSessionMeta(session, patientEhrId)
-  const { normalized, sourceUsed } = decodeSunoNoahAction(action, {
-    timeoutMs: decodeTimeoutMs,
-  })
-  const fitg = projectFitgFromNormalized(normalized, dataType, actionDescription)
+  const fitg = projectFitgFromNormalized(clinical.normalized, dataType, clinical.actionDescription)
   if (fitg == null) return null
 
-  const capture = buildSunoNoahActionSlimCapture(action, sessionMeta, normalized, sourceUsed)
+  const capture = buildSunoNoahActionSlimCapture(
+    {
+      id: clinical.captureFields.id,
+      action_id: clinical.captureFields.action_id,
+      action_date: clinical.captureFields.action_date,
+      action_description: clinical.actionDescription,
+      data_type: clinical.captureFields.data_type,
+      data_type_display: clinical.captureFields.data_type_display,
+    },
+    {
+      session_id: clinical.captureFields.session_id,
+      session_date: clinical.sessionDate,
+      patient_id: clinical.captureFields.patient_id,
+    },
+    clinical.normalized,
+    clinical.sourceUsed,
+  )
   if (capture == null) return null
 
-  const observedAt = parseObservedAt(action, sessionMeta)
+  const observedAt = parseObservedAt(clinical)
   if (observedAt == null) return null
 
   return {
     partial: {
-      ehrId: fitgMeasureEhrId(actionEhrId),
+      ehrId: fitgMeasureEhrId(clinical.canonicalEhrId),
       classCode: 'VERI',
       typeCode: 'FITG',
       data: fitg,
@@ -77,4 +73,15 @@ export function buildFittingMeasureFromNoahAction(
     observedAt,
     earSide: fitg.earSide,
   }
+}
+
+export function buildFittingMeasureFromNoahAction(
+  action: unknown,
+  session: unknown,
+  patientEhrId: string,
+  decodeTimeoutMs?: number,
+): FittingMeasureProjectionResult | null {
+  const clinical = adaptSunoNoahAction(action, session, patientEhrId, decodeTimeoutMs)
+  if (clinical == null) return null
+  return buildFittingMeasureFromClinicalAction(clinical)
 }

@@ -1,9 +1,10 @@
 import {
   useImportOrgBillingCsvMutation,
+  useImportOrgNoahKbXmlMutation,
   useImportOrgPaymentsCsvMutation,
   useOrgEhrConnectionRuns,
 } from '@/hooks/useOrgEhrConnection'
-import type { OrgResponse } from '@quiver/types'
+import type { OrgResponse, CdrIngestionRunSummary } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -49,22 +50,19 @@ function formatRunDuration(startedAt: string, finishedAt: string | null): string
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`
 }
 
-function isFileImportRun(run: {
-  importMechanismKey: string
-  countsSeenByKind: { invoice: number; line_item: number; payment: number }
-}): boolean {
-  return (
-    run.importMechanismKey === 'batch_file' &&
-    (run.countsSeenByKind.invoice > 0 ||
-      run.countsSeenByKind.line_item > 0 ||
-      run.countsSeenByKind.payment > 0)
-  )
+function isFileImportRun(run: CdrIngestionRunSummary): boolean {
+  if (run.importMechanismKey !== 'batch_file') return false
+  if (run.noahKbImport != null) return true
+  const { invoice, line_item, payment, noah_clinical } = run.countsSeenByKind
+  return invoice > 0 || line_item > 0 || payment > 0 || noah_clinical > 0
 }
 
-function fileImportKindLabel(run: {
-  countsSeenByKind: { invoice: number; line_item: number; payment: number }
-}): string {
-  const { invoice, line_item, payment } = run.countsSeenByKind
+function fileImportKindLabel(run: CdrIngestionRunSummary): string {
+  if (run.noahKbImport != null) return 'NOAH KB export'
+  const { invoice, line_item, payment, noah_clinical } = run.countsSeenByKind
+  if (noah_clinical > 0 && invoice === 0 && line_item === 0 && payment === 0) {
+    return 'NOAH KB export'
+  }
   if (payment > 0 && invoice === 0 && line_item === 0) {
     return 'Payments CSV'
   }
@@ -74,12 +72,51 @@ function fileImportKindLabel(run: {
   return 'File import'
 }
 
+function formatFileImportResults(run: CdrIngestionRunSummary): string {
+  if (run.fatal != null) return run.fatal
+  if (run.status === 'running') return 'Import running…'
+
+  const kb = run.noahKbImport
+  if (kb != null) {
+    const parts = [
+      `${kb.patientsMatched}/${kb.patientsSeen} patients matched`,
+      `${kb.measuresWritten} measures`,
+      `${kb.actionsSeen} actions`,
+    ]
+    if (kb.patientsSkipped > 0) parts.push(`${kb.patientsSkipped} patients skipped`)
+    if (kb.patientsAmbiguous > 0) parts.push(`${kb.patientsAmbiguous} ambiguous`)
+    if (kb.patientsMissingDob > 0) parts.push(`${kb.patientsMissingDob} missing DOB`)
+    if (kb.patientsEmpty > 0) parts.push(`${kb.patientsEmpty} empty`)
+    if (kb.actionsSkipped > 0) parts.push(`${kb.actionsSkipped} actions skipped`)
+    if (kb.decodeFailures > 0) parts.push(`${kb.decodeFailures} decode failures`)
+    if (kb.contentDedupSkips > 0) parts.push(`${kb.contentDedupSkips} content dedup`)
+    return parts.join(' · ')
+  }
+
+  const { invoice, line_item, payment } = run.countsSeenByKind
+  if (payment > 0 && invoice === 0 && line_item === 0) {
+    return `${payment} payment${payment === 1 ? '' : 's'}`
+  }
+  const parts: string[] = []
+  if (invoice > 0) parts.push(`${invoice} invoice${invoice === 1 ? '' : 's'}`)
+  if (line_item > 0) parts.push(`${line_item} line item${line_item === 1 ? '' : 's'}`)
+  if (parts.length > 0) return parts.join(' · ')
+  const { noah_clinical } = run.countsSeenByKind
+  if (noah_clinical > 0) {
+    const written = run.countsByKind.noah_clinical
+    return `${written} measure${written === 1 ? '' : 's'} written · ${noah_clinical} actions`
+  }
+  return '—'
+}
+
 export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
   const importBillingCsvMutation = useImportOrgBillingCsvMutation(org.slug)
   const importPaymentsCsvMutation = useImportOrgPaymentsCsvMutation(org.slug)
+  const importNoahKbXmlMutation = useImportOrgNoahKbXmlMutation(org.slug)
   const runsQuery = useOrgEhrConnectionRuns(org.slug, org.ehrSystem != null)
   const billingCsvInputRef = useRef<HTMLInputElement>(null)
   const paymentsCsvInputRef = useRef<HTMLInputElement>(null)
+  const noahKbXmlInputRef = useRef<HTMLInputElement>(null)
 
   const fileImportRuns = runsQuery.data?.items.filter(isFileImportRun).slice(0, 10) ?? []
   const importRunning = runsQuery.data?.items.some((r) => r.status === 'running') ?? false
@@ -110,6 +147,21 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
     } finally {
       if (paymentsCsvInputRef.current != null) {
         paymentsCsvInputRef.current.value = ''
+      }
+    }
+  }
+
+  async function handleNoahKbXmlSelected(file: File | undefined) {
+    if (file == null) return
+    try {
+      const xmlText = await file.text()
+      await importNoahKbXmlMutation.mutateAsync({ xmlText, fileName: file.name })
+      toast.success('NOAH KB export import started')
+    } catch {
+      toast.error('Failed to import NOAH KB export')
+    } finally {
+      if (noahKbXmlInputRef.current != null) {
+        noahKbXmlInputRef.current.value = ''
       }
     }
   }
@@ -193,6 +245,39 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
           </div>
         </div>
 
+        <div className="space-y-3 rounded-lg border p-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">NOAH Knowledge Base export</h3>
+            <p className="text-muted-foreground text-sm">
+              Upload a practice-wide NOAH ES Knowledge Base XML export to bulk-hydrate clinical
+              measures (audiograms, REMS, tympanometry, speech). Run a Suno patient sync first so
+              patients can be matched. One XML file per upload (up to 50 MB). Fitting history is not
+              imported in v1.
+            </p>
+          </div>
+          <div>
+            <input
+              ref={noahKbXmlInputRef}
+              type="file"
+              accept=".xml,text/xml,application/xml"
+              className="hidden"
+              onChange={(e) => void handleNoahKbXmlSelected(e.target.files?.[0])}
+            />
+            <Button
+              variant="outline"
+              disabled={importNoahKbXmlMutation.isPending}
+              onClick={() => noahKbXmlInputRef.current?.click()}
+            >
+              {importNoahKbXmlMutation.isPending ? (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              ) : (
+                <Upload className="mr-2 size-4" />
+              )}
+              Import NOAH KB export
+            </Button>
+          </div>
+        </div>
+
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Recent file imports</h3>
           {runsQuery.isLoading ? (
@@ -203,11 +288,10 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
                 <TableRow>
                   <TableHead>Status</TableHead>
                   <TableHead>Type</TableHead>
+                  <TableHead>File</TableHead>
                   <TableHead>Started</TableHead>
                   <TableHead>Duration</TableHead>
-                  <TableHead>Invoices</TableHead>
-                  <TableHead>Line items</TableHead>
-                  <TableHead>Payments</TableHead>
+                  <TableHead>Results</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -227,15 +311,21 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-sm">{fileImportKindLabel(run)}</TableCell>
+                    <TableCell
+                      className="text-muted-foreground max-w-[12rem] truncate text-xs"
+                      title={run.sourceRef || undefined}
+                    >
+                      {run.sourceRef || '—'}
+                    </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
                       {new Date(run.startedAt).toLocaleString()}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
                       {formatRunDuration(run.startedAt, run.finishedAt)}
                     </TableCell>
-                    <TableCell className="text-xs">{run.countsSeenByKind.invoice}</TableCell>
-                    <TableCell className="text-xs">{run.countsSeenByKind.line_item}</TableCell>
-                    <TableCell className="text-xs">{run.countsSeenByKind.payment}</TableCell>
+                    <TableCell className="text-muted-foreground max-w-md text-xs">
+                      {formatFileImportResults(run)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

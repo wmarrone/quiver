@@ -8,16 +8,11 @@ import {
 } from './sunoEarSide'
 import {
   buildSunoNoahActionSlimCapture,
-  buildSunoNoahSessionMeta,
   type SunoNoahActionSlimCapture,
 } from './sunoNoahActionSlimCapture'
-import {
-  decodeSunoNoahAction,
-  extractSunoNoahActionDate,
-  extractSunoNoahActionId,
-  extractSunoNoahDataType,
-} from './sunoNoahXmlDecode'
-import { routeSunoNoahDataType } from './sunoNoahDataTypeMap'
+import { routeNoahClinicalDataType } from './noahExportTypeMap'
+import type { NoahClinicalAction } from './noahClinicalAction'
+import { adaptSunoNoahAction } from './noahClinicalAction'
 
 export type NoahDeviceEnrichment = {
   serialNumber: string | null
@@ -96,37 +91,58 @@ function extractSelectionFromNormalized(
   }
 }
 
+export function buildNoahDeviceEnrichmentFromClinicalAction(
+  clinical: NoahClinicalAction,
+): NoahDeviceEnrichmentResult | null {
+  const route = routeNoahClinicalDataType(
+    { dataType: clinical.dataType, typeOfData: clinical.typeOfData },
+    clinical.actionDescription,
+    clinical.normalized,
+  )
+  if (route.target !== 'device') return null
+
+  const dataType = clinical.dataType
+  if (dataType == null) return null
+
+  const capture = buildSunoNoahActionSlimCapture(
+    {
+      id: clinical.captureFields.id,
+      action_id: clinical.captureFields.action_id,
+      action_date: clinical.captureFields.action_date,
+      action_description: clinical.actionDescription,
+      data_type: clinical.captureFields.data_type,
+      data_type_display: clinical.captureFields.data_type_display,
+    },
+    {
+      session_id: clinical.captureFields.session_id,
+      session_date: clinical.sessionDate,
+      patient_id: clinical.captureFields.patient_id,
+    },
+    clinical.normalized,
+    clinical.sourceUsed,
+  )
+  if (capture == null) return null
+
+  const enrichment = extractSelectionFromNormalized(
+    clinical.normalized,
+    dataType,
+    clinical.actionDescription,
+  )
+  enrichment.observedAt =
+    clinical.actionDate ?? (clinical.sessionDate != null ? new Date(clinical.sessionDate) : null)
+
+  return { enrichment, capture, ehrId: clinical.canonicalEhrId }
+}
+
 export function buildNoahDeviceEnrichmentFromAction(
   action: unknown,
   session: unknown,
   patientEhrId: string,
   decodeTimeoutMs?: number,
 ): NoahDeviceEnrichmentResult | null {
-  const dataType = extractSunoNoahDataType(action)
-  if (dataType == null) return null
-  const actionDescription =
-    isRecord(action) && typeof action.action_description === 'string'
-      ? action.action_description
-      : null
-  const route = routeSunoNoahDataType(dataType, actionDescription)
-  if (route.target !== 'device') return null
-
-  const ehrId = extractSunoNoahActionId(action)
-  if (ehrId == null) return null
-
-  const sessionMeta = buildSunoNoahSessionMeta(session, patientEhrId)
-  const { normalized, sourceUsed } = decodeSunoNoahAction(action, {
-    timeoutMs: decodeTimeoutMs,
-  })
-  const capture = buildSunoNoahActionSlimCapture(action, sessionMeta, normalized, sourceUsed)
-  if (capture == null) return null
-
-  const enrichment = extractSelectionFromNormalized(normalized, dataType, actionDescription)
-  enrichment.observedAt =
-    extractSunoNoahActionDate(action) ??
-    (sessionMeta.session_date != null ? new Date(sessionMeta.session_date) : null)
-
-  return { enrichment, capture, ehrId }
+  const clinical = adaptSunoNoahAction(action, session, patientEhrId, decodeTimeoutMs)
+  if (clinical == null) return null
+  return buildNoahDeviceEnrichmentFromClinicalAction(clinical)
 }
 
 export function mergeNoahEnrichmentIntoDevice(

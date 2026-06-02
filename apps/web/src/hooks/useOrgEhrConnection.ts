@@ -108,6 +108,18 @@ export function useImportOrgPaymentsCsvMutation(orgSlug: string) {
   })
 }
 
+export function useImportOrgNoahKbXmlMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { xmlText: string; fileName?: string }) =>
+      client.orgEhrConnections.importNoahKbXml(orgSlug, input.xmlText, input.fileName),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+    },
+  })
+}
+
 export function useSyncOrgEhrClinicalMeasuresMutation(orgSlug: string) {
   const client = useApiClient()
   const qc = useQueryClient()
