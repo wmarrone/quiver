@@ -141,6 +141,9 @@ export default function App() {
                     />
                     <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
                   </Route>
+                  <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                    <Route path="orgs/:slug/bullseye" element={<BullseyeRoute />} />
+                  </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />

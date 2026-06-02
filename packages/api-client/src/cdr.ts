@@ -18,6 +18,8 @@ export type CdrPatientsListQuery = {
   includeDeactivated?: boolean
   /** When true, only patients with at least one active insurance policy row. */
   hasInsurancePolicy?: boolean
+  /** When true, only patients with at least one active REMS measure row. */
+  hasRemsMeasures?: boolean
 }
 
 export type CdrInvoicesListQuery = {
@@ -117,6 +119,7 @@ export function createCdrApi(client: ApiRequester): CdrApi {
             ? { includeDeactivated: query.includeDeactivated }
             : {}),
           ...(query?.hasInsurancePolicy === true ? { hasInsurancePolicy: true } : {}),
+          ...(query?.hasRemsMeasures === true ? { hasRemsMeasures: true } : {}),
         },
       })
     },

@@ -22,8 +22,11 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 export function BullseyeView() {
+  const [searchParams] = useSearchParams()
+  const patientFromUrl = searchParams.get('patient')
   const [patientSlug, setPatientSlug] = useState<string | null>(null)
   const [audgMeasureSlug, setAudgMeasureSlug] = useState<string | null>(null)
   const [remsMeasureSlug, setRemsMeasureSlug] = useState<string | null>(null)
@@ -53,6 +56,12 @@ export function BullseyeView() {
     if (audgMeasureSlug == null) return null
     return measures.find((m) => m.slug === audgMeasureSlug)?.data ?? null
   }, [audgMeasureSlug, measures])
+
+  useEffect(() => {
+    if (patientFromUrl != null && patientFromUrl.length > 0) {
+      setPatientSlug(decodeURIComponent(patientFromUrl))
+    }
+  }, [patientFromUrl])
 
   useEffect(() => {
     setAudgMeasureSlug(null)

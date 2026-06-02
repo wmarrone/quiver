@@ -3,9 +3,17 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
 import BullseyeRoute from '@/routes/bullseye/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+const { useCdrPatientMock } = vi.hoisted(() => ({
+  useCdrPatientMock: vi.fn((slug?: string) => ({
+    data: slug != null ? { measures: [], rawPayloadAccess: 'granted' as const } : null,
+    isLoading: false,
+    isError: false,
+  })),
+}))
 
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => ({
@@ -52,7 +60,7 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
 
 vi.mock('@/hooks/useCdrPatients', () => ({
   useCdrPatients: () => ({ data: { items: [] }, isLoading: false, isError: false }),
-  useCdrPatient: () => ({ data: null, isLoading: false, isError: false }),
+  useCdrPatient: (slug?: string) => useCdrPatientMock(slug),
 }))
 
 vi.mock('@/hooks/useBullseyeCompute', () => ({
@@ -93,5 +101,13 @@ describe('bullseye routes smoke', () => {
     renderAppAt('/bullseye')
     expect(screen.getByRole('heading', { name: /Bullseye Viewer/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Compute/i })).toBeInTheDocument()
+  })
+
+  it('loads patient from ?patient= query param', async () => {
+    useCdrPatientMock.mockClear()
+    renderAppAt('/bullseye?patient=test-patient')
+    await waitFor(() => {
+      expect(useCdrPatientMock).toHaveBeenCalledWith('test-patient')
+    })
   })
 })

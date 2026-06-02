@@ -57,6 +57,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
 
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const hasInsurancePolicy = parseBoolQuery(req.query.hasInsurancePolicy)
+      const hasRemsMeasures = parseBoolQuery(req.query.hasRemsMeasures)
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
       const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 100)
       const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : null
@@ -89,6 +90,17 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             WHERE pol.patient_id = patient.id
               AND pol.org_id = patient.org_id
               AND pol.deactivated_at IS NULL
+          )`,
+        )
+      }
+      if (hasRemsMeasures) {
+        qb.andWhere(
+          `EXISTS (
+            SELECT 1 FROM cdr_patient_measure m
+            WHERE m.patient_id = patient.id
+              AND m.org_id = patient.org_id
+              AND m.type_code = 'REMS'
+              AND m.deactivated_at IS NULL
           )`,
         )
       }

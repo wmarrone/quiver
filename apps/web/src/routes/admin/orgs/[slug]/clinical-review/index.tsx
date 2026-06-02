@@ -39,7 +39,11 @@ export default function AdminClinicalReviewRoute() {
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <PatientList basePath={listBasePath} contextLabel={orgQuery.data?.name} />
+      <PatientList
+        basePath={listBasePath}
+        contextLabel={orgQuery.data?.name}
+        bullseyeBasePath={`/admin/orgs/${encodeURIComponent(orgSlug)}/bullseye`}
+      />
     </div>
   )
 }
