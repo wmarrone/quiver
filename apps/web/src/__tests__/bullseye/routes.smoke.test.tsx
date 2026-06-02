@@ -56,6 +56,11 @@ vi.mock('@/hooks/useCdrPatients', () => ({
 }))
 
 vi.mock('@/hooks/useBullseyeCompute', () => ({
+  useBullseyePreviewQuery: () => ({
+    data: null,
+    isLoading: false,
+    isError: false,
+  }),
   useBullseyeComputeMutation: () => ({
     mutateAsync: vi.fn(),
     isPending: false,
