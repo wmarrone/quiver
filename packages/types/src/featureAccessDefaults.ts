@@ -46,6 +46,9 @@ function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
   if (feature === 'financial.dashboard.portfolio') {
     return role === 'org_admin' || role === 'org_user'
   }
+  if (feature === 'operational.facilities.manage' || feature === 'operational.equipment.manage') {
+    return role === 'practice_manager' || role === 'org_admin' || role === 'org_user'
+  }
   return false
 }
 
