@@ -40,6 +40,39 @@ describe('KB export clinical action pipeline', () => {
     expect(measure?.partial.ehrId).toBe(clinical!.canonicalEhrId)
   })
 
+  it('parses ActionDate in practice local time when timezone provided', () => {
+    const clinical = adaptNoahKbExportAction(
+      {
+        typeOfData: 'Audiogram',
+        description: 'Test',
+        actionDate: '2024-12-20T15:16:01',
+        lastModifiedDate: null,
+        publicDataXml: null,
+        publicDataParsed: {
+          HIMSAAudiometricStandard: {
+            '@Version': '500',
+            ToneThresholdAudiogram: [
+              {
+                EarSide: 'Left',
+                TonePoints: [
+                  {
+                    StimulusFrequency: '1000',
+                    StimulusLevel: '25',
+                    TonePointStatus: 'Normal',
+                    Masked: 'false',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      'America/Chicago',
+    )
+    expect(clinical?.actionDate?.toISOString()).toBe('2024-12-20T21:16:01.000Z')
+  })
+
   it('uses action_id UUID as canonical ehr id for Suno actions', () => {
     const clinical = adaptSunoNoahAction(
       {

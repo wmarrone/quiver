@@ -7,6 +7,7 @@ import {
   parseNoahKbExportXml,
   type ParsedNoahKbExport,
 } from '../../cdr/adapters/suno/noahKbExportParser'
+import { resolveOrgPracticeTimezone } from '../../cdr/adapters/suno/sunoPracticeTimezone'
 import {
   NoahKbExportPatientResolver,
   stampNoahPatientGuidIfNeeded,
@@ -97,13 +98,19 @@ export class CdrNoahKbExportImportService {
       decodeFailures: 0,
       contentDedupSkips: 0,
       actionsSkippedByScope: { fitg: 0, device: 0 },
-      timezoneWarning: 'ActionDate parsed as UTC (no practice timezone configured)',
     }
 
     let fatal: string | null = null
     const aggregateCounters = emptyNoahClinicalUpsertCounters()
 
     try {
+      const practiceTimezone = await resolveOrgPracticeTimezone(this.deps.dataSource, org.id)
+      if (practiceTimezone != null) {
+        stats.timezoneWarning = undefined
+      } else {
+        stats.timezoneWarning = 'ActionDate parsed as UTC (no practice timezone configured)'
+      }
+
       const resolver = await NoahKbExportPatientResolver.load(this.deps.dataSource.manager, org.id)
 
       for (const block of parsed.patients) {
@@ -149,7 +156,7 @@ export class CdrNoahKbExportImportService {
 
         for (const action of block.actions) {
           stats.actionsSeen++
-          const clinical = adaptNoahKbExportAction(action, block.noahPatientGuid)
+          const clinical = adaptNoahKbExportAction(action, block.noahPatientGuid, practiceTimezone)
           if (clinical == null) {
             stats.actionsSkipped++
             continue

@@ -72,7 +72,7 @@ Export `TypeOfData` + HIMSA XML root → same routes as Suno numeric `data_type`
 | KB export | Always `noah-kb:{hash}` — export has **no action GUID**                                       |
 | Legacy    | One-time migration `1745645100020-NoahMeasureEhrIdToActionGuid` rewrites numeric Suno row ids |
 
-**Cross-source dedup:** content-hash only (same `typeCode`, `observedAt ± 60s`, identical projected JSON). Export does not merge by identity with Suno UUID rows unless content matches; richer export payload may update the existing Suno row.
+**Cross-source dedup:** projected JSON hash match against existing measures for the same patient and `typeCode`. Lookup order: (1) `observedAt ± 60s` when timestamps align after timezone parsing; (2) content-hash fallback across all active measures for that patient/type (catches legacy 6h offset duplicates and re-imports). When content matches an existing Suno UUID row, KB import skips writing a second row (`contentDedupSkips`). Richer export payload may update the existing Suno row’s `ehr_id` linkage.
 
 ## Run stats (`errors_summary.noah_kb_import`)
 
@@ -102,8 +102,22 @@ Export `TypeOfData` + HIMSA XML root → same routes as Suno numeric `data_type`
 - No S3 automation; no incremental `LastModifiedDate` filter
 - No multi-file/zip upload
 - No FITG / device enrichment from export (see Future options)
-- `ActionDate` without timezone: parsed as UTC when practice timezone not configured
+- `ActionDate` is practice-local wall time (no `Z`). Import resolves timezone from Suno patient capture `practice.timezone` (requires patient sync first). Falls back to UTC with `timezoneWarning` in run stats when unavailable.
 - ~5% patients may not match on first import (not in Suno sync or name/DOB drift)
+
+## Local duplicate cleanup (dev only)
+
+If KB import ran before timezone-aware parsing, the same measure may exist twice: one Suno UUID row and one `noah-kb:*` row with identical projected `data` but `observed_at` offset by the practice UTC offset (e.g. 6 hours for US Central).
+
+**Not a production migration.** For local databases only:
+
+```bash
+# preview duplicates for org 8
+npx tsx scripts/cdr/cleanup-kb-measure-duplicates.ts --org-id 8
+
+# delete noah-kb:* rows that match a canonical Suno measure by content hash
+npx tsx scripts/cdr/cleanup-kb-measure-duplicates.ts --org-id 8 --apply
+```
 
 ## Future options
 
@@ -140,6 +154,7 @@ Permanent roadmap for deferred capabilities (not tracked in temporary plan files
 | Component                  | Path                                                                                               |
 | -------------------------- | -------------------------------------------------------------------------------------------------- |
 | XML parser                 | [`noahKbExportParser.ts`](../apps/api/src/cdr/adapters/suno/noahKbExportParser.ts)                 |
+| Practice timezone          | [`sunoPracticeTimezone.ts`](../apps/api/src/cdr/adapters/suno/sunoPracticeTimezone.ts)             |
 | TypeOfData routing         | [`noahExportTypeMap.ts`](../apps/api/src/cdr/adapters/suno/noahExportTypeMap.ts)                   |
 | Source-agnostic action     | [`noahClinicalAction.ts`](../apps/api/src/cdr/adapters/suno/noahClinicalAction.ts)                 |
 | Patient resolve            | [`noahKbExportPatientResolve.ts`](../apps/api/src/cdr/adapters/suno/noahKbExportPatientResolve.ts) |

@@ -83,16 +83,20 @@ export function emptyNoahClinicalUpsertCounters(): NoahClinicalUpsertCounters {
 
 const CONTENT_DEDUP_WINDOW_MS = 60_000
 
-function hashMeasureData(data: Record<string, unknown>): string {
+export function hashMeasureDataForDedup(data: Record<string, unknown>): string {
   const body = canonicalizeJson(data)
   return createHash('sha256').update(JSON.stringify(body)).digest('hex')
+}
+
+function hashMeasureData(data: Record<string, unknown>): string {
+  return hashMeasureDataForDedup(data)
 }
 
 function measureDataRichness(data: Record<string, unknown>): number {
   return JSON.stringify(data).length
 }
 
-async function findContentDedupCandidate(
+export async function findContentDedupCandidate(
   manager: EntityManager,
   orgId: number,
   ehrSystem: number,
@@ -125,6 +129,31 @@ async function findContentDedupCandidate(
   }
 
   void earSide
+  return null
+}
+
+export async function findContentDedupCandidateByHash(
+  manager: EntityManager,
+  orgId: number,
+  patientId: number,
+  typeCode: string,
+  projectedData: Record<string, unknown>,
+): Promise<CdrPatientMeasure | null> {
+  const repo = manager.getRepository(CdrPatientMeasure)
+  const candidates = await repo
+    .createQueryBuilder('m')
+    .where('m.org_id = :orgId', { orgId })
+    .andWhere('m.patient_id = :patientId', { patientId })
+    .andWhere('m.type_code = :typeCode', { typeCode })
+    .andWhere('m.deactivated_at IS NULL')
+    .getMany()
+
+  const projectedHash = hashMeasureData(projectedData)
+  for (const row of candidates) {
+    if (hashMeasureData(row.data) === projectedHash) {
+      return row
+    }
+  }
   return null
 }
 
@@ -275,7 +304,7 @@ export async function upsertNoahClinicalAction(params: {
 
     // Content dedup for KB export against existing Suno UUID rows
     if (params.clinical.source === 'noah_kb_export') {
-      const candidate = await params.dataSource.transaction(async (manager) =>
+      let candidate = await params.dataSource.transaction(async (manager) =>
         findContentDedupCandidate(
           manager,
           params.org.id,
@@ -287,6 +316,18 @@ export async function upsertNoahClinicalAction(params: {
           measureResult.partial.data,
         ),
       )
+
+      if (candidate == null) {
+        candidate = await params.dataSource.transaction(async (manager) =>
+          findContentDedupCandidateByHash(
+            manager,
+            params.org.id,
+            params.patient.id,
+            measureResult.partial.typeCode,
+            measureResult.partial.data,
+          ),
+        )
+      }
 
       if (candidate != null) {
         const sameHash =

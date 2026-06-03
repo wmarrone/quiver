@@ -167,6 +167,78 @@ export function parseNoahKbExportXml(xmlText: string): ParsedNoahKbExport {
   return { patients, patientsEmpty }
 }
 
+const LOCAL_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/
+
+function wallTimePartsFromLocalIso(value: string): {
+  year: number
+  month: number
+  day: number
+  hour: number
+  minute: number
+  second: number
+} | null {
+  const match = LOCAL_DATETIME_RE.exec(value.trim())
+  if (match == null) return null
+  const [, y, mo, d, h = '00', mi = '00', s = '00'] = match
+  return {
+    year: Number(y),
+    month: Number(mo),
+    day: Number(d),
+    hour: Number(h),
+    minute: Number(mi),
+    second: Number(s),
+  }
+}
+
+function formatWallTimeInZone(
+  instant: Date,
+  timeZone: string,
+): ReturnType<typeof wallTimePartsFromLocalIso> {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map((p) => [p.type, p.value]))
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+  }
+}
+
+function wallTimeToUtcMs(wall: NonNullable<ReturnType<typeof wallTimePartsFromLocalIso>>): number {
+  return Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second)
+}
+
+/** Convert Noah export local wall time (no offset) to UTC using an IANA timezone. */
+export function localWallTimeToUtc(localIso: string, timeZone: string): Date | null {
+  const desired = wallTimePartsFromLocalIso(localIso)
+  if (desired == null) return null
+
+  let utcGuess = wallTimeToUtcMs(desired)
+  for (let i = 0; i < 4; i++) {
+    const actual = formatWallTimeInZone(new Date(utcGuess), timeZone)
+    if (actual == null) return null
+    const diff = wallTimeToUtcMs(desired) - wallTimeToUtcMs(actual)
+    if (diff === 0) return new Date(utcGuess)
+    utcGuess += diff
+  }
+
+  const final = formatWallTimeInZone(new Date(utcGuess), timeZone)
+  if (final == null) return null
+  if (wallTimeToUtcMs(desired) !== wallTimeToUtcMs(final)) return null
+  return new Date(utcGuess)
+}
+
 /** Parse export ActionDate — local wall time without Z; optional IANA timezone (fallback UTC). */
 export function parseNoahKbExportActionDate(
   raw: string | null | undefined,
@@ -186,24 +258,11 @@ export function parseNoahKbExportActionDate(
     return Number.isNaN(d.getTime()) ? null : d
   }
 
-  // Local datetime without offset — treat as UTC when no practice timezone configured
   const normalized = value.includes('T') ? value : `${value}T00:00:00`
-  if (practiceTimezone != null && practiceTimezone.trim().length > 0) {
-    try {
-      const formatter = new Intl.DateTimeFormat('en-US', {
-        timeZone: practiceTimezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      })
-      void formatter
-    } catch {
-      // invalid timezone — fall through to UTC
-    }
+  const tz = practiceTimezone?.trim() ?? ''
+  if (tz.length > 0) {
+    const zoned = localWallTimeToUtc(normalized, tz)
+    if (zoned != null) return zoned
   }
 
   const asUtc = normalized.endsWith('Z') ? normalized : `${normalized}Z`
