@@ -12,13 +12,16 @@ import {
   remSessionClinicalSummary,
   type RemMeasureSessionGroup,
 } from '@/lib/remMeasureSessions'
-import type {
-  CdrClinicalMeasuresSyncRunResponse,
-  CdrIngestionRunPatientMeasurePatient,
-  CdrPatientDetailResponse,
-  CdrPatientMeasureItem,
+import {
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT,
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
+  MEASURE_CLASS_BY_CODE,
+  MEASURE_TYPE_BY_CODE,
+  type CdrClinicalMeasuresSyncRunResponse,
+  type CdrIngestionRunPatientMeasurePatient,
+  type CdrPatientDetailResponse,
+  type CdrPatientMeasureItem,
 } from '@quiver/types'
-import { MEASURE_CLASS_BY_CODE, MEASURE_TYPE_BY_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -336,8 +339,10 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                 })}
               </TableBody>
             </Table>
-            {measureRows.length >= 50 ? (
-              <p className="text-muted-foreground mt-3 text-xs">Showing 50 most recent measures.</p>
+            {detail.measures.length >= CDR_PATIENT_DETAIL_MEASURES_LIMIT ? (
+              <p className="text-muted-foreground mt-3 text-xs">
+                {CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE}
+              </p>
             ) : null}
           </>
         )}

@@ -1,10 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull } from 'typeorm'
-import type {
-  CdrClinicalMeasuresSyncRunResponse,
-  CdrPatientDetailResponse,
-  CdrPatientListResponse,
-  OrgEhrConnectionSyncResponse,
+import {
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT,
+  type CdrClinicalMeasuresSyncRunResponse,
+  type CdrPatientDetailResponse,
+  type CdrPatientListResponse,
+  type OrgEhrConnectionSyncResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
@@ -144,7 +145,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const measures = await dataSource.getRepository(CdrPatientMeasure).find({
         where: { patientId: patient.id, orgId: p.effectiveOrgId },
         order: { observedAt: 'DESC', slug: 'DESC' },
-        take: 50,
+        take: CDR_PATIENT_DETAIL_MEASURES_LIMIT,
       })
 
       const devices = await dataSource.getRepository(CdrPatientDevice).find({

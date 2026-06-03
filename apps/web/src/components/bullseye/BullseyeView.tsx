@@ -17,6 +17,10 @@ import { useSessionQuery } from '@/hooks/useSession'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
 import type { BullseyeComputeResponse } from '@quiver/types'
+import {
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT,
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
+} from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -176,13 +180,20 @@ export function BullseyeView() {
             <p className="text-destructive text-sm">PHI access is required to view measures.</p>
           ) : null}
           {patientSlug != null && canPhi ? (
-            <BullseyeMeasurePicker
-              measures={measures}
-              audgMeasureSlug={audgMeasureSlug}
-              remsMeasureSlug={remsMeasureSlug}
-              onAudgMeasureSlugChange={setAudgMeasureSlug}
-              onRemsMeasureSlugChange={setRemsMeasureSlug}
-            />
+            <>
+              <BullseyeMeasurePicker
+                measures={measures}
+                audgMeasureSlug={audgMeasureSlug}
+                remsMeasureSlug={remsMeasureSlug}
+                onAudgMeasureSlugChange={setAudgMeasureSlug}
+                onRemsMeasureSlugChange={setRemsMeasureSlug}
+              />
+              {measures.length >= CDR_PATIENT_DETAIL_MEASURES_LIMIT ? (
+                <p className="text-muted-foreground text-xs">
+                  {CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE}
+                </p>
+              ) : null}
+            </>
           ) : null}
           {previewQuery.isFetching && previewRequest != null ? (
             <p className="text-muted-foreground text-sm">Loading REM measurements…</p>

@@ -163,3 +163,9 @@ export type CdrPatientDetailResponse = {
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }
+
+/** Max measures on patient detail (Clinical Review, Bullseye). Pagination deferred. */
+export const CDR_PATIENT_DETAIL_MEASURES_LIMIT = 500
+
+export const CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE =
+  'Currently, only the first 500 most recent measures are loaded.'

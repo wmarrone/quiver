@@ -279,6 +279,10 @@ export type {
   CdrAppointmentTypeRef,
   CdrSourceCaptureSummary,
 } from './api/cdrPatients.js'
+export {
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT,
+  CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
+} from './api/cdrPatients.js'
 export type {
   CdrInvoiceDetailResponse,
   CdrInvoiceListItem,
