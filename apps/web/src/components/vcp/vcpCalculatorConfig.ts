@@ -6,13 +6,10 @@ import {
   type VcpProjectedLabel,
 } from '@quiver/types'
 
-export type VcpFooterVariant = 'indicators' | 'values'
-
 export type VcpMetricCardConfig = {
   field: VcpMetricField
   label: string
   format: VcpMetricFormat
-  footerVariant: VcpFooterVariant
   projectedLabel: VcpProjectedLabel
 }
 
@@ -27,9 +24,18 @@ export function vcpMetricCardConfig(field: VcpMetricField): VcpMetricCardConfig 
     field,
     label: definition.label,
     format: definition.format,
-    footerVariant: field === 'revenuePerHour' ? 'values' : 'indicators',
     projectedLabel: definition.projectedLabel,
   }
+}
+
+export function vcpInputDisplayValue(value: number | null): string {
+  return value === null ? '' : String(value)
+}
+
+export function parseVcpInputValue(raw: string): number | null {
+  if (raw.trim() === '') return null
+  const n = parseFloat(raw)
+  return Number.isFinite(n) ? n : null
 }
 
 const usd = new Intl.NumberFormat('en-US', {

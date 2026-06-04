@@ -1,5 +1,6 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
+import type { VcpCalculatorMetrics, VcpMetricField } from '@quiver/types'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const ROW_GRID_CLASS: Record<number, string> = {
@@ -16,7 +17,12 @@ const PYRAMID_ROW_INSET: Record<number, string> = {
   2: 'px-6 sm:px-10 lg:px-16',
 }
 
-export function VcpCalculatorGrid() {
+type VcpCalculatorGridProps = {
+  metrics: VcpCalculatorMetrics
+  onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
+}
+
+export function VcpCalculatorGrid({ metrics, onMetricChange }: VcpCalculatorGridProps) {
   return (
     <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center gap-6 py-2">
       <div
@@ -46,7 +52,13 @@ export function VcpCalculatorGrid() {
               )}
             >
               {row.cards.map((field) => (
-                <VcpMetricCard key={field} config={vcpMetricCardConfig(field)} compact={compact} />
+                <VcpMetricCard
+                  key={field}
+                  config={vcpMetricCardConfig(field)}
+                  values={metrics[field]}
+                  compact={compact}
+                  onMetricChange={onMetricChange}
+                />
               ))}
             </div>
           </div>

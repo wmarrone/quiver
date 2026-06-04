@@ -1,69 +1,51 @@
 import {
   formatVcpTripleValue,
+  parseVcpInputValue,
+  vcpInputDisplayValue,
   type VcpMetricCardConfig,
 } from '@/components/vcp/vcpCalculatorConfig'
-import { emptyVcpMetricTriple, type VcpMetricTriple } from '@quiver/types'
+import { emptyVcpMetricTriple, type VcpMetricField, type VcpMetricTriple } from '@quiver/types'
 import { Card, CardContent, CardFooter } from '@quiver/core-ui/components/ui/card'
+import { Input } from '@quiver/core-ui/components/ui/input'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 type VcpMetricCardProps = {
   config: VcpMetricCardConfig
   values?: VcpMetricTriple
   compact?: boolean
+  onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
-function IndicatorFooter({
-  projectedLabel,
-}: {
-  projectedLabel: VcpMetricCardConfig['projectedLabel']
-}) {
-  return (
-    <div className="grid w-full grid-cols-2 gap-3">
-      <div className="flex flex-col items-center gap-1.5">
-        <div
-          className="bg-primary/15 border-primary/40 h-8 w-full max-w-[4.5rem] rounded-md border"
-          aria-hidden
-        />
-        <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          {projectedLabel}
-        </span>
-      </div>
-      <div className="flex flex-col items-center gap-1.5">
-        <div
-          className="bg-muted border-border h-8 w-full max-w-[4.5rem] rounded-md border"
-          aria-hidden
-        />
-        <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          GOAL
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function ValuesFooter({
+function MetricFooter({
   config,
   values,
+  onMetricChange,
 }: {
   config: VcpMetricCardConfig
   values: VcpMetricTriple
+  onMetricChange: VcpMetricCardProps['onMetricChange']
 }) {
   return (
     <div className="grid w-full grid-cols-2 gap-6 text-center">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          {config.projectedLabel}
-        </span>
+      <div className="flex flex-col items-center gap-1.5">
         <span className="text-sm font-semibold tabular-nums">
           {formatVcpTripleValue(config.format, values, 'projected')}
         </span>
+        <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+          {config.projectedLabel}
+        </span>
       </div>
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col items-center gap-1.5">
+        <Input
+          type="number"
+          className="h-8 max-w-[4.5rem] text-center tabular-nums"
+          placeholder="—"
+          value={vcpInputDisplayValue(values.goal)}
+          onChange={(e) => onMetricChange(config.field, 'goal', parseVcpInputValue(e.target.value))}
+          aria-label={`${config.label} goal`}
+        />
         <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
           GOAL
-        </span>
-        <span className="text-sm font-semibold tabular-nums">
-          {formatVcpTripleValue(config.format, values, 'goal')}
         </span>
       </div>
     </div>
@@ -74,9 +56,8 @@ export function VcpMetricCard({
   config,
   values = emptyVcpMetricTriple(),
   compact,
+  onMetricChange,
 }: VcpMetricCardProps) {
-  const actual = formatVcpTripleValue(config.format, values, 'actual')
-
   return (
     <Card size={compact ? 'sm' : 'default'} className="h-full">
       <CardContent className="flex flex-col items-center gap-1 pt-2 text-center">
@@ -88,24 +69,25 @@ export function VcpMetricCard({
         >
           {config.label}
         </p>
-        <p
+        <Input
+          type="number"
           className={cn(
-            'font-semibold tabular-nums tracking-tight',
-            compact ? 'text-xl' : 'text-3xl',
+            'w-full max-w-[9rem] text-center font-semibold tabular-nums tracking-tight',
+            compact ? 'h-9 text-xl' : 'h-12 text-3xl',
           )}
-        >
-          {actual}
-        </p>
+          placeholder="—"
+          value={vcpInputDisplayValue(values.actual)}
+          onChange={(e) =>
+            onMetricChange(config.field, 'actual', parseVcpInputValue(e.target.value))
+          }
+          aria-label={`${config.label} actual`}
+        />
         <p className="text-muted-foreground text-[10px] font-medium uppercase tracking-widest">
           ACTUAL
         </p>
       </CardContent>
       <CardFooter className="justify-center py-3">
-        {config.footerVariant === 'values' ? (
-          <ValuesFooter config={config} values={values} />
-        ) : (
-          <IndicatorFooter projectedLabel={config.projectedLabel} />
-        )}
+        <MetricFooter config={config} values={values} onMetricChange={onMetricChange} />
       </CardFooter>
     </Card>
   )
