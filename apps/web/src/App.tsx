@@ -39,6 +39,7 @@ import ValuationParametersRoute from '@/routes/valuation/parameters'
 import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
+import VcpPlannerRoute from '@/routes/vcp/planner'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
@@ -74,6 +75,9 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
+                  <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
@@ -143,6 +147,9 @@ export default function App() {
                   </Route>
                   <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                     <Route path="orgs/:slug/bullseye" element={<BullseyeRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
+                    <Route path="orgs/:slug/vcp/planner" element={<VcpPlannerRoute />} />
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />

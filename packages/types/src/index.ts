@@ -315,6 +315,7 @@ export type {
   BullseyeSimulateRequest,
   BullseyeTargetProvenance,
 } from './api/bullseye.js'
+export type { VcpPlannerActualsQuery, VcpPlannerActualsResponse } from './api/vcpPlanner.js'
 export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js'
 export type {
   AppointmentsHarvestStateResponse,

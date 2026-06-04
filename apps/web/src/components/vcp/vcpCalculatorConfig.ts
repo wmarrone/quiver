@@ -18,11 +18,14 @@ export type VcpCalculatorRowConfig = {
   cards: readonly VcpMetricField[]
 }
 
-export function vcpMetricCardConfig(field: VcpMetricField): VcpMetricCardConfig {
+export function vcpMetricCardConfig(
+  field: VcpMetricField,
+  labelOverrides?: Partial<Record<VcpMetricField, string>>,
+): VcpMetricCardConfig {
   const definition = VCP_METRIC_DEFINITION_BY_FIELD[field]
   return {
     field,
-    label: definition.label,
+    label: labelOverrides?.[field] ?? definition.label,
     format: definition.format,
     projectedLabel: definition.projectedLabel,
   }

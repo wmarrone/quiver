@@ -1,11 +1,13 @@
 import {
   formatVcpTripleValue,
+  formatVcpValue,
   parseVcpInputValue,
   vcpInputDisplayValue,
   type VcpMetricCardConfig,
 } from '@/components/vcp/vcpCalculatorConfig'
 import { emptyVcpMetricTriple, type VcpMetricField, type VcpMetricTriple } from '@quiver/types'
 import { Card, CardContent, CardFooter } from '@quiver/core-ui/components/ui/card'
+import { FormattedEditableValue } from '@quiver/core-ui/components/ui/formatted-editable-value'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { cn } from '@quiver/core-ui/lib/utils'
 
@@ -13,7 +15,25 @@ type VcpMetricCardProps = {
   config: VcpMetricCardConfig
   values?: VcpMetricTriple
   compact?: boolean
+  /** Planner shows actual/projected as display text; calculator uses inputs for actual. */
+  variant?: 'calculator' | 'planner'
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
+}
+
+function displayActualValue(config: VcpMetricCardConfig, values: VcpMetricTriple): string {
+  if (values.actual === null) return '—'
+  return formatVcpTripleValue(config.format, values, 'actual')
+}
+
+function goalControlClassName(config: VcpMetricCardConfig): string {
+  if (config.field === 'revenue') {
+    return 'w-full max-w-[12rem] min-w-[9rem]'
+  }
+  return 'max-w-[4.5rem]'
+}
+
+function formatGoalDisplay(config: VcpMetricCardConfig, value: number | null): string {
+  return formatVcpValue(config.format, value)
 }
 
 function MetricFooter({
@@ -36,12 +56,14 @@ function MetricFooter({
         </span>
       </div>
       <div className="flex flex-col items-center gap-1.5">
-        <Input
-          type="number"
-          className="h-8 max-w-[4.5rem] text-center tabular-nums"
-          placeholder="—"
-          value={vcpInputDisplayValue(values.goal)}
-          onChange={(e) => onMetricChange(config.field, 'goal', parseVcpInputValue(e.target.value))}
+        <FormattedEditableValue
+          value={values.goal}
+          onValueChange={(value) => onMetricChange(config.field, 'goal', value)}
+          formatDisplay={(value) => formatGoalDisplay(config, value)}
+          formatEdit={vcpInputDisplayValue}
+          parseEdit={parseVcpInputValue}
+          className={goalControlClassName(config)}
+          inputClassName="h-8"
           aria-label={`${config.label} goal`}
         />
         <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
@@ -56,8 +78,14 @@ export function VcpMetricCard({
   config,
   values = emptyVcpMetricTriple(),
   compact,
+  variant = 'calculator',
   onMetricChange,
 }: VcpMetricCardProps) {
+  const actualDisplayClass = cn(
+    'font-semibold tabular-nums tracking-tight',
+    compact ? 'text-xl' : 'text-3xl',
+  )
+
   return (
     <Card size={compact ? 'sm' : 'default'} className="h-full">
       <CardContent className="flex flex-col items-center gap-1 pt-2 text-center">
@@ -69,19 +97,25 @@ export function VcpMetricCard({
         >
           {config.label}
         </p>
-        <Input
-          type="number"
-          className={cn(
-            'w-full max-w-[9rem] text-center font-semibold tabular-nums tracking-tight',
-            compact ? 'h-9 text-xl' : 'h-12 text-3xl',
-          )}
-          placeholder="—"
-          value={vcpInputDisplayValue(values.actual)}
-          onChange={(e) =>
-            onMetricChange(config.field, 'actual', parseVcpInputValue(e.target.value))
-          }
-          aria-label={`${config.label} actual`}
-        />
+        {variant === 'planner' ? (
+          <span className={actualDisplayClass} aria-label={`${config.label} actual`}>
+            {displayActualValue(config, values)}
+          </span>
+        ) : (
+          <Input
+            type="number"
+            className={cn(
+              'w-full max-w-[9rem] text-center font-semibold tabular-nums tracking-tight',
+              compact ? 'h-9 text-xl' : 'h-12 text-3xl',
+            )}
+            placeholder="—"
+            value={vcpInputDisplayValue(values.actual)}
+            onChange={(e) =>
+              onMetricChange(config.field, 'actual', parseVcpInputValue(e.target.value))
+            }
+            aria-label={`${config.label} actual`}
+          />
+        )}
         <p className="text-muted-foreground text-[10px] font-medium uppercase tracking-widest">
           ACTUAL
         </p>

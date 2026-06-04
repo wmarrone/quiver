@@ -19,10 +19,17 @@ const PYRAMID_ROW_INSET: Record<number, string> = {
 
 type VcpCalculatorGridProps = {
   metrics: VcpCalculatorMetrics
+  labelOverrides?: Partial<Record<VcpMetricField, string>>
+  variant?: 'calculator' | 'planner'
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
-export function VcpCalculatorGrid({ metrics, onMetricChange }: VcpCalculatorGridProps) {
+export function VcpCalculatorGrid({
+  metrics,
+  labelOverrides,
+  variant = 'calculator',
+  onMetricChange,
+}: VcpCalculatorGridProps) {
   return (
     <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center gap-6 py-2">
       <div
@@ -54,9 +61,10 @@ export function VcpCalculatorGrid({ metrics, onMetricChange }: VcpCalculatorGrid
               {row.cards.map((field) => (
                 <VcpMetricCard
                   key={field}
-                  config={vcpMetricCardConfig(field)}
+                  config={vcpMetricCardConfig(field, labelOverrides)}
                   values={metrics[field]}
                   compact={compact}
+                  variant={variant}
                   onMetricChange={onMetricChange}
                 />
               ))}
