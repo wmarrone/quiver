@@ -28,7 +28,7 @@ function locationToResponse(l: Location): LocationResponse {
     city: l.city,
     state: l.state,
     postalCode: l.postalCode,
-    country: l.country,
+    country: l.country ?? 'US',
     phone: l.phone,
     deactivatedAt: l.deactivatedAt != null ? l.deactivatedAt.toISOString() : null,
     createdAt: l.createdAt.toISOString(),

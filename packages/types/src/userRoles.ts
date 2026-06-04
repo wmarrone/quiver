@@ -18,8 +18,8 @@ export const PLATFORM_ADMIN_ROLE_KEY = 'platform_admin' satisfies RoleKey
 
 /** Short labels for admin UI (Feature Access grids, etc.). Title case. */
 const ROLE_KEY_DISPLAY_LABELS: Record<RoleKey, string> = {
-  platform_admin: 'Platform Admin',
-  platform_user: 'Platform User',
+  platform_admin: 'Admin',
+  platform_user: 'User',
   practice_manager: 'Manager',
   practice_provider: 'Provider',
   practice_pcc: 'PCC',

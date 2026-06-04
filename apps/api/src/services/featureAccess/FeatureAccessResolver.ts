@@ -1,4 +1,4 @@
-import { FEATURE_KEYS, type FeatureKey } from '@quiver/types'
+import { FEATURE_KEYS, isPlatformStandaloneFeature, type FeatureKey } from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { FeatureDefault } from '../../entities/FeatureDefault'
 import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
@@ -10,7 +10,7 @@ const ORG_WIDE_ROLE = '*'
 /**
  * Resolves enabled features for a principal in their effective organization context.
  * @see docs for precedence (per-org overrides, then defaults).
- * Operators (platform admin, not impersonating) receive no customer features here.
+ * Operators (platform home, not impersonating) receive only `platformStandalone` features here.
  */
 export class FeatureAccessResolver {
   private readonly cache = new Map<string, boolean>()
@@ -21,11 +21,11 @@ export class FeatureAccessResolver {
   ) {}
 
   async getAccess(): Promise<{ features: string[] }> {
-    if (isOperator(this.principal)) {
-      return { features: [] }
-    }
+    const keys = isOperator(this.principal)
+      ? FEATURE_KEYS.filter((k) => isPlatformStandaloneFeature(k))
+      : FEATURE_KEYS
     const features: string[] = []
-    for (const k of FEATURE_KEYS) {
+    for (const k of keys) {
       if (await this.isFeatureEnabled(k)) {
         features.push(k)
       }
@@ -34,7 +34,7 @@ export class FeatureAccessResolver {
   }
 
   async isFeatureEnabled(featureKey: FeatureKey): Promise<boolean> {
-    if (isOperator(this.principal)) {
+    if (isOperator(this.principal) && !isPlatformStandaloneFeature(featureKey)) {
       this.cache.set(`feat:${featureKey}`, false)
       return false
     }

@@ -1,0 +1,91 @@
+import type {
+  CdrPatientInvoiceItem,
+  CdrPatientInvoiceLineItem,
+  CdrSourceCaptureSummary,
+} from '@quiver/types'
+import type { CdrEhrUser } from '../entities/CdrEhrUser'
+import type { CdrInvoice } from '../entities/CdrInvoice'
+import type { CdrLineItem } from '../entities/CdrLineItem'
+import type { CdrPatient } from '../entities/CdrPatient'
+import type { CdrSourceCapture } from '../entities/CdrSourceCapture'
+import type { Location } from '../entities/Location'
+
+export function toCaptureSummary(
+  capture: CdrSourceCapture,
+  includeRawPayload: boolean,
+): CdrSourceCaptureSummary {
+  return {
+    slug: capture.slug,
+    ehrRecordKind: capture.ehrRecordKind,
+    payloadHash: capture.payloadHash,
+    lastSeenAt: capture.lastSeenAt.toISOString(),
+    ...(includeRawPayload ? { rawPayload: capture.rawPayload } : {}),
+  }
+}
+
+export function serializeInvoiceLineItem(line: CdrLineItem): CdrPatientInvoiceLineItem {
+  return {
+    slug: line.slug,
+    description: line.description,
+    cptCode: line.cptCode,
+    quantity: line.quantity,
+    unitAmountCents: line.unitAmountCents,
+    totalAmountCents: line.totalAmountCents,
+    lineTaxCents: line.lineTaxCents,
+    costCents: line.costCents,
+    lineAmountPaidCents: line.lineAmountPaidCents,
+    lineAmountAdjustedCents: line.lineAmountAdjustedCents,
+    lineAmountReturnedCents: line.lineAmountReturnedCents,
+    type: line.type,
+    subtype: line.subtype,
+  }
+}
+
+export function locationRef(location: Location | null | undefined) {
+  if (location == null) return null
+  return { slug: location.slug, name: location.name }
+}
+
+export function staffRef(staff: CdrEhrUser | null | undefined) {
+  if (staff == null) return null
+  return { slug: staff.slug, fullName: staff.fullName }
+}
+
+export function patientSummaryRef(patient: CdrPatient) {
+  return {
+    slug: patient.slug,
+    displayFullName: patient.displayFullName,
+    givenName: patient.givenName,
+    familyName: patient.familyName,
+    ehrId: patient.ehrId,
+  }
+}
+
+export function serializeInvoiceItem(input: {
+  invoice: CdrInvoice
+  lineItems: CdrLineItem[]
+  location: Location | null
+  staff: CdrEhrUser | null
+  invoiceCapture: CdrSourceCapture | null
+  canPhi: boolean
+}): CdrPatientInvoiceItem {
+  const { invoice, lineItems, location, staff, invoiceCapture, canPhi } = input
+  return {
+    slug: invoice.slug,
+    ehrId: invoice.ehrId,
+    issuedAt: invoice.issuedAt != null ? invoice.issuedAt.toISOString() : null,
+    status: invoice.status,
+    totalAmountCents: invoice.totalAmountCents,
+    currency: invoice.currency,
+    clinicName: invoice.clinicName,
+    staffName: invoice.staffName,
+    location: locationRef(location),
+    staff: staffRef(staff),
+    paymentSource: invoice.paymentSource,
+    paymentSourceName: invoice.paymentSourceName,
+    managedCarePlan: invoice.managedCarePlan,
+    insurancePolicy: invoice.insurancePolicy,
+    lineItems: lineItems.map(serializeInvoiceLineItem),
+    latestCapture: invoiceCapture != null ? toCaptureSummary(invoiceCapture, canPhi) : null,
+  }
+}

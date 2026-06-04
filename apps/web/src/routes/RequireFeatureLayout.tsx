@@ -3,8 +3,13 @@ import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import type { FeatureKey } from '@quiver/types'
 import { Outlet } from 'react-router-dom'
 
-export function RequireFeatureLayout({ feature }: { feature: FeatureKey }) {
+type RequireFeatureLayoutProps = {
+  feature: FeatureKey
+}
+
+export function RequireFeatureLayout({ feature }: RequireFeatureLayoutProps) {
   const q = useFeatureAccessQuery()
+
   if (q.isLoading || q.data == null) {
     return (
       <div className="flex min-h-[40vh] flex-col gap-4 p-8">

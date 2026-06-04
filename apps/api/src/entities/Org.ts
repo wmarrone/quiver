@@ -28,6 +28,14 @@ export class Org {
   @Column({ type: 'boolean', default: false, name: 'is_hipaa_ce' })
   isHipaaCe!: boolean
 
+  /** Code from `EHR_SYSTEMS` in `@quiver/types`; null when not connected. */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_system' })
+  ehrSystem!: number | null
+
+  /** Vendor practice / tenant identifier (e.g. Suno `practice.id`). */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_practice_id' })
+  ehrPracticeId!: string | null
+
   @Column({ type: 'boolean', default: false, name: 'is_practice_group' })
   isPracticeGroup!: boolean
 

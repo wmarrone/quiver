@@ -23,8 +23,20 @@
       "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/db-credentials-*",
       "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/session-secret-*",
       "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/cognito-app-client-*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*"
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/ehr/*"
     ]
+  },
+  {
+    "Effect": "Allow",
+    "Action": [
+      "secretsmanager:CreateSecret",
+      "secretsmanager:PutSecretValue",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:TagResource"
+    ],
+    "Resource": "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/ehr/*"
   },
   {
     "Effect": "Allow",

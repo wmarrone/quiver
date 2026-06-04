@@ -13,7 +13,7 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; **defaults** and optional **per-org overrides** live in the database.
 3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, buying group, support service, franchisor, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
-Engineering also defines **feature sets** (e.g. Acquisitions, Organization admin) — presentation-only groupings for the Feature Access admin screens, not persisted rows.
+Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
 
 ---
 
@@ -56,8 +56,8 @@ Clinical provider stays off.
 
 ### 3.4 Platform org
 
-- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell (orgs, auth domains, relationships, feature access). **Customer features** (acquisitions, org-admin, etc.) are **not** resolved for operators via the feature catalog; operators use impersonation to work as a specific customer user when they need that product surface.
-- **Platform user** — Platform org member **without** the admin flag. Today they land on a **no product access** message until product defines a dedicated experience.
+- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell with platform admin navigation plus **standalone tools** enabled in Feature Access for `platform_admin` (see §4). Org-scoped customer features (users, locations, clinical review) still require impersonation.
+- **Platform user** — Platform org member **without** the admin flag, not impersonating. Same **Operator** shell; sidebar shows standalone tools only when enabled for `platform_user`. **Admin** routes and APIs remain gated by `homeIsAdmin`.
 
 ---
 
@@ -71,6 +71,8 @@ Capabilities are **feature keys** only (examples):
 | Organization admin | Manage users, Manage locations                          |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
+
+Some features are marked **`platformStandalone`** in the catalog (`acquisitions.*`, `vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and can appear under **Tools** in the operator-shell nav when enabled for `platform_admin` / `platform_user`.
 
 ---
 
@@ -97,8 +99,8 @@ There is **no parent “app”** gate — only features matter for customers.
 
 ### 5.4 Platform operators and impersonation
 
-- While **not** impersonating, a platform operator’s **customer** feature list from `GET /api/me/feature-access` is **empty** by design.
-- **Act as user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
+- While **not** impersonating, `GET /api/me/feature-access` returns only **`platformStandalone`** features enabled for the platform org and role (not org-admin, CDR, or `bullseye.viewer`).
+- **Act as user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves the full customer catalog for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
 
 ### 5.5 Audit
 
@@ -108,14 +110,24 @@ Changes to defaults and overrides emit audit rows with structured **feature** di
 
 ## 6. Shells (web)
 
-| Shell         | When                                                        |
-| ------------- | ----------------------------------------------------------- |
-| **Operator**  | Home org is Platform, user is admin, **not** impersonating. |
-| **Practice**  | Effective org type is Audiology Practice or ENT Practice.   |
-| **Portfolio** | Other customer org types (network, buying group, etc.).     |
-| **No access** | Platform org, not admin — placeholder until provisioned.    |
+| Shell         | When                                                               |
+| ------------- | ------------------------------------------------------------------ |
+| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
+| **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
+| **Portfolio** | Other customer org types (network, buying group, etc.).            |
 
-Route guards still enforce **features** on the server; shells only control **navigation** grouping.
+Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
+
+**Sidebar headings** use two levels in `@quiver/types`:
+
+1. **Nav categories** (`NAV_CATEGORIES`) — **Admin**, **Financial**, **Operational**, **Clinical**. Empty categories (e.g. Operational today) are omitted.
+2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. Acquisitions and VCP under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin). Bullseye scoring: [clinical overview](./bullseye-clinical.md), [engineering spec](./bullseye-engineering.md).
+
+They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. acquisitions) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
+
+Shells (`operator` / `practice` / `portfolio`) still choose which sections can appear and filters such as hiding **Locations** outside the practice shell.
+
+Route guards still enforce **features** on the server; shells and nav sections only control **navigation** layout.
 
 ---
 

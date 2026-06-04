@@ -1,0 +1,78 @@
+import type { BullseyeBandId } from '@quiver/types'
+
+export const BULLSEYE_FREQUENCIES = [250, 500, 1000, 1500, 2000, 3000, 4000, 6000, 8000] as const
+
+export type BullseyeFrequency = (typeof BULLSEYE_FREQUENCIES)[number]
+
+export const BULLSEYE_DEFAULT_WEIGHTS: Record<BullseyeFrequency, number> = {
+  250: 1.0,
+  500: 1.0,
+  1000: 1.5,
+  1500: 1.7,
+  2000: 2.0,
+  3000: 2.0,
+  4000: 2.0,
+  6000: 1.5,
+  8000: 1.0,
+}
+
+export const BULLSEYE_BANDS: ReadonlyArray<{
+  id: BullseyeBandId
+  name: string
+  min: number
+  max: number
+}> = [
+  { id: 'low', name: 'Low Frequency', min: 250, max: 750 },
+  { id: 'mid', name: 'Medium Frequency', min: 1000, max: 2000 },
+  { id: 'high', name: 'High Frequency', min: 3000, max: 8000 },
+]
+
+export const BULLSEYE_DEFAULT_RINGS = 3
+export const BULLSEYE_DEFAULT_BREAKPOINTS = [5, 10, 15]
+export const BULLSEYE_INPUT_LEVEL_DB_SPL = 65
+
+export type ResolvedBullseyeConfig = {
+  rings: number
+  breakpoints: number[]
+  weights: Record<BullseyeFrequency, number>
+}
+
+export function resolveBullseyeConfig(overrides?: {
+  rings?: number
+  breakpoints?: number[]
+  weights?: Record<string, number>
+}): ResolvedBullseyeConfig {
+  const rings = clampInt(overrides?.rings ?? BULLSEYE_DEFAULT_RINGS, 1, 10)
+  let breakpoints = [...(overrides?.breakpoints ?? BULLSEYE_DEFAULT_BREAKPOINTS)]
+  if (breakpoints.length > rings) {
+    breakpoints = breakpoints.slice(0, rings)
+  }
+  while (breakpoints.length < rings) {
+    breakpoints.push((breakpoints.length + 1) * 5)
+  }
+
+  const weights = { ...BULLSEYE_DEFAULT_WEIGHTS }
+  if (overrides?.weights != null) {
+    for (const freq of BULLSEYE_FREQUENCIES) {
+      const key = String(freq)
+      const val = overrides.weights[key] ?? overrides.weights[freq]
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        weights[freq] = val
+      }
+    }
+  }
+
+  return { rings, breakpoints, weights }
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+export function bandIdForFrequency(freq: number): BullseyeBandId | null {
+  for (const band of BULLSEYE_BANDS) {
+    if (freq >= band.min && freq <= band.max) return band.id
+  }
+  return null
+}

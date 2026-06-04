@@ -20,6 +20,8 @@ function orgToResponse(o: Org): OrgResponse {
     name: o.name,
     type: o.type,
     isHipaaCe: o.isHipaaCe,
+    ehrSystem: o.ehrSystem,
+    ehrPracticeId: o.ehrPracticeId,
     isPracticeGroup: o.isPracticeGroup,
     deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
     createdAt: o.createdAt.toISOString(),

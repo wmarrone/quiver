@@ -1,0 +1,1431 @@
+import type { DataSource, EntityTarget, ObjectLiteral } from 'typeorm'
+import { IsNull } from 'typeorm'
+import type { AppointmentsHarvestState, AppointmentWindowResult, HarvestState } from '@quiver/types'
+import { CDR_IMPORT_MECHANISM_BY_KEY, EHR_SYSTEM_BY_CODE } from '@quiver/types'
+import {
+  SunoClient,
+  hashSunoAppointmentTypeV1Payload,
+  hashSunoAppointmentV1Payload,
+  hashSunoDeviceV1Payload,
+  hashSunoClinicV1Payload,
+  hashSunoEhrUserV1Payload,
+  hashSunoInsurancePolicyV1Payload,
+  hashSunoPatientV1Payload,
+  isRecord,
+  projectCdrAppointmentTypeFromSunoV1,
+  projectCdrEhrUserFromSunoV1,
+  projectLocationFromSunoClinicV1,
+  extractSunoAppointmentClinicEhrId,
+  extractSunoAppointmentPatientEhrId,
+  extractSunoAppointmentProviderEhrId,
+  extractSunoAppointmentTypeEhrId,
+  extractSunoPolicyPatientEhrId,
+  projectCdrPatientFromSunoV1,
+  projectCdrPatientPolicyFromSunoInsuranceV1,
+  projectCdrVisitFromSunoAppointmentV1,
+  projectCdrPatientDeviceFromSunoV1,
+  buildSunoDeviceSlimCapture,
+  extractSunoDevicePatientEhrId,
+} from '../../cdr/adapters/suno'
+import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
+import { CdrEhrUser } from '../../entities/CdrEhrUser'
+import { Location } from '../../entities/Location'
+import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { CdrPatient } from '../../entities/CdrPatient'
+import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
+import { CdrPatientPolicy } from '../../entities/CdrPatientPolicy'
+import { CdrVisit } from '../../entities/CdrVisit'
+import { Org } from '../../entities/Org'
+import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
+import {
+  getSunoApiBaseUrl,
+  getSunoApiMaxRetries,
+  getSunoApiPageDelayMs,
+  getSunoApiRateLimitMaxRetries,
+  getSunoAppointmentBackfillEarliestEpoch,
+  getSunoNoahPatientBatchSize,
+} from '../../config/env'
+import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
+import { getOrgEhrBearerToken } from './OrgEhrSecretWriter'
+import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import { harvestKindErrorFromException } from './harvestKindError'
+import { appendAuditEvent } from '../audit/AuditLogWriter'
+import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
+import type { SecretsLoader } from '../secrets/SecretsLoader'
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import {
+  computeAppointmentHarvestWindows,
+  computeAppointmentRangeWindows,
+  type AppointmentWindow,
+} from './appointmentHarvestWindows'
+import {
+  mergeAppointmentsState,
+  mergePatientMeasuresState,
+  parseHarvestState,
+} from './harvestState'
+import {
+  harvestAllNoahClinicalPatients,
+  harvestNoahClinicalBatch,
+  type NoahClinicalPatientStats,
+} from './noahClinicalHarvest'
+
+export type HarvestKind =
+  | 'clinic'
+  | 'ehr_user'
+  | 'appointment_type'
+  | 'patient'
+  | 'patient_policy'
+  | 'visit'
+  | 'device'
+  | 'noah_clinical'
+
+export type KindCounts = Record<HarvestKind, { seen: number; written: number; skipped: number }>
+
+/** Kinds harvested by **Run sync now** (clinical measures use dedicated sync actions). */
+const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = [
+  'clinic',
+  'ehr_user',
+  'appointment_type',
+  'patient',
+  'patient_policy',
+  'visit',
+  'device',
+]
+
+const ALL_KINDS_FOR_SUMMARY: readonly HarvestKind[] = [...HARVEST_ORDER, 'noah_clinical']
+
+function kindCountsSummary(counts: KindCounts): Record<string, number> {
+  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].seen]))
+}
+
+function kindWrittenSummary(counts: KindCounts): Record<string, number> {
+  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].written]))
+}
+
+function kindSkippedSummary(counts: KindCounts): Record<string, number> {
+  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].skipped]))
+}
+
+function emptyKindCounts(): KindCounts {
+  return {
+    clinic: { seen: 0, written: 0, skipped: 0 },
+    ehr_user: { seen: 0, written: 0, skipped: 0 },
+    appointment_type: { seen: 0, written: 0, skipped: 0 },
+    patient: { seen: 0, written: 0, skipped: 0 },
+    patient_policy: { seen: 0, written: 0, skipped: 0 },
+    visit: { seen: 0, written: 0, skipped: 0 },
+    device: { seen: 0, written: 0, skipped: 0 },
+    noah_clinical: { seen: 0, written: 0, skipped: 0 },
+  }
+}
+
+function numIdToString(v: unknown): string | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v)
+  if (typeof v === 'string' && v.trim().length > 0) return v.trim()
+  return null
+}
+
+function extractEhrRecordId(payload: unknown): string | null {
+  if (!isRecord(payload)) return null
+  return numIdToString(payload.id)
+}
+
+function practiceIdMatches(payload: unknown, expectedPracticeId: string): boolean {
+  if (!isRecord(payload)) return false
+  const practice = payload.practice
+  if (!isRecord(practice)) return true
+  const id = numIdToString(practice.id)
+  if (id == null) return true
+  return id === expectedPracticeId
+}
+
+function serializeError(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+type HashResult = { hashVersion: number; hex: string }
+
+function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
+  switch (kind) {
+    case 'clinic':
+      return hashSunoClinicV1Payload(payload)
+    case 'ehr_user':
+      return hashSunoEhrUserV1Payload(payload)
+    case 'appointment_type':
+      return hashSunoAppointmentTypeV1Payload(payload)
+    case 'patient':
+      return hashSunoPatientV1Payload(payload)
+    case 'patient_policy':
+      return hashSunoInsurancePolicyV1Payload(payload)
+    case 'visit':
+      return hashSunoAppointmentV1Payload(payload)
+    case 'device':
+      return hashSunoDeviceV1Payload(payload)
+    case 'noah_clinical':
+      throw new Error('noah_clinical uses dedicated harvest path')
+  }
+}
+
+export type CdrHarvestServiceDeps = {
+  dataSource: DataSource
+  secrets: SecretsLoader
+  secretsManagerClient: SecretsManagerClient
+  createSunoClient?: (token: string) => SunoClient
+}
+
+export class CdrHarvestService {
+  constructor(private readonly deps: CdrHarvestServiceDeps) {}
+
+  async runHarvest(orgId: number, actorUserId: number | null): Promise<{ runSlug: string }> {
+    await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+
+    const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
+    if (org.ehrSystem == null || org.ehrPracticeId == null) {
+      throw new Error('Org missing ehr_system or ehr_practice_id')
+    }
+
+    const connection = await this.deps.dataSource
+      .getRepository(OrgEhrConnection)
+      .findOneBy({ orgId })
+    if (connection == null) {
+      throw new Error('Org EHR connection not configured')
+    }
+
+    const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
+    const run = runRepo.create({
+      orgId,
+      ehrSystem: org.ehrSystem,
+      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+      sourceRef: 'suno-on-demand',
+      actorUserId,
+      startedAt: new Date(),
+      status: 'running',
+    })
+    await runRepo.save(run)
+
+    void this.executeHarvestBackground(org, connection, run).catch((err) => {
+      console.error('CDR harvest background failed', err)
+    })
+
+    return { runSlug: run.slug }
+  }
+
+  async runAppointmentBackfill(
+    orgId: number,
+    fromMoment: Date,
+    actorUserId: number | null,
+  ): Promise<{ runSlug: string }> {
+    await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+
+    const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
+    if (org.ehrSystem == null || org.ehrPracticeId == null) {
+      throw new Error('Org missing ehr_system or ehr_practice_id')
+    }
+
+    const connection = await this.deps.dataSource
+      .getRepository(OrgEhrConnection)
+      .findOneBy({ orgId })
+    if (connection == null) {
+      throw new Error('Org EHR connection not configured')
+    }
+
+    const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
+    const run = runRepo.create({
+      orgId,
+      ehrSystem: org.ehrSystem,
+      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+      sourceRef: `suno-appointment-range-from-${fromMoment.toISOString()}`,
+      actorUserId,
+      startedAt: new Date(),
+      status: 'running',
+    })
+    await runRepo.save(run)
+
+    void this.executeAppointmentBackfillBackground(org, connection, run, fromMoment).catch(
+      (err) => {
+        console.error('CDR appointment backfill background failed', err)
+      },
+    )
+
+    return { runSlug: run.slug }
+  }
+
+  async runClinicalMeasuresBackfill(
+    orgId: number,
+    actorUserId: number | null,
+  ): Promise<{ runSlug: string }> {
+    await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+
+    const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
+    if (org.ehrSystem == null || org.ehrPracticeId == null) {
+      throw new Error('Org missing ehr_system or ehr_practice_id')
+    }
+
+    const connection = await this.deps.dataSource
+      .getRepository(OrgEhrConnection)
+      .findOneBy({ orgId })
+    if (connection == null) {
+      throw new Error('Org EHR connection not configured')
+    }
+
+    const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
+    const run = runRepo.create({
+      orgId,
+      ehrSystem: org.ehrSystem,
+      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+      sourceRef: 'suno-clinical-measures-backfill',
+      actorUserId,
+      startedAt: new Date(),
+      status: 'running',
+    })
+    await runRepo.save(run)
+
+    void this.executeClinicalMeasuresBackfillBackground(org, connection, run).catch((err) => {
+      console.error('CDR clinical measures backfill background failed', err)
+    })
+
+    return { runSlug: run.slug }
+  }
+
+  private async executeHarvestBackground(
+    org: Org,
+    connection: OrgEhrConnection,
+    run: CdrIngestionRun,
+  ): Promise<void> {
+    const counts = emptyKindCounts()
+    let totalSeen = 0
+    let totalWritten = 0
+    let totalSkipped = 0
+    const kindErrors: ReturnType<typeof harvestKindErrorFromException>[] = []
+    let appointmentWindows: AppointmentWindowResult[] = []
+    let nextHarvestState: HarvestState | null = connection.harvestState
+
+    try {
+      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
+        forceRefresh: true,
+      })
+      const client =
+        this.deps.createSunoClient?.(token) ??
+        new SunoClient({
+          baseUrl: getSunoApiBaseUrl(),
+          token,
+          maxRetries: getSunoApiMaxRetries(),
+          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
+          pageDelayMs: getSunoApiPageDelayMs(),
+        })
+
+      for (const kind of HARVEST_ORDER) {
+        try {
+          if (kind === 'appointment_type') {
+            await this.harvestAppointmentTypeKind(org, run, client, counts)
+          } else if (kind === 'visit') {
+            const visitResult = await this.harvestVisitKind(org, run, connection, client, counts)
+            appointmentWindows = visitResult.windows
+            nextHarvestState = mergeAppointmentsState(
+              connection.harvestState,
+              visitResult.nextState,
+            )
+            if (visitResult.error != null) {
+              throw visitResult.error
+            }
+          } else if (kind === 'device') {
+            await this.harvestDeviceKind(org, run, client, counts)
+          } else {
+            await this.harvestKind(org, run, client, kind, counts)
+          }
+        } catch (e) {
+          const kindError = harvestKindErrorFromException(kind, e)
+          kindErrors.push(kindError)
+          console.error('CDR harvest kind failed', kindError)
+        }
+      }
+
+      for (const k of HARVEST_ORDER) {
+        totalSeen += counts[k].seen
+        totalWritten += counts[k].written
+        totalSkipped += counts[k].skipped
+      }
+
+      const anyWritten = totalWritten > 0
+      const anyFailed = kindErrors.length > 0
+      const status = anyFailed ? (anyWritten ? 'partial' : 'failed') : 'succeeded'
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        await manager.getRepository(CdrIngestionRun).update(run.id, {
+          finishedAt: new Date(),
+          status,
+          recordsSeen: totalSeen,
+          recordsWritten: totalWritten,
+          recordsSkipped: totalSkipped,
+          errorsSummary: {
+            records_seen_by_kind: kindCountsSummary(counts),
+            records_written_by_kind: kindWrittenSummary(counts),
+            records_skipped_by_kind: kindSkippedSummary(counts),
+            kind_errors: kindErrors,
+            ...(appointmentWindows.length > 0 ? { appointment_windows: appointmentWindows } : {}),
+          },
+        })
+
+        await manager.getRepository(OrgEhrConnection).update(connection.id, {
+          lastSyncAt: new Date(),
+          lastSyncRunId: run.id,
+          lastSyncStatus: status,
+          harvestState: nextHarvestState as object,
+        })
+      })
+    } catch (e) {
+      await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
+        finishedAt: new Date(),
+        status: 'failed',
+        errorsSummary: {
+          fatal: e instanceof Error ? e.message : String(e),
+          records_seen_by_kind: kindCountsSummary(counts),
+        },
+      })
+      await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        lastSyncAt: new Date(),
+        lastSyncRunId: run.id,
+        lastSyncStatus: 'failed',
+      })
+    }
+  }
+
+  async runClinicalMeasuresForPatient(
+    orgId: number,
+    patientId: number,
+    actorUserId: number | null,
+  ): Promise<{ runSlug: string }> {
+    await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+
+    const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
+    if (org.ehrSystem == null || org.ehrPracticeId == null) {
+      throw new Error('Org missing ehr_system or ehr_practice_id')
+    }
+
+    const patient = await this.deps.dataSource.getRepository(CdrPatient).findOneBy({
+      id: patientId,
+      orgId,
+    })
+    if (patient == null) {
+      throw new Error('Patient not found')
+    }
+    if (patient.ehrId == null) {
+      throw new Error('Patient missing EHR id')
+    }
+
+    const connection = await this.deps.dataSource
+      .getRepository(OrgEhrConnection)
+      .findOneBy({ orgId })
+    if (connection == null) {
+      throw new Error('Org EHR connection not configured')
+    }
+
+    const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
+    const run = runRepo.create({
+      orgId,
+      ehrSystem: org.ehrSystem,
+      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+      sourceRef: `suno-clinical-measures-patient-${patient.slug}`,
+      actorUserId,
+      startedAt: new Date(),
+      status: 'running',
+    })
+    await runRepo.save(run)
+
+    void this.executeClinicalMeasuresForPatientBackground(org, connection, run, patient).catch(
+      (err) => {
+        console.error('CDR clinical measures patient sync background failed', err)
+      },
+    )
+
+    return { runSlug: run.slug }
+  }
+
+  private async executeAppointmentBackfillBackground(
+    org: Org,
+    connection: OrgEhrConnection,
+    run: CdrIngestionRun,
+    fromMoment: Date,
+  ): Promise<void> {
+    const counts = emptyKindCounts()
+    let appointmentWindows: AppointmentWindowResult[] = []
+
+    try {
+      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
+        forceRefresh: true,
+      })
+      const client =
+        this.deps.createSunoClient?.(token) ??
+        new SunoClient({
+          baseUrl: getSunoApiBaseUrl(),
+          token,
+          maxRetries: getSunoApiMaxRetries(),
+          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
+          pageDelayMs: getSunoApiPageDelayMs(),
+        })
+
+      const windows = computeAppointmentRangeWindows({ fromMoment })
+      const visitResult = await this.harvestVisitWindows(org, run, client, counts, windows)
+      appointmentWindows = visitResult.windows
+      if (visitResult.error != null) {
+        throw visitResult.error
+      }
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        await manager.getRepository(CdrIngestionRun).update(run.id, {
+          finishedAt: new Date(),
+          status: 'succeeded',
+          recordsSeen: counts.visit.seen,
+          recordsWritten: counts.visit.written,
+          recordsSkipped: counts.visit.skipped,
+          errorsSummary: {
+            records_seen_by_kind: Object.fromEntries(HARVEST_ORDER.map((k) => [k, counts[k].seen])),
+            records_written_by_kind: Object.fromEntries(
+              HARVEST_ORDER.map((k) => [k, counts[k].written]),
+            ),
+            records_skipped_by_kind: Object.fromEntries(
+              HARVEST_ORDER.map((k) => [k, counts[k].skipped]),
+            ),
+            kind_errors: [],
+            appointment_windows: appointmentWindows,
+            appointment_range_from: fromMoment.toISOString(),
+          },
+        })
+
+        await manager.getRepository(OrgEhrConnection).update(connection.id, {
+          lastSyncAt: new Date(),
+          lastSyncRunId: run.id,
+          lastSyncStatus: 'succeeded',
+        })
+      })
+    } catch (e) {
+      await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
+        finishedAt: new Date(),
+        status: 'failed',
+        errorsSummary: {
+          fatal: e instanceof Error ? e.message : String(e),
+          records_seen_by_kind: Object.fromEntries(HARVEST_ORDER.map((k) => [k, counts[k].seen])),
+          ...(appointmentWindows.length > 0 ? { appointment_windows: appointmentWindows } : {}),
+          appointment_range_from: fromMoment.toISOString(),
+        },
+      })
+      await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        lastSyncAt: new Date(),
+        lastSyncRunId: run.id,
+        lastSyncStatus: 'failed',
+      })
+    }
+  }
+
+  private async executeClinicalMeasuresForPatientBackground(
+    org: Org,
+    connection: OrgEhrConnection,
+    run: CdrIngestionRun,
+    patient: CdrPatient,
+  ): Promise<void> {
+    const counts = emptyKindCounts()
+    let noahClinicalStats: NoahClinicalPatientStats[] = []
+
+    try {
+      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
+        forceRefresh: true,
+      })
+      const client =
+        this.deps.createSunoClient?.(token) ??
+        new SunoClient({
+          baseUrl: getSunoApiBaseUrl(),
+          token,
+          maxRetries: getSunoApiMaxRetries(),
+          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
+          pageDelayMs: getSunoApiPageDelayMs(),
+        })
+
+      const { stats, decodeFailures } = await harvestNoahClinicalBatch({
+        dataSource: this.deps.dataSource,
+        org,
+        run,
+        client,
+        patients: [patient],
+        counts: counts.noah_clinical,
+        actorUserId: run.actorUserId,
+        measuresOnly: true,
+      })
+      noahClinicalStats = stats
+
+      const patientFailed = stats.some((s) => s.status === 'failed')
+      const status = patientFailed
+        ? counts.noah_clinical.written > 0
+          ? 'partial'
+          : 'failed'
+        : 'succeeded'
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        await manager.getRepository(CdrIngestionRun).update(run.id, {
+          finishedAt: new Date(),
+          status,
+          recordsSeen: counts.noah_clinical.seen,
+          recordsWritten: counts.noah_clinical.written,
+          recordsSkipped: counts.noah_clinical.skipped,
+          errorsSummary: {
+            clinical_measures_patient_slug: patient.slug,
+            records_seen_by_kind: kindCountsSummary(counts),
+            records_written_by_kind: kindWrittenSummary(counts),
+            records_skipped_by_kind: kindSkippedSummary(counts),
+            kind_errors: [],
+            patient_measure_decode_failures: decodeFailures,
+            ...(noahClinicalStats.length > 0
+              ? { patient_measure_patients: noahClinicalStats }
+              : {}),
+          },
+        })
+
+        await manager.getRepository(OrgEhrConnection).update(connection.id, {
+          lastSyncAt: new Date(),
+          lastSyncRunId: run.id,
+          lastSyncStatus: status,
+        })
+      })
+    } catch (e) {
+      await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
+        finishedAt: new Date(),
+        status: 'failed',
+        errorsSummary: {
+          clinical_measures_patient_slug: patient.slug,
+          fatal: e instanceof Error ? e.message : String(e),
+          records_seen_by_kind: kindCountsSummary(counts),
+          ...(noahClinicalStats.length > 0 ? { patient_measure_patients: noahClinicalStats } : {}),
+        },
+      })
+      await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        lastSyncAt: new Date(),
+        lastSyncRunId: run.id,
+        lastSyncStatus: 'failed',
+      })
+    }
+  }
+
+  private async executeClinicalMeasuresBackfillBackground(
+    org: Org,
+    connection: OrgEhrConnection,
+    run: CdrIngestionRun,
+  ): Promise<void> {
+    const counts = emptyKindCounts()
+    let noahClinicalStats: NoahClinicalPatientStats[] = []
+
+    try {
+      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
+        forceRefresh: true,
+      })
+      const client =
+        this.deps.createSunoClient?.(token) ??
+        new SunoClient({
+          baseUrl: getSunoApiBaseUrl(),
+          token,
+          maxRetries: getSunoApiMaxRetries(),
+          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
+          pageDelayMs: getSunoApiPageDelayMs(),
+        })
+
+      const batchSize = getSunoNoahPatientBatchSize()
+      const backfillResult = await harvestAllNoahClinicalPatients({
+        dataSource: this.deps.dataSource,
+        org,
+        run,
+        client,
+        counts: counts.noah_clinical,
+        actorUserId: run.actorUserId,
+        batchSize,
+        initialState: { nextPatientId: null, fullPassCompletedAt: null },
+      })
+      noahClinicalStats = backfillResult.stats
+      const backfillMeta = {
+        patientsProcessed: backfillResult.patientsProcessed,
+        batchCount: backfillResult.batchCount,
+        decodeFailures: backfillResult.decodeFailures,
+      }
+
+      const patientFailures = noahClinicalStats.filter((s) => s.status === 'failed').length
+      const status =
+        patientFailures > 0
+          ? counts.noah_clinical.written > 0
+            ? 'partial'
+            : 'failed'
+          : 'succeeded'
+
+      const nextHarvestState = mergePatientMeasuresState(
+        parseHarvestState(connection.harvestState),
+        {
+          nextPatientId: backfillResult.nextState.nextPatientId,
+          fullPassCompletedAt: backfillResult.nextState.fullPassCompletedAt,
+        },
+      )
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        await manager.getRepository(CdrIngestionRun).update(run.id, {
+          finishedAt: new Date(),
+          status,
+          recordsSeen: counts.noah_clinical.seen,
+          recordsWritten: counts.noah_clinical.written,
+          recordsSkipped: counts.noah_clinical.skipped,
+          errorsSummary: {
+            clinical_measures_backfill: true,
+            records_seen_by_kind: kindCountsSummary(counts),
+            records_written_by_kind: kindWrittenSummary(counts),
+            records_skipped_by_kind: kindSkippedSummary(counts),
+            kind_errors: [],
+            patient_measure_backfill: backfillMeta,
+            ...(noahClinicalStats.length > 0
+              ? { patient_measure_patients: noahClinicalStats }
+              : {}),
+          },
+        })
+
+        await manager.getRepository(OrgEhrConnection).update(connection.id, {
+          lastSyncAt: new Date(),
+          lastSyncRunId: run.id,
+          lastSyncStatus: status,
+          harvestState: nextHarvestState as object,
+        })
+      })
+    } catch (e) {
+      await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
+        finishedAt: new Date(),
+        status: 'failed',
+        errorsSummary: {
+          clinical_measures_backfill: true,
+          fatal: e instanceof Error ? e.message : String(e),
+          records_seen_by_kind: kindCountsSummary(counts),
+          ...(noahClinicalStats.length > 0 ? { patient_measure_patients: noahClinicalStats } : {}),
+        },
+      })
+      await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        lastSyncAt: new Date(),
+        lastSyncRunId: run.id,
+        lastSyncStatus: 'failed',
+      })
+    }
+  }
+
+  private async harvestDeviceKind(
+    org: Org,
+    run: CdrIngestionRun,
+    client: SunoClient,
+    counts: KindCounts,
+  ): Promise<void> {
+    for await (const payload of client.listDevices()) {
+      counts.device.seen++
+      if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
+        counts.device.skipped++
+        continue
+      }
+
+      const patientEhrId = extractSunoDevicePatientEhrId(payload)
+      if (patientEhrId == null) {
+        counts.device.skipped++
+        continue
+      }
+
+      const ehrRecordId = extractEhrRecordId(payload)
+      const slimPayload = buildSunoDeviceSlimCapture(payload) ?? payload
+      const { hashVersion, hex } = hashSunoDeviceV1Payload(payload)
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+          orgId: org.id,
+          ehrSystem: org.ehrSystem!,
+          ehrRecordKind: 'patient_device',
+          ehrRecordId,
+          payloadHash: hex,
+          hashVersion,
+          rawPayload: slimPayload,
+          runId: run.id,
+        })
+
+        const partial = projectCdrPatientDeviceFromSunoV1(payload)
+        if (partial.ehrId == null) {
+          counts.device.skipped++
+          return
+        }
+
+        const patient = await manager.getRepository(CdrPatient).findOne({
+          where: { orgId: org.id, ehrSystem: org.ehrSystem!, ehrId: patientEhrId },
+        })
+        if (patient == null) {
+          counts.device.skipped++
+          return
+        }
+
+        const { isNew: factIsNew } = await this.upsertFact(
+          manager,
+          CdrPatientDevice,
+          org.id,
+          org.ehrSystem!,
+          { ...partial, patientId: patient.id },
+          captureId,
+        )
+        if (wasNew && factIsNew) {
+          counts.device.written++
+        }
+      })
+    }
+  }
+
+  private async harvestKind(
+    org: Org,
+    run: CdrIngestionRun,
+    client: SunoClient,
+    kind: HarvestKind,
+    counts: KindCounts,
+  ): Promise<void> {
+    const iterator = this.iteratorForKind(client, kind)
+    for await (const payload of iterator) {
+      counts[kind].seen++
+      if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
+        counts[kind].skipped++
+        continue
+      }
+
+      const ehrRecordId = extractEhrRecordId(payload)
+      const { hashVersion, hex } = hashForKind(kind, payload)
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+          orgId: org.id,
+          ehrSystem: org.ehrSystem!,
+          ehrRecordKind: kind,
+          ehrRecordId,
+          payloadHash: hex,
+          hashVersion,
+          rawPayload: payload,
+          runId: run.id,
+        })
+
+        const saved = await this.projectFactRow(manager, org, run, kind, payload, captureId, wasNew)
+        if (saved && wasNew) {
+          counts[kind].written++
+        }
+      })
+    }
+  }
+
+  private async harvestAppointmentTypeKind(
+    org: Org,
+    run: CdrIngestionRun,
+    client: SunoClient,
+    counts: KindCounts,
+  ): Promise<void> {
+    for await (const payload of this.iterateAppointmentTypes(org, client)) {
+      counts.appointment_type.seen++
+      if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
+        counts.appointment_type.skipped++
+        continue
+      }
+
+      const ehrRecordId = extractEhrRecordId(payload)
+      const { hashVersion, hex } = hashForKind('appointment_type', payload)
+
+      await this.deps.dataSource.transaction(async (manager) => {
+        const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+          orgId: org.id,
+          ehrSystem: org.ehrSystem!,
+          ehrRecordKind: 'appointment_type',
+          ehrRecordId,
+          payloadHash: hex,
+          hashVersion,
+          rawPayload: payload,
+          runId: run.id,
+        })
+
+        const saved = await this.projectFactRow(
+          manager,
+          org,
+          run,
+          'appointment_type',
+          payload,
+          captureId,
+          wasNew,
+        )
+        if (saved && wasNew) {
+          counts.appointment_type.written++
+        }
+      })
+    }
+  }
+
+  private async *iterateAppointmentTypes(org: Org, client: SunoClient): AsyncIterable<unknown> {
+    const locations = await this.deps.dataSource.getRepository(Location).find({
+      where: { orgId: org.id, ehrSystem: org.ehrSystem!, deactivatedAt: IsNull() },
+      select: { id: true, ehrId: true },
+    })
+    for (const loc of locations) {
+      if (loc.ehrId == null) continue
+      const types = await client.listAppointmentTypesForClinic(loc.ehrId)
+      for (const t of types) {
+        yield t
+      }
+    }
+  }
+
+  private async harvestVisitKind(
+    org: Org,
+    run: CdrIngestionRun,
+    connection: OrgEhrConnection,
+    client: SunoClient,
+    counts: KindCounts,
+  ): Promise<{
+    windows: AppointmentWindowResult[]
+    nextState: AppointmentsHarvestState
+    error?: unknown
+  }> {
+    const current = parseHarvestState(connection.harvestState).appointments
+    const plan = computeAppointmentHarvestWindows({
+      current,
+      now: new Date(),
+      earliestBackfillEpoch: getSunoAppointmentBackfillEarliestEpoch(),
+    })
+
+    const cursorState: AppointmentsHarvestState = {
+      backfillFromMoment: current?.backfillFromMoment ?? null,
+      forwardThroughMoment: current?.forwardThroughMoment ?? null,
+      backfillCompletedAt: current?.backfillCompletedAt ?? null,
+    }
+    const earliestEpoch = getSunoAppointmentBackfillEarliestEpoch()
+
+    const visitResult = await this.harvestVisitWindows(
+      org,
+      run,
+      client,
+      counts,
+      plan.windows,
+      (window) => {
+        if (window.phase === 'forward') {
+          cursorState.forwardThroughMoment = window.toMoment.toISOString()
+        } else if (window.phase === 'backward') {
+          cursorState.backfillFromMoment = window.fromMoment.toISOString()
+          if (window.fromMoment.getTime() <= earliestEpoch.getTime()) {
+            cursorState.backfillCompletedAt = new Date().toISOString()
+          }
+        }
+      },
+    )
+
+    if (visitResult.error != null) {
+      return { windows: visitResult.windows, nextState: cursorState, error: visitResult.error }
+    }
+
+    return {
+      windows: visitResult.windows,
+      nextState: plan.nextStateAfterAllSuccess,
+    }
+  }
+
+  private async harvestVisitWindows(
+    org: Org,
+    run: CdrIngestionRun,
+    client: SunoClient,
+    counts: KindCounts,
+    windows: AppointmentWindow[],
+    onWindowSuccess?: (window: AppointmentWindow) => void,
+  ): Promise<{ windows: AppointmentWindowResult[]; error?: unknown }> {
+    const windowResults: AppointmentWindowResult[] = []
+
+    for (const window of windows) {
+      let windowSeen = 0
+      let windowWritten = 0
+      try {
+        for await (const payload of client.listAppointments({
+          fromMoment: window.fromMoment,
+          toMoment: window.toMoment,
+        })) {
+          counts.visit.seen++
+          windowSeen++
+          if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
+            counts.visit.skipped++
+            continue
+          }
+
+          const ehrRecordId = extractEhrRecordId(payload)
+          const { hashVersion, hex } = hashForKind('visit', payload)
+
+          await this.deps.dataSource.transaction(async (manager) => {
+            const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+              orgId: org.id,
+              ehrSystem: org.ehrSystem!,
+              ehrRecordKind: 'visit',
+              ehrRecordId,
+              payloadHash: hex,
+              hashVersion,
+              rawPayload: payload,
+              runId: run.id,
+            })
+
+            const result = await this.projectFactRow(
+              manager,
+              org,
+              run,
+              'visit',
+              payload,
+              captureId,
+              wasNew,
+            )
+            if (result === 'skipped') {
+              counts.visit.skipped++
+            } else if (result && wasNew) {
+              counts.visit.written++
+              windowWritten++
+            }
+          })
+        }
+
+        onWindowSuccess?.(window)
+
+        windowResults.push({
+          from: window.fromMoment.toISOString(),
+          to: window.toMoment.toISOString(),
+          phase: window.phase,
+          seen: windowSeen,
+          written: windowWritten,
+          status: 'ok',
+        })
+      } catch (e) {
+        windowResults.push({
+          from: window.fromMoment.toISOString(),
+          to: window.toMoment.toISOString(),
+          phase: window.phase,
+          seen: windowSeen,
+          written: windowWritten,
+          status: 'failed',
+          error: serializeError(e),
+        })
+        return { windows: windowResults, error: e }
+      }
+    }
+
+    return { windows: windowResults }
+  }
+
+  private iteratorForKind(client: SunoClient, kind: HarvestKind): AsyncIterable<unknown> {
+    switch (kind) {
+      case 'clinic':
+        return client.listClinics()
+      case 'ehr_user':
+        return client.listUsers()
+      case 'patient':
+        return client.listPatients()
+      case 'patient_policy':
+        return client.listInsurancePolicies()
+      case 'device':
+        return client.listDevices()
+      default:
+        return (async function* empty() {})()
+    }
+  }
+
+  private async projectFactRow(
+    manager: DataSource['manager'],
+    org: Org,
+    run: CdrIngestionRun,
+    kind: HarvestKind,
+    payload: unknown,
+    captureId: string,
+    wasNew: boolean,
+  ): Promise<boolean | 'skipped'> {
+    const ehrSystem = org.ehrSystem!
+
+    switch (kind) {
+      case 'clinic': {
+        const partial = projectLocationFromSunoClinicV1(payload)
+        const { location, isNew, deactivationTransition } = await this.upsertHarvestLocation(
+          manager,
+          org.id,
+          ehrSystem,
+          partial,
+          captureId,
+        )
+        if (wasNew) {
+          await this.auditHarvestLocation(
+            org.id,
+            run.actorUserId,
+            location,
+            isNew,
+            deactivationTransition,
+          )
+        }
+        return true
+      }
+      case 'ehr_user': {
+        const partial = projectCdrEhrUserFromSunoV1(payload)
+        await this.upsertFact(manager, CdrEhrUser, org.id, ehrSystem, partial, captureId)
+        return true
+      }
+      case 'appointment_type': {
+        const partial = projectCdrAppointmentTypeFromSunoV1(payload)
+        if (partial.ehrId == null || partial.name == null) {
+          console.warn('CDR harvest appointment_type skipped: missing ehr id or name')
+          return false
+        }
+        const { isNew: factIsNew, id: factId } = await this.upsertFact(
+          manager,
+          CdrAppointmentType,
+          org.id,
+          ehrSystem,
+          partial,
+          captureId,
+        )
+        if (wasNew && factIsNew && factId != null) {
+          const resourceId = this.cdrAuditResourceId(factId)
+          if (resourceId != null) {
+            await this.auditHarvestCdrFact(org.id, run.actorUserId, {
+              action: CDR_AUDIT_ACTIONS.appointmentType.create,
+              resourceType: 'cdr_appointment_type',
+              resourceId,
+              ehrId: partial.ehrId,
+            })
+          }
+        }
+        return true
+      }
+      case 'patient': {
+        const partial = projectCdrPatientFromSunoV1(payload)
+        await this.upsertFact(manager, CdrPatient, org.id, ehrSystem, partial, captureId)
+        return true
+      }
+      case 'patient_policy': {
+        const partial = projectCdrPatientPolicyFromSunoInsuranceV1(payload)
+        if (partial.ehrId == null) {
+          console.warn('CDR harvest patient_policy skipped: missing policy ehr id')
+          return false
+        }
+        const patientEhrId = extractSunoPolicyPatientEhrId(payload)
+        if (patientEhrId == null) {
+          console.warn('CDR harvest patient_policy skipped: missing patient reference', {
+            policyEhrId: partial.ehrId,
+          })
+          return false
+        }
+        let patient = await manager.getRepository(CdrPatient).findOne({
+          where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
+        })
+        if (patient == null && isRecord(payload) && isRecord(payload.patient)) {
+          const embedded = payload.patient
+          if (practiceIdMatches(embedded, org.ehrPracticeId!)) {
+            const patientPartial = projectCdrPatientFromSunoV1(embedded)
+            if (patientPartial.ehrId === patientEhrId) {
+              await this.upsertFact(
+                manager,
+                CdrPatient,
+                org.id,
+                ehrSystem,
+                patientPartial,
+                captureId,
+              )
+              patient = await manager.getRepository(CdrPatient).findOne({
+                where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
+              })
+            }
+          }
+        }
+        if (patient == null) {
+          console.warn('CDR harvest patient_policy skipped: patient not in CDR', {
+            policyEhrId: partial.ehrId,
+            patientEhrId,
+          })
+          return false
+        }
+        ;(partial as Partial<CdrPatientPolicy>).patientId = patient.id
+        await this.upsertFact(manager, CdrPatientPolicy, org.id, ehrSystem, partial, captureId)
+        return true
+      }
+      case 'visit': {
+        const partial = projectCdrVisitFromSunoAppointmentV1(payload)
+        if (partial.ehrId == null) {
+          console.warn('CDR harvest visit skipped: missing visit ehr id')
+          return false
+        }
+
+        const patientEhrId = extractSunoAppointmentPatientEhrId(payload)
+        if (patientEhrId == null) {
+          console.warn('CDR harvest visit skipped: missing patient reference', {
+            visitEhrId: partial.ehrId,
+          })
+          return 'skipped'
+        }
+
+        let patient = await manager.getRepository(CdrPatient).findOne({
+          where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
+        })
+        if (patient == null && isRecord(payload) && isRecord(payload.patient)) {
+          const embedded = payload.patient
+          if (practiceIdMatches(embedded, org.ehrPracticeId!)) {
+            const patientPartial = projectCdrPatientFromSunoV1(embedded)
+            if (patientPartial.ehrId === patientEhrId) {
+              await this.upsertFact(
+                manager,
+                CdrPatient,
+                org.id,
+                ehrSystem,
+                patientPartial,
+                captureId,
+              )
+              patient = await manager.getRepository(CdrPatient).findOne({
+                where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
+              })
+            }
+          }
+        }
+        if (patient == null) {
+          console.warn('CDR harvest visit skipped: patient not in CDR', {
+            visitEhrId: partial.ehrId,
+            patientEhrId,
+          })
+          return 'skipped'
+        }
+
+        let locationId: number | null = null
+        const clinicEhrId = extractSunoAppointmentClinicEhrId(payload)
+        if (clinicEhrId != null) {
+          let location = await manager.getRepository(Location).findOne({
+            where: { orgId: org.id, ehrSystem, ehrId: clinicEhrId },
+          })
+          if (location == null && isRecord(payload) && isRecord(payload.clinic)) {
+            const clinicPartial = projectLocationFromSunoClinicV1(payload.clinic)
+            if (clinicPartial.ehrId === clinicEhrId) {
+              await this.upsertHarvestLocation(manager, org.id, ehrSystem, clinicPartial, captureId)
+              location = await manager.getRepository(Location).findOne({
+                where: { orgId: org.id, ehrSystem, ehrId: clinicEhrId },
+              })
+            }
+          }
+          locationId = location?.id ?? null
+        }
+
+        let providerEhrUserId: number | null = null
+        const providerEhrId = extractSunoAppointmentProviderEhrId(payload)
+        if (providerEhrId != null) {
+          let provider = await manager.getRepository(CdrEhrUser).findOne({
+            where: { orgId: org.id, ehrSystem, ehrId: providerEhrId },
+          })
+          if (provider == null && isRecord(payload) && isRecord(payload.staff_member)) {
+            const providerPartial = projectCdrEhrUserFromSunoV1(payload.staff_member)
+            if (providerPartial.ehrId === providerEhrId) {
+              await this.upsertFact(
+                manager,
+                CdrEhrUser,
+                org.id,
+                ehrSystem,
+                providerPartial,
+                captureId,
+              )
+              provider = await manager.getRepository(CdrEhrUser).findOne({
+                where: { orgId: org.id, ehrSystem, ehrId: providerEhrId },
+              })
+            }
+          }
+          providerEhrUserId = provider?.id ?? null
+        }
+
+        let appointmentTypeId: number | null = null
+        const typeEhrId = extractSunoAppointmentTypeEhrId(payload)
+        if (typeEhrId != null) {
+          let appointmentType = await manager.getRepository(CdrAppointmentType).findOne({
+            where: { orgId: org.id, ehrSystem, ehrId: typeEhrId },
+          })
+          if (appointmentType == null && isRecord(payload) && isRecord(payload.type)) {
+            const typePartial = projectCdrAppointmentTypeFromSunoV1(payload.type)
+            if (typePartial.ehrId === typeEhrId && typePartial.name != null) {
+              await this.upsertFact(
+                manager,
+                CdrAppointmentType,
+                org.id,
+                ehrSystem,
+                typePartial,
+                captureId,
+              )
+              appointmentType = await manager.getRepository(CdrAppointmentType).findOne({
+                where: { orgId: org.id, ehrSystem, ehrId: typeEhrId },
+              })
+            }
+          }
+          appointmentTypeId = appointmentType?.id ?? null
+        }
+
+        const { isNew: factIsNew, id: factId } = await this.upsertFact(
+          manager,
+          CdrVisit,
+          org.id,
+          ehrSystem,
+          {
+            ...partial,
+            patientId: patient.id,
+            locationId,
+            providerEhrUserId,
+            appointmentTypeId,
+          },
+          captureId,
+        )
+        if (wasNew && factIsNew && factId != null && partial.ehrId != null) {
+          const resourceId = this.cdrAuditResourceId(factId)
+          if (resourceId != null) {
+            await this.auditHarvestCdrFact(org.id, run.actorUserId, {
+              action: CDR_AUDIT_ACTIONS.visit.create,
+              resourceType: 'cdr_visit',
+              resourceId,
+              ehrId: partial.ehrId,
+            })
+          }
+        }
+        return true
+      }
+      case 'device':
+      case 'noah_clinical':
+        return false
+    }
+  }
+
+  private async upsertFact<T extends ObjectLiteral>(
+    manager: DataSource['manager'],
+    entity: EntityTarget<T>,
+    orgId: number,
+    ehrSystem: number,
+    partial: Partial<T> & { ehrId?: string | null },
+    captureId: string,
+  ): Promise<{ isNew: boolean; id: string | number | null }> {
+    const repo = manager.getRepository(entity)
+    let existing: T | null = null
+    if (partial.ehrId != null) {
+      existing = await repo.findOne({
+        where: { orgId, ehrSystem, ehrId: partial.ehrId } as object,
+      })
+    }
+
+    if (existing != null) {
+      Object.assign(existing, partial, {
+        orgId,
+        ehrSystem,
+        sourceCaptureId: captureId,
+      })
+      const saved = await repo.save(existing)
+      const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
+      return { isNew: false, id: row.id }
+    }
+    const created = repo.create({
+      ...(partial as object),
+      orgId,
+      ehrSystem,
+      sourceCaptureId: captureId,
+    } as never)
+    const saved = await repo.save(created)
+    const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
+    return { isNew: true, id: row.id }
+  }
+
+  private cdrAuditResourceId(id: string | number): number | null {
+    const n = typeof id === 'number' ? id : parseInt(id, 10)
+    return Number.isFinite(n) ? n : null
+  }
+
+  private async upsertHarvestLocation(
+    manager: DataSource['manager'],
+    orgId: number,
+    ehrSystem: number,
+    partial: Partial<Location>,
+    captureId: string,
+  ): Promise<{ location: Location; isNew: boolean; deactivationTransition: boolean }> {
+    const repo = manager.getRepository(Location)
+    let existing: Location | null = null
+    if (partial.ehrId != null) {
+      existing = await repo.findOne({
+        where: { orgId, ehrSystem, ehrId: partial.ehrId },
+      })
+    }
+
+    if (existing != null) {
+      const wasActive = existing.deactivatedAt == null
+      Object.assign(existing, partial, {
+        orgId,
+        ehrSystem,
+        sourceCaptureId: captureId,
+      })
+      const saved = await repo.save(existing)
+      const row = Array.isArray(saved) ? saved[0]! : saved
+      const deactivationTransition = wasActive && row.deactivatedAt != null
+      return { location: row, isNew: false, deactivationTransition }
+    }
+
+    const created = repo.create({
+      ...(partial as object),
+      orgId,
+      ehrSystem,
+      sourceCaptureId: captureId,
+      type: 'physical',
+    } as never)
+    const saved = await repo.save(created)
+    const row = Array.isArray(saved) ? saved[0]! : saved
+    return { location: row, isNew: true, deactivationTransition: false }
+  }
+
+  private async auditHarvestCdrFact(
+    orgId: number,
+    actorUserId: number | null,
+    params: {
+      action: string
+      resourceType: string
+      resourceId: number
+      ehrId: string
+    },
+  ): Promise<void> {
+    await appendAuditEvent(this.deps.dataSource, {
+      action: params.action,
+      actorUserId,
+      actorOrgId: orgId,
+      effectiveOrgId: orgId,
+      resourceType: params.resourceType,
+      resourceId: params.resourceId,
+      details: {
+        ehrId: params.ehrId,
+        source: 'harvest',
+      },
+      ipAddress: '127.0.0.1',
+      requestPath: '/internal/cdr-harvest',
+      requestMethod: 'POST',
+    })
+  }
+
+  private async auditHarvestLocation(
+    orgId: number,
+    actorUserId: number | null,
+    location: Location,
+    isNew: boolean,
+    deactivationTransition: boolean,
+  ): Promise<void> {
+    const action = isNew
+      ? 'LOCATION_CREATED'
+      : deactivationTransition
+        ? 'LOCATION_DEACTIVATED'
+        : 'LOCATION_UPDATED'
+    await appendAuditEvent(this.deps.dataSource, {
+      action,
+      actorUserId,
+      actorOrgId: orgId,
+      effectiveOrgId: orgId,
+      resourceType: 'location',
+      resourceId: location.id,
+      details: {
+        slug: location.slug,
+        ehrSystem: location.ehrSystem,
+        ehrId: location.ehrId,
+        source: 'harvest',
+      },
+      ipAddress: '127.0.0.1',
+      requestPath: '/internal/cdr-harvest',
+      requestMethod: 'POST',
+    })
+  }
+}
+
+export function ehrKeyForOrg(org: Org): string {
+  if (org.ehrSystem == null) return 'unknown'
+  return EHR_SYSTEM_BY_CODE.get(org.ehrSystem)?.key ?? 'unknown'
+}
+
+export { HARVEST_ORDER }

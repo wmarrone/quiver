@@ -8,6 +8,21 @@ import AdminAuthDomainDetailRoute from '@/routes/admin/auth-domains/[slug]'
 import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
 import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
+import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
+import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
+import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices'
+import AdminClinicalReviewInvoiceDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices/[invoiceSlug]'
+import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinical-review/line-items'
+import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
+import ClinicalReviewRoute from '@/routes/clinical-review/index'
+import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
+import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
+import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
+import ClinicalReviewLineItemsRoute from '@/routes/clinical-review/line-items'
+import ClinicalReviewPaymentsRoute from '@/routes/clinical-review/payments'
+import ClinicalReviewPaymentDetailRoute from '@/routes/clinical-review/payments/[paymentSlug]'
+import AdminClinicalReviewPaymentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/payments'
+import AdminClinicalReviewPaymentDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/payments/[paymentSlug]'
 import AdminOrgUsersRoute from '@/routes/admin/orgs/[slug]/users'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
@@ -24,6 +39,12 @@ import ValuationParametersRoute from '@/routes/valuation/parameters'
 import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
+import BullseyeRoute from '@/routes/bullseye/index'
+import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
+import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
+import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
+import FacilitiesManagementRoute from '@/routes/operational/facilities'
+import EquipmentManagementRoute from '@/routes/operational/equipment'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -41,18 +62,62 @@ export default function App() {
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
                 <Route path="/valuation" element={<ValuationOutlet />}>
-                  <Route index element={<ValuationSummaryRoute />} />
-                  <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
-                  <Route path="parameters" element={<ValuationParametersRoute />} />
+                  <Route element={<RequireFeatureLayout feature="acquisitions.summary" />}>
+                    <Route index element={<ValuationSummaryRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="acquisitions.pnl-summary" />}>
+                    <Route path="pnl-summary" element={<ValuationPnlSummaryRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="acquisitions.parameters" />}>
+                    <Route path="parameters" element={<ValuationParametersRoute />} />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
+                  <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="financial.dashboard.portfolio" />}>
+                  <Route
+                    path="/financial/portfolio"
+                    element={<PortfolioFinancialDashboardRoute />}
+                  />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                  <Route path="/bullseye" element={<BullseyeRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="bullseye.simulator" />}>
+                  <Route path="/bullseye/simulator" element={<BullseyeSimulatorRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.locations.manage" />}>
                   <Route path="/locations" element={<OrgLocationsRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
+                  <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="operational.equipment.manage" />}>
+                  <Route path="/operational/equipment" element={<EquipmentManagementRoute />} />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
+                  <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
+                    <Route index element={<ClinicalReviewRoute />} />
+                    <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
+                    <Route
+                      path="invoices/:invoiceSlug"
+                      element={<ClinicalReviewInvoiceDetailRoute />}
+                    />
+                    <Route path="line-items" element={<ClinicalReviewLineItemsRoute />} />
+                    <Route path="payments" element={<ClinicalReviewPaymentsRoute />} />
+                    <Route
+                      path="payments/:paymentSlug"
+                      element={<ClinicalReviewPaymentDetailRoute />}
+                    />
+                    <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
+                  </Route>
                 </Route>
                 <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />
@@ -61,6 +126,24 @@ export default function App() {
                   <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
                   <Route path="orgs/:slug/users" element={<AdminOrgUsersRoute />} />
                   <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
+                  <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
+                    <Route index element={<AdminClinicalReviewRoute />} />
+                    <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
+                    <Route
+                      path="invoices/:invoiceSlug"
+                      element={<AdminClinicalReviewInvoiceDetailRoute />}
+                    />
+                    <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                    <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
+                    <Route
+                      path="payments/:paymentSlug"
+                      element={<AdminClinicalReviewPaymentDetailRoute />}
+                    />
+                    <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                    <Route path="orgs/:slug/bullseye" element={<BullseyeRoute />} />
+                  </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />

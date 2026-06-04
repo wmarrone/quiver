@@ -25,6 +25,22 @@ describe('org request schemas (API)', () => {
     const r = parseBody({ name: 'A', type: 0 }, createOrgRequestSchema)
     expect(r.ok).toBe(false)
   })
+
+  it('accepts optional ehrSystem and ehrPracticeId', () => {
+    const r = parseBody(
+      { name: 'Clinic', type: 2, ehrSystem: 1, ehrPracticeId: '1333' },
+      createOrgRequestSchema,
+    )
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.value).toEqual({ name: 'Clinic', type: 2, ehrSystem: 1, ehrPracticeId: '1333' })
+    }
+  })
+
+  it('rejects invalid ehrSystem code', () => {
+    const r = parseBody({ name: 'Clinic', type: 2, ehrSystem: 99 }, createOrgRequestSchema)
+    expect(r.ok).toBe(false)
+  })
 })
 
 describe('patchOrgRequestSchema', () => {
@@ -44,5 +60,13 @@ describe('patchOrgRequestSchema', () => {
   it('rejects empty patch', () => {
     const r = parseBody({}, patchOrgRequestSchema)
     expect(r.ok).toBe(false)
+  })
+
+  it('allows clearing ehr with nulls', () => {
+    const r = parseBody({ ehrSystem: null, ehrPracticeId: null }, patchOrgRequestSchema)
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.value).toEqual({ ehrSystem: null, ehrPracticeId: null })
+    }
   })
 })

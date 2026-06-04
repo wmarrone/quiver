@@ -13,85 +13,67 @@ import {
   LayoutDashboardIcon,
   PaletteIcon,
   ComponentIcon,
-  GalleryVerticalEndIcon,
-  AudioWaveformIcon,
-  CommandIcon,
   LogInIcon,
 } from 'lucide-react'
 
+const navMain = [
+  {
+    title: 'Dashboard',
+    url: '/',
+    icon: <LayoutDashboardIcon />,
+    items: [],
+  },
+  {
+    title: 'Components',
+    url: '/components',
+    icon: <ComponentIcon />,
+    items: [
+      { title: 'Buttons & Groups', url: '/components#buttons' },
+      { title: 'Badges', url: '/components#badges' },
+      { title: 'Cards', url: '/components#cards' },
+      { title: 'Alerts', url: '/components#alerts' },
+      { title: 'Inputs', url: '/components#inputs' },
+      { title: 'Selection', url: '/components#selection' },
+      { title: 'Overlays', url: '/components#overlays' },
+      { title: 'Navigation', url: '/components#navigation' },
+      { title: 'Data Display', url: '/components#data-display' },
+      { title: 'Feedback', url: '/components#feedback' },
+    ],
+  },
+  {
+    title: 'Colors',
+    url: '/colors',
+    icon: <PaletteIcon />,
+    items: [
+      { title: 'Semantic Tokens', url: '/colors#semantic' },
+      { title: 'Chart Colors', url: '/colors#chart' },
+      { title: 'Tailwind palette', url: '/colors#tailwind' },
+    ],
+  },
+  {
+    title: 'Charts',
+    url: '/charts',
+    icon: <BarChart2Icon />,
+    items: [
+      { title: 'Area Charts', url: '/charts#area' },
+      { title: 'Bar Charts', url: '/charts#bar' },
+      { title: 'Line Charts', url: '/charts#line' },
+      { title: 'Pie Charts', url: '/charts#pie' },
+      { title: 'Radar Charts', url: '/charts#radar' },
+      { title: 'Radial Charts', url: '/charts#radial' },
+      { title: 'Color Families', url: '/charts#families' },
+    ],
+  },
+  {
+    title: 'Login Page',
+    url: '/login',
+    icon: <LogInIcon />,
+    items: [],
+  },
+]
+
 const navConfig: AppShellConfig = {
-  apps: [
-    {
-      name: 'Quiver',
-      logo: <GalleryVerticalEndIcon />,
-      plan: 'ztheme',
-    },
-    {
-      name: 'Arrow Audiology',
-      logo: <AudioWaveformIcon />,
-      plan: 'Production',
-    },
-    {
-      name: 'Dev',
-      logo: <CommandIcon />,
-      plan: 'Development',
-    },
-  ],
-  navMain: [
-    {
-      title: 'Dashboard',
-      url: '/',
-      icon: <LayoutDashboardIcon />,
-      items: [],
-    },
-    {
-      title: 'Components',
-      url: '/components',
-      icon: <ComponentIcon />,
-      items: [
-        { title: 'Buttons & Groups', url: '/components#buttons' },
-        { title: 'Badges', url: '/components#badges' },
-        { title: 'Cards', url: '/components#cards' },
-        { title: 'Alerts', url: '/components#alerts' },
-        { title: 'Inputs', url: '/components#inputs' },
-        { title: 'Selection', url: '/components#selection' },
-        { title: 'Overlays', url: '/components#overlays' },
-        { title: 'Navigation', url: '/components#navigation' },
-        { title: 'Data Display', url: '/components#data-display' },
-        { title: 'Feedback', url: '/components#feedback' },
-      ],
-    },
-    {
-      title: 'Colors',
-      url: '/colors',
-      icon: <PaletteIcon />,
-      items: [
-        { title: 'Semantic Tokens', url: '/colors#semantic' },
-        { title: 'Chart Colors', url: '/colors#chart' },
-        { title: 'Tailwind palette', url: '/colors#tailwind' },
-      ],
-    },
-    {
-      title: 'Charts',
-      url: '/charts',
-      icon: <BarChart2Icon />,
-      items: [
-        { title: 'Area Charts', url: '/charts#area' },
-        { title: 'Bar Charts', url: '/charts#bar' },
-        { title: 'Line Charts', url: '/charts#line' },
-        { title: 'Pie Charts', url: '/charts#pie' },
-        { title: 'Radar Charts', url: '/charts#radar' },
-        { title: 'Radial Charts', url: '/charts#radial' },
-        { title: 'Color Families', url: '/charts#families' },
-      ],
-    },
-    {
-      title: 'Login Page',
-      url: '/login',
-      icon: <LogInIcon />,
-      items: [],
-    },
-  ],
+  navGroups: [{ label: 'Platform', items: navMain }],
   user: {
     name: 'Dev User',
     email: 'dev@example.com',
