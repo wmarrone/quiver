@@ -1,11 +1,5 @@
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@quiver/core-ui/components/ui/accordion'
+import { cn } from '@quiver/core-ui/lib/utils'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import {
   Table,
@@ -16,13 +10,13 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import {
-  allNavSectionKeysForFeatureAccess,
   featuresInNavSection,
   navCategoriesForFeatureAccess,
   navSectionsForFeatureAccess,
   type FeatureKey,
   type NavSectionKey,
 } from '@quiver/types'
+import { Fragment } from 'react'
 import type { AccessTriState } from './buildDefaultsState'
 import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
@@ -35,6 +29,12 @@ export type FeatureAccessColumnGroup = {
 }
 
 type FeatureAccessTableColumn = { id: string; label: string }
+
+type FeatureAccessSectionRow = {
+  sectionKey: NavSectionKey
+  sectionLabel: string
+  feats: ReturnType<typeof featuresInNavSection>
+}
 
 type AppFeatureAccessAccordionBaseProps = {
   getFeatureAccess: (featureKey: FeatureKey, columnId: FeatureAccessRoleColumn) => AccessTriState
@@ -86,16 +86,41 @@ function resolveColumns(props: AppFeatureAccessAccordionProps): {
   }
 }
 
-function FeatureSetMatrix({
-  feats,
+/** Left/right borders on the first and last role column of each org-type group. */
+function toggleCellBorderByColumnId(
+  columnGroups: readonly FeatureAccessColumnGroup[] | null,
+): Map<string, string> {
+  const borders = new Map<string, string>()
+  if (columnGroups == null) {
+    return borders
+  }
+  for (const group of columnGroups) {
+    group.columns.forEach((col, index) => {
+      const classes = cn(
+        index === 0 && 'border-l',
+        index === group.columns.length - 1 && 'border-r',
+      )
+      if (classes) {
+        borders.set(col.id, classes)
+      }
+    })
+  }
+  return borders
+}
+
+function FeatureAccessCategoryTable({
+  sections,
   columns,
   columnGroups,
   columnLabel,
   getFeatureAccess,
   onFeatureAccessChange,
   effectiveOrgType,
+  showSectionActions,
+  onEnableNavSection,
+  onClearNavSection,
 }: {
-  feats: readonly { key: FeatureKey; label: string }[]
+  sections: readonly FeatureAccessSectionRow[]
   columns: FeatureAccessTableColumn[]
   columnGroups: FeatureAccessColumnGroup[] | null
   columnLabel: (columnId: string) => string
@@ -105,9 +130,14 @@ function FeatureSetMatrix({
     columnId: FeatureAccessRoleColumn,
     next: AccessTriState,
   ) => void
-  /** When set (per-org overrides), platform-role columns use this org type for switch visibility. */
   effectiveOrgType?: number
+  showSectionActions: boolean
+  onEnableNavSection?: (sectionKey: NavSectionKey) => void
+  onClearNavSection?: (sectionKey: NavSectionKey) => void
 }) {
+  const sectionHeaderColSpan = 1 + columns.length
+  const toggleCellBorders = toggleCellBorderByColumnId(columnGroups)
+
   return (
     <div className="overflow-x-auto rounded-md border">
       <Table>
@@ -125,7 +155,7 @@ function FeatureSetMatrix({
                   <TableHead
                     key={group.id}
                     colSpan={group.columns.length}
-                    className="min-w-[88px] border-l text-center text-xs"
+                    className="min-w-[88px] border-x text-center text-xs"
                   >
                     {group.label}
                   </TableHead>
@@ -133,8 +163,15 @@ function FeatureSetMatrix({
               </TableRow>
               <TableRow>
                 {columnGroups.flatMap((group) =>
-                  group.columns.map((col) => (
-                    <TableHead key={col.id} className="min-w-[72px] border-l text-center text-xs">
+                  group.columns.map((col, index) => (
+                    <TableHead
+                      key={col.id}
+                      className={cn(
+                        'min-w-[72px] text-center text-xs',
+                        index === 0 && 'border-l',
+                        index === group.columns.length - 1 && 'border-r',
+                      )}
+                    >
                       {col.label}
                     </TableHead>
                   )),
@@ -155,117 +192,72 @@ function FeatureSetMatrix({
           )}
         </TableHeader>
         <TableBody>
-          {feats.map((f) => (
-            <TableRow key={f.key}>
-              <TableCell className="bg-background sticky left-0 z-10 text-sm">{f.label}</TableCell>
-              {columns.map((col) => {
-                const showSwitch = shouldShowFeatureAccessSwitch(f.key, col.id, {
-                  effectiveOrgType,
-                })
-                return (
-                  <TableCell key={col.id} className="p-1">
-                    {showSwitch ? (
-                      <div className="flex justify-center">
-                        <Switch
-                          size="sm"
-                          checked={getFeatureAccess(f.key, col.id) === 'enabled'}
-                          onCheckedChange={(on) =>
-                            onFeatureAccessChange(f.key, col.id, on ? 'enabled' : 'inherit')
-                          }
-                          aria-label={`${f.label} for ${columnLabel(col.id)}`}
-                        />
+          {sections.map((section) => (
+            <Fragment key={section.sectionKey}>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableCell colSpan={sectionHeaderColSpan} className="py-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{section.sectionLabel}</span>
+                    {showSectionActions ? (
+                      <div className="flex shrink-0 items-center gap-2">
+                        {onEnableNavSection != null ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onEnableNavSection(section.sectionKey)}
+                          >
+                            Turn on section
+                          </Button>
+                        ) : null}
+                        {onClearNavSection != null ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onClearNavSection(section.sectionKey)}
+                          >
+                            Turn off section
+                          </Button>
+                        ) : null}
                       </div>
                     ) : null}
+                  </div>
+                </TableCell>
+              </TableRow>
+              {section.feats.map((f) => (
+                <TableRow key={f.key}>
+                  <TableCell className="bg-background sticky left-0 z-10 text-sm">
+                    {f.label}
                   </TableCell>
-                )
-              })}
-            </TableRow>
+                  {columns.map((col) => {
+                    const showSwitch = shouldShowFeatureAccessSwitch(f.key, col.id, {
+                      effectiveOrgType,
+                    })
+                    return (
+                      <TableCell key={col.id} className={cn('p-1', toggleCellBorders.get(col.id))}>
+                        {showSwitch ? (
+                          <div className="flex justify-center">
+                            <Switch
+                              size="sm"
+                              checked={getFeatureAccess(f.key, col.id) === 'enabled'}
+                              onCheckedChange={(on) =>
+                                onFeatureAccessChange(f.key, col.id, on ? 'enabled' : 'inherit')
+                              }
+                              aria-label={`${f.label} for ${columnLabel(col.id)}`}
+                            />
+                          </div>
+                        ) : null}
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              ))}
+            </Fragment>
           ))}
         </TableBody>
       </Table>
     </div>
-  )
-}
-
-function FeatureAccessSectionCard({
-  sectionKey,
-  sectionLabel,
-  feats,
-  showSectionActions,
-  onEnableNavSection,
-  onClearNavSection,
-  matrixProps,
-}: {
-  sectionKey: NavSectionKey
-  sectionLabel: string
-  feats: ReturnType<typeof featuresInNavSection>
-  showSectionActions: boolean
-  onEnableNavSection?: (sectionKey: NavSectionKey) => void
-  onClearNavSection?: (sectionKey: NavSectionKey) => void
-  matrixProps: Pick<
-    AppFeatureAccessAccordionProps,
-    'getFeatureAccess' | 'onFeatureAccessChange' | 'effectiveOrgType'
-  > & {
-    columns: FeatureAccessTableColumn[]
-    columnGroups: FeatureAccessColumnGroup[] | null
-    columnLabel: (columnId: string) => string
-  }
-}) {
-  return (
-    <AccordionItem
-      key={sectionKey}
-      value={sectionKey}
-      className="border-none [&>:first-child]:w-full"
-    >
-      <Card size="sm">
-        <AccordionTrigger className="w-full items-center gap-2 px-4 py-3 hover:no-underline">
-          <span className="flex-1 text-left text-sm font-medium">{sectionLabel}</span>
-          {showSectionActions ? (
-            <div className="flex shrink-0 items-center gap-2">
-              {onEnableNavSection != null ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onEnableNavSection(sectionKey)
-                  }}
-                >
-                  Turn on section
-                </Button>
-              ) : null}
-              {onClearNavSection != null ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onClearNavSection(sectionKey)
-                  }}
-                >
-                  Turn off section
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </AccordionTrigger>
-        <AccordionContent className="pb-0">
-          <CardContent className="pb-4 pt-0">
-            <FeatureSetMatrix
-              feats={[...feats]}
-              columns={matrixProps.columns}
-              columnGroups={matrixProps.columnGroups}
-              columnLabel={matrixProps.columnLabel}
-              getFeatureAccess={matrixProps.getFeatureAccess}
-              onFeatureAccessChange={matrixProps.onFeatureAccessChange}
-              effectiveOrgType={matrixProps.effectiveOrgType}
-            />
-          </CardContent>
-        </AccordionContent>
-      </Card>
-    </AccordionItem>
   )
 }
 
@@ -274,46 +266,35 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
   const { columns, columnGroups, columnLabel } = resolveColumns(props)
   const showSectionActions = onClearNavSection != null || onEnableNavSection != null
   const categories = navCategoriesForFeatureAccess()
-  const defaultOpen = allNavSectionKeysForFeatureAccess()
-
-  const matrixProps = {
-    columns,
-    columnGroups,
-    columnLabel,
-    getFeatureAccess,
-    onFeatureAccessChange,
-    effectiveOrgType: props.effectiveOrgType,
-  }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {categories.map((category) => {
-        const sections = navSectionsForFeatureAccess(category.key)
+        const sections = navSectionsForFeatureAccess(category.key).map((section) => ({
+          sectionKey: section.key,
+          sectionLabel: section.label,
+          feats: featuresInNavSection(section.key),
+        }))
         if (sections.length === 0) {
           return null
         }
         return (
-          <div key={category.key} className="space-y-3">
+          <div key={category.key} className="space-y-2">
             <h2 className="text-muted-foreground px-1 text-xs font-semibold uppercase tracking-wide">
               {category.label}
             </h2>
-            <Accordion type="multiple" className="space-y-3" defaultValue={defaultOpen}>
-              {sections.map((section) => {
-                const feats = featuresInNavSection(section.key)
-                return (
-                  <FeatureAccessSectionCard
-                    key={section.key}
-                    sectionKey={section.key}
-                    sectionLabel={section.label}
-                    feats={feats}
-                    showSectionActions={showSectionActions}
-                    onEnableNavSection={onEnableNavSection}
-                    onClearNavSection={onClearNavSection}
-                    matrixProps={matrixProps}
-                  />
-                )
-              })}
-            </Accordion>
+            <FeatureAccessCategoryTable
+              sections={sections}
+              columns={columns}
+              columnGroups={columnGroups}
+              columnLabel={columnLabel}
+              getFeatureAccess={getFeatureAccess}
+              onFeatureAccessChange={onFeatureAccessChange}
+              effectiveOrgType={props.effectiveOrgType}
+              showSectionActions={showSectionActions}
+              onEnableNavSection={onEnableNavSection}
+              onClearNavSection={onClearNavSection}
+            />
           </div>
         )
       })}
