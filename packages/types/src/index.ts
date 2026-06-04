@@ -397,6 +397,24 @@ export {
   roleKeySchema,
 } from './schemas/featureAccess.js'
 export {
+  VCP_ACTUALS_HORIZONS,
+  VCP_METRIC_DEFINITIONS,
+  VCP_METRIC_DEFINITION_BY_FIELD,
+  VCP_METRIC_FIELDS,
+  emptyVcpCalculatorMetrics,
+  emptyVcpCalculatorSnapshot,
+  emptyVcpMetricTriple,
+  type VcpActualsHorizon,
+  type VcpCalculatorHorizonSet,
+  type VcpCalculatorMetrics,
+  type VcpCalculatorSnapshot,
+  type VcpMetricDefinition,
+  type VcpMetricField,
+  type VcpMetricFormat,
+  type VcpMetricTriple,
+  type VcpProjectedLabel,
+} from './vcp/index.js'
+export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,
   COGS_LINE_CODES,

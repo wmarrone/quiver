@@ -1,16 +1,21 @@
-import { formatVcpValue, type VcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
+import {
+  formatVcpTripleValue,
+  type VcpMetricCardConfig,
+} from '@/components/vcp/vcpCalculatorConfig'
+import { emptyVcpMetricTriple, type VcpMetricTriple } from '@quiver/types'
 import { Card, CardContent, CardFooter } from '@quiver/core-ui/components/ui/card'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 type VcpMetricCardProps = {
   config: VcpMetricCardConfig
+  values?: VcpMetricTriple
   compact?: boolean
 }
 
 function IndicatorFooter({
-  benchmarkLabel,
+  projectedLabel,
 }: {
-  benchmarkLabel: VcpMetricCardConfig['benchmarkLabel']
+  projectedLabel: VcpMetricCardConfig['projectedLabel']
 }) {
   return (
     <div className="grid w-full grid-cols-2 gap-3">
@@ -20,7 +25,7 @@ function IndicatorFooter({
           aria-hidden
         />
         <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          {benchmarkLabel}
+          {projectedLabel}
         </span>
       </div>
       <div className="flex flex-col items-center gap-1.5">
@@ -37,30 +42,40 @@ function IndicatorFooter({
 }
 
 function ValuesFooter({
-  benchmarkLabel,
+  config,
+  values,
 }: {
-  benchmarkLabel: VcpMetricCardConfig['benchmarkLabel']
+  config: VcpMetricCardConfig
+  values: VcpMetricTriple
 }) {
   return (
     <div className="grid w-full grid-cols-2 gap-6 text-center">
       <div className="flex flex-col gap-0.5">
         <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          {benchmarkLabel}
+          {config.projectedLabel}
         </span>
-        <span className="text-sm font-semibold tabular-nums">$0</span>
+        <span className="text-sm font-semibold tabular-nums">
+          {formatVcpTripleValue(config.format, values, 'projected')}
+        </span>
       </div>
       <div className="flex flex-col gap-0.5">
         <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
           GOAL
         </span>
-        <span className="text-sm font-semibold tabular-nums">$0</span>
+        <span className="text-sm font-semibold tabular-nums">
+          {formatVcpTripleValue(config.format, values, 'goal')}
+        </span>
       </div>
     </div>
   )
 }
 
-export function VcpMetricCard({ config, compact }: VcpMetricCardProps) {
-  const actual = formatVcpValue(config.format)
+export function VcpMetricCard({
+  config,
+  values = emptyVcpMetricTriple(),
+  compact,
+}: VcpMetricCardProps) {
+  const actual = formatVcpTripleValue(config.format, values, 'actual')
 
   return (
     <Card size={compact ? 'sm' : 'default'} className="h-full">
@@ -87,9 +102,9 @@ export function VcpMetricCard({ config, compact }: VcpMetricCardProps) {
       </CardContent>
       <CardFooter className="justify-center py-3">
         {config.footerVariant === 'values' ? (
-          <ValuesFooter benchmarkLabel={config.benchmarkLabel} />
+          <ValuesFooter config={config} values={values} />
         ) : (
-          <IndicatorFooter benchmarkLabel={config.benchmarkLabel} />
+          <IndicatorFooter projectedLabel={config.projectedLabel} />
         )}
       </CardFooter>
     </Card>

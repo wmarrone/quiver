@@ -1,5 +1,5 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
-import { VCP_CALCULATOR_ROWS } from '@/components/vcp/vcpCalculatorConfig'
+import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const ROW_GRID_CLASS: Record<number, string> = {
@@ -45,8 +45,8 @@ export function VcpCalculatorGrid() {
                 scrollRow && !pyramidInset && 'px-1',
               )}
             >
-              {row.cards.map((card, cardIndex) => (
-                <VcpMetricCard key={cardIndex} config={card} compact={compact} />
+              {row.cards.map((field) => (
+                <VcpMetricCard key={field} config={vcpMetricCardConfig(field)} compact={compact} />
               ))}
             </div>
           </div>
