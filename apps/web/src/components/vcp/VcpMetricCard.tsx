@@ -48,16 +48,11 @@ function MetricFooter({
   onMetricChange: VcpMetricCardProps['onMetricChange']
 }) {
   return (
-    <div className="grid w-full grid-cols-2 gap-6 text-center">
-      <div className="flex flex-col items-center gap-1.5">
-        <span className="text-sm font-semibold tabular-nums">
-          {formatVcpTripleValue(config.format, values, 'projected')}
-        </span>
-        <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          {config.projectedLabel}
-        </span>
-      </div>
-      <div className="flex flex-col items-center gap-1.5">
+    <div className="grid w-full grid-cols-2 gap-x-6 gap-y-1.5 text-center">
+      <span className="inline-flex min-h-8 items-center justify-center text-sm font-semibold tabular-nums">
+        {formatVcpTripleValue(config.format, values, 'projected')}
+      </span>
+      <div className="flex min-h-8 items-center justify-center">
         <FormattedEditableValue
           value={values.goal}
           onValueChange={(value) => onMetricChange(config.field, 'goal', value)}
@@ -68,10 +63,13 @@ function MetricFooter({
           inputClassName="h-8"
           aria-label={`${config.label} goal`}
         />
-        <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-          GOAL
-        </span>
       </div>
+      <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+        {config.projectedLabel}
+      </span>
+      <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+        GOAL
+      </span>
     </div>
   )
 }
