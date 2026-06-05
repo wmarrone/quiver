@@ -60,4 +60,6 @@ export type VcpPlannerActualsResponse = {
   hoursAvailableActual: number | null
   /** Monthly available hours rolled up across practice orgs; null when no practice orgs. */
   hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
+  /** Whole USD per hour; null when hours are zero or no practice orgs. */
+  revenuePerHourActual: number | null
 }

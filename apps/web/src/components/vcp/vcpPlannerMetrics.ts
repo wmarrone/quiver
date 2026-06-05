@@ -38,5 +38,9 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.hoursAvailable,
       actual: actuals.hoursAvailableActual,
     },
+    revenuePerHour: {
+      ...metrics.revenuePerHour,
+      actual: actuals.revenuePerHourActual,
+    },
   }
 }

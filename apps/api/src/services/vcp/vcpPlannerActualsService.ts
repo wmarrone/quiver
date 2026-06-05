@@ -6,6 +6,7 @@ import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabase
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
 import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailableActuals'
+import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
@@ -34,6 +35,7 @@ function emptyActualsResponse(
     activeDatabaseDeclineMonthlySeries: null,
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
+    revenuePerHourActual: null,
   }
 }
 
@@ -75,6 +77,7 @@ export class VcpPlannerActualsService {
     ])
 
     const revenueCents = parseInt(String(raw?.totalCents ?? 0), 10) || 0
+    const revenueActual = Math.round(revenueCents / 100)
 
     return {
       horizon,
@@ -84,7 +87,7 @@ export class VcpPlannerActualsService {
       practiceOrgCount: rollup.orgIds.length,
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,
-      revenueActual: Math.round(revenueCents / 100),
+      revenueActual,
       totalUnitCountActual: unitActuals.totalUnitCountActual,
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
       tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,
@@ -95,6 +98,10 @@ export class VcpPlannerActualsService {
       activeDatabaseDeclineMonthlySeries: declineActuals.activeDatabaseDeclineMonthlySeries,
       hoursAvailableActual: hoursActuals.hoursAvailableActual,
       hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
+      revenuePerHourActual:
+        hoursActuals.hoursAvailableActual == null
+          ? null
+          : computeRevenuePerHourActual(revenueActual, hoursActuals.hoursAvailableActual),
     }
   }
 }
