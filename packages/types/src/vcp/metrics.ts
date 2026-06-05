@@ -24,14 +24,10 @@ export const VCP_METRIC_FIELDS = [
   'minutesSpentNewNotHelped',
   'activeDatabaseCount',
   'activeDatabaseDeclineRate',
-  'totalAddressableMarketCount',
-  'competitiveScore',
-  'patientLeadCount',
   'patientScheduledCount',
   'patientOpportunityCount',
   'patientTestedNotSoldCount',
-  'leakageRate',
-  'averageTechLevel3Plus',
+  'averageTechLevel',
   'totalUnitCount',
   'tpaUnitCount',
   'tpaUnitPercent',
@@ -57,7 +53,7 @@ export type VcpCalculatorSnapshot = {
   computedAt: string
   metrics: VcpCalculatorMetrics
   /** Bump when field set or semantics change (future migrations). */
-  schemaVersion: 1
+  schemaVersion: 2
 }
 
 /** Multiple horizon instances keyed by actuals window. */

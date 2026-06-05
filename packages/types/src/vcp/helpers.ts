@@ -26,6 +26,6 @@ export function emptyVcpCalculatorSnapshot(
     actualsHorizon,
     computedAt,
     metrics: emptyVcpCalculatorMetrics(),
-    schemaVersion: 1,
+    schemaVersion: 2,
   }
 }

@@ -79,24 +79,6 @@ export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
     projectedLabel: 'DV',
   },
   {
-    field: 'totalAddressableMarketCount',
-    label: 'TAM',
-    format: 'number',
-    projectedLabel: 'DV',
-  },
-  {
-    field: 'competitiveScore',
-    label: 'COMP SCORE',
-    format: 'percentage',
-    projectedLabel: 'DV',
-  },
-  {
-    field: 'patientLeadCount',
-    label: 'LEADS',
-    format: 'number',
-    projectedLabel: 'DV',
-  },
-  {
     field: 'patientScheduledCount',
     label: 'SCHEDULED',
     format: 'number',
@@ -115,14 +97,8 @@ export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
     projectedLabel: 'DV',
   },
   {
-    field: 'leakageRate',
-    label: 'LEAKAGE',
-    format: 'percentage',
-    projectedLabel: 'DV',
-  },
-  {
-    field: 'averageTechLevel3Plus',
-    label: '3+ ATL',
+    field: 'averageTechLevel',
+    label: 'ATL',
     format: 'number',
     projectedLabel: 'DV',
   },
