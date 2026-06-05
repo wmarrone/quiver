@@ -19,6 +19,9 @@ const mockActuals: VcpPlannerActualsResponse = {
   practiceOrgSlugs: ['practice-a'],
   revenueCents: 25000000,
   revenueActual: 250000,
+  totalUnitCountActual: 120,
+  tpaUnitCountActual: 30,
+  tpaUnitPercentActual: 25,
 }
 
 vi.mock('@/hooks/useSession', () => ({
@@ -108,6 +111,9 @@ describe('vcp planner routes smoke', () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText('REVENUE actual')).toHaveTextContent('$250,000')
+      expect(screen.getByLabelText('UNITS actual')).toHaveTextContent('120')
+      expect(screen.getByLabelText('TPA actual')).toHaveTextContent('30')
+      expect(screen.getByLabelText('% TPA actual')).toHaveTextContent('25%')
     })
     expect(screen.queryByLabelText('REVENUE actual')).not.toHaveAttribute('type', 'number')
     expect(screen.getAllByLabelText(/goal/i).length).toBeGreaterThanOrEqual(1)

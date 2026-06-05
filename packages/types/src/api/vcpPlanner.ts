@@ -18,4 +18,10 @@ export type VcpPlannerActualsResponse = {
   revenueCents: number
   /** Whole USD per VCP metric convention; null when no practice orgs in rollup. */
   revenueActual: number | null
+  /** Sum of HAID line-item quantities (whole units); null when no practice orgs in rollup. */
+  totalUnitCountActual: number | null
+  /** HAID units on managed-care invoices/payments (whole units); null when no practice orgs. */
+  tpaUnitCountActual: number | null
+  /** 0–100; null when no practice orgs or totalUnitCount is 0. */
+  tpaUnitPercentActual: number | null
 }

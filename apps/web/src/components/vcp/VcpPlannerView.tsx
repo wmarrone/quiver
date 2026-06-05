@@ -1,6 +1,6 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
-import { horizonLabel } from '@/components/vcp/vcpMetricDataHelpContent'
+import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
 import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -21,18 +21,10 @@ export function VcpPlannerView() {
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
   const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
 
-  const displayMetrics = useMemo(() => {
-    if (actuals?.revenueActual == null) {
-      return metrics
-    }
-    return {
-      ...metrics,
-      revenue: {
-        ...metrics.revenue,
-        actual: actuals.revenueActual,
-      },
-    }
-  }, [actuals?.revenueActual, metrics])
+  const displayMetrics = useMemo(
+    () => mergePlannerActualsIntoMetrics(metrics, actuals),
+    [actuals, metrics],
+  )
 
   const onMetricChange = useCallback(
     (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
@@ -78,7 +70,7 @@ export function VcpPlannerView() {
               Period: {actuals.periodStart} – {actuals.periodEnd}
             </span>
             {actuals.practiceOrgCount > 1 ? (
-              <span>Revenue rolled up across {actuals.practiceOrgCount} practices</span>
+              <span>Rolled up across {actuals.practiceOrgCount} practices</span>
             ) : null}
           </>
         ) : null}
@@ -86,7 +78,7 @@ export function VcpPlannerView() {
 
       {isError ? (
         <Alert variant="destructive">
-          <AlertTitle>Unable to load revenue actuals</AlertTitle>
+          <AlertTitle>Unable to load planner actuals</AlertTitle>
           <AlertDescription>
             {error instanceof Error ? error.message : 'An unexpected error occurred.'}
           </AlertDescription>

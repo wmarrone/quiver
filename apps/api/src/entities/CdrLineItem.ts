@@ -18,6 +18,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_line_item_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_line_item_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_line_item_invoice', ['orgId', 'invoiceId'])
+@Index('IX_cdr_line_item_org_type_code', ['orgId', 'typeCode', 'deactivatedAt'])
 @Index('UQ_cdr_line_item_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrLineItem {
   @PrimaryGeneratedColumn({ type: 'bigint' })

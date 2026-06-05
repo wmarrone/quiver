@@ -23,6 +23,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_payment_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_payment_patient', ['orgId', 'patientId'])
 @Index('IX_cdr_payment_invoice', ['orgId', 'invoiceId'])
+@Index('IX_cdr_payment_org_invoice_managed_care', ['orgId', 'invoiceId', 'managedCarePlan'])
 @Index('IX_cdr_payment_line_item', ['orgId', 'lineItemId'])
 @Index('IX_cdr_payment_org_paid_at', ['orgId', 'paidAt'])
 @Index('UQ_cdr_payment_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })

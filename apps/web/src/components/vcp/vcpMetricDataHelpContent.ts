@@ -1,7 +1,6 @@
 import {
   VCP_METRIC_DEFINITIONS,
   VCP_METRIC_FIELDS,
-  type VcpActualsHorizon,
   type VcpMetricField,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
@@ -37,7 +36,7 @@ const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   patientOpportunityCount: 'Count of patient opportunities in the funnel.',
   patientTestedNotSoldCount: 'Patients tested but not sold (TNS).',
   leakageRate: 'Percentage of funnel volume lost before close.',
-  averageTechLevel3Plus: 'Average technician level (3+ ATL).',
+  averageTechLevel3Plus: 'Average technology level (3+ ATL).',
   totalUnitCount: 'Total hearing aid units sold.',
   tpaUnitCount: 'Third-party administrator (TPA) units sold.',
   tpaUnitPercent: 'TPA units as a percentage of total units.',
@@ -49,10 +48,51 @@ function metricLabel(field: VcpMetricField): string {
   return VCP_METRIC_DEFINITIONS.find((d) => d.field === field)?.label ?? field
 }
 
+function practiceRollupLabel(actuals: VcpPlannerActualsResponse): string {
+  return actuals.practiceOrgCount === 1
+    ? '1 practice org'
+    : `${actuals.practiceOrgCount} practice orgs`
+}
+
 export function buildRevenueActualHelp(actuals: VcpPlannerActualsResponse): string {
-  const practiceLabel =
-    actuals.practiceOrgCount === 1 ? '1 practice org' : `${actuals.practiceOrgCount} practice orgs`
-  return `Sum of invoice totals by service date (issued_at) for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceLabel}.`
+  return `Sum of invoice totals by service date (issued_at) for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildUnitActualsHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of HAID invoice line-item quantities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildTpaUnitCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `${buildUnitActualsHelp(actuals)} TPA units are HAID lines where the invoice or a linked payment has managed_care_plan set.`
+}
+
+function buildTpaUnitPercentHelp(actuals: VcpPlannerActualsResponse): string {
+  return `TPA unit count divided by total unit count for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage.`
+}
+
+function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
+  if (actuals == null) {
+    if (field === 'revenue') {
+      return 'Sum of invoice totals by service date for the selected T3 or T12 window; excludes draft and canceled invoices; rolled up across practice orgs in scope.'
+    }
+    if (field === 'totalUnitCount') {
+      return 'Sum of HAID invoice line-item quantities for the selected window; excludes draft and canceled invoices; rolled up across practice orgs in scope.'
+    }
+    if (field === 'tpaUnitCount') {
+      return 'HAID units on invoices or payments with managed_care_plan (TPA) for the selected window; excludes draft and canceled invoices.'
+    }
+    if (field === 'tpaUnitPercent') {
+      return 'TPA units as a percentage of total HAID units for the selected window.'
+    }
+    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
+  }
+
+  if (field === 'revenue') return buildRevenueActualHelp(actuals)
+  if (field === 'totalUnitCount') return buildUnitActualsHelp(actuals)
+  if (field === 'tpaUnitCount') return buildTpaUnitCountHelp(actuals)
+  if (field === 'tpaUnitPercent') return buildTpaUnitPercentHelp(actuals)
+
+  return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }
 
 export function buildVcpMetricDataHelpRows(
@@ -61,17 +101,8 @@ export function buildVcpMetricDataHelpRows(
   return VCP_METRIC_FIELDS.map((field) => ({
     field,
     metricLabel: metricLabel(field),
-    actual:
-      field === 'revenue' && actuals != null
-        ? buildRevenueActualHelp(actuals)
-        : field === 'revenue'
-          ? 'Sum of invoice totals by service date for the selected T3 or T12 window; excludes draft and canceled invoices; rolled up across practice orgs in scope.'
-          : `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`,
+    actual: buildActualHelp(field, actuals),
     projected: PROJECTED_V1,
     goal: GOAL_V1,
   }))
-}
-
-export function horizonLabel(horizon: VcpActualsHorizon): string {
-  return horizon === 'T3' ? 'T3 (3 months)' : 'T12 (12 months)'
 }

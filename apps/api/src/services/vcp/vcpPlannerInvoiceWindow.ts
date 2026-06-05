@@ -1,0 +1,26 @@
+import type { ObjectLiteral, SelectQueryBuilder } from 'typeorm'
+import type { TrailingMonthWindow } from './vcpTrailingWindow'
+
+export const EXCLUDED_INVOICE_STATUSES = ['draft', 'canceled'] as const
+
+export type VcpPlannerInvoiceWindowParams = {
+  orgIds: number[]
+  window: TrailingMonthWindow
+  invoiceAlias?: string
+}
+
+export function applyVcpPlannerInvoiceWindow<T extends ObjectLiteral>(
+  qb: SelectQueryBuilder<T>,
+  { orgIds, window, invoiceAlias = 'invoice' }: VcpPlannerInvoiceWindowParams,
+): SelectQueryBuilder<T> {
+  const prefix = `${invoiceAlias}.`
+  return qb
+    .andWhere(`${prefix}orgId IN (:...orgIds)`, { orgIds })
+    .andWhere(`${prefix}deactivatedAt IS NULL`)
+    .andWhere(`${prefix}issuedAt IS NOT NULL`)
+    .andWhere(`${prefix}issuedAt >= :start`, { start: window.startInclusive })
+    .andWhere(`${prefix}issuedAt < :endExclusive`, { endExclusive: window.endExclusive })
+    .andWhere(`(${prefix}status IS NULL OR ${prefix}status NOT IN (:...excludedStatuses))`, {
+      excludedStatuses: [...EXCLUDED_INVOICE_STATUSES],
+    })
+}

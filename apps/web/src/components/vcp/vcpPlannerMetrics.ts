@@ -1,0 +1,26 @@
+import type {
+  VcpActualsHorizon,
+  VcpCalculatorMetrics,
+  VcpPlannerActualsResponse,
+} from '@quiver/types'
+
+export function horizonLabel(horizon: VcpActualsHorizon): string {
+  return horizon === 'T3' ? 'T3 (3 months)' : 'T12 (12 months)'
+}
+
+export function mergePlannerActualsIntoMetrics(
+  metrics: VcpCalculatorMetrics,
+  actuals: VcpPlannerActualsResponse | undefined,
+): VcpCalculatorMetrics {
+  if (actuals == null || actuals.practiceOrgCount === 0) {
+    return metrics
+  }
+
+  return {
+    ...metrics,
+    revenue: { ...metrics.revenue, actual: actuals.revenueActual },
+    totalUnitCount: { ...metrics.totalUnitCount, actual: actuals.totalUnitCountActual },
+    tpaUnitCount: { ...metrics.tpaUnitCount, actual: actuals.tpaUnitCountActual },
+    tpaUnitPercent: { ...metrics.tpaUnitPercent, actual: actuals.tpaUnitPercentActual },
+  }
+}
