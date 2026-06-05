@@ -2,6 +2,7 @@ import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
 import { VcpActiveDatabaseDeclineTrendButton } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VcpHoursAvailableTrendButton } from '@/components/vcp/VcpHoursAvailableTrendDialog'
+import { VcpRevenueTrendButton } from '@/components/vcp/VcpRevenueTrendDialog'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
 import type { VcpCalculatorMetrics, VcpMetricField, VcpPlannerActualsResponse } from '@quiver/types'
 import { cn } from '@quiver/core-ui/lib/utils'
@@ -28,6 +29,7 @@ type VcpCalculatorGridProps = {
   onActiveDatabaseTrendOpen?: () => void
   onActiveDatabaseDeclineTrendOpen?: () => void
   onHoursAvailableTrendOpen?: () => void
+  onRevenueTrendOpen?: () => void
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
@@ -39,6 +41,7 @@ export function VcpCalculatorGrid({
   onActiveDatabaseTrendOpen,
   onActiveDatabaseDeclineTrendOpen,
   onHoursAvailableTrendOpen,
+  onRevenueTrendOpen,
   onMetricChange,
 }: VcpCalculatorGridProps) {
   return (
@@ -78,9 +81,14 @@ export function VcpCalculatorGrid({
                   variant={variant}
                   headerAccessory={
                     variant === 'planner' &&
-                    field === 'activeDatabaseCount' &&
-                    actuals?.activeDatabaseMonthlySeries != null &&
-                    actuals.activeDatabaseMonthlySeries.length > 0 ? (
+                    field === 'revenue' &&
+                    actuals?.revenueMonthlySeries != null &&
+                    actuals.revenueMonthlySeries.length > 0 ? (
+                      <VcpRevenueTrendButton onClick={() => onRevenueTrendOpen?.()} />
+                    ) : variant === 'planner' &&
+                      field === 'activeDatabaseCount' &&
+                      actuals?.activeDatabaseMonthlySeries != null &&
+                      actuals.activeDatabaseMonthlySeries.length > 0 ? (
                       <VcpActiveDatabaseTrendButton onClick={() => onActiveDatabaseTrendOpen?.()} />
                     ) : variant === 'planner' &&
                       field === 'activeDatabaseDeclineRate' &&

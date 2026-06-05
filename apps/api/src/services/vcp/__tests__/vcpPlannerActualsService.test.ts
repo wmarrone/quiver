@@ -64,6 +64,9 @@ describe('VcpPlannerActualsService', () => {
       create: vi.fn((row: unknown) => row),
     }
     assignmentRepo = { find: vi.fn().mockResolvedValue([]) }
+    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
+    invoiceQb.addSelect.mockClear()
+    invoiceQb.select.mockClear()
     const dataSource = {
       getRepository: (entity: { name?: string }) => {
         if (entity.name === 'CdrInvoice') {
@@ -97,6 +100,7 @@ describe('VcpPlannerActualsService', () => {
     rollupService.resolvePracticeOrgs.mockResolvedValue({ orgIds: [], orgSlugs: [] })
     const result = await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
     expect(result.revenueActual).toBeNull()
+    expect(result.revenueMonthlySeries).toBeNull()
     expect(result.totalUnitCountActual).toBeNull()
     expect(result.tpaUnitCountActual).toBeNull()
     expect(result.tpaUnitPercentActual).toBeNull()
@@ -120,7 +124,9 @@ describe('VcpPlannerActualsService', () => {
       orgSlugs: ['practice-a', 'practice-b'],
     })
     invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '123450' })
+      .mockResolvedValueOnce({ totalCents: '40000' })
+      .mockResolvedValueOnce({ totalCents: '40000' })
+      .mockResolvedValueOnce({ totalCents: '43450' })
       .mockResolvedValueOnce({ totalCents: '600000', invoiceCount: '3' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
     locationRepo.find.mockResolvedValue([{ id: 1 }])
@@ -153,6 +159,8 @@ describe('VcpPlannerActualsService', () => {
     const result = await service.getActuals(1, 'T3', new Date('2026-06-04T00:00:00.000Z'))
     expect(result.revenueCents).toBe(123450)
     expect(result.revenueActual).toBe(1235)
+    expect(result.revenueMonthlySeries).toHaveLength(3)
+    expect(result.revenueMonthlySeries?.at(-1)?.revenue).toBe(435)
     expect(result.totalUnitCountActual).toBe(100)
     expect(result.tpaUnitCountActual).toBe(25)
     expect(result.tpaUnitPercentActual).toBe(25)
@@ -168,7 +176,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.revenuePerHourActual).toBe(Math.round(1235 / result.hoursAvailableActual!))
     expect(result.practiceOrgCount).toBe(2)
     expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
-    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(2)
+    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(4)
     expect(result.periodStart).toBe('2026-03-01')
     expect(result.periodEnd).toBe('2026-05-31')
   })
@@ -179,13 +187,14 @@ describe('VcpPlannerActualsService', () => {
       orgSlugs: ['practice-a'],
     })
     invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '0' })
       .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
+      .mockResolvedValue({ totalCents: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
     visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 
     await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
 
+    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(13)
     expect(invoiceQb.andWhere).toHaveBeenCalledWith(
       '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
       { excludedStatuses: ['draft', 'canceled'] },
@@ -205,8 +214,8 @@ describe('VcpPlannerActualsService', () => {
       orgSlugs: ['practice-a'],
     })
     invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '0' })
       .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
+      .mockResolvedValue({ totalCents: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
     visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 

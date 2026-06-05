@@ -13,6 +13,17 @@ export type VcpActiveDatabaseMonthlySnapshot = {
   count: number
 }
 
+export type VcpRevenueMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  /** Invoice total cents for the month. */
+  revenueCents: number
+  /** Whole USD per VCP metric convention. */
+  revenue: number
+}
+
 export type VcpActiveDatabaseDeclineMonthlySnapshot = {
   /** YYYY-MM-DD UTC, first day of snapshot month */
   periodStart: string
@@ -40,6 +51,8 @@ export type VcpPlannerActualsResponse = {
   revenueCents: number
   /** Whole USD per VCP metric convention; null when no practice orgs in rollup. */
   revenueActual: number | null
+  /** Monthly revenue for the selected horizon; null when no practice orgs. */
+  revenueMonthlySeries: readonly VcpRevenueMonthlySnapshot[] | null
   /** Sum of HAID line-item quantities (whole units); null when no practice orgs in rollup. */
   totalUnitCountActual: number | null
   /** HAID units on managed-care invoices/payments (whole units); null when no practice orgs. */

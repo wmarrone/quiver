@@ -51,7 +51,7 @@ function practiceRollupLabel(actuals: VcpPlannerActualsResponse): string {
 }
 
 export function buildRevenueActualHelp(actuals: VcpPlannerActualsResponse): string {
-  return `Sum of invoice totals by service date (issued_at) for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}.`
+  return `Sum of invoice totals by service date (issued_at) for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for month-by-month values.`
 }
 
 function buildUnitActualsHelp(actuals: VcpPlannerActualsResponse): string {
@@ -89,7 +89,7 @@ function buildRevenuePerHourHelp(actuals: VcpPlannerActualsResponse): string {
 function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
   if (actuals == null) {
     if (field === 'revenue') {
-      return 'Sum of invoice totals by service date for the selected T3 or T12 window; excludes draft and canceled invoices; rolled up across practice orgs in scope.'
+      return 'Sum of invoice totals by service date for the selected T3 or T12 window; excludes draft and canceled invoices; rolled up across practice orgs in scope. The trend chart shows month-by-month values for the window.'
     }
     if (field === 'totalUnitCount') {
       return 'Sum of HAID invoice line-item quantities for the selected window; excludes draft and canceled invoices; rolled up across practice orgs in scope.'

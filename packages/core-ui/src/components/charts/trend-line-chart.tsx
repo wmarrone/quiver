@@ -85,7 +85,7 @@ export function TrendLineChart({
         data={chartData}
         margin={{ left: 8, right: showSecondary ? 8 : 8, top: 8, bottom: 0 }}
       >
-        <CartesianGrid vertical={false} />
+        <CartesianGrid vertical={false} horizontal syncWithTicks yAxisId="left" />
         <XAxis
           dataKey="xLabel"
           tickLine={false}

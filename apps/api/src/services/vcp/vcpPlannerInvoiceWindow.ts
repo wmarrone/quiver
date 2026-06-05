@@ -9,20 +9,39 @@ export type VcpPlannerInvoiceWindowParams = {
   invoiceAlias?: string
 }
 
-export function applyVcpPlannerInvoiceWindow<T extends ObjectLiteral>(
+export type VcpPlannerInvoiceRangeParams = {
+  orgIds: number[]
+  startInclusive: Date
+  endExclusive: Date
+  invoiceAlias?: string
+}
+
+export function applyVcpPlannerInvoiceRange<T extends ObjectLiteral>(
   qb: SelectQueryBuilder<T>,
-  { orgIds, window, invoiceAlias = 'invoice' }: VcpPlannerInvoiceWindowParams,
+  { orgIds, startInclusive, endExclusive, invoiceAlias = 'invoice' }: VcpPlannerInvoiceRangeParams,
 ): SelectQueryBuilder<T> {
   const prefix = `${invoiceAlias}.`
   return qb
     .andWhere(`${prefix}orgId IN (:...orgIds)`, { orgIds })
     .andWhere(`${prefix}deactivatedAt IS NULL`)
     .andWhere(`${prefix}issuedAt IS NOT NULL`)
-    .andWhere(`${prefix}issuedAt >= :start`, { start: window.startInclusive })
-    .andWhere(`${prefix}issuedAt < :endExclusive`, { endExclusive: window.endExclusive })
+    .andWhere(`${prefix}issuedAt >= :start`, { start: startInclusive })
+    .andWhere(`${prefix}issuedAt < :endExclusive`, { endExclusive })
     .andWhere(`(${prefix}status IS NULL OR ${prefix}status NOT IN (:...excludedStatuses))`, {
       excludedStatuses: [...EXCLUDED_INVOICE_STATUSES],
     })
+}
+
+export function applyVcpPlannerInvoiceWindow<T extends ObjectLiteral>(
+  qb: SelectQueryBuilder<T>,
+  { orgIds, window, invoiceAlias = 'invoice' }: VcpPlannerInvoiceWindowParams,
+): SelectQueryBuilder<T> {
+  return applyVcpPlannerInvoiceRange(qb, {
+    orgIds,
+    startInclusive: window.startInclusive,
+    endExclusive: window.endExclusive,
+    invoiceAlias,
+  })
 }
 
 export function applyPositiveInvoiceTotalFilter<T extends ObjectLiteral>(

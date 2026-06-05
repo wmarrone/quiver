@@ -357,6 +357,7 @@ export type {
   VcpActiveDatabaseMonthlySnapshot,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
+  VcpRevenueMonthlySnapshot,
 } from './api/vcpPlanner.js'
 export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js'
 export type {

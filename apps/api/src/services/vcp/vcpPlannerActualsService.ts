@@ -1,12 +1,11 @@
 import type { DataSource } from 'typeorm'
 import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
-import { CdrInvoice } from '../../entities/CdrInvoice'
-import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
 import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailableActuals'
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
+import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
@@ -25,6 +24,7 @@ function emptyActualsResponse(
     practiceOrgSlugs: [],
     revenueCents: 0,
     revenueActual: null,
+    revenueMonthlySeries: null,
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
@@ -60,24 +60,17 @@ export class VcpPlannerActualsService {
 
     const windowParams = { orgIds: rollup.orgIds, window }
 
-    const raw = await applyVcpPlannerInvoiceWindow(
-      this.dataSource
-        .getRepository(CdrInvoice)
-        .createQueryBuilder('invoice')
-        .select('COALESCE(SUM(CAST(invoice.total_amount_cents AS SIGNED)), 0)', 'totalCents'),
-      windowParams,
-    ).getRawOne<{ totalCents: string | number | null }>()
+    const revenueActuals = await queryVcpPlannerRevenueActuals(this.dataSource, windowParams)
+    const [unitActuals, atpActuals, activeDatabaseActuals, declineActuals, hoursActuals] =
+      await Promise.all([
+        queryVcpPlannerUnitActuals(this.dataSource, windowParams),
+        queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
+        queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
+        queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
+        queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
+      ])
 
-    const unitActuals = await queryVcpPlannerUnitActuals(this.dataSource, windowParams)
-    const [atpActuals, activeDatabaseActuals, declineActuals, hoursActuals] = await Promise.all([
-      queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
-      queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
-      queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
-      queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
-    ])
-
-    const revenueCents = parseInt(String(raw?.totalCents ?? 0), 10) || 0
-    const revenueActual = Math.round(revenueCents / 100)
+    const { revenueCents, revenueActual } = revenueActuals
 
     return {
       horizon,
@@ -88,6 +81,7 @@ export class VcpPlannerActualsService {
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,
       revenueActual,
+      revenueMonthlySeries: revenueActuals.revenueMonthlySeries,
       totalUnitCountActual: unitActuals.totalUnitCountActual,
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
       tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,

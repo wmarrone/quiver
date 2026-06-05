@@ -19,6 +19,11 @@ const mockActuals: VcpPlannerActualsResponse = {
   practiceOrgSlugs: ['practice-a'],
   revenueCents: 25000000,
   revenueActual: 250000,
+  revenueMonthlySeries: [
+    { periodStart: '2025-06-01', periodEnd: '2025-06-30', revenueCents: 20000000, revenue: 200000 },
+    { periodStart: '2025-07-01', periodEnd: '2025-07-31', revenueCents: 2500000, revenue: 25000 },
+    { periodStart: '2025-08-01', periodEnd: '2025-08-31', revenueCents: 2500000, revenue: 25000 },
+  ],
   totalUnitCountActual: 120,
   tpaUnitCountActual: 30,
   tpaUnitPercentActual: 25,
@@ -157,6 +162,7 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
       expect(screen.getByLabelText('AVAILABLE HOURS actual')).toHaveTextContent('480')
       expect(screen.getByLabelText('REVENUE / HOUR actual')).toHaveTextContent('$521')
+      expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),
       ).toBeInTheDocument()
@@ -170,6 +176,11 @@ describe('vcp planner routes smoke', () => {
     expect(screen.queryByText('ANNUAL DECLINE')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('REVENUE actual')).not.toHaveAttribute('type', 'number')
     expect(screen.getAllByLabelText(/goal/i).length).toBeGreaterThanOrEqual(1)
+
+    await user.click(screen.getByRole('button', { name: /View revenue trend/i }))
+    expect(screen.getByRole('dialog', { name: /Revenue trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
 
     await user.click(screen.getByRole('button', { name: /View active database trend/i }))
     expect(screen.getByRole('dialog', { name: /Active database trend/i })).toBeInTheDocument()
