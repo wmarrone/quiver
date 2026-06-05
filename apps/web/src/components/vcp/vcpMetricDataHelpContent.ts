@@ -70,6 +70,10 @@ function buildTpaUnitPercentHelp(actuals: VcpPlannerActualsResponse): string {
   return `TPA unit count divided by total unit count for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage.`
 }
 
+function buildActiveDatabaseCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Snapshot at ${actuals.periodEnd} (last completed month in the ${actuals.horizon} window): distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for month-by-month values across ${actuals.periodStart} through ${actuals.periodEnd}.`
+}
+
 function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
   if (actuals == null) {
     if (field === 'revenue') {
@@ -84,6 +88,9 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
     if (field === 'tpaUnitPercent') {
       return 'TPA units as a percentage of total HAID units for the selected window.'
     }
+    if (field === 'activeDatabaseCount') {
+      return 'Snapshot at the last completed month in the selected period: distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across practice orgs in scope. The trend chart shows month-by-month values for the T3 or T12 window.'
+    }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
   }
 
@@ -91,6 +98,7 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'totalUnitCount') return buildUnitActualsHelp(actuals)
   if (field === 'tpaUnitCount') return buildTpaUnitCountHelp(actuals)
   if (field === 'tpaUnitPercent') return buildTpaUnitPercentHelp(actuals)
+  if (field === 'activeDatabaseCount') return buildActiveDatabaseCountHelp(actuals)
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

@@ -1,4 +1,5 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
+import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
 import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
 import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
@@ -19,6 +20,7 @@ const REVENUE_LABEL_OVERRIDES = { revenue: 'REVENUE' } as const
 export function VcpPlannerView() {
   const [horizon, setHorizon] = useState<VcpActualsHorizon>('T12')
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
+  const [activeDatabaseTrendOpen, setActiveDatabaseTrendOpen] = useState(false)
   const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
 
   const displayMetrics = useMemo(
@@ -90,9 +92,23 @@ export function VcpPlannerView() {
           metrics={displayMetrics}
           labelOverrides={REVENUE_LABEL_OVERRIDES}
           variant="planner"
+          actuals={actuals ?? null}
+          onActiveDatabaseTrendOpen={() => setActiveDatabaseTrendOpen(true)}
           onMetricChange={onMetricChange}
         />
       </div>
+
+      {actuals?.activeDatabaseMonthlySeries != null ? (
+        <VcpActiveDatabaseTrendDialog
+          open={activeDatabaseTrendOpen}
+          onOpenChange={setActiveDatabaseTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.activeDatabaseMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
     </div>
   )
 }

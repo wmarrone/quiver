@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm'
 import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
+import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
@@ -23,6 +24,8 @@ function emptyActualsResponse(
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
+    activeDatabaseCountActual: null,
+    activeDatabaseMonthlySeries: null,
   }
 }
 
@@ -56,6 +59,10 @@ export class VcpPlannerActualsService {
     ).getRawOne<{ totalCents: string | number | null }>()
 
     const unitActuals = await queryVcpPlannerUnitActuals(this.dataSource, windowParams)
+    const activeDatabaseActuals = await queryVcpPlannerActiveDatabaseActuals(
+      this.dataSource,
+      windowParams,
+    )
 
     const revenueCents = parseInt(String(raw?.totalCents ?? 0), 10) || 0
 
@@ -71,6 +78,8 @@ export class VcpPlannerActualsService {
       totalUnitCountActual: unitActuals.totalUnitCountActual,
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
       tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,
+      activeDatabaseCountActual: activeDatabaseActuals.activeDatabaseCountActual,
+      activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
     }
   }
 }

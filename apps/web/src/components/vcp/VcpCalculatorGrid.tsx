@@ -1,6 +1,7 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
+import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
-import type { VcpCalculatorMetrics, VcpMetricField } from '@quiver/types'
+import type { VcpCalculatorMetrics, VcpMetricField, VcpPlannerActualsResponse } from '@quiver/types'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const ROW_GRID_CLASS: Record<number, string> = {
@@ -21,6 +22,8 @@ type VcpCalculatorGridProps = {
   metrics: VcpCalculatorMetrics
   labelOverrides?: Partial<Record<VcpMetricField, string>>
   variant?: 'calculator' | 'planner'
+  actuals?: VcpPlannerActualsResponse | null
+  onActiveDatabaseTrendOpen?: () => void
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
@@ -28,6 +31,8 @@ export function VcpCalculatorGrid({
   metrics,
   labelOverrides,
   variant = 'calculator',
+  actuals,
+  onActiveDatabaseTrendOpen,
   onMetricChange,
 }: VcpCalculatorGridProps) {
   return (
@@ -65,6 +70,14 @@ export function VcpCalculatorGrid({
                   values={metrics[field]}
                   compact={compact}
                   variant={variant}
+                  headerAccessory={
+                    variant === 'planner' &&
+                    field === 'activeDatabaseCount' &&
+                    actuals?.activeDatabaseMonthlySeries != null &&
+                    actuals.activeDatabaseMonthlySeries.length > 0 ? (
+                      <VcpActiveDatabaseTrendButton onClick={() => onActiveDatabaseTrendOpen?.()} />
+                    ) : undefined
+                  }
                   onMetricChange={onMetricChange}
                 />
               ))}

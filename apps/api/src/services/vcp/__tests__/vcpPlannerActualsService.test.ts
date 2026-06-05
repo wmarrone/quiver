@@ -17,6 +17,12 @@ describe('VcpPlannerActualsService', () => {
     andWhere: ReturnType<typeof vi.fn>
     getRawOne: ReturnType<typeof vi.fn>
   }
+  let visitQb: {
+    select: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+    andWhere: ReturnType<typeof vi.fn>
+    getRawOne: ReturnType<typeof vi.fn>
+  }
   let service: VcpPlannerActualsService
 
   beforeEach(() => {
@@ -34,6 +40,12 @@ describe('VcpPlannerActualsService', () => {
       andWhere: vi.fn().mockReturnThis(),
       getRawOne: vi.fn(),
     }
+    visitQb = {
+      select: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getRawOne: vi.fn(),
+    }
     const dataSource = {
       getRepository: (entity: { name?: string }) => {
         if (entity.name === 'CdrInvoice') {
@@ -41,6 +53,9 @@ describe('VcpPlannerActualsService', () => {
         }
         if (entity.name === 'CdrLineItem') {
           return { createQueryBuilder: () => lineQb }
+        }
+        if (entity.name === 'CdrVisit') {
+          return { createQueryBuilder: () => visitQb }
         }
         throw new Error(`Unexpected entity ${entity.name}`)
       },
@@ -58,9 +73,12 @@ describe('VcpPlannerActualsService', () => {
     expect(result.totalUnitCountActual).toBeNull()
     expect(result.tpaUnitCountActual).toBeNull()
     expect(result.tpaUnitPercentActual).toBeNull()
+    expect(result.activeDatabaseCountActual).toBeNull()
+    expect(result.activeDatabaseMonthlySeries).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
     expect(lineQb.getRawOne).not.toHaveBeenCalled()
+    expect(visitQb.getRawOne).not.toHaveBeenCalled()
   })
 
   it('sums revenue and unit metrics for qualifying invoices', async () => {
@@ -70,6 +88,10 @@ describe('VcpPlannerActualsService', () => {
     })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '123450' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
+    visitQb.getRawOne
+      .mockResolvedValueOnce({ activeCount: '100' })
+      .mockResolvedValueOnce({ activeCount: '150' })
+      .mockResolvedValueOnce({ activeCount: '200' })
 
     const result = await service.getActuals(1, 'T3', new Date('2026-06-04T00:00:00.000Z'))
     expect(result.revenueCents).toBe(123450)
@@ -77,7 +99,11 @@ describe('VcpPlannerActualsService', () => {
     expect(result.totalUnitCountActual).toBe(100)
     expect(result.tpaUnitCountActual).toBe(25)
     expect(result.tpaUnitPercentActual).toBe(25)
+    expect(result.activeDatabaseCountActual).toBe(200)
+    expect(result.activeDatabaseMonthlySeries).toHaveLength(3)
+    expect(result.activeDatabaseMonthlySeries?.at(-1)?.count).toBe(200)
     expect(result.practiceOrgCount).toBe(2)
+    expect(visitQb.getRawOne).toHaveBeenCalledTimes(3)
     expect(result.periodStart).toBe('2026-03-01')
     expect(result.periodEnd).toBe('2026-05-31')
   })
@@ -89,6 +115,7 @@ describe('VcpPlannerActualsService', () => {
     })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
+    visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 
     await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
 
@@ -112,6 +139,7 @@ describe('VcpPlannerActualsService', () => {
     })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
+    visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 
     const result = await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
     expect(result.totalUnitCountActual).toBe(0)

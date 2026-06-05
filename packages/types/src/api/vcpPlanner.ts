@@ -4,6 +4,14 @@ export type VcpPlannerActualsQuery = {
   horizon: VcpActualsHorizon
 }
 
+export type VcpActiveDatabaseMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  count: number
+}
+
 export type VcpPlannerActualsResponse = {
   horizon: VcpActualsHorizon
   /** ISO-8601 when metrics were computed. */
@@ -24,4 +32,8 @@ export type VcpPlannerActualsResponse = {
   tpaUnitCountActual: number | null
   /** 0–100; null when no practice orgs or totalUnitCount is 0. */
   tpaUnitPercentActual: number | null
+  /** Snapshot at periodEnd (last completed month); null when no practice orgs in rollup. */
+  activeDatabaseCountActual: number | null
+  /** Monthly active-database counts for the selected horizon; null when no practice orgs. */
+  activeDatabaseMonthlySeries: readonly VcpActiveDatabaseMonthlySnapshot[] | null
 }

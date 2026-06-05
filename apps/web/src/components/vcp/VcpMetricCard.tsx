@@ -10,6 +10,7 @@ import { Card, CardContent, CardFooter } from '@quiver/core-ui/components/ui/car
 import { FormattedEditableValue } from '@quiver/core-ui/components/ui/formatted-editable-value'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { cn } from '@quiver/core-ui/lib/utils'
+import type { ReactNode } from 'react'
 
 type VcpMetricCardProps = {
   config: VcpMetricCardConfig
@@ -17,6 +18,7 @@ type VcpMetricCardProps = {
   compact?: boolean
   /** Planner shows actual/projected as display text; calculator uses inputs for actual. */
   variant?: 'calculator' | 'planner'
+  headerAccessory?: ReactNode
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
@@ -79,6 +81,7 @@ export function VcpMetricCard({
   values = emptyVcpMetricTriple(),
   compact,
   variant = 'calculator',
+  headerAccessory,
   onMetricChange,
 }: VcpMetricCardProps) {
   const actualDisplayClass = cn(
@@ -89,16 +92,29 @@ export function VcpMetricCard({
   return (
     <Card size={compact ? 'sm' : 'default'} className="h-full">
       <CardContent className="flex flex-col items-center gap-1 pt-2 text-center">
-        <p
+        <div
           className={cn(
-            'text-muted-foreground font-medium uppercase tracking-wide',
-            compact ? 'text-[10px] leading-tight' : 'text-xs',
+            'relative flex w-full items-center justify-center',
+            compact ? 'min-h-5' : 'min-h-6',
           )}
         >
-          {config.label}
-        </p>
+          <p
+            className={cn(
+              'text-muted-foreground font-medium uppercase tracking-wide',
+              compact ? 'text-[10px] leading-tight' : 'text-xs',
+            )}
+          >
+            {config.label}
+          </p>
+          {headerAccessory != null ? (
+            <div className="absolute right-0 top-1/2 -translate-y-1/2">{headerAccessory}</div>
+          ) : null}
+        </div>
         {variant === 'planner' ? (
-          <span className={actualDisplayClass} aria-label={`${config.label} actual`}>
+          <span
+            className={cn(actualDisplayClass, compact ? 'min-h-7' : 'min-h-9')}
+            aria-label={`${config.label} actual`}
+          >
             {displayActualValue(config, values)}
           </span>
         ) : (

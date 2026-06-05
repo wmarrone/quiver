@@ -22,5 +22,9 @@ export function mergePlannerActualsIntoMetrics(
     totalUnitCount: { ...metrics.totalUnitCount, actual: actuals.totalUnitCountActual },
     tpaUnitCount: { ...metrics.tpaUnitCount, actual: actuals.tpaUnitCountActual },
     tpaUnitPercent: { ...metrics.tpaUnitPercent, actual: actuals.tpaUnitPercentActual },
+    activeDatabaseCount: {
+      ...metrics.activeDatabaseCount,
+      actual: actuals.activeDatabaseCountActual,
+    },
   }
 }

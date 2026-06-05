@@ -9,6 +9,7 @@
     "./components/org-network-graph": "./src/components/org-network-graph/index.ts",
     "./components/audiogram": "./src/components/audiogram/index.ts",
     "./components/bullseye": "./src/components/bullseye/index.ts",
+    "./components/charts": "./src/components/charts/index.ts",
     "./lib/utils": "./src/lib/utils.ts",
     "./hooks/*": "./src/hooks/*.ts",
     "./styles/globals.css": "./src/styles/globals.css",

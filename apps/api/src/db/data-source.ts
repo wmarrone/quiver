@@ -68,6 +68,7 @@ import { VcpPlannerFeature1745645100021 } from '../migrations/1745645100021-VcpP
 import { CdrPatientDeviceTypeSubtype1745645100022 } from '../migrations/1745645100022-CdrPatientDeviceTypeSubtype'
 import { CdrProductTypeCodes1745645100023 } from '../migrations/1745645100023-CdrProductTypeCodes'
 import { CdrManagedCarePlanIndexes1745645100024 } from '../migrations/1745645100024-CdrManagedCarePlanIndexes'
+import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -159,6 +160,7 @@ export const AppDataSource = new DataSource({
     CdrPatientDeviceTypeSubtype1745645100022,
     CdrProductTypeCodes1745645100023,
     CdrManagedCarePlanIndexes1745645100024,
+    CdrVisitOrgScheduledActive1745645100025,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

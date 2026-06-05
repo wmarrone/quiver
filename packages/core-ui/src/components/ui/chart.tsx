@@ -17,6 +17,7 @@ export type ChartConfig = Record<
   {
     label?: React.ReactNode
     icon?: React.ComponentType
+    formatTooltipValue?: (value: number) => string
   } & (
     | { color?: string; theme?: never }
     | { color?: never; theme: Record<keyof typeof THEMES, string> }
@@ -232,7 +233,8 @@ function ChartTooltipContent({
                       {item.value != null && (
                         <span className="text-foreground font-mono font-medium tabular-nums">
                           {typeof item.value === 'number'
-                            ? item.value.toLocaleString()
+                            ? (itemConfig?.formatTooltipValue?.(item.value) ??
+                              item.value.toLocaleString())
                             : String(item.value)}
                         </span>
                       )}
