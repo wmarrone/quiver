@@ -1,6 +1,7 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
 import { VcpActiveDatabaseDeclineTrendButton } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
+import { VcpHoursAvailableTrendButton } from '@/components/vcp/VcpHoursAvailableTrendDialog'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
 import type { VcpCalculatorMetrics, VcpMetricField, VcpPlannerActualsResponse } from '@quiver/types'
 import { cn } from '@quiver/core-ui/lib/utils'
@@ -26,6 +27,7 @@ type VcpCalculatorGridProps = {
   actuals?: VcpPlannerActualsResponse | null
   onActiveDatabaseTrendOpen?: () => void
   onActiveDatabaseDeclineTrendOpen?: () => void
+  onHoursAvailableTrendOpen?: () => void
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
@@ -36,6 +38,7 @@ export function VcpCalculatorGrid({
   actuals,
   onActiveDatabaseTrendOpen,
   onActiveDatabaseDeclineTrendOpen,
+  onHoursAvailableTrendOpen,
   onMetricChange,
 }: VcpCalculatorGridProps) {
   return (
@@ -86,6 +89,11 @@ export function VcpCalculatorGrid({
                       <VcpActiveDatabaseDeclineTrendButton
                         onClick={() => onActiveDatabaseDeclineTrendOpen?.()}
                       />
+                    ) : variant === 'planner' &&
+                      field === 'hoursAvailable' &&
+                      actuals?.hoursAvailableMonthlySeries != null &&
+                      actuals.hoursAvailableMonthlySeries.length > 0 ? (
+                      <VcpHoursAvailableTrendButton onClick={() => onHoursAvailableTrendOpen?.()} />
                     ) : undefined
                   }
                   onMetricChange={onMetricChange}

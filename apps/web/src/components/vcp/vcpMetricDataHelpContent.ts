@@ -82,6 +82,10 @@ function buildAverageTransactionPriceHelp(actuals: VcpPlannerActualsResponse): s
   return `Average invoice total for HAID invoices with positive total for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices and invoices with total ≤ 0; rolled up across ${practiceRollupLabel(actuals)}. New-patient scoping is not applied in v1.`
 }
 
+function buildHoursAvailableHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of monthly available provider hours for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): nominal assigned hours per location from provider assignments (ignoring lunch, vacation, and blocks), rolled up across ${practiceRollupLabel(actuals)}. Edit assignments and monthly overrides from Locations → Provider hours. Use the trend chart for month-by-month values.`
+}
+
 function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
   if (actuals == null) {
     if (field === 'revenue') {
@@ -105,6 +109,9 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
     if (field === 'averageTransactionPrice') {
       return 'Average invoice total for HAID invoices with positive total in the T3 or T12 window; excludes draft/canceled and total ≤ 0. New-patient scoping is not applied in v1.'
     }
+    if (field === 'hoursAvailable') {
+      return 'Sum of monthly available provider hours across the T3 or T12 window from provider-to-location assignments. Edit from Locations → Provider hours.'
+    }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
   }
 
@@ -115,6 +122,7 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'activeDatabaseCount') return buildActiveDatabaseCountHelp(actuals)
   if (field === 'activeDatabaseDeclineRate') return buildActiveDatabaseDeclineRateHelp(actuals)
   if (field === 'averageTransactionPrice') return buildAverageTransactionPriceHelp(actuals)
+  if (field === 'hoursAvailable') return buildHoursAvailableHelp(actuals)
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

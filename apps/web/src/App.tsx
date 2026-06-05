@@ -7,6 +7,7 @@ import { AdminGate } from '@/routes/admin/AdminGate'
 import AdminAuthDomainDetailRoute from '@/routes/admin/auth-domains/[slug]'
 import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
 import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
+import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
@@ -30,6 +31,7 @@ import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
+import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
 import { SelectOrgPage } from '@/routes/auth/SelectOrgPage'
@@ -99,6 +101,7 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.locations.manage" />}>
                   <Route path="/locations" element={<OrgLocationsRoute />} />
+                  <Route path="/reporting-hours" element={<ReportingHoursRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
                   <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
@@ -130,6 +133,10 @@ export default function App() {
                   <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
                   <Route path="orgs/:slug/users" element={<AdminOrgUsersRoute />} />
                   <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
+                  <Route
+                    path="orgs/:slug/reporting-hours"
+                    element={<AdminOrgReportingHoursRoute />}
+                  />
                   <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
                     <Route index element={<AdminClinicalReviewRoute />} />
                     <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />

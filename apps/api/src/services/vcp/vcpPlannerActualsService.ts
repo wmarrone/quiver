@@ -5,6 +5,7 @@ import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
+import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailableActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
@@ -31,6 +32,8 @@ function emptyActualsResponse(
     activeDatabaseMonthlySeries: null,
     activeDatabaseDeclineRateActual: null,
     activeDatabaseDeclineMonthlySeries: null,
+    hoursAvailableActual: null,
+    hoursAvailableMonthlySeries: null,
   }
 }
 
@@ -64,10 +67,11 @@ export class VcpPlannerActualsService {
     ).getRawOne<{ totalCents: string | number | null }>()
 
     const unitActuals = await queryVcpPlannerUnitActuals(this.dataSource, windowParams)
-    const [atpActuals, activeDatabaseActuals, declineActuals] = await Promise.all([
+    const [atpActuals, activeDatabaseActuals, declineActuals, hoursActuals] = await Promise.all([
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
+      queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
     ])
 
     const revenueCents = parseInt(String(raw?.totalCents ?? 0), 10) || 0
@@ -89,6 +93,8 @@ export class VcpPlannerActualsService {
       activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
       activeDatabaseDeclineRateActual: declineActuals.activeDatabaseDeclineRateActual,
       activeDatabaseDeclineMonthlySeries: declineActuals.activeDatabaseDeclineMonthlySeries,
+      hoursAvailableActual: hoursActuals.hoursAvailableActual,
+      hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
     }
   }
 }

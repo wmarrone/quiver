@@ -1,4 +1,5 @@
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
+import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
 
 export type VcpPlannerActualsQuery = {
   horizon: VcpActualsHorizon
@@ -55,4 +56,8 @@ export type VcpPlannerActualsResponse = {
   activeDatabaseDeclineRateActual: number | null
   /** Monthly fell-out counts and decline rates; null when no practice orgs. */
   activeDatabaseDeclineMonthlySeries: readonly VcpActiveDatabaseDeclineMonthlySnapshot[] | null
+  /** Sum of rolled-up monthly available hours across the horizon; null when no practice orgs. */
+  hoursAvailableActual: number | null
+  /** Monthly available hours rolled up across practice orgs; null when no practice orgs. */
+  hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
 }

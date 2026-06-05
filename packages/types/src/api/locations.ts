@@ -14,6 +14,7 @@ export type LocationResponse = {
   postalCode: string | null
   country: string
   phone: string | null
+  openedOn: string | null
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -29,6 +30,7 @@ export type CreateLocationRequest = {
   postalCode?: string | null
   country?: string
   phone?: string | null
+  openedOn?: string | null
   orgId?: number
 }
 
@@ -42,5 +44,6 @@ export type PatchLocationRequest = {
   postalCode?: string | null
   country?: string
   phone?: string | null
+  openedOn?: string | null
   orgId?: never
 }

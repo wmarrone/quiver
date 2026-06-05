@@ -53,6 +53,12 @@ const mockActuals: VcpPlannerActualsResponse = {
       declineRatePercent: 1.9,
     },
   ],
+  hoursAvailableActual: 480,
+  hoursAvailableMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', hours: 150 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', hours: 160 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 170 },
+  ],
 }
 
 vi.mock('@/hooks/useSession', () => ({
@@ -148,11 +154,15 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('ATP actual')).toHaveTextContent('$2,500')
       expect(screen.getByLabelText('ACTIVE DATABASE actual')).toHaveTextContent('1,842')
       expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
+      expect(screen.getByLabelText('AVAILABLE HOURS actual')).toHaveTextContent('480')
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),
       ).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /View active database decline trend/i }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View available hours trend/i }),
       ).toBeInTheDocument()
     })
     expect(screen.queryByText('ANNUAL DECLINE')).not.toBeInTheDocument()
@@ -168,6 +178,11 @@ describe('vcp planner routes smoke', () => {
     expect(
       screen.getByRole('dialog', { name: /Active database decline trend/i }),
     ).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View available hours trend/i }))
+    expect(screen.getByRole('dialog', { name: /Available hours trend/i })).toBeInTheDocument()
     expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
     await user.keyboard('{Escape}')
 

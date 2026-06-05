@@ -1,4 +1,5 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
+import { VcpHoursAvailableTrendDialog } from '@/components/vcp/VcpHoursAvailableTrendDialog'
 import { VcpActiveDatabaseDeclineTrendDialog } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
@@ -23,6 +24,7 @@ export function VcpPlannerView() {
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
   const [activeDatabaseTrendOpen, setActiveDatabaseTrendOpen] = useState(false)
   const [activeDatabaseDeclineTrendOpen, setActiveDatabaseDeclineTrendOpen] = useState(false)
+  const [hoursAvailableTrendOpen, setHoursAvailableTrendOpen] = useState(false)
   const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
 
   const displayMetrics = useMemo(
@@ -97,6 +99,7 @@ export function VcpPlannerView() {
           actuals={actuals ?? null}
           onActiveDatabaseTrendOpen={() => setActiveDatabaseTrendOpen(true)}
           onActiveDatabaseDeclineTrendOpen={() => setActiveDatabaseDeclineTrendOpen(true)}
+          onHoursAvailableTrendOpen={() => setHoursAvailableTrendOpen(true)}
           onMetricChange={onMetricChange}
         />
       </div>
@@ -121,6 +124,18 @@ export function VcpPlannerView() {
           periodStart={actuals.periodStart}
           periodEnd={actuals.periodEnd}
           series={actuals.activeDatabaseDeclineMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.hoursAvailableMonthlySeries != null ? (
+        <VcpHoursAvailableTrendDialog
+          open={hoursAvailableTrendOpen}
+          onOpenChange={setHoursAvailableTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.hoursAvailableMonthlySeries}
           practiceOrgCount={actuals.practiceOrgCount}
         />
       ) : null}

@@ -37,3 +37,4 @@ export type {
 } from './cdr.js'
 export type { BullseyeApi } from './bullseye.js'
 export type { VcpApi } from './vcp.js'
+export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'

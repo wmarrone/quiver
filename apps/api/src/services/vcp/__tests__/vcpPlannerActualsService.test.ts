@@ -25,6 +25,13 @@ describe('VcpPlannerActualsService', () => {
     andWhere: ReturnType<typeof vi.fn>
     getRawOne: ReturnType<typeof vi.fn>
   }
+  let locationRepo: { find: ReturnType<typeof vi.fn> }
+  let monthlyRepo: {
+    findOne: ReturnType<typeof vi.fn>
+    save: ReturnType<typeof vi.fn>
+    create: ReturnType<typeof vi.fn>
+  }
+  let assignmentRepo: { find: ReturnType<typeof vi.fn> }
   let service: VcpPlannerActualsService
 
   beforeEach(() => {
@@ -50,6 +57,13 @@ describe('VcpPlannerActualsService', () => {
       andWhere: vi.fn().mockReturnThis(),
       getRawOne: vi.fn(),
     }
+    locationRepo = { find: vi.fn().mockResolvedValue([]) }
+    monthlyRepo = {
+      findOne: vi.fn().mockResolvedValue(null),
+      save: vi.fn(async (row: unknown) => row),
+      create: vi.fn((row: unknown) => row),
+    }
+    assignmentRepo = { find: vi.fn().mockResolvedValue([]) }
     const dataSource = {
       getRepository: (entity: { name?: string }) => {
         if (entity.name === 'CdrInvoice') {
@@ -60,6 +74,15 @@ describe('VcpPlannerActualsService', () => {
         }
         if (entity.name === 'CdrVisit') {
           return { createQueryBuilder: () => visitQb }
+        }
+        if (entity.name === 'Location') {
+          return locationRepo
+        }
+        if (entity.name === 'RptLocationMonthlyHours') {
+          return monthlyRepo
+        }
+        if (entity.name === 'RptProviderLocationAssignment') {
+          return assignmentRepo
         }
         throw new Error(`Unexpected entity ${entity.name}`)
       },
@@ -82,6 +105,8 @@ describe('VcpPlannerActualsService', () => {
     expect(result.activeDatabaseMonthlySeries).toBeNull()
     expect(result.activeDatabaseDeclineRateActual).toBeNull()
     expect(result.activeDatabaseDeclineMonthlySeries).toBeNull()
+    expect(result.hoursAvailableActual).toBeNull()
+    expect(result.hoursAvailableMonthlySeries).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
     expect(lineQb.getRawOne).not.toHaveBeenCalled()
@@ -97,6 +122,15 @@ describe('VcpPlannerActualsService', () => {
       .mockResolvedValueOnce({ totalCents: '123450' })
       .mockResolvedValueOnce({ totalCents: '600000', invoiceCount: '3' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
+    locationRepo.find.mockResolvedValue([{ id: 1 }])
+    assignmentRepo.find.mockResolvedValue([
+      {
+        weeklyHours: '40.00',
+        effectiveStart: '2026-01-01',
+        effectiveEnd: null,
+        deactivatedAt: null,
+      },
+    ])
 
     const activeCountByCall = ['100', '150', '200', '1000', '990', '950']
     const fellOutByCall = ['10', '8', '5']
@@ -128,6 +162,8 @@ describe('VcpPlannerActualsService', () => {
     expect(result.activeDatabaseDeclineMonthlySeries).toHaveLength(3)
     expect(result.activeDatabaseDeclineMonthlySeries?.[0]?.fellOutCount).toBe(10)
     expect(result.activeDatabaseDeclineRateActual).toBe(0.8)
+    expect(result.hoursAvailableMonthlySeries).toHaveLength(3)
+    expect(result.hoursAvailableActual).toBeGreaterThan(0)
     expect(result.practiceOrgCount).toBe(2)
     expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
     expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(2)

@@ -34,5 +34,9 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.activeDatabaseDeclineRate,
       actual: actuals.activeDatabaseDeclineRateActual,
     },
+    hoursAvailable: {
+      ...metrics.hoursAvailable,
+      actual: actuals.hoursAvailableActual,
+    },
   }
 }

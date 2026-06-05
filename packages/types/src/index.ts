@@ -334,6 +334,25 @@ export type {
   BullseyeTargetProvenance,
 } from './api/bullseye.js'
 export type {
+  RptLocationMonthlyHoursSnapshot,
+  RptLocationMonthlyHoursSource,
+  RptLocationMonthlyHoursCell,
+  RptLocationMonthlyHoursGridResponse,
+  RptLocationOpeningContext,
+  RptProviderLocationAssignmentResponse,
+  RptProviderSummary,
+  CreateRptProviderAssignmentRequest,
+  PatchRptProviderAssignmentRequest,
+  PutRptLocationMonthlyHoursRequest,
+  RecomputeRptLocationMonthlyHoursRequest,
+} from './api/rptProviderHours.js'
+export {
+  createRptProviderAssignmentRequestSchema,
+  patchRptProviderAssignmentRequestSchema,
+  putRptLocationMonthlyHoursRequestSchema,
+  recomputeRptLocationMonthlyHoursRequestSchema,
+} from './api/rptProviderHours.js'
+export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
   VcpPlannerActualsQuery,
