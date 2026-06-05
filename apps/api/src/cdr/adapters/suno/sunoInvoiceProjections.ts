@@ -1,5 +1,6 @@
 import type { CdrInvoice } from '../../../entities/CdrInvoice'
 import type { CdrLineItem } from '../../../entities/CdrLineItem'
+import { sunoProductSubtypeLabelToCode, sunoProductTypeLabelToCode } from './sunoCodeSets'
 import { parseSunoCsvDateToUtcDate } from './sunoCsvValueParsers'
 import {
   lineEhrIdForCsvLine,
@@ -48,8 +49,8 @@ export function projectCdrLineItemFromSunoCsv(
   return {
     ehrId: lineEhrIdForCsvLine(invoiceNo, line),
     description: line.item,
-    type: line.type,
-    subtype: line.subtype,
+    typeCode: sunoProductTypeLabelToCode(line.type),
+    subtypeCode: sunoProductSubtypeLabelToCode(line.subtype),
     cptCode: line.cpt_code,
     quantity: line.quantity,
     unitAmountCents: centsOrNull(line.unit_price_cents),

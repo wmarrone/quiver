@@ -94,6 +94,8 @@ export type CdrPatientDeviceItem = {
   model: string | null
   serialNumber: string | null
   ear: number | null
+  typeCode: string | null
+  subtypeCode: string | null
   observedAt: string | null
   latestCapture: CdrSourceCaptureSummary | null
 }
@@ -110,8 +112,8 @@ export type CdrPatientInvoiceLineItem = {
   lineAmountPaidCents: string | null
   lineAmountAdjustedCents: string | null
   lineAmountReturnedCents: string | null
-  type: string | null
-  subtype: string | null
+  typeCode: string | null
+  subtypeCode: string | null
 }
 
 export type CdrPatientInvoiceItem = {

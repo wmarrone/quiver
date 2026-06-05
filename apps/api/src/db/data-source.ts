@@ -65,6 +65,8 @@ import { OperationalFeatures1745645100018 } from '../migrations/1745645100018-Op
 import { CdrPatientNoahPatientGuid1745645100019 } from '../migrations/1745645100019-CdrPatientNoahPatientGuid'
 import { NoahMeasureEhrIdToActionGuid1745645100020 } from '../migrations/1745645100020-NoahMeasureEhrIdToActionGuid'
 import { VcpPlannerFeature1745645100021 } from '../migrations/1745645100021-VcpPlannerFeature'
+import { CdrPatientDeviceTypeSubtype1745645100022 } from '../migrations/1745645100022-CdrPatientDeviceTypeSubtype'
+import { CdrProductTypeCodes1745645100023 } from '../migrations/1745645100023-CdrProductTypeCodes'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -153,6 +155,8 @@ export const AppDataSource = new DataSource({
     CdrPatientNoahPatientGuid1745645100019,
     NoahMeasureEhrIdToActionGuid1745645100020,
     VcpPlannerFeature1745645100021,
+    CdrPatientDeviceTypeSubtype1745645100022,
+    CdrProductTypeCodes1745645100023,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

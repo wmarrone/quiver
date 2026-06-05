@@ -8,8 +8,8 @@ import type {
 export type CdrPaymentLineItemRef = {
   slug: string
   description: string | null
-  type: string | null
-  subtype: string | null
+  typeCode: string | null
+  subtypeCode: string | null
 }
 
 export type CdrPaymentInvoiceRef = {

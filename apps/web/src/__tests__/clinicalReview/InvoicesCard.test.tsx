@@ -58,8 +58,8 @@ function sampleDetail(): CdrPatientDetailResponse {
           {
             slug: 'line1',
             description: 'Service A',
-            type: 'Service',
-            subtype: 'Other',
+            typeCode: 'SVC',
+            subtypeCode: 'OTHR',
             cptCode: '92557',
             quantity: '1',
             unitAmountCents: '8500',

@@ -44,11 +44,11 @@ export class CdrLineItem {
   @Column({ type: 'varchar', length: 255, nullable: true })
   description!: string | null
 
-  @Column({ type: 'varchar', length: 64, nullable: true })
-  type!: string | null
+  @Column({ type: 'char', length: 4, nullable: true, name: 'type_code' })
+  typeCode!: string | null
 
-  @Column({ type: 'varchar', length: 64, nullable: true })
-  subtype!: string | null
+  @Column({ type: 'char', length: 4, nullable: true, name: 'subtype_code' })
+  subtypeCode!: string | null
 
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'cpt_code' })
   cptCode!: string | null

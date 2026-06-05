@@ -1,4 +1,5 @@
 import type { CdrLineItem } from '../../../entities/CdrLineItem'
+import { sunoProductSubtypeLabelToCode, sunoProductTypeLabelToCode } from './sunoCodeSets'
 
 export type PaymentLineItemMatchInput = {
   productType: string | null
@@ -13,15 +14,15 @@ function normalize(value: string | null | undefined): string | null {
 }
 
 function lineMatches(
-  line: Pick<CdrLineItem, 'type' | 'subtype' | 'description'>,
+  line: Pick<CdrLineItem, 'typeCode' | 'subtypeCode' | 'description'>,
   input: PaymentLineItemMatchInput,
 ): boolean {
-  const productType = normalize(input.productType)
-  const productSubtype = normalize(input.productSubtype)
+  const productTypeCode = sunoProductTypeLabelToCode(input.productType)
+  const productSubtypeCode = sunoProductSubtypeLabelToCode(input.productSubtype)
   const description = normalize(input.description)
 
-  if (normalize(line.type) !== productType) return false
-  if (normalize(line.subtype) !== productSubtype) return false
+  if (line.typeCode !== productTypeCode) return false
+  if (line.subtypeCode !== productSubtypeCode) return false
   if (description != null && normalize(line.description) !== description) return false
   return true
 }
@@ -31,7 +32,7 @@ function lineMatches(
  * Returns null when zero or multiple lines match.
  */
 export function resolvePaymentLineItemId(
-  lines: Pick<CdrLineItem, 'id' | 'type' | 'subtype' | 'description'>[],
+  lines: Pick<CdrLineItem, 'id' | 'typeCode' | 'subtypeCode' | 'description'>[],
   input: PaymentLineItemMatchInput,
 ): string | null {
   const matches = lines.filter((line) => lineMatches(line, input))

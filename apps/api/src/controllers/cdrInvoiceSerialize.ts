@@ -36,8 +36,8 @@ export function serializeInvoiceLineItem(line: CdrLineItem): CdrPatientInvoiceLi
     lineAmountPaidCents: line.lineAmountPaidCents,
     lineAmountAdjustedCents: line.lineAmountAdjustedCents,
     lineAmountReturnedCents: line.lineAmountReturnedCents,
-    type: line.type,
-    subtype: line.subtype,
+    typeCode: line.typeCode,
+    subtypeCode: line.subtypeCode,
   }
 }
 

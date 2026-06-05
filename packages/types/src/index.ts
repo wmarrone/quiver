@@ -78,6 +78,24 @@ export {
   type EarSideKey,
 } from './earSides.js'
 export {
+  PRODUCT_TYPES,
+  PRODUCT_TYPE_BY_CODE,
+  PRODUCT_TYPE_BY_KEY,
+  isProductTypeKey,
+  isProductTypeCode,
+  type ProductTypeDefinition,
+  type ProductTypeKey,
+} from './productTypes.js'
+export {
+  PRODUCT_SUBTYPES,
+  PRODUCT_SUBTYPE_BY_CODE,
+  PRODUCT_SUBTYPE_BY_KEY,
+  isProductSubtypeKey,
+  isProductSubtypeCode,
+  type ProductSubtypeDefinition,
+  type ProductSubtypeKey,
+} from './productSubtypes.js'
+export {
   PHONE_TYPES,
   PHONE_TYPE_BY_CODE,
   PHONE_TYPE_BY_KEY,

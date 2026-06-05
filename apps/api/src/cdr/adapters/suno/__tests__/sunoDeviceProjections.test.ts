@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PRODUCT_SUBTYPE_BY_KEY, PRODUCT_TYPE_BY_KEY } from '@quiver/types'
 import {
   buildSunoDeviceSlimCapture,
   projectCdrPatientDeviceFromSunoV1,
@@ -31,6 +32,16 @@ describe('sunoDeviceProjections', () => {
     const slim = buildSunoDeviceSlimCapture(payload)
     expect(slim?.patient).toEqual({ id: '441094' })
     expect(slim).not.toHaveProperty('first_name')
+  })
+
+  it('projects device type and subtype from Suno numeric codes (1-based)', () => {
+    const partial = projectCdrPatientDeviceFromSunoV1({
+      id: 1,
+      type: 2,
+      subtype: 4,
+    })
+    expect(partial.typeCode).toBe(PRODUCT_TYPE_BY_KEY.get('hearing_aid')!.code)
+    expect(partial.subtypeCode).toBe(PRODUCT_SUBTYPE_BY_KEY.get('dome')!.code)
   })
 
   it('hashes slim device payload ignoring bloated patient object', () => {

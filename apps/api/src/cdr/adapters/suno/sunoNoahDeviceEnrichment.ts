@@ -1,4 +1,5 @@
 import type { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
+import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
 import { isRecord } from './guards'
 import {
   earSideKeyFromDataType,
@@ -145,9 +146,20 @@ export function buildNoahDeviceEnrichmentFromAction(
   return buildNoahDeviceEnrichmentFromClinicalAction(clinical)
 }
 
+export function inferNoahProductTypeCode(dataType: number): string | null {
+  if (dataType >= 129 && dataType <= 132) {
+    return PRODUCT_TYPE_BY_KEY.get('hearing_aid')?.code ?? null
+  }
+  if (dataType === 133) {
+    return PRODUCT_TYPE_BY_KEY.get('accessory')?.code ?? null
+  }
+  return null
+}
+
 export function mergeNoahEnrichmentIntoDevice(
   existing: Partial<CdrPatientDevice>,
   enrichment: NoahDeviceEnrichment,
+  options?: { defaultTypeCode?: string | null },
 ): Partial<CdrPatientDevice> {
   const merged = { ...existing }
   if (enrichment.model != null && (merged.model == null || enrichment.observedAt != null)) {
@@ -166,6 +178,9 @@ export function mergeNoahEnrichmentIntoDevice(
     ) {
       merged.observedAt = enrichment.observedAt
     }
+  }
+  if (merged.typeCode == null && options?.defaultTypeCode != null) {
+    merged.typeCode = options.defaultTypeCode
   }
   return merged
 }

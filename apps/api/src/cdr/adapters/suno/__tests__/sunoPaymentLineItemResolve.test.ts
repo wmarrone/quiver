@@ -3,9 +3,24 @@ import { resolvePaymentLineItemId } from '../sunoPaymentLineItemResolve'
 
 describe('resolvePaymentLineItemId', () => {
   const lines = [
-    { id: '1', type: 'Service', subtype: 'Other', description: 'OtoSet Special Event' },
-    { id: '2', type: 'Fee', subtype: 'Other', description: 'Diagnostic Audiogram' },
-    { id: '3', type: 'Service', subtype: 'Other', description: 'Follow-up' },
+    {
+      id: '1',
+      typeCode: 'SVC',
+      subtypeCode: 'OTHR',
+      description: 'OtoSet Special Event',
+    },
+    {
+      id: '2',
+      typeCode: 'FEE',
+      subtypeCode: 'OTHR',
+      description: 'Diagnostic Audiogram',
+    },
+    {
+      id: '3',
+      typeCode: 'SVC',
+      subtypeCode: 'OTHR',
+      description: 'Follow-up',
+    },
   ]
 
   it('matches unique line by type and subtype when description empty', () => {

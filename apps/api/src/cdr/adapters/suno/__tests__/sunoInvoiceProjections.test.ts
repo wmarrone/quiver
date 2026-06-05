@@ -117,7 +117,17 @@ describe('sunoInvoiceProjections', () => {
     expect(projected.lineTaxCents).toBe('100')
     expect(projected.costCents).toBe('5000')
     expect(projected.lineAmountPaidCents).toBe('8500')
-    expect(projected.type).toBe('Fee')
-    expect(projected.subtype).toBeNull()
+    expect(projected.typeCode).toBe('FEE')
+    expect(projected.subtypeCode).toBeNull()
+  })
+
+  it('maps CSV type labels to product type codes', () => {
+    const projected = projectCdrLineItemFromSunoCsv('1001', {
+      ...payload.lines[1]!,
+      type: 'Hearing Aid',
+      subtype: 'Other',
+    })
+    expect(projected.typeCode).toBe('HAID')
+    expect(projected.subtypeCode).toBe('OTHR')
   })
 })

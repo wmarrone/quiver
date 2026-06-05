@@ -434,6 +434,8 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             model: device.model,
             serialNumber: device.serialNumber,
             ear: device.ear,
+            typeCode: device.typeCode,
+            subtypeCode: device.subtypeCode,
             observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
             latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
           }

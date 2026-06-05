@@ -1,6 +1,6 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
 import type { CdrPatientDetailResponse } from '@quiver/types'
-import { EAR_SIDE_BY_CODE } from '@quiver/types'
+import { PRODUCT_SUBTYPE_BY_CODE, PRODUCT_TYPE_BY_CODE, EAR_SIDE_BY_CODE } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import {
   Table,
@@ -23,6 +23,16 @@ function formatEar(code: number | null): string {
   return EAR_SIDE_BY_CODE.get(code)?.name ?? String(code)
 }
 
+function formatProductType(code: string | null): string {
+  if (code == null) return '—'
+  return PRODUCT_TYPE_BY_CODE.get(code)?.name ?? code
+}
+
+function formatProductSubtype(code: string | null): string {
+  if (code == null) return '—'
+  return PRODUCT_SUBTYPE_BY_CODE.get(code)?.name ?? code
+}
+
 export function DevicesCard({ data }: { data: CdrPatientDetailResponse }) {
   const canPhi = data.rawPayloadAccess === 'granted'
 
@@ -42,6 +52,8 @@ export function DevicesCard({ data }: { data: CdrPatientDetailResponse }) {
                   <TableHead>Observed</TableHead>
                   <TableHead>Model</TableHead>
                   <TableHead>Serial</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Subtype</TableHead>
                   <TableHead>Ear</TableHead>
                   <TableHead className="w-[7rem] text-right">Source</TableHead>
                 </TableRow>
@@ -65,6 +77,10 @@ export function DevicesCard({ data }: { data: CdrPatientDetailResponse }) {
                       ) : (
                         <span className="text-muted-foreground text-xs">Restricted</span>
                       )}
+                    </TableCell>
+                    <TableCell className="text-sm">{formatProductType(device.typeCode)}</TableCell>
+                    <TableCell className="text-sm">
+                      {formatProductSubtype(device.subtypeCode)}
                     </TableCell>
                     <TableCell className="text-sm">{formatEar(device.ear)}</TableCell>
                     <TableCell className="text-right">
