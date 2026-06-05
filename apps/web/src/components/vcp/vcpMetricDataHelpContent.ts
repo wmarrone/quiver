@@ -78,6 +78,10 @@ function buildActiveDatabaseDeclineRateHelp(actuals: VcpPlannerActualsResponse):
   return `Average monthly decline rate for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): patients who fell out of the 18-month active set vs the prior month, divided by the prior month's active database (not the current month). New patients gained in a month do not reduce the rate. Rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for fell-out counts and monthly decline rate %.`
 }
 
+function buildAverageTransactionPriceHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Average invoice total for HAID invoices with positive total for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices and invoices with total ≤ 0; rolled up across ${practiceRollupLabel(actuals)}. New-patient scoping is not applied in v1.`
+}
+
 function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
   if (actuals == null) {
     if (field === 'revenue') {
@@ -98,6 +102,9 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
     if (field === 'activeDatabaseDeclineRate') {
       return 'Average monthly decline rate over the T3 or T12 window: gross patients who left the 18-month active set vs the prior month, divided by the prior month active database. New patients gained do not reduce the rate. The trend chart shows fell-out counts and monthly decline rate %.'
     }
+    if (field === 'averageTransactionPrice') {
+      return 'Average invoice total for HAID invoices with positive total in the T3 or T12 window; excludes draft/canceled and total ≤ 0. New-patient scoping is not applied in v1.'
+    }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
   }
 
@@ -107,6 +114,7 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'tpaUnitPercent') return buildTpaUnitPercentHelp(actuals)
   if (field === 'activeDatabaseCount') return buildActiveDatabaseCountHelp(actuals)
   if (field === 'activeDatabaseDeclineRate') return buildActiveDatabaseDeclineRateHelp(actuals)
+  if (field === 'averageTransactionPrice') return buildAverageTransactionPriceHelp(actuals)
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

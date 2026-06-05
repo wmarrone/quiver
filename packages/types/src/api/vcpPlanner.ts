@@ -45,6 +45,8 @@ export type VcpPlannerActualsResponse = {
   tpaUnitCountActual: number | null
   /** 0–100; null when no practice orgs or totalUnitCount is 0. */
   tpaUnitPercentActual: number | null
+  /** Whole USD; null when no practice orgs or no qualifying HAID invoices. */
+  averageTransactionPriceActual: number | null
   /** Snapshot at periodEnd (last completed month); null when no practice orgs in rollup. */
   activeDatabaseCountActual: number | null
   /** Monthly active-database counts for the selected horizon; null when no practice orgs. */

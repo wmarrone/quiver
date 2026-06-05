@@ -4,6 +4,7 @@ import { CdrInvoice } from '../../entities/CdrInvoice'
 import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
+import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
@@ -25,6 +26,7 @@ function emptyActualsResponse(
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
+    averageTransactionPriceActual: null,
     activeDatabaseCountActual: null,
     activeDatabaseMonthlySeries: null,
     activeDatabaseDeclineRateActual: null,
@@ -62,7 +64,8 @@ export class VcpPlannerActualsService {
     ).getRawOne<{ totalCents: string | number | null }>()
 
     const unitActuals = await queryVcpPlannerUnitActuals(this.dataSource, windowParams)
-    const [activeDatabaseActuals, declineActuals] = await Promise.all([
+    const [atpActuals, activeDatabaseActuals, declineActuals] = await Promise.all([
+      queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
     ])
@@ -81,6 +84,7 @@ export class VcpPlannerActualsService {
       totalUnitCountActual: unitActuals.totalUnitCountActual,
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
       tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,
+      averageTransactionPriceActual: atpActuals.averageTransactionPriceActual,
       activeDatabaseCountActual: activeDatabaseActuals.activeDatabaseCountActual,
       activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
       activeDatabaseDeclineRateActual: declineActuals.activeDatabaseDeclineRateActual,

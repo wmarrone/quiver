@@ -22,6 +22,7 @@ const mockActuals: VcpPlannerActualsResponse = {
   totalUnitCountActual: 120,
   tpaUnitCountActual: 30,
   tpaUnitPercentActual: 25,
+  averageTransactionPriceActual: 2500,
   activeDatabaseCountActual: 1842,
   activeDatabaseMonthlySeries: [
     { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 1700 },
@@ -144,6 +145,7 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('UNITS actual')).toHaveTextContent('120')
       expect(screen.getByLabelText('TPA actual')).toHaveTextContent('30')
       expect(screen.getByLabelText('% TPA actual')).toHaveTextContent('25%')
+      expect(screen.getByLabelText('ATP actual')).toHaveTextContent('$2,500')
       expect(screen.getByLabelText('ACTIVE DATABASE actual')).toHaveTextContent('1,842')
       expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
       expect(

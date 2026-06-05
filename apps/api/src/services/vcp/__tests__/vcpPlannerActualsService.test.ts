@@ -6,6 +6,8 @@ describe('VcpPlannerActualsService', () => {
   let rollupService: { resolvePracticeOrgs: ReturnType<typeof vi.fn> }
   let invoiceQb: {
     select: ReturnType<typeof vi.fn>
+    addSelect: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
     andWhere: ReturnType<typeof vi.fn>
     getRawOne: ReturnType<typeof vi.fn>
   }
@@ -29,6 +31,8 @@ describe('VcpPlannerActualsService', () => {
     rollupService = { resolvePracticeOrgs: vi.fn() }
     invoiceQb = {
       select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       getRawOne: vi.fn(),
     }
@@ -73,6 +77,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.totalUnitCountActual).toBeNull()
     expect(result.tpaUnitCountActual).toBeNull()
     expect(result.tpaUnitPercentActual).toBeNull()
+    expect(result.averageTransactionPriceActual).toBeNull()
     expect(result.activeDatabaseCountActual).toBeNull()
     expect(result.activeDatabaseMonthlySeries).toBeNull()
     expect(result.activeDatabaseDeclineRateActual).toBeNull()
@@ -88,7 +93,9 @@ describe('VcpPlannerActualsService', () => {
       orgIds: [10, 11],
       orgSlugs: ['practice-a', 'practice-b'],
     })
-    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '123450' })
+    invoiceQb.getRawOne
+      .mockResolvedValueOnce({ totalCents: '123450' })
+      .mockResolvedValueOnce({ totalCents: '600000', invoiceCount: '3' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
 
     const activeCountByCall = ['100', '150', '200', '1000', '990', '950']
@@ -114,6 +121,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.totalUnitCountActual).toBe(100)
     expect(result.tpaUnitCountActual).toBe(25)
     expect(result.tpaUnitPercentActual).toBe(25)
+    expect(result.averageTransactionPriceActual).toBe(2000)
     expect(result.activeDatabaseCountActual).toBe(200)
     expect(result.activeDatabaseMonthlySeries).toHaveLength(3)
     expect(result.activeDatabaseMonthlySeries?.at(-1)?.count).toBe(200)
@@ -122,6 +130,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.activeDatabaseDeclineRateActual).toBe(0.8)
     expect(result.practiceOrgCount).toBe(2)
     expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
+    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(2)
     expect(result.periodStart).toBe('2026-03-01')
     expect(result.periodEnd).toBe('2026-05-31')
   })
@@ -131,7 +140,9 @@ describe('VcpPlannerActualsService', () => {
       orgIds: [10],
       orgSlugs: ['practice-a'],
     })
-    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
+    invoiceQb.getRawOne
+      .mockResolvedValueOnce({ totalCents: '0' })
+      .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
     visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 
@@ -155,7 +166,9 @@ describe('VcpPlannerActualsService', () => {
       orgIds: [10],
       orgSlugs: ['practice-a'],
     })
-    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
+    invoiceQb.getRawOne
+      .mockResolvedValueOnce({ totalCents: '0' })
+      .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
     visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 
@@ -163,5 +176,6 @@ describe('VcpPlannerActualsService', () => {
     expect(result.totalUnitCountActual).toBe(0)
     expect(result.tpaUnitCountActual).toBe(0)
     expect(result.tpaUnitPercentActual).toBeNull()
+    expect(result.averageTransactionPriceActual).toBeNull()
   })
 })

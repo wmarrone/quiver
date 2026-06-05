@@ -24,3 +24,11 @@ export function applyVcpPlannerInvoiceWindow<T extends ObjectLiteral>(
       excludedStatuses: [...EXCLUDED_INVOICE_STATUSES],
     })
 }
+
+export function applyPositiveInvoiceTotalFilter<T extends ObjectLiteral>(
+  qb: SelectQueryBuilder<T>,
+  { invoiceAlias = 'invoice' }: Pick<VcpPlannerInvoiceWindowParams, 'invoiceAlias'> = {},
+): SelectQueryBuilder<T> {
+  const prefix = `${invoiceAlias}.`
+  return qb.andWhere(`CAST(${prefix}totalAmountCents AS SIGNED) > 0`)
+}
