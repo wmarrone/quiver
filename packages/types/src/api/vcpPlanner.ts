@@ -12,6 +12,19 @@ export type VcpActiveDatabaseMonthlySnapshot = {
   count: number
 }
 
+export type VcpActiveDatabaseDeclineMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  /** Patients who left the active set vs prior month. */
+  fellOutCount: number
+  /** Active database size at prior month snapshot (denominator). */
+  priorActiveCount: number
+  /** 0–100; null when priorActiveCount is 0. */
+  declineRatePercent: number | null
+}
+
 export type VcpPlannerActualsResponse = {
   horizon: VcpActualsHorizon
   /** ISO-8601 when metrics were computed. */
@@ -36,4 +49,8 @@ export type VcpPlannerActualsResponse = {
   activeDatabaseCountActual: number | null
   /** Monthly active-database counts for the selected horizon; null when no practice orgs. */
   activeDatabaseMonthlySeries: readonly VcpActiveDatabaseMonthlySnapshot[] | null
+  /** Average monthly decline rate (0–100) for the selected horizon; null when no practice orgs. */
+  activeDatabaseDeclineRateActual: number | null
+  /** Monthly fell-out counts and decline rates; null when no practice orgs. */
+  activeDatabaseDeclineMonthlySeries: readonly VcpActiveDatabaseDeclineMonthlySnapshot[] | null
 }

@@ -26,5 +26,9 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.activeDatabaseCount,
       actual: actuals.activeDatabaseCountActual,
     },
+    activeDatabaseDeclineRate: {
+      ...metrics.activeDatabaseDeclineRate,
+      actual: actuals.activeDatabaseDeclineRateActual,
+    },
   }
 }

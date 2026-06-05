@@ -28,7 +28,7 @@ const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   minutesSpentNewHelped: 'Minutes spent with new patients who received help.',
   minutesSpentNewNotHelped: 'Minutes spent with new patients who did not receive help.',
   activeDatabaseCount: 'Count of active patients in the database.',
-  activeDatabaseDeclineRate: 'Annual rate of decline in the active patient database.',
+  activeDatabaseDeclineRate: 'Monthly rate patients leave the 18-month active set vs prior month.',
   totalAddressableMarketCount: 'Total addressable market patient count.',
   competitiveScore: 'Competitive positioning score for the market.',
   patientLeadCount: 'Count of patient leads in the funnel.',
@@ -74,6 +74,10 @@ function buildActiveDatabaseCountHelp(actuals: VcpPlannerActualsResponse): strin
   return `Snapshot at ${actuals.periodEnd} (last completed month in the ${actuals.horizon} window): distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for month-by-month values across ${actuals.periodStart} through ${actuals.periodEnd}.`
 }
 
+function buildActiveDatabaseDeclineRateHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Average monthly decline rate for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): patients who fell out of the 18-month active set vs the prior month, divided by the prior month's active database (not the current month). New patients gained in a month do not reduce the rate. Rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for fell-out counts and monthly decline rate %.`
+}
+
 function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
   if (actuals == null) {
     if (field === 'revenue') {
@@ -91,6 +95,9 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
     if (field === 'activeDatabaseCount') {
       return 'Snapshot at the last completed month in the selected period: distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across practice orgs in scope. The trend chart shows month-by-month values for the T3 or T12 window.'
     }
+    if (field === 'activeDatabaseDeclineRate') {
+      return 'Average monthly decline rate over the T3 or T12 window: gross patients who left the 18-month active set vs the prior month, divided by the prior month active database. New patients gained do not reduce the rate. The trend chart shows fell-out counts and monthly decline rate %.'
+    }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
   }
 
@@ -99,6 +106,7 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'tpaUnitCount') return buildTpaUnitCountHelp(actuals)
   if (field === 'tpaUnitPercent') return buildTpaUnitPercentHelp(actuals)
   if (field === 'activeDatabaseCount') return buildActiveDatabaseCountHelp(actuals)
+  if (field === 'activeDatabaseDeclineRate') return buildActiveDatabaseDeclineRateHelp(actuals)
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

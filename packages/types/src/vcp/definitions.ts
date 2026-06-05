@@ -74,7 +74,7 @@ export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
   },
   {
     field: 'activeDatabaseDeclineRate',
-    label: 'ANNUAL DECLINE',
+    label: 'DECLINE',
     format: 'percentage',
     projectedLabel: 'DV',
   },

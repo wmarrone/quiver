@@ -1,4 +1,5 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
+import { VcpActiveDatabaseDeclineTrendDialog } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
 import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
@@ -21,6 +22,7 @@ export function VcpPlannerView() {
   const [horizon, setHorizon] = useState<VcpActualsHorizon>('T12')
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
   const [activeDatabaseTrendOpen, setActiveDatabaseTrendOpen] = useState(false)
+  const [activeDatabaseDeclineTrendOpen, setActiveDatabaseDeclineTrendOpen] = useState(false)
   const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
 
   const displayMetrics = useMemo(
@@ -94,6 +96,7 @@ export function VcpPlannerView() {
           variant="planner"
           actuals={actuals ?? null}
           onActiveDatabaseTrendOpen={() => setActiveDatabaseTrendOpen(true)}
+          onActiveDatabaseDeclineTrendOpen={() => setActiveDatabaseDeclineTrendOpen(true)}
           onMetricChange={onMetricChange}
         />
       </div>
@@ -106,6 +109,18 @@ export function VcpPlannerView() {
           periodStart={actuals.periodStart}
           periodEnd={actuals.periodEnd}
           series={actuals.activeDatabaseMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.activeDatabaseDeclineMonthlySeries != null ? (
+        <VcpActiveDatabaseDeclineTrendDialog
+          open={activeDatabaseDeclineTrendOpen}
+          onOpenChange={setActiveDatabaseDeclineTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.activeDatabaseDeclineMonthlySeries}
           practiceOrgCount={actuals.practiceOrgCount}
         />
       ) : null}

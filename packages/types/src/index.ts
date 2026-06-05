@@ -334,6 +334,7 @@ export type {
   BullseyeTargetProvenance,
 } from './api/bullseye.js'
 export type {
+  VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,

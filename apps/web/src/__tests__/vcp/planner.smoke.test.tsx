@@ -28,6 +28,30 @@ const mockActuals: VcpPlannerActualsResponse = {
     { periodStart: '2026-04-01', periodEnd: '2026-04-30', count: 1780 },
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 1842 },
   ],
+  activeDatabaseDeclineRateActual: 4.2,
+  activeDatabaseDeclineMonthlySeries: [
+    {
+      periodStart: '2026-03-01',
+      periodEnd: '2026-03-31',
+      fellOutCount: 42,
+      priorActiveCount: 1700,
+      declineRatePercent: 2.5,
+    },
+    {
+      periodStart: '2026-04-01',
+      periodEnd: '2026-04-30',
+      fellOutCount: 38,
+      priorActiveCount: 1780,
+      declineRatePercent: 2.1,
+    },
+    {
+      periodStart: '2026-05-01',
+      periodEnd: '2026-05-31',
+      fellOutCount: 35,
+      priorActiveCount: 1842,
+      declineRatePercent: 1.9,
+    },
+  ],
 }
 
 vi.mock('@/hooks/useSession', () => ({
@@ -121,15 +145,27 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('TPA actual')).toHaveTextContent('30')
       expect(screen.getByLabelText('% TPA actual')).toHaveTextContent('25%')
       expect(screen.getByLabelText('ACTIVE DATABASE actual')).toHaveTextContent('1,842')
+      expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),
       ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View active database decline trend/i }),
+      ).toBeInTheDocument()
     })
+    expect(screen.queryByText('ANNUAL DECLINE')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('REVENUE actual')).not.toHaveAttribute('type', 'number')
     expect(screen.getAllByLabelText(/goal/i).length).toBeGreaterThanOrEqual(1)
 
     await user.click(screen.getByRole('button', { name: /View active database trend/i }))
     expect(screen.getByRole('dialog', { name: /Active database trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View active database decline trend/i }))
+    expect(
+      screen.getByRole('dialog', { name: /Active database decline trend/i }),
+    ).toBeInTheDocument()
     expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
     await user.keyboard('{Escape}')
 

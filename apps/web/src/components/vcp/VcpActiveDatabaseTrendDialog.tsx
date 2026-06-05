@@ -1,5 +1,4 @@
 import { TrendLineChart, type TrendLineChartPoint } from '@quiver/core-ui/components/charts'
-import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -8,8 +7,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
+import { VcpMetricTrendButton } from '@/components/vcp/VcpMetricTrendButton'
 import type { VcpActiveDatabaseMonthlySnapshot, VcpActualsHorizon } from '@quiver/types'
-import { LineChart } from 'lucide-react'
 
 type VcpActiveDatabaseTrendDialogProps = {
   open: boolean
@@ -84,16 +83,10 @@ export function VcpActiveDatabaseTrendButton({
   disabled?: boolean
 }) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      className="text-muted-foreground size-5 shrink-0"
+    <VcpMetricTrendButton
       onClick={onClick}
       disabled={disabled}
-      aria-label="View active database trend"
-    >
-      <LineChart className="size-3.5" aria-hidden />
-    </Button>
+      ariaLabel="View active database trend"
+    />
   )
 }

@@ -23,6 +23,7 @@ export type TrendLineChartProps = {
   data: TrendLineChartPoint[]
   valueLabel?: string
   secondaryValueLabel?: string
+  secondaryFormatTooltipValue?: (value: number) => string
   className?: string
 }
 
@@ -38,6 +39,7 @@ export function TrendLineChart({
   data,
   valueLabel = 'Value',
   secondaryValueLabel,
+  secondaryFormatTooltipValue,
   className,
 }: TrendLineChartProps) {
   const showSecondary = secondaryValueLabel != null
@@ -52,7 +54,7 @@ export function TrendLineChart({
           [SECONDARY_VALUE_KEY]: {
             label: secondaryValueLabel,
             color: 'var(--chart-2)',
-            formatTooltipValue: formatSignedChange,
+            formatTooltipValue: secondaryFormatTooltipValue ?? formatSignedChange,
           },
         }
       : {}),

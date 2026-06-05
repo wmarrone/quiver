@@ -1,4 +1,5 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
+import { VcpActiveDatabaseDeclineTrendButton } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
 import type { VcpCalculatorMetrics, VcpMetricField, VcpPlannerActualsResponse } from '@quiver/types'
@@ -24,6 +25,7 @@ type VcpCalculatorGridProps = {
   variant?: 'calculator' | 'planner'
   actuals?: VcpPlannerActualsResponse | null
   onActiveDatabaseTrendOpen?: () => void
+  onActiveDatabaseDeclineTrendOpen?: () => void
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
@@ -33,6 +35,7 @@ export function VcpCalculatorGrid({
   variant = 'calculator',
   actuals,
   onActiveDatabaseTrendOpen,
+  onActiveDatabaseDeclineTrendOpen,
   onMetricChange,
 }: VcpCalculatorGridProps) {
   return (
@@ -76,6 +79,13 @@ export function VcpCalculatorGrid({
                     actuals?.activeDatabaseMonthlySeries != null &&
                     actuals.activeDatabaseMonthlySeries.length > 0 ? (
                       <VcpActiveDatabaseTrendButton onClick={() => onActiveDatabaseTrendOpen?.()} />
+                    ) : variant === 'planner' &&
+                      field === 'activeDatabaseDeclineRate' &&
+                      actuals?.activeDatabaseDeclineMonthlySeries != null &&
+                      actuals.activeDatabaseDeclineMonthlySeries.length > 0 ? (
+                      <VcpActiveDatabaseDeclineTrendButton
+                        onClick={() => onActiveDatabaseDeclineTrendOpen?.()}
+                      />
                     ) : undefined
                   }
                   onMetricChange={onMetricChange}

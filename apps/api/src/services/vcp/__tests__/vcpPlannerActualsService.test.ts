@@ -75,6 +75,8 @@ describe('VcpPlannerActualsService', () => {
     expect(result.tpaUnitPercentActual).toBeNull()
     expect(result.activeDatabaseCountActual).toBeNull()
     expect(result.activeDatabaseMonthlySeries).toBeNull()
+    expect(result.activeDatabaseDeclineRateActual).toBeNull()
+    expect(result.activeDatabaseDeclineMonthlySeries).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
     expect(lineQb.getRawOne).not.toHaveBeenCalled()
@@ -88,10 +90,23 @@ describe('VcpPlannerActualsService', () => {
     })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '123450' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
-    visitQb.getRawOne
-      .mockResolvedValueOnce({ activeCount: '100' })
-      .mockResolvedValueOnce({ activeCount: '150' })
-      .mockResolvedValueOnce({ activeCount: '200' })
+
+    const activeCountByCall = ['100', '150', '200', '1000', '990', '950']
+    const fellOutByCall = ['10', '8', '5']
+    let activeCountCallIndex = 0
+    let fellOutCallIndex = 0
+    visitQb.select.mockImplementation((_sql, alias) => {
+      if (alias === 'activeCount') {
+        visitQb.getRawOne.mockResolvedValueOnce({
+          activeCount: activeCountByCall[activeCountCallIndex++] ?? '0',
+        })
+      } else if (alias === 'fellOutCount') {
+        visitQb.getRawOne.mockResolvedValueOnce({
+          fellOutCount: fellOutByCall[fellOutCallIndex++] ?? '0',
+        })
+      }
+      return visitQb
+    })
 
     const result = await service.getActuals(1, 'T3', new Date('2026-06-04T00:00:00.000Z'))
     expect(result.revenueCents).toBe(123450)
@@ -102,8 +117,11 @@ describe('VcpPlannerActualsService', () => {
     expect(result.activeDatabaseCountActual).toBe(200)
     expect(result.activeDatabaseMonthlySeries).toHaveLength(3)
     expect(result.activeDatabaseMonthlySeries?.at(-1)?.count).toBe(200)
+    expect(result.activeDatabaseDeclineMonthlySeries).toHaveLength(3)
+    expect(result.activeDatabaseDeclineMonthlySeries?.[0]?.fellOutCount).toBe(10)
+    expect(result.activeDatabaseDeclineRateActual).toBe(0.8)
     expect(result.practiceOrgCount).toBe(2)
-    expect(visitQb.getRawOne).toHaveBeenCalledTimes(3)
+    expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
     expect(result.periodStart).toBe('2026-03-01')
     expect(result.periodEnd).toBe('2026-05-31')
   })
