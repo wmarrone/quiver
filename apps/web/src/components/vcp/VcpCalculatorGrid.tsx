@@ -1,5 +1,10 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
-import { VCP_CALCULATOR_ROWS } from '@/components/vcp/vcpCalculatorConfig'
+import { VcpActiveDatabaseDeclineTrendButton } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
+import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
+import { VcpHoursAvailableTrendButton } from '@/components/vcp/VcpHoursAvailableTrendDialog'
+import { VcpRevenueTrendButton } from '@/components/vcp/VcpRevenueTrendDialog'
+import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
+import type { VcpCalculatorMetrics, VcpMetricField, VcpPlannerActualsResponse } from '@quiver/types'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const ROW_GRID_CLASS: Record<number, string> = {
@@ -16,7 +21,29 @@ const PYRAMID_ROW_INSET: Record<number, string> = {
   2: 'px-6 sm:px-10 lg:px-16',
 }
 
-export function VcpCalculatorGrid() {
+type VcpCalculatorGridProps = {
+  metrics: VcpCalculatorMetrics
+  labelOverrides?: Partial<Record<VcpMetricField, string>>
+  variant?: 'calculator' | 'planner'
+  actuals?: VcpPlannerActualsResponse | null
+  onActiveDatabaseTrendOpen?: () => void
+  onActiveDatabaseDeclineTrendOpen?: () => void
+  onHoursAvailableTrendOpen?: () => void
+  onRevenueTrendOpen?: () => void
+  onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
+}
+
+export function VcpCalculatorGrid({
+  metrics,
+  labelOverrides,
+  variant = 'calculator',
+  actuals,
+  onActiveDatabaseTrendOpen,
+  onActiveDatabaseDeclineTrendOpen,
+  onHoursAvailableTrendOpen,
+  onRevenueTrendOpen,
+  onMetricChange,
+}: VcpCalculatorGridProps) {
   return (
     <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center gap-6 py-2">
       <div
@@ -45,8 +72,40 @@ export function VcpCalculatorGrid() {
                 scrollRow && !pyramidInset && 'px-1',
               )}
             >
-              {row.cards.map((card, cardIndex) => (
-                <VcpMetricCard key={cardIndex} config={card} compact={compact} />
+              {row.cards.map((field) => (
+                <VcpMetricCard
+                  key={field}
+                  config={vcpMetricCardConfig(field, labelOverrides)}
+                  values={metrics[field]}
+                  compact={compact}
+                  variant={variant}
+                  headerAccessory={
+                    variant === 'planner' &&
+                    field === 'revenue' &&
+                    actuals?.revenueMonthlySeries != null &&
+                    actuals.revenueMonthlySeries.length > 0 ? (
+                      <VcpRevenueTrendButton onClick={() => onRevenueTrendOpen?.()} />
+                    ) : variant === 'planner' &&
+                      field === 'activeDatabaseCount' &&
+                      actuals?.activeDatabaseMonthlySeries != null &&
+                      actuals.activeDatabaseMonthlySeries.length > 0 ? (
+                      <VcpActiveDatabaseTrendButton onClick={() => onActiveDatabaseTrendOpen?.()} />
+                    ) : variant === 'planner' &&
+                      field === 'activeDatabaseDeclineRate' &&
+                      actuals?.activeDatabaseDeclineMonthlySeries != null &&
+                      actuals.activeDatabaseDeclineMonthlySeries.length > 0 ? (
+                      <VcpActiveDatabaseDeclineTrendButton
+                        onClick={() => onActiveDatabaseDeclineTrendOpen?.()}
+                      />
+                    ) : variant === 'planner' &&
+                      field === 'hoursAvailable' &&
+                      actuals?.hoursAvailableMonthlySeries != null &&
+                      actuals.hoursAvailableMonthlySeries.length > 0 ? (
+                      <VcpHoursAvailableTrendButton onClick={() => onHoursAvailableTrendOpen?.()} />
+                    ) : undefined
+                  }
+                  onMetricChange={onMetricChange}
+                />
               ))}
             </div>
           </div>

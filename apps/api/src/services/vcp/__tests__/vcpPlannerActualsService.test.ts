@@ -1,0 +1,228 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { VcpPlannerActualsService } from '../vcpPlannerActualsService'
+import type { VcpOrgRollupService } from '../vcpOrgRollupService'
+
+describe('VcpPlannerActualsService', () => {
+  let rollupService: { resolvePracticeOrgs: ReturnType<typeof vi.fn> }
+  let invoiceQb: {
+    select: ReturnType<typeof vi.fn>
+    addSelect: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+    andWhere: ReturnType<typeof vi.fn>
+    getRawOne: ReturnType<typeof vi.fn>
+  }
+  let lineQb: {
+    innerJoin: ReturnType<typeof vi.fn>
+    select: ReturnType<typeof vi.fn>
+    addSelect: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+    andWhere: ReturnType<typeof vi.fn>
+    getRawOne: ReturnType<typeof vi.fn>
+  }
+  let visitQb: {
+    select: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+    andWhere: ReturnType<typeof vi.fn>
+    getRawOne: ReturnType<typeof vi.fn>
+  }
+  let locationRepo: { find: ReturnType<typeof vi.fn> }
+  let monthlyRepo: {
+    findOne: ReturnType<typeof vi.fn>
+    save: ReturnType<typeof vi.fn>
+    create: ReturnType<typeof vi.fn>
+  }
+  let assignmentRepo: { find: ReturnType<typeof vi.fn> }
+  let service: VcpPlannerActualsService
+
+  beforeEach(() => {
+    rollupService = { resolvePracticeOrgs: vi.fn() }
+    invoiceQb = {
+      select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getRawOne: vi.fn(),
+    }
+    lineQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getRawOne: vi.fn(),
+    }
+    visitQb = {
+      select: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getRawOne: vi.fn(),
+    }
+    locationRepo = { find: vi.fn().mockResolvedValue([]) }
+    monthlyRepo = {
+      findOne: vi.fn().mockResolvedValue(null),
+      save: vi.fn(async (row: unknown) => row),
+      create: vi.fn((row: unknown) => row),
+    }
+    assignmentRepo = { find: vi.fn().mockResolvedValue([]) }
+    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
+    invoiceQb.addSelect.mockClear()
+    invoiceQb.select.mockClear()
+    const dataSource = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'CdrInvoice') {
+          return { createQueryBuilder: () => invoiceQb }
+        }
+        if (entity.name === 'CdrLineItem') {
+          return { createQueryBuilder: () => lineQb }
+        }
+        if (entity.name === 'CdrVisit') {
+          return { createQueryBuilder: () => visitQb }
+        }
+        if (entity.name === 'Location') {
+          return locationRepo
+        }
+        if (entity.name === 'RptLocationMonthlyHours') {
+          return monthlyRepo
+        }
+        if (entity.name === 'RptProviderLocationAssignment') {
+          return assignmentRepo
+        }
+        throw new Error(`Unexpected entity ${entity.name}`)
+      },
+    }
+    service = new VcpPlannerActualsService(
+      dataSource as never,
+      rollupService as unknown as VcpOrgRollupService,
+    )
+  })
+
+  it('returns null actuals when no practice orgs are in rollup', async () => {
+    rollupService.resolvePracticeOrgs.mockResolvedValue({ orgIds: [], orgSlugs: [] })
+    const result = await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
+    expect(result.revenueActual).toBeNull()
+    expect(result.revenueMonthlySeries).toBeNull()
+    expect(result.totalUnitCountActual).toBeNull()
+    expect(result.tpaUnitCountActual).toBeNull()
+    expect(result.tpaUnitPercentActual).toBeNull()
+    expect(result.averageTransactionPriceActual).toBeNull()
+    expect(result.activeDatabaseCountActual).toBeNull()
+    expect(result.activeDatabaseMonthlySeries).toBeNull()
+    expect(result.activeDatabaseDeclineRateActual).toBeNull()
+    expect(result.activeDatabaseDeclineMonthlySeries).toBeNull()
+    expect(result.hoursAvailableActual).toBeNull()
+    expect(result.hoursAvailableMonthlySeries).toBeNull()
+    expect(result.revenuePerHourActual).toBeNull()
+    expect(result.practiceOrgCount).toBe(0)
+    expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
+    expect(lineQb.getRawOne).not.toHaveBeenCalled()
+    expect(visitQb.getRawOne).not.toHaveBeenCalled()
+  })
+
+  it('sums revenue and unit metrics for qualifying invoices', async () => {
+    rollupService.resolvePracticeOrgs.mockResolvedValue({
+      orgIds: [10, 11],
+      orgSlugs: ['practice-a', 'practice-b'],
+    })
+    invoiceQb.getRawOne
+      .mockResolvedValueOnce({ totalCents: '40000' })
+      .mockResolvedValueOnce({ totalCents: '40000' })
+      .mockResolvedValueOnce({ totalCents: '43450' })
+      .mockResolvedValueOnce({ totalCents: '600000', invoiceCount: '3' })
+    lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
+    locationRepo.find.mockResolvedValue([{ id: 1 }])
+    assignmentRepo.find.mockResolvedValue([
+      {
+        weeklyHours: '40.00',
+        effectiveStart: '2026-01-01',
+        effectiveEnd: null,
+        deactivatedAt: null,
+      },
+    ])
+
+    const activeCountByCall = ['100', '150', '200', '1000', '990', '950']
+    const fellOutByCall = ['10', '8', '5']
+    let activeCountCallIndex = 0
+    let fellOutCallIndex = 0
+    visitQb.select.mockImplementation((_sql, alias) => {
+      if (alias === 'activeCount') {
+        visitQb.getRawOne.mockResolvedValueOnce({
+          activeCount: activeCountByCall[activeCountCallIndex++] ?? '0',
+        })
+      } else if (alias === 'fellOutCount') {
+        visitQb.getRawOne.mockResolvedValueOnce({
+          fellOutCount: fellOutByCall[fellOutCallIndex++] ?? '0',
+        })
+      }
+      return visitQb
+    })
+
+    const result = await service.getActuals(1, 'T3', new Date('2026-06-04T00:00:00.000Z'))
+    expect(result.revenueCents).toBe(123450)
+    expect(result.revenueActual).toBe(1235)
+    expect(result.revenueMonthlySeries).toHaveLength(3)
+    expect(result.revenueMonthlySeries?.at(-1)?.revenue).toBe(435)
+    expect(result.totalUnitCountActual).toBe(100)
+    expect(result.tpaUnitCountActual).toBe(25)
+    expect(result.tpaUnitPercentActual).toBe(25)
+    expect(result.averageTransactionPriceActual).toBe(2000)
+    expect(result.activeDatabaseCountActual).toBe(200)
+    expect(result.activeDatabaseMonthlySeries).toHaveLength(3)
+    expect(result.activeDatabaseMonthlySeries?.at(-1)?.count).toBe(200)
+    expect(result.activeDatabaseDeclineMonthlySeries).toHaveLength(3)
+    expect(result.activeDatabaseDeclineMonthlySeries?.[0]?.fellOutCount).toBe(10)
+    expect(result.activeDatabaseDeclineRateActual).toBe(0.8)
+    expect(result.hoursAvailableMonthlySeries).toHaveLength(3)
+    expect(result.hoursAvailableActual).toBeGreaterThan(0)
+    expect(result.revenuePerHourActual).toBe(Math.round(1235 / result.hoursAvailableActual!))
+    expect(result.practiceOrgCount).toBe(2)
+    expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
+    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(4)
+    expect(result.periodStart).toBe('2026-03-01')
+    expect(result.periodEnd).toBe('2026-05-31')
+  })
+
+  it('applies excluded invoice statuses to revenue and unit queries', async () => {
+    rollupService.resolvePracticeOrgs.mockResolvedValue({
+      orgIds: [10],
+      orgSlugs: ['practice-a'],
+    })
+    invoiceQb.getRawOne
+      .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
+      .mockResolvedValue({ totalCents: '0' })
+    lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
+    visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
+
+    await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
+
+    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(13)
+    expect(invoiceQb.andWhere).toHaveBeenCalledWith(
+      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
+      { excludedStatuses: ['draft', 'canceled'] },
+    )
+    expect(lineQb.andWhere).toHaveBeenCalledWith(
+      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
+      { excludedStatuses: ['draft', 'canceled'] },
+    )
+    expect(lineQb.andWhere).toHaveBeenCalledWith('line.typeCode = :haidTypeCode', {
+      haidTypeCode: 'HAID',
+    })
+  })
+
+  it('returns null tpa percent when total units are zero', async () => {
+    rollupService.resolvePracticeOrgs.mockResolvedValue({
+      orgIds: [10],
+      orgSlugs: ['practice-a'],
+    })
+    invoiceQb.getRawOne
+      .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
+      .mockResolvedValue({ totalCents: '0' })
+    lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
+    visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
+
+    const result = await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
+    expect(result.totalUnitCountActual).toBe(0)
+    expect(result.tpaUnitCountActual).toBe(0)
+    expect(result.tpaUnitPercentActual).toBeNull()
+    expect(result.averageTransactionPriceActual).toBeNull()
+  })
+})

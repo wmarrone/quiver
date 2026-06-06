@@ -76,6 +76,10 @@ export class Location {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 
+  /** UTC calendar date when the location opened for patient care; optional override for reporting. */
+  @Column({ type: 'date', nullable: true, name: 'opened_on' })
+  openedOn!: string | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

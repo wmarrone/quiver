@@ -1,0 +1,22 @@
+import { Router } from 'express'
+import type { DataSource } from 'typeorm'
+import { createRptController } from '../controllers/rptController'
+import { requireFeatureOrOperator } from '../services/authz/featureGuards'
+
+export function createRptRouter(dataSource: DataSource): ReturnType<typeof Router> {
+  const r = Router()
+  const guard = requireFeatureOrOperator(dataSource, 'org-admin.locations.manage')
+  const c = createRptController(dataSource)
+
+  r.use(guard)
+  r.get('/providers', c.listProviders)
+  r.get('/provider-assignments', c.listAssignments)
+  r.post('/provider-assignments', c.createAssignment)
+  r.patch('/provider-assignments/:slug', c.patchAssignment)
+  r.delete('/provider-assignments/:slug', c.removeAssignment)
+  r.get('/location-monthly-hours', c.listLocationMonthlyHours)
+  r.put('/location-monthly-hours/:locationSlug/:year/:month', c.putLocationMonthlyHours)
+  r.post('/location-monthly-hours/recompute', c.recomputeLocationMonthlyHours)
+
+  return r
+}

@@ -1,0 +1,144 @@
+import {
+  VCP_METRIC_DEFINITIONS,
+  VCP_METRIC_FIELDS,
+  type VcpMetricField,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
+
+export type VcpMetricDataHelpRow = {
+  field: VcpMetricField
+  metricLabel: string
+  actual: string
+  projected: string
+  goal: string
+}
+
+const PROJECTED_V1 = 'Not calculated in v1.'
+const GOAL_V1 = 'Manual entry only; not saved in v1.'
+const ACTUAL_NOT_HYDRATED = 'Not yet available from org data in v1.'
+
+const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
+  revenue: 'Total billed revenue for the selected trailing period.',
+  availableNewPatientCount: 'Available new patients (e.g. accounts).',
+  closeRate: 'Percentage of new patient opportunities that close to a sale.',
+  averageTransactionPrice: 'Average transaction price for HAID invoices with positive total.',
+  repurchaseRate: 'Percentage of existing patients who repurchase in the period.',
+  hoursAvailable: 'Provider hours available for patient care.',
+  minutesSpentExisting: 'Minutes spent with existing patients.',
+  minutesSpentNewHelped: 'Minutes spent with new patients who received help.',
+  minutesSpentNewNotHelped: 'Minutes spent with new patients who did not receive help.',
+  activeDatabaseCount: 'Count of active patients in the database.',
+  activeDatabaseDeclineRate: 'Monthly rate patients leave the 18-month active set vs prior month.',
+  patientScheduledCount: 'Count of patients scheduled for appointments.',
+  patientOpportunityCount: 'Count of patient opportunities in the funnel.',
+  patientTestedNotSoldCount: 'Patients tested but not sold (TNS).',
+  averageTechLevel: 'Average technology level (ATL).',
+  totalUnitCount: 'Total hearing aid units sold.',
+  tpaUnitCount: 'Third-party administrator (TPA) units sold.',
+  tpaUnitPercent: 'TPA units as a percentage of total units.',
+  revenuePerHour: 'Revenue generated per available hour.',
+}
+
+function metricLabel(field: VcpMetricField): string {
+  if (field === 'revenue') return 'REVENUE'
+  return VCP_METRIC_DEFINITIONS.find((d) => d.field === field)?.label ?? field
+}
+
+function practiceRollupLabel(actuals: VcpPlannerActualsResponse): string {
+  return actuals.practiceOrgCount === 1
+    ? '1 practice org'
+    : `${actuals.practiceOrgCount} practice orgs`
+}
+
+export function buildRevenueActualHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of invoice totals by service date (issued_at) for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for month-by-month values.`
+}
+
+function buildUnitActualsHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of HAID invoice line-item quantities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildTpaUnitCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `${buildUnitActualsHelp(actuals)} TPA units are HAID lines where the invoice or a linked payment has managed_care_plan set.`
+}
+
+function buildTpaUnitPercentHelp(actuals: VcpPlannerActualsResponse): string {
+  return `TPA unit count divided by total unit count for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage.`
+}
+
+function buildActiveDatabaseCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Snapshot at ${actuals.periodEnd} (last completed month in the ${actuals.horizon} window): distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for month-by-month values across ${actuals.periodStart} through ${actuals.periodEnd}.`
+}
+
+function buildActiveDatabaseDeclineRateHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Average monthly decline rate for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): patients who fell out of the 18-month active set vs the prior month, divided by the prior month's active database (not the current month). New patients gained in a month do not reduce the rate. Rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for fell-out counts and monthly decline rate %.`
+}
+
+function buildAverageTransactionPriceHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Average invoice total for HAID invoices with positive total for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); excludes draft and canceled invoices and invoices with total ≤ 0; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildHoursAvailableHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of monthly available provider hours for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): nominal assigned hours per location from provider assignments (ignoring lunch, vacation, and blocks), rolled up across ${practiceRollupLabel(actuals)}. Edit assignments and monthly overrides from Locations → Provider hours. Use the trend chart for month-by-month values.`
+}
+
+function buildRevenuePerHourHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Total revenue for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}) divided by the sum of available provider hours for the same window, rounded to whole USD per hour; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
+  if (actuals == null) {
+    if (field === 'revenue') {
+      return 'Sum of invoice totals by service date for the selected T3 or T12 window; excludes draft and canceled invoices; rolled up across practice orgs in scope. The trend chart shows month-by-month values for the window.'
+    }
+    if (field === 'totalUnitCount') {
+      return 'Sum of HAID invoice line-item quantities for the selected window; excludes draft and canceled invoices; rolled up across practice orgs in scope.'
+    }
+    if (field === 'tpaUnitCount') {
+      return 'HAID units on invoices or payments with managed_care_plan (TPA) for the selected window; excludes draft and canceled invoices.'
+    }
+    if (field === 'tpaUnitPercent') {
+      return 'TPA units as a percentage of total HAID units for the selected window.'
+    }
+    if (field === 'activeDatabaseCount') {
+      return 'Snapshot at the last completed month in the selected period: distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across practice orgs in scope. The trend chart shows month-by-month values for the T3 or T12 window.'
+    }
+    if (field === 'activeDatabaseDeclineRate') {
+      return 'Average monthly decline rate over the T3 or T12 window: gross patients who left the 18-month active set vs the prior month, divided by the prior month active database. New patients gained do not reduce the rate. The trend chart shows fell-out counts and monthly decline rate %.'
+    }
+    if (field === 'averageTransactionPrice') {
+      return 'Average invoice total for HAID invoices with positive total in the T3 or T12 window; excludes draft/canceled and total ≤ 0.'
+    }
+    if (field === 'hoursAvailable') {
+      return 'Sum of monthly available provider hours across the T3 or T12 window from provider-to-location assignments. Edit from Locations → Provider hours.'
+    }
+    if (field === 'revenuePerHour') {
+      return 'Total revenue for the T3 or T12 window divided by the sum of available provider hours for the same window, rounded to whole USD per hour.'
+    }
+    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
+  }
+
+  if (field === 'revenue') return buildRevenueActualHelp(actuals)
+  if (field === 'totalUnitCount') return buildUnitActualsHelp(actuals)
+  if (field === 'tpaUnitCount') return buildTpaUnitCountHelp(actuals)
+  if (field === 'tpaUnitPercent') return buildTpaUnitPercentHelp(actuals)
+  if (field === 'activeDatabaseCount') return buildActiveDatabaseCountHelp(actuals)
+  if (field === 'activeDatabaseDeclineRate') return buildActiveDatabaseDeclineRateHelp(actuals)
+  if (field === 'averageTransactionPrice') return buildAverageTransactionPriceHelp(actuals)
+  if (field === 'hoursAvailable') return buildHoursAvailableHelp(actuals)
+  if (field === 'revenuePerHour') return buildRevenuePerHourHelp(actuals)
+
+  return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
+}
+
+export function buildVcpMetricDataHelpRows(
+  actuals: VcpPlannerActualsResponse | null,
+): VcpMetricDataHelpRow[] {
+  return VCP_METRIC_FIELDS.map((field) => ({
+    field,
+    metricLabel: metricLabel(field),
+    actual: buildActualHelp(field, actuals),
+    projected: PROJECTED_V1,
+    goal: GOAL_V1,
+  }))
+}

@@ -24,8 +24,8 @@ function lineItemRef(lineItem: CdrLineItem | null | undefined) {
   return {
     slug: lineItem.slug,
     description: lineItem.description,
-    type: lineItem.type,
-    subtype: lineItem.subtype,
+    typeCode: lineItem.typeCode,
+    subtypeCode: lineItem.subtypeCode,
   }
 }
 

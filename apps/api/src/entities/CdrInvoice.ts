@@ -19,6 +19,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Entity('cdr_invoice')
 @Index('IX_cdr_invoice_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_invoice_org_created', ['orgId', 'createdAt'])
+@Index('IX_cdr_invoice_org_managed_care_plan', ['orgId', 'managedCarePlan'])
 @Index('IX_cdr_invoice_patient', ['orgId', 'patientId'])
 @Index('IX_cdr_invoice_org_location', ['orgId', 'locationId'])
 @Index('IX_cdr_invoice_org_staff', ['orgId', 'staffEhrUserId'])

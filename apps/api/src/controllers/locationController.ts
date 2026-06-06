@@ -30,6 +30,7 @@ function locationToResponse(l: Location): LocationResponse {
     postalCode: l.postalCode,
     country: l.country ?? 'US',
     phone: l.phone,
+    openedOn: l.openedOn,
     deactivatedAt: l.deactivatedAt != null ? l.deactivatedAt.toISOString() : null,
     createdAt: l.createdAt.toISOString(),
     updatedAt: l.updatedAt.toISOString(),
@@ -124,6 +125,7 @@ export function createLocationController(dataSource: DataSource): {
         postalCode: parsed.value.postalCode,
         country: parsed.value.country,
         phone: parsed.value.phone,
+        openedOn: parsed.value.openedOn ?? null,
         deactivatedAt: null,
       })
       try {
@@ -196,6 +198,10 @@ export function createLocationController(dataSource: DataSource): {
         'ifKeyInSource',
         changed,
       )
+      if ('openedOn' in parsed.value) {
+        l.openedOn = parsed.value.openedOn ?? null
+        changed.push('openedOn')
+      }
       try {
         await repo.save(l)
       } catch (e) {

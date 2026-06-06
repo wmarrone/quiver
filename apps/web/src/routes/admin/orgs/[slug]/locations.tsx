@@ -38,7 +38,10 @@ export default function PlatformOrgLocationsRoute() {
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <LocationList contextLabel={orgQuery.data?.name} />
+      <LocationList
+        contextLabel={orgQuery.data?.name}
+        reportingHoursPath={`/admin/orgs/${encodeURIComponent(slug)}/reporting-hours`}
+      />
     </div>
   )
 }

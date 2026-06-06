@@ -3,6 +3,8 @@ import { nameField, addressPartFieldWithDefaultNull, countryField } from './_fie
 
 const locationTypeEnum = z.enum(['physical', 'virtual'])
 
+const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+
 const createLocationShape = {
   name: nameField(255, 'name is required'),
   type: locationTypeEnum,
@@ -13,6 +15,7 @@ const createLocationShape = {
   postalCode: addressPartFieldWithDefaultNull,
   country: z.preprocess((v) => (v === undefined || v === null ? 'US' : v), countryField),
   phone: addressPartFieldWithDefaultNull,
+  openedOn: isoDateField.nullable().optional(),
 }
 
 /**
@@ -30,6 +33,7 @@ const patchLocationShape = {
   postalCode: z.union([z.string(), z.null()]).optional(),
   country: countryField.optional(),
   phone: z.union([z.string(), z.null()]).optional(),
+  openedOn: isoDateField.nullable().optional(),
 }
 
 /**
@@ -53,4 +57,5 @@ export const locationFormSchema = z.object({
   postalCode: z.string().optional(),
   country: z.string().min(2, 'Country code'),
   phone: z.string().optional(),
+  openedOn: z.string().optional(),
 })

@@ -1,129 +1,121 @@
-export type VcpValueFormat = 'currency' | 'percent' | 'count'
-
-export type VcpFooterVariant = 'indicators' | 'values'
-
-export type VcpBenchmarkLabel = 'DA VINCI' | 'DV'
+import {
+  VCP_METRIC_DEFINITION_BY_FIELD,
+  type VcpMetricField,
+  type VcpMetricFormat,
+  type VcpMetricTriple,
+  type VcpProjectedLabel,
+} from '@quiver/types'
 
 export type VcpMetricCardConfig = {
+  field: VcpMetricField
   label: string
-  format: VcpValueFormat
-  footerVariant: VcpFooterVariant
-  benchmarkLabel: VcpBenchmarkLabel
+  format: VcpMetricFormat
+  projectedLabel: VcpProjectedLabel
 }
 
 export type VcpCalculatorRowConfig = {
   columns: number
-  cards: readonly VcpMetricCardConfig[]
+  cards: readonly VcpMetricField[]
 }
 
-export function formatVcpValue(format: VcpValueFormat): string {
+export function vcpMetricCardConfig(
+  field: VcpMetricField,
+  labelOverrides?: Partial<Record<VcpMetricField, string>>,
+): VcpMetricCardConfig {
+  const definition = VCP_METRIC_DEFINITION_BY_FIELD[field]
+  return {
+    field,
+    label: labelOverrides?.[field] ?? definition.label,
+    format: definition.format,
+    projectedLabel: definition.projectedLabel,
+  }
+}
+
+export function vcpInputDisplayValue(value: number | null): string {
+  return value === null ? '' : String(value)
+}
+
+export function parseVcpInputValue(raw: string): number | null {
+  if (raw.trim() === '') return null
+  const n = parseFloat(raw)
+  return Number.isFinite(n) ? n : null
+}
+
+const usd = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+})
+
+export function formatVcpValue(format: VcpMetricFormat, value: number | null = null): string {
+  if (value === null) {
+    switch (format) {
+      case 'currency':
+        return '$0'
+      case 'percentage':
+        return '0%'
+      case 'time':
+        return '0m'
+      case 'number':
+        return '0'
+    }
+  }
+
   switch (format) {
     case 'currency':
-      return '$0'
-    case 'percent':
-      return '0%'
-    case 'count':
-      return '0'
+      return usd.format(value)
+    case 'percentage':
+      return `${value}%`
+    case 'time':
+      return `${value}m`
+    case 'number':
+      return value.toLocaleString('en-US')
   }
+}
+
+export function formatVcpTripleValue(
+  format: VcpMetricFormat,
+  triple: VcpMetricTriple,
+  kind: keyof VcpMetricTriple,
+): string {
+  return formatVcpValue(format, triple[kind])
 }
 
 export const VCP_CALCULATOR_ROWS: readonly VcpCalculatorRowConfig[] = [
   {
     columns: 1,
+    cards: ['revenue'],
+  },
+  {
+    columns: 4,
+    cards: ['availableNewPatientCount', 'closeRate', 'averageTransactionPrice', 'repurchaseRate'],
+  },
+  {
+    columns: 6,
     cards: [
-      {
-        label: 'ANNUAL REVENUE',
-        format: 'currency',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DA VINCI',
-      },
+      'hoursAvailable',
+      'minutesSpentExisting',
+      'minutesSpentNewHelped',
+      'minutesSpentNewNotHelped',
+      'activeDatabaseCount',
+      'activeDatabaseDeclineRate',
     ],
   },
   {
     columns: 4,
     cards: [
-      {
-        label: 'AV NEW ACT',
-        format: 'count',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DA VINCI',
-      },
-      { label: 'CLOSE', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DA VINCI' },
-      { label: 'ATP', format: 'currency', footerVariant: 'indicators', benchmarkLabel: 'DA VINCI' },
-      { label: 'REP', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DA VINCI' },
-    ],
-  },
-  {
-    columns: 6,
-    cards: [
-      {
-        label: 'AVAILABLE HOURS',
-        format: 'count',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DV',
-      },
-      {
-        label: 'TIME ON EXISTING',
-        format: 'count',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DV',
-      },
-      {
-        label: 'TIME NEW HELPED',
-        format: 'count',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DV',
-      },
-      {
-        label: 'TIME NEW NOT HELPED',
-        format: 'count',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DV',
-      },
-      {
-        label: 'ACTIVE DATABASE',
-        format: 'count',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DV',
-      },
-      {
-        label: 'ANNUAL DECLINE',
-        format: 'percent',
-        footerVariant: 'indicators',
-        benchmarkLabel: 'DV',
-      },
-    ],
-  },
-  {
-    columns: 8,
-    cards: [
-      { label: 'TAM', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'COMP SCORE', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'LEADS', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'SCHEDULED', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'OPPS', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'TNS', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'LEAKAGE', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: '3+ ATL', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
+      'patientScheduledCount',
+      'patientOpportunityCount',
+      'patientTestedNotSoldCount',
+      'averageTechLevel',
     ],
   },
   {
     columns: 3,
-    cards: [
-      { label: 'UNITS', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: 'TPA', format: 'count', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-      { label: '% TPA', format: 'percent', footerVariant: 'indicators', benchmarkLabel: 'DV' },
-    ],
+    cards: ['totalUnitCount', 'tpaUnitCount', 'tpaUnitPercent'],
   },
   {
     columns: 1,
-    cards: [
-      {
-        label: 'REVENUE / HOUR',
-        format: 'currency',
-        footerVariant: 'values',
-        benchmarkLabel: 'DA VINCI',
-      },
-    ],
+    cards: ['revenuePerHour'],
   },
 ]

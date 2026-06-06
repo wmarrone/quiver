@@ -34,8 +34,8 @@ describe('serializePaymentItem', () => {
       lineItem: {
         slug: 'line1',
         description: 'OtoSet Special Event',
-        type: 'Service',
-        subtype: 'Other',
+        typeCode: 'SVC',
+        subtypeCode: 'OTHR',
       } as never,
       location: { slug: 'loc1', name: 'Springfield' } as never,
       staff: { slug: 'staff1', fullName: 'Beth Gidman' } as never,
@@ -47,7 +47,7 @@ describe('serializePaymentItem', () => {
     expect(dto.amountCents).toBe('-4900')
     expect(dto.transactionType).toBe('refund')
     expect(dto.invoice?.ehrId).toBe('708827')
-    expect(dto.lineItem?.type).toBe('Service')
+    expect(dto.lineItem?.typeCode).toBe('SVC')
     expect(dto.location?.name).toBe('Springfield')
   })
 })

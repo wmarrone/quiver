@@ -3,6 +3,8 @@ import {
   COMMUNICATION_METHOD_BY_KEY,
   CONTACT_RELATIONSHIP_BY_KEY,
   CRM_SEGMENT_BY_KEY,
+  PRODUCT_SUBTYPE_BY_KEY,
+  PRODUCT_TYPE_BY_KEY,
   MARITAL_STATUS_BY_KEY,
   PAYER_TYPE_BY_KEY,
   PERSON_TITLE_BY_KEY,
@@ -14,6 +16,8 @@ import {
   type CommunicationMethodKey,
   type ContactRelationshipKey,
   type CrmSegmentKey,
+  type ProductSubtypeKey,
+  type ProductTypeKey,
   type MaritalStatusKey,
   type PayerTypeKey,
   type PersonTitleKey,
@@ -35,7 +39,7 @@ import {
  * (misleading vendor name — see PAYER_TYPES).
  */
 
-export const SUNO_CODE_SET_VERSION = 3
+export const SUNO_CODE_SET_VERSION = 5
 
 export interface SunoCodeEntry<Key extends string> {
   readonly sunoCode: number
@@ -183,6 +187,59 @@ export const SUNO_APPOINTMENT_STATUSES: readonly SunoCodeEntry<AppointmentStatus
 ]
 export const SUNO_APPOINTMENT_STATUS_BY_CODE = indexBySunoCode(SUNO_APPOINTMENT_STATUSES)
 
+/** `type` on `/v1/devices/` and CSV `Type` — Suno product category (1-based). */
+export const SUNO_PRODUCT_TYPES: readonly SunoCodeEntry<ProductTypeKey>[] = [
+  { sunoCode: 1, label: 'Service', quiverKey: 'service' },
+  { sunoCode: 2, label: 'Hearing Aid', quiverKey: 'hearing_aid' },
+  { sunoCode: 3, label: 'Accessory', quiverKey: 'accessory' },
+  { sunoCode: 4, label: 'Fee', quiverKey: 'fee' },
+  { sunoCode: 5, label: 'Supply', quiverKey: 'supply' },
+  { sunoCode: 6, label: 'Cochlear Implant', quiverKey: 'cochlear_implant' },
+]
+export const SUNO_PRODUCT_TYPE_BY_CODE = indexBySunoCode(SUNO_PRODUCT_TYPES)
+
+/** `subtype` on `/v1/devices/` and CSV `Subtype` — Suno product subcategory. */
+export const SUNO_PRODUCT_SUBTYPES: readonly SunoCodeEntry<ProductSubtypeKey>[] = [
+  { sunoCode: 1, label: 'Receiver', quiverKey: 'receiver' },
+  { sunoCode: 2, label: 'Earmold', quiverKey: 'earmold' },
+  { sunoCode: 3, label: 'Tube', quiverKey: 'tube' },
+  { sunoCode: 4, label: 'Dome', quiverKey: 'dome' },
+  { sunoCode: 5, label: 'Battery', quiverKey: 'battery' },
+  { sunoCode: 6, label: 'Charger', quiverKey: 'charger' },
+  { sunoCode: 7, label: 'Warranty', quiverKey: 'warranty' },
+  { sunoCode: 8, label: 'Repair', quiverKey: 'repair' },
+  { sunoCode: 9, label: 'Remote', quiverKey: 'remote' },
+  { sunoCode: 10, label: 'Shipping & Handling', quiverKey: 'shipping_handling' },
+  { sunoCode: 11, label: 'Exam', quiverKey: 'exam' },
+  { sunoCode: 12, label: 'Restocking', quiverKey: 'restocking' },
+  { sunoCode: 13, label: 'Service Plan', quiverKey: 'service_plan' },
+  { sunoCode: 999, label: 'Other', quiverKey: 'other' },
+]
+export const SUNO_PRODUCT_SUBTYPE_BY_CODE = indexBySunoCode(SUNO_PRODUCT_SUBTYPES)
+
+export interface SunoLabelEntry<Key extends string> {
+  readonly label: string
+  readonly quiverKey: Key
+}
+
+function indexByLabel<Key extends string>(
+  entries: readonly SunoLabelEntry<Key>[],
+): ReadonlyMap<string, SunoLabelEntry<Key>> {
+  return new Map(entries.map((entry) => [entry.label, entry]))
+}
+
+/** CSV / payment display labels for product `type` (must match Suno export strings). */
+export const SUNO_PRODUCT_TYPE_LABELS: readonly SunoLabelEntry<ProductTypeKey>[] =
+  SUNO_PRODUCT_TYPES.map(({ label, quiverKey }) => ({ label, quiverKey }))
+
+export const SUNO_PRODUCT_TYPE_LABEL_BY_NAME = indexByLabel(SUNO_PRODUCT_TYPE_LABELS)
+
+/** CSV / payment display labels for product `subtype`. */
+export const SUNO_PRODUCT_SUBTYPE_LABELS: readonly SunoLabelEntry<ProductSubtypeKey>[] =
+  SUNO_PRODUCT_SUBTYPES.map(({ label, quiverKey }) => ({ label, quiverKey }))
+
+export const SUNO_PRODUCT_SUBTYPE_LABEL_BY_NAME = indexByLabel(SUNO_PRODUCT_SUBTYPE_LABELS)
+
 function lookupQuiverKey<Key extends string>(
   table: ReadonlyMap<number, SunoCodeEntry<Key>>,
   raw: unknown,
@@ -225,6 +282,67 @@ export function sunoContactRelationshipToQuiverKey(raw: unknown): ContactRelatio
 }
 export function sunoAppointmentStatusToQuiverKey(raw: unknown): AppointmentStatusKey | null {
   return lookupQuiverKey(SUNO_APPOINTMENT_STATUS_BY_CODE, raw)
+}
+
+function trimLabel(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const t = raw.trim()
+  return t.length > 0 ? t : null
+}
+
+function lookupLabelKey<Key extends string>(
+  table: ReadonlyMap<string, SunoLabelEntry<Key>>,
+  raw: unknown,
+): Key | null {
+  const label = trimLabel(raw)
+  if (label == null) return null
+  return table.get(label)?.quiverKey ?? null
+}
+
+export function sunoProductTypeToKey(raw: unknown): ProductTypeKey | null {
+  return lookupQuiverKey(SUNO_PRODUCT_TYPE_BY_CODE, raw)
+}
+
+export function sunoProductSubtypeToKey(raw: unknown): ProductSubtypeKey | null {
+  return lookupQuiverKey(SUNO_PRODUCT_SUBTYPE_BY_CODE, raw)
+}
+
+export function sunoProductTypeLabelToKey(raw: unknown): ProductTypeKey | null {
+  return lookupLabelKey(SUNO_PRODUCT_TYPE_LABEL_BY_NAME, raw)
+}
+
+export function sunoProductSubtypeLabelToKey(raw: unknown): ProductSubtypeKey | null {
+  return lookupLabelKey(SUNO_PRODUCT_SUBTYPE_LABEL_BY_NAME, raw)
+}
+
+export function sunoProductTypeToCode(raw: unknown): string | null {
+  const key = sunoProductTypeToKey(raw)
+  return key ? (PRODUCT_TYPE_BY_KEY.get(key)?.code ?? null) : null
+}
+
+export function sunoProductSubtypeToCode(raw: unknown): string | null {
+  const key = sunoProductSubtypeToKey(raw)
+  return key ? (PRODUCT_SUBTYPE_BY_KEY.get(key)?.code ?? null) : null
+}
+
+export function sunoProductTypeLabelToCode(raw: unknown): string | null {
+  const key = sunoProductTypeLabelToKey(raw)
+  return key ? (PRODUCT_TYPE_BY_KEY.get(key)?.code ?? null) : null
+}
+
+export function sunoProductSubtypeLabelToCode(raw: unknown): string | null {
+  const key = sunoProductSubtypeLabelToKey(raw)
+  return key ? (PRODUCT_SUBTYPE_BY_KEY.get(key)?.code ?? null) : null
+}
+
+/** @deprecated Use sunoProductTypeToCode */
+export function sunoDeviceTypeToQuiverCode(raw: unknown): string | null {
+  return sunoProductTypeToCode(raw)
+}
+
+/** @deprecated Use sunoProductSubtypeToCode */
+export function sunoDeviceSubtypeToQuiverCode(raw: unknown): string | null {
+  return sunoProductSubtypeToCode(raw)
 }
 
 export function sunoPhoneTypeToQuiverCode(raw: unknown): number | null {

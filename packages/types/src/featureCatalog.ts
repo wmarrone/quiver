@@ -12,6 +12,7 @@ export const FEATURE_KEYS = [
   'org-admin.locations.manage',
   'cdr.clinical-review.read',
   'vcp.calculator',
+  'vcp.planner',
   'bullseye.viewer',
   'bullseye.simulator',
   'financial.dashboard.practice',
@@ -129,8 +130,8 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
   {
     key: 'vcp',
     label: 'VCP',
-    description: 'Value Creation Plan calculator.',
-    features: ['vcp.calculator'],
+    description: 'Value Creation Plan calculator and org-scoped planner.',
+    features: ['vcp.calculator', 'vcp.planner'],
   },
   {
     key: 'bullseye',
@@ -210,6 +211,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description: 'Value Creation Plan calculator dashboard.',
     navSection: 'vcp',
     platformStandalone: true,
+  },
+  {
+    key: 'vcp.planner',
+    label: 'VCP Planner',
+    description: 'Org-scoped Value Creation Plan with hydrated actuals from billing data.',
+    navSection: 'vcp',
   },
   {
     key: 'bullseye.viewer',

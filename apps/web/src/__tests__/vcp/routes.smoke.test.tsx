@@ -75,6 +75,7 @@ describe('vcp routes smoke', () => {
     expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
     expect(screen.getByText('ANNUAL REVENUE')).toBeInTheDocument()
     expect(screen.getByText('REVENUE / HOUR')).toBeInTheDocument()
-    expect(screen.getAllByText('$0').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByLabelText(/actual/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByLabelText(/goal/i).length).toBeGreaterThanOrEqual(1)
   })
 })

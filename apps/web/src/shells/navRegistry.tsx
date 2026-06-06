@@ -60,6 +60,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     url: '/vcp',
     icon: <Calculator className="size-4" />,
   },
+  'vcp.planner': {
+    title: 'VCP Planner',
+    url: '/vcp/planner',
+    icon: <Calculator className="size-4" />,
+  },
   'bullseye.viewer': {
     title: 'Bullseye Viewer',
     url: '/bullseye',

@@ -56,8 +56,8 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
           'invoice.status',
           'lineItem.slug',
           'lineItem.description',
-          'lineItem.type',
-          'lineItem.subtype',
+          'lineItem.typeCode',
+          'lineItem.subtypeCode',
           'location.slug',
           'location.name',
           'staff.slug',
@@ -124,8 +124,8 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
             ? ({
                 slug: String(raw.lineItem_slug),
                 description: (raw.lineItem_description as string) ?? null,
-                type: (raw.lineItem_type as string) ?? null,
-                subtype: (raw.lineItem_subtype as string) ?? null,
+                typeCode: (raw.lineItem_typeCode as string) ?? null,
+                subtypeCode: (raw.lineItem_subtypeCode as string) ?? null,
               } as CdrLineItem)
             : null
         const location =

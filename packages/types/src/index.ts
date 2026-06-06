@@ -78,6 +78,24 @@ export {
   type EarSideKey,
 } from './earSides.js'
 export {
+  PRODUCT_TYPES,
+  PRODUCT_TYPE_BY_CODE,
+  PRODUCT_TYPE_BY_KEY,
+  isProductTypeKey,
+  isProductTypeCode,
+  type ProductTypeDefinition,
+  type ProductTypeKey,
+} from './productTypes.js'
+export {
+  PRODUCT_SUBTYPES,
+  PRODUCT_SUBTYPE_BY_CODE,
+  PRODUCT_SUBTYPE_BY_KEY,
+  isProductSubtypeKey,
+  isProductSubtypeCode,
+  type ProductSubtypeDefinition,
+  type ProductSubtypeKey,
+} from './productSubtypes.js'
+export {
   PHONE_TYPES,
   PHONE_TYPE_BY_CODE,
   PHONE_TYPE_BY_KEY,
@@ -315,6 +333,32 @@ export type {
   BullseyeSimulateRequest,
   BullseyeTargetProvenance,
 } from './api/bullseye.js'
+export type {
+  RptLocationMonthlyHoursSnapshot,
+  RptLocationMonthlyHoursSource,
+  RptLocationMonthlyHoursCell,
+  RptLocationMonthlyHoursGridResponse,
+  RptLocationOpeningContext,
+  RptProviderLocationAssignmentResponse,
+  RptProviderSummary,
+  CreateRptProviderAssignmentRequest,
+  PatchRptProviderAssignmentRequest,
+  PutRptLocationMonthlyHoursRequest,
+  RecomputeRptLocationMonthlyHoursRequest,
+} from './api/rptProviderHours.js'
+export {
+  createRptProviderAssignmentRequestSchema,
+  patchRptProviderAssignmentRequestSchema,
+  putRptLocationMonthlyHoursRequestSchema,
+  recomputeRptLocationMonthlyHoursRequestSchema,
+} from './api/rptProviderHours.js'
+export type {
+  VcpActiveDatabaseDeclineMonthlySnapshot,
+  VcpActiveDatabaseMonthlySnapshot,
+  VcpPlannerActualsQuery,
+  VcpPlannerActualsResponse,
+  VcpRevenueMonthlySnapshot,
+} from './api/vcpPlanner.js'
 export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js'
 export type {
   AppointmentsHarvestStateResponse,
@@ -396,6 +440,24 @@ export {
   roleKeyOrWildcardSchema,
   roleKeySchema,
 } from './schemas/featureAccess.js'
+export {
+  VCP_ACTUALS_HORIZONS,
+  VCP_METRIC_DEFINITIONS,
+  VCP_METRIC_DEFINITION_BY_FIELD,
+  VCP_METRIC_FIELDS,
+  emptyVcpCalculatorMetrics,
+  emptyVcpCalculatorSnapshot,
+  emptyVcpMetricTriple,
+  type VcpActualsHorizon,
+  type VcpCalculatorHorizonSet,
+  type VcpCalculatorMetrics,
+  type VcpCalculatorSnapshot,
+  type VcpMetricDefinition,
+  type VcpMetricField,
+  type VcpMetricFormat,
+  type VcpMetricTriple,
+  type VcpProjectedLabel,
+} from './vcp/index.js'
 export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,

@@ -1,4 +1,5 @@
 import type { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
+import { sunoProductSubtypeToCode, sunoProductTypeToCode } from './sunoCodeSets'
 import { isRecord } from './guards'
 import { sunoEarLetterToCode } from './sunoEarSide'
 
@@ -75,6 +76,8 @@ export function projectCdrPatientDeviceFromSunoV1(payload: unknown): Partial<Cdr
     model,
     serialNumber,
     ear,
+    typeCode: sunoProductTypeToCode(payload.type),
+    subtypeCode: sunoProductSubtypeToCode(payload.subtype),
     observedAt,
     deactivatedAt,
   }

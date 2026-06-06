@@ -1,0 +1,105 @@
+import type { DataSource } from 'typeorm'
+import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
+import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
+import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
+import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
+import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailableActuals'
+import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
+import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
+import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
+import { trailingMonthWindow } from './vcpTrailingWindow'
+import { VcpOrgRollupService } from './vcpOrgRollupService'
+
+function emptyActualsResponse(
+  horizon: VcpActualsHorizon,
+  computedAt: string,
+  window: ReturnType<typeof trailingMonthWindow>,
+): VcpPlannerActualsResponse {
+  return {
+    horizon,
+    computedAt,
+    periodStart: window.periodStart,
+    periodEnd: window.periodEnd,
+    practiceOrgCount: 0,
+    practiceOrgSlugs: [],
+    revenueCents: 0,
+    revenueActual: null,
+    revenueMonthlySeries: null,
+    totalUnitCountActual: null,
+    tpaUnitCountActual: null,
+    tpaUnitPercentActual: null,
+    averageTransactionPriceActual: null,
+    activeDatabaseCountActual: null,
+    activeDatabaseMonthlySeries: null,
+    activeDatabaseDeclineRateActual: null,
+    activeDatabaseDeclineMonthlySeries: null,
+    hoursAvailableActual: null,
+    hoursAvailableMonthlySeries: null,
+    revenuePerHourActual: null,
+  }
+}
+
+export class VcpPlannerActualsService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly rollupService: VcpOrgRollupService,
+  ) {}
+
+  async getActuals(
+    focusOrgId: number,
+    horizon: VcpActualsHorizon,
+    asOf: Date = new Date(),
+  ): Promise<VcpPlannerActualsResponse> {
+    const window = trailingMonthWindow(horizon, asOf)
+    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
+    const computedAt = asOf.toISOString()
+
+    if (rollup.orgIds.length === 0) {
+      return emptyActualsResponse(horizon, computedAt, window)
+    }
+
+    const windowParams = { orgIds: rollup.orgIds, window }
+
+    const revenueActuals = await queryVcpPlannerRevenueActuals(this.dataSource, windowParams)
+    const [unitActuals, atpActuals, activeDatabaseActuals, declineActuals, hoursActuals] =
+      await Promise.all([
+        queryVcpPlannerUnitActuals(this.dataSource, windowParams),
+        queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
+        queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
+        queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
+        queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
+      ])
+
+    const { revenueCents, revenueActual } = revenueActuals
+
+    return {
+      horizon,
+      computedAt,
+      periodStart: window.periodStart,
+      periodEnd: window.periodEnd,
+      practiceOrgCount: rollup.orgIds.length,
+      practiceOrgSlugs: rollup.orgSlugs,
+      revenueCents,
+      revenueActual,
+      revenueMonthlySeries: revenueActuals.revenueMonthlySeries,
+      totalUnitCountActual: unitActuals.totalUnitCountActual,
+      tpaUnitCountActual: unitActuals.tpaUnitCountActual,
+      tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,
+      averageTransactionPriceActual: atpActuals.averageTransactionPriceActual,
+      activeDatabaseCountActual: activeDatabaseActuals.activeDatabaseCountActual,
+      activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
+      activeDatabaseDeclineRateActual: declineActuals.activeDatabaseDeclineRateActual,
+      activeDatabaseDeclineMonthlySeries: declineActuals.activeDatabaseDeclineMonthlySeries,
+      hoursAvailableActual: hoursActuals.hoursAvailableActual,
+      hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
+      revenuePerHourActual:
+        hoursActuals.hoursAvailableActual == null
+          ? null
+          : computeRevenuePerHourActual(revenueActual, hoursActuals.hoursAvailableActual),
+    }
+  }
+}
+
+export function createVcpPlannerActualsService(dataSource: DataSource): VcpPlannerActualsService {
+  return new VcpPlannerActualsService(dataSource, new VcpOrgRollupService(dataSource))
+}

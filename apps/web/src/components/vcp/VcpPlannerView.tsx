@@ -1,0 +1,159 @@
+import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
+import { VcpHoursAvailableTrendDialog } from '@/components/vcp/VcpHoursAvailableTrendDialog'
+import { VcpRevenueTrendDialog } from '@/components/vcp/VcpRevenueTrendDialog'
+import { VcpActiveDatabaseDeclineTrendDialog } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
+import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
+import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
+import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
+import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
+import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { cn } from '@quiver/core-ui/lib/utils'
+import {
+  emptyVcpCalculatorMetrics,
+  VCP_ACTUALS_HORIZONS,
+  type VcpActualsHorizon,
+  type VcpCalculatorMetrics,
+  type VcpMetricField,
+} from '@quiver/types'
+import { useCallback, useMemo, useState } from 'react'
+
+const REVENUE_LABEL_OVERRIDES = { revenue: 'REVENUE' } as const
+
+export function VcpPlannerView() {
+  const [horizon, setHorizon] = useState<VcpActualsHorizon>('T12')
+  const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
+  const [activeDatabaseTrendOpen, setActiveDatabaseTrendOpen] = useState(false)
+  const [activeDatabaseDeclineTrendOpen, setActiveDatabaseDeclineTrendOpen] = useState(false)
+  const [hoursAvailableTrendOpen, setHoursAvailableTrendOpen] = useState(false)
+  const [revenueTrendOpen, setRevenueTrendOpen] = useState(false)
+  const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
+
+  const displayMetrics = useMemo(
+    () => mergePlannerActualsIntoMetrics(metrics, actuals),
+    [actuals, metrics],
+  )
+
+  const onMetricChange = useCallback(
+    (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
+      if (kind !== 'goal') {
+        return
+      }
+      setMetrics((prev) => ({
+        ...prev,
+        [field]: { ...prev[field], goal: value },
+      }))
+    },
+    [],
+  )
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
+          <VcpMetricDataHelpDialog actuals={actuals ?? null} />
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {VCP_ACTUALS_HORIZONS.map((h) => (
+            <Button
+              key={h}
+              type="button"
+              size="sm"
+              variant={horizon === h ? 'default' : 'outline'}
+              onClick={() => setHorizon(h)}
+            >
+              {horizonLabel(h)}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {isLoading ? (
+          <span>Loading actuals…</span>
+        ) : actuals != null ? (
+          <>
+            <span>
+              Period: {actuals.periodStart} – {actuals.periodEnd}
+            </span>
+            {actuals.practiceOrgCount > 1 ? (
+              <span>Rolled up across {actuals.practiceOrgCount} practices</span>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      {isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to load planner actuals</AlertTitle>
+          <AlertDescription>
+            {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className={cn(isLoading && 'opacity-70')}>
+        <VcpCalculatorGrid
+          metrics={displayMetrics}
+          labelOverrides={REVENUE_LABEL_OVERRIDES}
+          variant="planner"
+          actuals={actuals ?? null}
+          onActiveDatabaseTrendOpen={() => setActiveDatabaseTrendOpen(true)}
+          onActiveDatabaseDeclineTrendOpen={() => setActiveDatabaseDeclineTrendOpen(true)}
+          onHoursAvailableTrendOpen={() => setHoursAvailableTrendOpen(true)}
+          onRevenueTrendOpen={() => setRevenueTrendOpen(true)}
+          onMetricChange={onMetricChange}
+        />
+      </div>
+
+      {actuals?.revenueMonthlySeries != null ? (
+        <VcpRevenueTrendDialog
+          open={revenueTrendOpen}
+          onOpenChange={setRevenueTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.revenueMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.activeDatabaseMonthlySeries != null ? (
+        <VcpActiveDatabaseTrendDialog
+          open={activeDatabaseTrendOpen}
+          onOpenChange={setActiveDatabaseTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.activeDatabaseMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.activeDatabaseDeclineMonthlySeries != null ? (
+        <VcpActiveDatabaseDeclineTrendDialog
+          open={activeDatabaseDeclineTrendOpen}
+          onOpenChange={setActiveDatabaseDeclineTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.activeDatabaseDeclineMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.hoursAvailableMonthlySeries != null ? (
+        <VcpHoursAvailableTrendDialog
+          open={hoursAvailableTrendOpen}
+          onOpenChange={setHoursAvailableTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.hoursAvailableMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+    </div>
+  )
+}

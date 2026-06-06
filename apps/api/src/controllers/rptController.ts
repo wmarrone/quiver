@@ -1,0 +1,435 @@
+import type { Request, RequestHandler, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import {
+  createRptProviderAssignmentRequestSchema,
+  patchRptProviderAssignmentRequestSchema,
+  putRptLocationMonthlyHoursRequestSchema,
+  recomputeRptLocationMonthlyHoursRequestSchema,
+  type RptLocationMonthlyHoursCell,
+  type RptLocationMonthlyHoursGridResponse,
+  type RptProviderLocationAssignmentResponse,
+  type RptProviderSummary,
+} from '@quiver/types'
+import { IsNull } from 'typeorm'
+import { CdrEhrUser } from '../entities/CdrEhrUser'
+import { Location } from '../entities/Location'
+import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import {
+  createRptProviderHoursService,
+  enumerateCalendarMonths,
+  parseCalendarMonth,
+} from '../services/rpt/rptProviderHoursService'
+import { buildLocationOpeningContext } from '../services/locations/locationOpeningDateService'
+import type { Principal } from '../types/principal'
+import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
+import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
+import { parseBody } from '../util/zodBody'
+
+function providerDisplayName(user: CdrEhrUser): string | null {
+  const composed = [user.givenName, user.familyName].filter(Boolean).join(' ')
+  return user.fullName ?? (composed || null)
+}
+
+function assignmentToResponse(
+  assignment: RptProviderLocationAssignment,
+  location: Location,
+  provider: CdrEhrUser,
+): RptProviderLocationAssignmentResponse {
+  return {
+    slug: assignment.slug,
+    orgId: assignment.orgId,
+    locationId: location.id,
+    locationSlug: location.slug,
+    locationName: location.name,
+    cdrEhrUserId: provider.id,
+    providerSlug: provider.slug,
+    providerName: providerDisplayName(provider),
+    weeklyHours: parseFloat(assignment.weeklyHours) || 0,
+    effectiveStart: assignment.effectiveStart,
+    effectiveEnd: assignment.effectiveEnd,
+    deactivatedAt: assignment.deactivatedAt != null ? assignment.deactivatedAt.toISOString() : null,
+    createdAt: assignment.createdAt.toISOString(),
+    updatedAt: assignment.updatedAt.toISOString(),
+  }
+}
+
+export function createRptController(dataSource: DataSource): {
+  listProviders: RequestHandler
+  listAssignments: RequestHandler
+  createAssignment: RequestHandler
+  patchAssignment: RequestHandler
+  removeAssignment: RequestHandler
+  listLocationMonthlyHours: RequestHandler
+  putLocationMonthlyHours: RequestHandler
+  recomputeLocationMonthlyHours: RequestHandler
+} {
+  const hoursService = createRptProviderHoursService(dataSource)
+
+  return {
+    listProviders: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const providers = await dataSource.getRepository(CdrEhrUser).find({
+        where: { orgId: p.effectiveOrgId, isProvider: true, deactivatedAt: IsNull() },
+        order: { fullName: 'ASC', familyName: 'ASC', givenName: 'ASC', id: 'ASC' },
+      })
+
+      const response: RptProviderSummary[] = providers.map((provider) => ({
+        id: provider.id,
+        slug: provider.slug,
+        fullName: provider.fullName,
+        givenName: provider.givenName,
+        familyName: provider.familyName,
+      }))
+      res.json(response)
+    },
+
+    listAssignments: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const assignments = await dataSource.getRepository(RptProviderLocationAssignment).find({
+        where: { orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
+        relations: ['location', 'cdrEhrUser'],
+        order: { effectiveStart: 'DESC', id: 'DESC' },
+      })
+
+      res.json(
+        assignments.map((assignment) =>
+          assignmentToResponse(assignment, assignment.location, assignment.cdrEhrUser),
+        ),
+      )
+    },
+
+    createAssignment: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const parsed = parseBody(req.body, createRptProviderAssignmentRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const location = await dataSource.getRepository(Location).findOne({
+        where: {
+          orgId: p.effectiveOrgId,
+          slug: parsed.value.locationSlug,
+          deactivatedAt: IsNull(),
+        },
+      })
+      if (location == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found', 'Location not found')
+        return
+      }
+
+      const provider = await dataSource.getRepository(CdrEhrUser).findOne({
+        where: {
+          orgId: p.effectiveOrgId,
+          slug: parsed.value.providerSlug,
+          isProvider: true,
+          deactivatedAt: IsNull(),
+        },
+      })
+      if (provider == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Provider not found', 'Provider not found')
+        return
+      }
+
+      const repo = dataSource.getRepository(RptProviderLocationAssignment)
+      const assignment = repo.create({
+        orgId: p.effectiveOrgId,
+        locationId: location.id,
+        cdrEhrUserId: provider.id,
+        weeklyHours: parsed.value.weeklyHours.toFixed(2),
+        effectiveStart: parsed.value.effectiveStart,
+        effectiveEnd: parsed.value.effectiveEnd ?? null,
+        deactivatedAt: null,
+      })
+
+      try {
+        await repo.save(assignment)
+      } catch (e) {
+        if (isMysqlDuplicateKeyError(e)) {
+          sendProblem(
+            res,
+            409,
+            PROBLEM_TYPES.conflict,
+            'Duplicate slug',
+            'Could not allocate a unique slug; retry the request.',
+          )
+          return
+        }
+        throw e
+      }
+
+      await hoursService.recomputeMonthsFromCurrentForward(p.effectiveOrgId, location.id)
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_PROVIDER_ASSIGNMENT_CREATED',
+            resourceType: 'rpt_provider_location_assignment',
+            resourceId: assignment.id,
+            details: { slug: assignment.slug, locationId: location.id, providerId: provider.id },
+          },
+          p,
+        )
+      }
+
+      res.status(201).json(assignmentToResponse(assignment, location, provider))
+    },
+
+    patchAssignment: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const slug = requireSlugParam(req, res, 'Assignment')
+      if (slug == null) return
+
+      const parsed = parseBody(req.body, patchRptProviderAssignmentRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const repo = dataSource.getRepository(RptProviderLocationAssignment)
+      const assignment = await repo.findOne({
+        where: { orgId: p.effectiveOrgId, slug, deactivatedAt: IsNull() },
+        relations: ['location', 'cdrEhrUser'],
+      })
+      if (assignment == null) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Assignment not found',
+          'Assignment not found',
+        )
+        return
+      }
+
+      if (parsed.value.weeklyHours != null) {
+        assignment.weeklyHours = parsed.value.weeklyHours.toFixed(2)
+      }
+      if (parsed.value.effectiveStart != null) {
+        assignment.effectiveStart = parsed.value.effectiveStart
+      }
+      if (parsed.value.effectiveEnd !== undefined) {
+        assignment.effectiveEnd = parsed.value.effectiveEnd
+      }
+
+      await repo.save(assignment)
+      await hoursService.recomputeMonthsFromCurrentForward(p.effectiveOrgId, assignment.locationId)
+
+      res.json(assignmentToResponse(assignment, assignment.location, assignment.cdrEhrUser))
+    },
+
+    removeAssignment: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const slug = requireSlugParam(req, res, 'Assignment')
+      if (slug == null) return
+
+      const repo = dataSource.getRepository(RptProviderLocationAssignment)
+      const assignment = await repo.findOne({
+        where: { orgId: p.effectiveOrgId, slug, deactivatedAt: IsNull() },
+      })
+      if (assignment == null) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Assignment not found',
+          'Assignment not found',
+        )
+        return
+      }
+
+      assignment.deactivatedAt = new Date()
+      await repo.save(assignment)
+      await hoursService.recomputeMonthsFromCurrentForward(p.effectiveOrgId, assignment.locationId)
+      res.status(204).send()
+    },
+
+    listLocationMonthlyHours: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const fromRaw = typeof req.query.from === 'string' ? req.query.from : ''
+      const toRaw = typeof req.query.to === 'string' ? req.query.to : ''
+      const from = parseCalendarMonth(fromRaw)
+      const to = parseCalendarMonth(toRaw)
+      if (from == null || to == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid query',
+          'from and to must be YYYY-MM',
+        )
+        return
+      }
+
+      const snapshots = await hoursService.listMonthlySnapshotsForOrg(p.effectiveOrgId, from, to)
+      const locations = await dataSource.getRepository(Location).find({
+        where: { orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
+        order: { name: 'ASC', id: 'ASC' },
+      })
+      const locationOpeningContext = await buildLocationOpeningContext(
+        dataSource,
+        p.effectiveOrgId,
+        locations,
+      )
+      const locationById = new Map(locations.map((location) => [location.id, location]))
+
+      const cells: RptLocationMonthlyHoursCell[] = snapshots.map((snapshot) => {
+        const location = locationById.get(snapshot.locationId)
+        return {
+          locationId: snapshot.locationId,
+          locationSlug: location?.slug ?? String(snapshot.locationId),
+          locationName: location?.name ?? 'Unknown location',
+          year: snapshot.year,
+          month: snapshot.month,
+          hours: parseFloat(snapshot.hours) || 0,
+          source: snapshot.source,
+          updatedAt: snapshot.updatedAt.toISOString(),
+        }
+      })
+
+      const response: RptLocationMonthlyHoursGridResponse = {
+        from: fromRaw,
+        to: toRaw,
+        locationOpeningContext: locationOpeningContext.map((context) => ({
+          locationSlug: context.locationSlug,
+          locationName: context.locationName,
+          openedOn: context.openedOn,
+          effectiveOpenedOn: context.effectiveOpenedOn,
+        })),
+        cells,
+      }
+      res.json(response)
+    },
+
+    putLocationMonthlyHours: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const locationSlugParsed = parseResourceSlugParam(req.params.locationSlug)
+      if (locationSlugParsed === 'invalid' || locationSlugParsed == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid slug',
+          'Location slug must be 1–24 alphanumeric characters',
+        )
+        return
+      }
+      const locationSlug = locationSlugParsed
+
+      const year = parseInt(String(req.params.year), 10)
+      const month = parseInt(String(req.params.month), 10)
+      if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid month', 'year/month invalid')
+        return
+      }
+
+      const parsed = parseBody(req.body, putRptLocationMonthlyHoursRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const location = await dataSource.getRepository(Location).findOne({
+        where: { orgId: p.effectiveOrgId, slug: locationSlug, deactivatedAt: IsNull() },
+      })
+      if (location == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found', 'Location not found')
+        return
+      }
+
+      const snapshot = await hoursService.setManualLocationMonthlyHours(
+        p.effectiveOrgId,
+        location.id,
+        year,
+        month,
+        parsed.value.hours,
+        p.userId,
+      )
+
+      const response: RptLocationMonthlyHoursCell = {
+        locationId: location.id,
+        locationSlug: location.slug,
+        locationName: location.name,
+        year: snapshot.year,
+        month: snapshot.month,
+        hours: parseFloat(snapshot.hours) || 0,
+        source: snapshot.source,
+        updatedAt: snapshot.updatedAt.toISOString(),
+      }
+      res.json(response)
+    },
+
+    recomputeLocationMonthlyHours: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const parsed = parseBody(req.body, recomputeRptLocationMonthlyHoursRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const from = parseCalendarMonth(parsed.value.from)
+      const to = parseCalendarMonth(parsed.value.to)
+      if (from == null || to == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'from/to must be YYYY-MM',
+        )
+        return
+      }
+
+      const locations = parsed.value.locationSlug
+        ? await dataSource.getRepository(Location).find({
+            where: {
+              orgId: p.effectiveOrgId,
+              slug: parsed.value.locationSlug,
+              deactivatedAt: IsNull(),
+            },
+          })
+        : await dataSource.getRepository(Location).find({
+            where: { orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
+          })
+
+      if (parsed.value.locationSlug && locations.length === 0) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found', 'Location not found')
+        return
+      }
+
+      const months = enumerateCalendarMonths(from, to)
+      for (const location of locations) {
+        for (const { year, month } of months) {
+          await hoursService.recomputeLocationMonthlyHours(
+            p.effectiveOrgId,
+            location.id,
+            year,
+            month,
+          )
+        }
+      }
+
+      res.status(204).send()
+    },
+  }
+}

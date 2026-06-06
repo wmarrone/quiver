@@ -4,6 +4,7 @@ import type { NoahClinicalAction } from '../../cdr/adapters/suno/noahClinicalAct
 import { hashSunoNoahActionV1Capture } from '../../cdr/adapters/suno/sunoNoahActionHashRecipe'
 import {
   buildNoahDeviceEnrichmentFromClinicalAction,
+  inferNoahProductTypeCode,
   mergeNoahEnrichmentIntoDevice,
   modelsMatch,
   type NoahDeviceEnrichment,
@@ -441,11 +442,17 @@ export async function upsertNoahClinicalAction(params: {
                 ear: existing.ear,
                 observedAt: existing.observedAt,
                 ehrId: existing.ehrId,
+                typeCode: existing.typeCode,
+                subtypeCode: existing.subtypeCode,
               }
             : {
                 ehrId: enrichmentResult.enrichment.syntheticEhrId ?? enrichmentResult.ehrId,
               },
           enrichmentResult.enrichment,
+          {
+            defaultTypeCode:
+              existing?.typeCode ?? inferNoahProductTypeCode(params.clinical.dataType ?? 0),
+          },
         )
 
         if (existing != null) {

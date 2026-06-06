@@ -38,6 +38,7 @@ function emptyDefaults(): LocationFormValues {
     postalCode: '',
     country: 'US',
     phone: '',
+    openedOn: '',
   }
 }
 
@@ -52,6 +53,7 @@ function fromLocation(loc: LocationResponse): LocationFormValues {
     postalCode: loc.postalCode ?? '',
     country: loc.country,
     phone: loc.phone ?? '',
+    openedOn: loc.openedOn ?? '',
   }
 }
 
@@ -97,6 +99,7 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
       postalCode: trimOrNull(values.postalCode),
       country: values.country.trim().toUpperCase(),
       phone: trimOrNull(values.phone),
+      openedOn: trimOrNull(values.openedOn),
     }
     try {
       if (isEdit) {
@@ -142,6 +145,20 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
                       {fieldState.error.message}
                     </FieldDescription>
                   ) : null}
+                </Field>
+              )}
+            />
+            <Controller
+              name="openedOn"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor="loc-opened-on">Opened on</FieldLabel>
+                  <Input {...field} id="loc-opened-on" type="date" />
+                  <FieldDescription>
+                    Optional. Used for provider-hours history. When unset, the first scheduled
+                    appointment month is used.
+                  </FieldDescription>
                 </Field>
               )}
             />

@@ -51,6 +51,12 @@ export class CdrPatientDevice {
   @Column({ type: 'tinyint', unsigned: true, nullable: true })
   ear!: number | null
 
+  @Column({ type: 'char', length: 4, nullable: true, name: 'type_code' })
+  typeCode!: string | null
+
+  @Column({ type: 'char', length: 4, nullable: true, name: 'subtype_code' })
+  subtypeCode!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'observed_at' })
   observedAt!: Date | null
 

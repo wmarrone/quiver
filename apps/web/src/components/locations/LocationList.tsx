@@ -25,18 +25,20 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 const ALL = 'all'
 
 type LocationListProps = {
   contextLabel?: string
+  reportingHoursPath?: string
 }
 
 function typeLabel(t: string): string {
   return t === 'physical' ? 'Physical' : 'Virtual'
 }
 
-export function LocationList({ contextLabel }: LocationListProps) {
+export function LocationList({ contextLabel, reportingHoursPath }: LocationListProps) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [typeFilter, setTypeFilter] = useState<string>(ALL)
   const [statusFilter, setStatusFilter] = useState<string>(ALL)
@@ -128,15 +130,22 @@ export function LocationList({ contextLabel }: LocationListProps) {
             </Label>
           </div>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditLocation(null)
-            setFormOpen(true)
-          }}
-        >
-          Add location
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {reportingHoursPath ? (
+            <Button type="button" variant="outline" asChild>
+              <Link to={reportingHoursPath}>Provider hours</Link>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            onClick={() => {
+              setEditLocation(null)
+              setFormOpen(true)
+            }}
+          >
+            Add location
+          </Button>
+        </div>
       </div>
 
       {rows.length === 0 ? (

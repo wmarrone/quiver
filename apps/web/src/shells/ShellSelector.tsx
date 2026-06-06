@@ -58,13 +58,6 @@ export function ShellSelector() {
     )
   }
 
-  if (
-    shell === 'operator' &&
-    !isPlatformPathAllowed(location.pathname, principal, { features: featureList })
-  ) {
-    return <Navigate to={platformDefaultPath(principal, { features: featureList })} replace />
-  }
-
   if (accessLoading || shellConfig == null) {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-8">
@@ -72,6 +65,13 @@ export function ShellSelector() {
         <Skeleton className="h-96 w-full" />
       </div>
     )
+  }
+
+  if (
+    shell === 'operator' &&
+    !isPlatformPathAllowed(location.pathname, principal, { features: featureList })
+  ) {
+    return <Navigate to={platformDefaultPath(principal, { features: featureList })} replace />
   }
 
   async function onSignOut() {

@@ -38,4 +38,21 @@ describe('location request schemas', () => {
     })
     expect(r.ok).toBe(false)
   })
+
+  it('accepts openedOn on create and patch', () => {
+    const create = parseBody(
+      { name: 'HQ', type: 'physical', openedOn: '2024-09-01' },
+      createLocationRequestSchema,
+      { baseLegacyKeys: locationCreateBodyLegacyKeys },
+    )
+    expect(create.ok).toBe(true)
+    if (create.ok) {
+      expect(create.value.openedOn).toBe('2024-09-01')
+    }
+
+    const patch = parseBody({ openedOn: null }, patchLocationRequestSchema, {
+      baseLegacyKeys: locationPatchBodyLegacyKeys,
+    })
+    expect(patch.ok).toBe(true)
+  })
 })

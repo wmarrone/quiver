@@ -1,0 +1,78 @@
+import type { VcpActualsHorizon } from '../vcp/metrics.js'
+import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
+
+export type VcpPlannerActualsQuery = {
+  horizon: VcpActualsHorizon
+}
+
+export type VcpActiveDatabaseMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  count: number
+}
+
+export type VcpRevenueMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  /** Invoice total cents for the month. */
+  revenueCents: number
+  /** Whole USD per VCP metric convention. */
+  revenue: number
+}
+
+export type VcpActiveDatabaseDeclineMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  /** Patients who left the active set vs prior month. */
+  fellOutCount: number
+  /** Active database size at prior month snapshot (denominator). */
+  priorActiveCount: number
+  /** 0–100; null when priorActiveCount is 0. */
+  declineRatePercent: number | null
+}
+
+export type VcpPlannerActualsResponse = {
+  horizon: VcpActualsHorizon
+  /** ISO-8601 when metrics were computed. */
+  computedAt: string
+  /** Inclusive period start (YYYY-MM-DD, UTC). */
+  periodStart: string
+  /** Inclusive period end (YYYY-MM-DD, UTC). */
+  periodEnd: string
+  practiceOrgCount: number
+  practiceOrgSlugs: readonly string[]
+  /** Total revenue in cents for the selected window. */
+  revenueCents: number
+  /** Whole USD per VCP metric convention; null when no practice orgs in rollup. */
+  revenueActual: number | null
+  /** Monthly revenue for the selected horizon; null when no practice orgs. */
+  revenueMonthlySeries: readonly VcpRevenueMonthlySnapshot[] | null
+  /** Sum of HAID line-item quantities (whole units); null when no practice orgs in rollup. */
+  totalUnitCountActual: number | null
+  /** HAID units on managed-care invoices/payments (whole units); null when no practice orgs. */
+  tpaUnitCountActual: number | null
+  /** 0–100; null when no practice orgs or totalUnitCount is 0. */
+  tpaUnitPercentActual: number | null
+  /** Whole USD; null when no practice orgs or no qualifying HAID invoices. */
+  averageTransactionPriceActual: number | null
+  /** Snapshot at periodEnd (last completed month); null when no practice orgs in rollup. */
+  activeDatabaseCountActual: number | null
+  /** Monthly active-database counts for the selected horizon; null when no practice orgs. */
+  activeDatabaseMonthlySeries: readonly VcpActiveDatabaseMonthlySnapshot[] | null
+  /** Average monthly decline rate (0–100) for the selected horizon; null when no practice orgs. */
+  activeDatabaseDeclineRateActual: number | null
+  /** Monthly fell-out counts and decline rates; null when no practice orgs. */
+  activeDatabaseDeclineMonthlySeries: readonly VcpActiveDatabaseDeclineMonthlySnapshot[] | null
+  /** Sum of rolled-up monthly available hours across the horizon; null when no practice orgs. */
+  hoursAvailableActual: number | null
+  /** Monthly available hours rolled up across practice orgs; null when no practice orgs. */
+  hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
+  /** Whole USD per hour; null when hours are zero or no practice orgs. */
+  revenuePerHourActual: number | null
+}

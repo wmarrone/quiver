@@ -1,0 +1,206 @@
+import type * as ApiClientProviderModule from '@/providers/ApiClientProvider'
+import { testApiBase } from '@/__tests__/test-utils'
+import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import { ShellSelector } from '@/shells/ShellSelector'
+import VcpPlannerRoute from '@/routes/vcp/planner'
+import type { VcpPlannerActualsResponse } from '@quiver/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+const mockActuals: VcpPlannerActualsResponse = {
+  horizon: 'T12',
+  computedAt: '2026-06-04T00:00:00.000Z',
+  periodStart: '2025-06-01',
+  periodEnd: '2026-05-31',
+  practiceOrgCount: 1,
+  practiceOrgSlugs: ['practice-a'],
+  revenueCents: 25000000,
+  revenueActual: 250000,
+  revenueMonthlySeries: [
+    { periodStart: '2025-06-01', periodEnd: '2025-06-30', revenueCents: 20000000, revenue: 200000 },
+    { periodStart: '2025-07-01', periodEnd: '2025-07-31', revenueCents: 2500000, revenue: 25000 },
+    { periodStart: '2025-08-01', periodEnd: '2025-08-31', revenueCents: 2500000, revenue: 25000 },
+  ],
+  totalUnitCountActual: 120,
+  tpaUnitCountActual: 30,
+  tpaUnitPercentActual: 25,
+  averageTransactionPriceActual: 2500,
+  activeDatabaseCountActual: 1842,
+  activeDatabaseMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 1700 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', count: 1780 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 1842 },
+  ],
+  activeDatabaseDeclineRateActual: 4.2,
+  activeDatabaseDeclineMonthlySeries: [
+    {
+      periodStart: '2026-03-01',
+      periodEnd: '2026-03-31',
+      fellOutCount: 42,
+      priorActiveCount: 1700,
+      declineRatePercent: 2.5,
+    },
+    {
+      periodStart: '2026-04-01',
+      periodEnd: '2026-04-30',
+      fellOutCount: 38,
+      priorActiveCount: 1780,
+      declineRatePercent: 2.1,
+    },
+    {
+      periodStart: '2026-05-01',
+      periodEnd: '2026-05-31',
+      fellOutCount: 35,
+      priorActiveCount: 1842,
+      declineRatePercent: 1.9,
+    },
+  ],
+  hoursAvailableActual: 480,
+  hoursAvailableMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', hours: 150 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', hours: 160 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 170 },
+  ],
+  revenuePerHourActual: 521,
+}
+
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({
+    data: {
+      principal: {
+        id: 1,
+        slug: 'user-1',
+        email: 'a@b.com',
+        firstName: 'A',
+        lastName: 'B',
+        orgId: 10,
+        orgSlug: 'practice',
+        orgType: 2,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 10,
+        homeOrgType: 2,
+        homeIsAdmin: true,
+      },
+      impersonation: null,
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useMyOrgs', () => ({
+  useMyOrgsQuery: () => ({ data: { orgs: [] }, isLoading: false, isError: false }),
+  useSetActiveOrgMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({
+    data: {
+      features: ['vcp.planner'],
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiClientProviderModule>()
+  return {
+    ...actual,
+    useApiClient: () => ({
+      vcp: {
+        getPlannerActuals: vi.fn(async () => mockActuals),
+      },
+    }),
+  }
+})
+
+function renderAppAt(initialEntry: string) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <ApiClientProvider baseUrl={testApiBase}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route element={<ShellSelector />}>
+              <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ApiClientProvider>,
+  )
+}
+
+describe('vcp planner routes smoke', () => {
+  it('renders VCP Planner with full grid, help dialog, and hydrated revenue', async () => {
+    const user = userEvent.setup()
+    renderAppAt('/vcp/planner')
+
+    expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
+    expect(screen.getByText('REVENUE')).toBeInTheDocument()
+    expect(screen.getByText('REVENUE / HOUR')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /T12 \(12 months\)/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /T3 \(3 months\)/i })).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('REVENUE actual')).toHaveTextContent('$250,000')
+      expect(screen.getByLabelText('UNITS actual')).toHaveTextContent('120')
+      expect(screen.getByLabelText('TPA actual')).toHaveTextContent('30')
+      expect(screen.getByLabelText('% TPA actual')).toHaveTextContent('25%')
+      expect(screen.getByLabelText('ATP actual')).toHaveTextContent('$2,500')
+      expect(screen.getByLabelText('ACTIVE DATABASE actual')).toHaveTextContent('1,842')
+      expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
+      expect(screen.getByLabelText('AVAILABLE HOURS actual')).toHaveTextContent('480')
+      expect(screen.getByLabelText('REVENUE / HOUR actual')).toHaveTextContent('$521')
+      expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View active database trend/i }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View active database decline trend/i }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View available hours trend/i }),
+      ).toBeInTheDocument()
+    })
+    expect(screen.queryByText('ANNUAL DECLINE')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('REVENUE actual')).not.toHaveAttribute('type', 'number')
+    expect(screen.getAllByLabelText(/goal/i).length).toBeGreaterThanOrEqual(1)
+
+    await user.click(screen.getByRole('button', { name: /View revenue trend/i }))
+    expect(screen.getByRole('dialog', { name: /Revenue trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View active database trend/i }))
+    expect(screen.getByRole('dialog', { name: /Active database trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View active database decline trend/i }))
+    expect(
+      screen.getByRole('dialog', { name: /Active database decline trend/i }),
+    ).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View available hours trend/i }))
+    expect(screen.getByRole('dialog', { name: /Available hours trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /Help: metric data sources/i }))
+    expect(screen.getByRole('dialog', { name: /Metric data sources/i })).toBeInTheDocument()
+    expect(screen.getByText(/issued_at/i)).toBeInTheDocument()
+  })
+})
