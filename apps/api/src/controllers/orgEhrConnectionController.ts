@@ -12,7 +12,9 @@ import type {
 import {
   putBearerTokenSchema,
   syncAppointmentsFromSchema,
+  syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
+  INCREMENTAL_HARVEST_KINDS,
 } from '@quiver/types'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
@@ -151,6 +153,58 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   }
 }
 
+function extractCountsCreatedByKind(errorsSummary: Record<string, unknown> | null) {
+  const created = errorsSummary?.records_created_by_kind
+  if (created == null || typeof created !== 'object') {
+    return emptyCountsByKind()
+  }
+  const c = created as Record<string, number>
+  return {
+    clinic: c.clinic ?? 0,
+    ehr_user: c.ehr_user ?? 0,
+    appointment_type: c.appointment_type ?? 0,
+    patient: c.patient ?? 0,
+    patient_policy: c.patient_policy ?? 0,
+    visit: c.visit ?? 0,
+    device: c.device ?? 0,
+    noah_clinical: c.noah_clinical ?? 0,
+    invoice: c.invoice ?? 0,
+    line_item: c.line_item ?? 0,
+    payment: c.payment ?? 0,
+  }
+}
+
+function extractCountsUpdatedByKind(errorsSummary: Record<string, unknown> | null) {
+  const updated = errorsSummary?.records_updated_by_kind
+  if (updated == null || typeof updated !== 'object') {
+    return emptyCountsByKind()
+  }
+  const u = updated as Record<string, number>
+  return {
+    clinic: u.clinic ?? 0,
+    ehr_user: u.ehr_user ?? 0,
+    appointment_type: u.appointment_type ?? 0,
+    patient: u.patient ?? 0,
+    patient_policy: u.patient_policy ?? 0,
+    visit: u.visit ?? 0,
+    device: u.device ?? 0,
+    noah_clinical: u.noah_clinical ?? 0,
+    invoice: u.invoice ?? 0,
+    line_item: u.line_item ?? 0,
+    payment: u.payment ?? 0,
+  }
+}
+
+function extractIncrementalHarvestState(
+  harvestState: ReturnType<typeof parseHarvestState>,
+): OrgEhrConnectionResponse['incrementalHarvestState'] {
+  const out: NonNullable<OrgEhrConnectionResponse['incrementalHarvestState']> = {}
+  for (const kind of INCREMENTAL_HARVEST_KINDS) {
+    out[kind] = harvestState.incremental?.[kind]?.updatedThrough ?? null
+  }
+  return out
+}
+
 function connectionToResponse(
   connection: OrgEhrConnection | null,
   lastRun: CdrIngestionRun | null,
@@ -164,6 +218,7 @@ function connectionToResponse(
       lastSync: null,
       appointmentsHarvestState: null,
       patientMeasuresHarvestState: null,
+      incrementalHarvestState: null,
     }
   }
 
@@ -205,6 +260,7 @@ function connectionToResponse(
       nextPatientId: patientMeasures?.nextPatientId ?? null,
       fullPassCompletedAt: patientMeasures?.fullPassCompletedAt ?? null,
     },
+    incrementalHarvestState: extractIncrementalHarvestState(parsedHarvestState),
   }
 }
 
@@ -436,7 +492,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       try {
-        const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null)
+        const parsed = parseBody(req.body, syncHarvestSchema)
+        if (!parsed.ok) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+          return
+        }
+        const mode = parsed.value.mode ?? 'incremental'
+        const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
+          mode,
+        })
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {
@@ -725,6 +789,8 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           sourceRef: run.sourceRef,
           countsByKind: extractCountsByKind(run.errorsSummary),
           countsSeenByKind: extractCountsSeenByKind(run.errorsSummary),
+          countsCreatedByKind: extractCountsCreatedByKind(run.errorsSummary),
+          countsUpdatedByKind: extractCountsUpdatedByKind(run.errorsSummary),
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
           patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),

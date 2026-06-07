@@ -28,7 +28,9 @@ Click **Test connection**. A successful test confirms the token works and return
 
 ## Run sync (on-demand)
 
-Click **Run sync now**. The API starts a background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`.
+**Bring current** (default) starts an **incremental** background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`. **Full resync** re-pulls all list data (ignoring incremental `updated_at__gte` filters) and, on success, **advances all incremental watermarks** to the run start time so subsequent **Bring current** runs are cheap. Use Full resync after major EHR corrections, when watermarks are stale, or **after importing billing/Line Items CSV** so previously-orphaned API line items can attach (confirm dialog in UI).
+
+`POST /api/orgs/:slug/ehr-connection/sync` body: `{ "mode": "incremental" }` (default) or `{ "mode": "full" }`.
 
 ### Ingest order
 
@@ -36,25 +38,32 @@ Each run processes record kinds **in order** (Suno list pagination uses `limit` 
 
 1. **Clinics** (`/v1/clinics/`) → upserts org **`location`** rows (EHR id + source capture)
 2. **EHR users** (`/v1/staff/`) → upserts **`cdr_ehr_user`**
-3. **Appointment types** (`/v1/clinics/{id}/appointment-types/`) → upserts **`cdr_appointment_type`**
+3. **Appointment types** (`/v1/clinics/{id}/appointment-types/`) → upserts **`cdr_appointment_type`** (full per-clinic pull)
 4. **Patients** (`/v1/patients/`)
 5. **Patient insurance policies** (`/v1/insurance-policies/`)
-6. **Visits / appointments** (`/v1/appointments/?from_moment=…`) → upserts **`cdr_visit`** (windowed; see below)
+6. **Visits / appointments** → upserts **`cdr_visit`** (incremental `updated_at__gte` in Bring current; windowed bootstrap on first run)
 7. **Devices** (`/v1/devices/`) → upserts **`cdr_patient_device`**
+8. **Sale items / line items** (`/v1/sale-items/`) → upserts **`cdr_line_item`** when parent invoice exists (attach-only; see [Suno sync § Sale items](./suno-cdr-patient-sync.md#sale-items--api-harvest))
 
-**Clinical measures** are **not** part of **Run sync now**. Use **Sync all clinical measures** (org-wide onboarding) or **Sync from EHR** on a patient in Clinical Data Review (platform operators).
+In **incremental** mode, kinds 1–2 and 4–8 pass `updated_at__gte` from their watermark (when set) plus `ordering=updated_at`. Sale items additionally sweep service-date windows (≤365 days each) on every run.
+
+**Clinical measures** are **not** part of **Bring current**. Use **Sync all clinical measures** (org-wide onboarding) or **Sync from EHR** on a patient in Clinical Data Review (platform operators).
 
 This order ensures patient detail can resolve preferred clinic, provider, and appointment-type names from locally stored reference rows.
 
-### Appointments harvest state
+### Incremental sync watermarks
 
-After the first sync that reaches the visit kind, the **EHR connection** panel shows an **Appointments harvest** line:
+The **EHR connection** panel shows **Incremental sync watermarks** — per-kind `updatedThrough` timestamps from the last successful incremental run (`harvest_state.incremental`).
 
-- **Not yet harvested** — no `forwardThroughMoment` cursor
-- **In progress** — current through {relative time}; history backfilled through {date}
-- **Backfill complete** — full history backfilled to configured epoch
+After each kind completes without error, its watermark advances to the run start time (both **Bring current** and **Full resync**). Failed kinds retain the previous watermark so the next run retries from the last good point.
 
-Repeated **Run sync now** advances historical backfill one 180-day chunk per run (plus a forward overlap window). Per-window detail appears under **Recent sync runs → Errors** when no kind-level error is present.
+**Billing CSV + API line items:** import **Line Items CSV** first to create `cdr_invoice` rows. If **Bring current** ran before invoices existed, API sale items were skipped as orphans and will not reappear on incremental runs unless their `updated_at` advances past the watermark. Run **Full resync** after CSV import to attach those lines and establish a current watermark.
+
+Run summaries show **created / updated** counts per kind (e.g. `12 new, 340 updated patients`).
+
+### Historical appointment backfill state
+
+When **Sync appointments from date** has run, the panel may show **Historical appointment backfill** progress via `harvest_state.appointments` (`backfillFromMoment`, `backfillCompletedAt`). Ongoing visit catch-up during **Bring current** uses the visit incremental watermark, not a forward cursor.
 
 ### Sync appointments from date
 
@@ -64,13 +73,13 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 2. Choose a start date (maximum lookback **10 years**; must not be in the future).
 3. Click **Start sync**.
 
-The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path does **not** update the automatic `harvest_state` cursors used by **Run sync now** — use it for operator-driven gap fill or initial history load, then rely on **Run sync now** for ongoing catch-up.
+The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Bring current**.
 
 ### Sync all clinical measures
 
 Use **Sync all clinical measures** when onboarding a new clinic and you need every patient's NOAH history in one job. This runs **clinical measures + NOAH device enrichment only** — it does not re-harvest clinics, staff, patients, visits, or the practice-wide device inventory.
 
-1. Run **Run sync now** at least once so patients (and ideally devices) exist locally.
+1. Run **Bring current** at least once so patients (and ideally devices) exist locally.
 2. Click **Sync all clinical measures**.
 3. Confirm **Start sync**.
 
@@ -85,7 +94,7 @@ On a patient detail page in Clinical Data Review, platform operators see **Sync 
 The **EHR connection** panel shows a **Clinical measures harvest** line:
 
 - **Not yet harvested** — no full pass completed and no batch cursor
-- **In progress** — round-robin cursor mid-pass (from **Run sync now**)
+- **In progress** — round-robin cursor mid-pass (from dedicated clinical measures sync)
 - **All patients harvested** — full pass completed; incremental sync continues from the top
 
 ### Run statuses
@@ -97,7 +106,7 @@ The **EHR connection** panel shows a **Clinical measures harvest** line:
 | `partial`   | At least one kind failed after retries, but others wrote data |
 | `failed`    | No new captures written                                       |
 
-Per-kind counts appear in the runs table and in `cdr_ingestion_run.errors_summary` JSON.
+Per-kind counts (created / updated per kind) appear in the runs table and in `cdr_ingestion_run.errors_summary` JSON (`records_created_by_kind`, `records_updated_by_kind`, `records_unchanged_by_kind`).
 
 ### Audit footprint of a harvest run
 
@@ -124,6 +133,17 @@ After deploying billing projection changes, **re-upload** the Line Items CSV (sa
 
 Harvest runs execute in-process on the API task. If the API restarts mid-run, the run may remain `running` with no `finished_at`. **Remediation (manual):** mark the run failed in the database or trigger a new sync after the API is healthy. A future startup sweeper is planned but not implemented in v1.
 
+## Scheduled incremental sync (future)
+
+No scheduler infra exists in v1 — all harvest runs are in-process on demand. Target design:
+
+1. **EventBridge schedule** (nightly, optionally every few hours) in `us-east-2` or `us-west-2`
+2. Invokes an authenticated internal endpoint (IAM role, no long-lived keys)
+3. Endpoint calls `runHarvest(orgId, null, { mode: 'incremental' })` for each org with a configured `org_ehr_connection`
+4. Reuses the same per-kind watermark machinery as **Bring current**
+
+Until this ships, operators rely on **Bring current** on a cadence appropriate to the practice. The in-process **stuck running** caveat above applies to scheduled runs as well.
+
 ## FAQ
 
 **Why is a run `partial`?**  
@@ -149,7 +169,9 @@ Not in v1; customer org-admin EHR settings are deferred.
 
 ## Import billing CSV
 
-Billing is **not** part of "Run sync now". Operators import Suno **Line Items** exports separately.
+**Invoices and initial line items** still require CSV import. The API sale-items harvest (step 8 of **Bring current**) can **update or add line items** on invoices already in CDR but cannot create invoices.
+
+Billing CSV is **not** part of **Bring current** itself. Operators import Suno **Line Items** exports separately:
 
 1. In Suno: **Reports → Sales → Line Items** → turn off all report filters → download CSV.
 2. In Quiver: **Platform admin → Organizations → {practice} → Data file imports**.
@@ -185,7 +207,7 @@ Limitations: [clinical-data-repository-architecture.md § Payments CSV limitatio
 
 Bulk-hydrate clinical measures (AUDG, REMS, TYMP, SPCH) from a NOAH ES Knowledge Base practice XML export without Suno API throttling.
 
-1. **Prerequisite:** Run **Sync now** so patients exist in CDR (org-wide Noah measure sync not required).
+1. **Prerequisite:** Run **Bring current** so patients exist in CDR (org-wide Noah measure sync not required).
 2. Export practice KB from NOAH ES (one XML file per upload, max 50 MB).
 3. **Platform admin → Organizations → {practice} → Data file imports** → **Import NOAH KB export**.
 4. Review **Recent file imports** — type **NOAH KB export**.

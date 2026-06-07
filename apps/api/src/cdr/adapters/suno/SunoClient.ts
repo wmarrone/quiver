@@ -88,6 +88,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** Suno sale-items date params expect `YYYY-MM-DD`. */
+function formatSunoServiceDateParam(d: Date): string {
+  return d.toISOString().slice(0, 10)
+}
+
 export class SunoClient {
   private readonly fetchImpl: typeof fetch
   private readonly logger: Pick<Console, 'warn' | 'error'>
@@ -128,16 +133,31 @@ export class SunoClient {
     }
   }
 
-  async *listClinics(options?: { pageSize?: number }): AsyncIterable<unknown> {
-    yield* this.paginate('/v1/clinics/', options?.pageSize)
+  async *listClinics(options?: { pageSize?: number; updatedSince?: Date }): AsyncIterable<unknown> {
+    yield* this.paginate(
+      '/v1/clinics/',
+      options?.pageSize,
+      this.buildIncrementalQuery(options?.updatedSince),
+    )
   }
 
-  async *listUsers(options?: { pageSize?: number }): AsyncIterable<unknown> {
-    yield* this.paginate('/v1/staff/', options?.pageSize)
+  async *listUsers(options?: { pageSize?: number; updatedSince?: Date }): AsyncIterable<unknown> {
+    yield* this.paginate(
+      '/v1/staff/',
+      options?.pageSize,
+      this.buildIncrementalQuery(options?.updatedSince),
+    )
   }
 
-  async *listPatients(options?: { pageSize?: number }): AsyncIterable<unknown> {
-    yield* this.paginate('/v1/patients/', options?.pageSize)
+  async *listPatients(options?: {
+    pageSize?: number
+    updatedSince?: Date
+  }): AsyncIterable<unknown> {
+    yield* this.paginate(
+      '/v1/patients/',
+      options?.pageSize,
+      this.buildIncrementalQuery(options?.updatedSince),
+    )
   }
 
   async getPatient(patientEhrId: string): Promise<unknown> {
@@ -145,20 +165,39 @@ export class SunoClient {
     return this.requestJson<unknown>(this.buildUrl(path))
   }
 
-  async *listInsurancePolicies(options?: { pageSize?: number }): AsyncIterable<unknown> {
-    yield* this.paginate('/v1/insurance-policies/', options?.pageSize)
+  async *listInsurancePolicies(options?: {
+    pageSize?: number
+    updatedSince?: Date
+  }): AsyncIterable<unknown> {
+    yield* this.paginate(
+      '/v1/insurance-policies/',
+      options?.pageSize,
+      this.buildIncrementalQuery(options?.updatedSince),
+    )
   }
 
   async *listAppointments(params: {
-    fromMoment: Date
+    fromMoment?: Date
     toMoment?: Date
+    updatedSince?: Date
     pageSize?: number
   }): AsyncIterable<unknown> {
-    const extra: Record<string, string> = {
-      from_moment: params.fromMoment.toISOString(),
-    }
-    if (params.toMoment != null) {
-      extra.to_moment = params.toMoment.toISOString()
+    const extra: Record<string, string> = {}
+    if (params.updatedSince != null) {
+      extra.updated_at__gte = params.updatedSince.toISOString()
+      extra.ordering = 'updated_at'
+    } else {
+      if (params.fromMoment == null) {
+        throw new SunoClientError(
+          'listAppointments requires fromMoment or updatedSince',
+          400,
+          sunoRequestContextFromUrl(this.buildUrl('/v1/appointments/')),
+        )
+      }
+      extra.from_moment = params.fromMoment.toISOString()
+      if (params.toMoment != null) {
+        extra.to_moment = params.toMoment.toISOString()
+      }
     }
     yield* this.paginate('/v1/appointments/', params.pageSize, extra)
   }
@@ -179,12 +218,34 @@ export class SunoClient {
   async *listDevices(options?: {
     pageSize?: number
     patientEhrId?: string
+    updatedSince?: Date
   }): AsyncIterable<unknown> {
-    const extra: Record<string, string> = {}
+    const extra: Record<string, string> = {
+      ...this.buildIncrementalQuery(options?.updatedSince),
+    }
     if (options?.patientEhrId != null) {
       extra.patient = options.patientEhrId
     }
     yield* this.paginate('/v1/devices/', options?.pageSize, extra)
+  }
+
+  async *listSaleItems(params: {
+    afterServiceDate: Date
+    beforeServiceDate: Date
+    updatedSince?: Date
+    pageSize?: number
+  }): AsyncIterable<unknown> {
+    const extra: Record<string, string> = {
+      after_service_date: formatSunoServiceDateParam(params.afterServiceDate),
+      before_service_date: formatSunoServiceDateParam(params.beforeServiceDate),
+    }
+    if (params.updatedSince != null) {
+      extra.updated_at__gte = params.updatedSince.toISOString()
+      extra.ordering = 'updated_at'
+    } else {
+      extra.ordering = 'service_date'
+    }
+    yield* this.paginate('/v1/sale-items/', params.pageSize, extra)
   }
 
   async *listNoahSessionsForPatient(
@@ -193,6 +254,14 @@ export class SunoClient {
   ): AsyncIterable<unknown> {
     const path = `/v1/patients/${encodeURIComponent(patientEhrId)}/noah-sessions/`
     yield* this.paginate(path, options?.pageSize)
+  }
+
+  private buildIncrementalQuery(updatedSince?: Date): Record<string, string> {
+    if (updatedSince == null) return {}
+    return {
+      updated_at__gte: updatedSince.toISOString(),
+      ordering: 'updated_at',
+    }
   }
 
   private async *paginate(

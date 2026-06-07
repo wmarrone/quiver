@@ -1,5 +1,6 @@
 import type { CdrAppointmentType } from '../../../entities/CdrAppointmentType'
 import { isRecord } from './guards'
+import { applyEhrTimestamps } from './sunoEhrTimestamps'
 
 function trim(s: unknown): string | null {
   if (typeof s !== 'string') return null
@@ -35,28 +36,12 @@ export function parseHmsToSeconds(value: unknown): number | null {
   return hours * 3600 + minutes * 60 + seconds
 }
 
-function parseIsoDateTime(v: unknown): Date | null {
-  if (typeof v !== 'string' || v.length === 0) return null
-  const d = new Date(v)
-  return Number.isNaN(d.getTime()) ? null : d
-}
-
-const EHR_UPDATED_AT_KEYS = ['updated_at', 'modified_at', 'modified_on'] as const
-
-function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
-  for (const key of EHR_UPDATED_AT_KEYS) {
-    const parsed = parseIsoDateTime(payload[key])
-    if (parsed) return parsed
-  }
-  return null
-}
-
 export function projectCdrAppointmentTypeFromSunoV1(payload: unknown): Partial<CdrAppointmentType> {
   if (!isRecord(payload)) return {}
   const name = trim(payload.name)
   if (name == null) return {}
 
-  return {
+  const out: Partial<CdrAppointmentType> = {
     ehrId: numIdToString(payload.id),
     name,
     color: trim(payload.color),
@@ -64,7 +49,9 @@ export function projectCdrAppointmentTypeFromSunoV1(payload: unknown): Partial<C
     isWebSchedule: payload.is_web_schedule === true,
     ehrGeneralType: parseTinyInt(payload.general_type),
     ehrPatientVisibility: parseTinyInt(payload.patient_visibility),
-    ehrUpdatedAt: parseEhrUpdatedAt(payload),
     // quiverAppointmentTypeKey intentionally omitted — SME mapping deferred
   }
+
+  applyEhrTimestamps(payload, out)
+  return out
 }

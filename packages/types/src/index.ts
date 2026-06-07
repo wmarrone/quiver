@@ -185,10 +185,15 @@ export {
 export {
   appointmentsHarvestStateSchema,
   harvestStateSchema,
+  incrementalKindStateSchema,
+  INCREMENTAL_HARVEST_KINDS,
   patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,
   type AppointmentWindowResult,
   type HarvestState,
+  type IncrementalHarvestKind,
+  type IncrementalHarvestState,
+  type IncrementalKindState,
   type PatientMeasuresHarvestState,
 } from './cdr/harvestState.js'
 export {
@@ -362,6 +367,7 @@ export type {
 export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js'
 export type {
   AppointmentsHarvestStateResponse,
+  IncrementalHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
@@ -372,8 +378,13 @@ export type {
   PatientMeasuresHarvestStateResponse,
   PutBearerTokenRequest,
   SyncAppointmentsFromRequest,
+  SyncHarvestRequest,
 } from './api/orgEhrConnections.js'
-export { putBearerTokenSchema, syncAppointmentsFromSchema } from './api/orgEhrConnections.js'
+export {
+  putBearerTokenSchema,
+  syncAppointmentsFromSchema,
+  syncHarvestSchema,
+} from './api/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   FeatureAccessDefaultsPayload,

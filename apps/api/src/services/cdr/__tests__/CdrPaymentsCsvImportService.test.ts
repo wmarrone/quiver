@@ -51,8 +51,8 @@ describe('CdrPaymentsCsvImportService', () => {
     invoice?: { id: string; ehrId: string } | null
     lineItems?: Array<{
       id: string
-      type: string | null
-      subtype: string | null
+      typeCode: string | null
+      subtypeCode: string | null
       description: string | null
     }>
     existingPayment?: { id: string; ehrId: string } | null
@@ -232,8 +232,8 @@ describe('CdrPaymentsCsvImportService', () => {
     let savedPayment: Record<string, unknown> | null = null
     const { dataSource } = buildService({
       lineItems: [
-        { id: 'line1', type: 'Service', subtype: 'Other', description: 'Service A' },
-        { id: 'line2', type: 'Accessory', subtype: 'Other', description: 'Other item' },
+        { id: 'line1', typeCode: 'SVC', subtypeCode: 'OTHR', description: 'Service A' },
+        { id: 'line2', typeCode: 'ACC', subtypeCode: 'OTHR', description: 'Other item' },
       ],
     })
 
@@ -279,8 +279,8 @@ describe('CdrPaymentsCsvImportService', () => {
       }
       const lineItemRepo = {
         find: vi.fn(async () => [
-          { id: 'line1', type: 'Service', subtype: 'Other', description: 'Service A' },
-          { id: 'line2', type: 'Accessory', subtype: 'Other', description: 'Other item' },
+          { id: 'line1', typeCode: 'SVC', subtypeCode: 'OTHR', description: 'Service A' },
+          { id: 'line2', typeCode: 'ACC', subtypeCode: 'OTHR', description: 'Other item' },
         ]),
       }
       const paymentRepo = {

@@ -2,6 +2,7 @@ import type { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
 import { sunoProductSubtypeToCode, sunoProductTypeToCode } from './sunoCodeSets'
 import { isRecord } from './guards'
 import { sunoEarLetterToCode } from './sunoEarSide'
+import { applyEhrTimestamps } from './sunoEhrTimestamps'
 
 function numIdToString(v: unknown): string | null {
   if (typeof v === 'number' && Number.isFinite(v)) return String(v)
@@ -71,7 +72,7 @@ export function projectCdrPatientDeviceFromSunoV1(payload: unknown): Partial<Cdr
   if (deactivatedAt == null && payload.is_active === false) {
     deactivatedAt = new Date()
   }
-  return {
+  const out: Partial<CdrPatientDevice> = {
     ehrId,
     model,
     serialNumber,
@@ -81,4 +82,6 @@ export function projectCdrPatientDeviceFromSunoV1(payload: unknown): Partial<Cdr
     observedAt,
     deactivatedAt,
   }
+  applyEhrTimestamps(payload, out)
+  return out
 }

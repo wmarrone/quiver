@@ -104,6 +104,46 @@ describe('SunoClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
+  it('listAppointments threads updated_at__gte and ordering when updatedSince is set', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const updatedSince = new Date('2026-03-01T00:00:00.000Z')
+    for await (const _ of client.listAppointments({ updatedSince })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('updated_at__gte=2026-03-01T00%3A00%3A00.000Z')
+    expect(url).toContain('ordering=updated_at')
+  })
+
+  it('listPatients threads updated_at__gte and ordering when updatedSince is set', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const updatedSince = new Date('2026-06-01T12:00:00.000Z')
+    for await (const _ of client.listPatients({ updatedSince })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('updated_at__gte=')
+    expect(url).toContain('ordering=updated_at')
+  })
+
   it('listAppointments threads from_moment and to_moment query params', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
@@ -123,6 +163,58 @@ describe('SunoClient', () => {
     const url = fetchImpl.mock.calls[0]?.[0] as string
     expect(url).toContain('from_moment=')
     expect(url).toContain('to_moment=')
+  })
+
+  it('listSaleItems threads service_date window and updated_at__gte when updatedSince set', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const after = new Date('2025-01-01T00:00:00.000Z')
+    const before = new Date('2025-03-31T00:00:00.000Z')
+    const updatedSince = new Date('2026-03-01T00:00:00.000Z')
+    for await (const _ of client.listSaleItems({
+      afterServiceDate: after,
+      beforeServiceDate: before,
+      updatedSince,
+    })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('after_service_date=2025-01-01')
+    expect(url).toContain('before_service_date=2025-03-31')
+    expect(url).toContain('updated_at__gte=')
+    expect(url).toContain('ordering=updated_at')
+  })
+
+  it('listSaleItems uses ordering=service_date when no updatedSince', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const after = new Date('2025-01-01T00:00:00.000Z')
+    const before = new Date('2025-03-31T00:00:00.000Z')
+    for await (const _ of client.listSaleItems({
+      afterServiceDate: after,
+      beforeServiceDate: before,
+    })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('ordering=service_date')
+    expect(url).not.toContain('updated_at__gte=')
   })
 
   it('listDevices requests /v1/devices/ with optional patient filter', async () => {

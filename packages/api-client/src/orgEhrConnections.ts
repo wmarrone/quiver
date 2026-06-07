@@ -8,6 +8,7 @@ import type {
   OrgEhrConnectionTestResponse,
   PutBearerTokenRequest,
   SyncAppointmentsFromRequest,
+  SyncHarvestRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -16,7 +17,7 @@ export type OrgEhrConnectionsApi = {
   put(orgSlug: string, body: PutBearerTokenRequest): Promise<OrgEhrConnectionResponse>
   remove(orgSlug: string): Promise<void>
   test(orgSlug: string): Promise<OrgEhrConnectionTestResponse>
-  sync(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
+  sync(orgSlug: string, body?: SyncHarvestRequest): Promise<OrgEhrConnectionSyncResponse>
   syncAppointments(
     orgSlug: string,
     body: SyncAppointmentsFromRequest,
@@ -55,8 +56,10 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
     test(orgSlug) {
       return client.request<OrgEhrConnectionTestResponse>('POST', `${base(orgSlug)}/test`)
     },
-    sync(orgSlug) {
-      return client.request<OrgEhrConnectionSyncResponse>('POST', `${base(orgSlug)}/sync`)
+    sync(orgSlug, body) {
+      return client.request<OrgEhrConnectionSyncResponse>('POST', `${base(orgSlug)}/sync`, {
+        body: body ?? { mode: 'incremental' },
+      })
     },
     syncAppointments(orgSlug, body) {
       return client.request<OrgEhrConnectionSyncResponse>(

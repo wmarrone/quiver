@@ -1,4 +1,5 @@
 import type { CdrPatientMeasure } from '../../../entities/CdrPatientMeasure'
+import { isRecord } from './guards'
 import { routeNoahClinicalDataType } from './noahExportTypeMap'
 import type { NoahClinicalAction } from './noahClinicalAction'
 import { extractEarSideFromNormalized, type EarSideKey } from './sunoEarSide'
@@ -19,6 +20,7 @@ import {
   type SunoNoahActionSlimCapture,
 } from './sunoNoahActionSlimCapture'
 import { adaptSunoNoahAction } from './noahClinicalAction'
+import { applyEhrTimestamps } from './sunoEhrTimestamps'
 
 export type CdrPatientMeasurePartial = Partial<CdrPatientMeasure> & {
   ehrId: string
@@ -131,15 +133,20 @@ export function buildMeasureCaptureFromClinicalAction(
       return null
   }
 
+  const partial: CdrPatientMeasurePartial = {
+    ehrId: clinical.canonicalEhrId,
+    classCode,
+    typeCode: route.typeCode,
+    data,
+    dataSchemaVersion: 1,
+    observedAt,
+  }
+  if (isRecord(clinical.rawSunoAction)) {
+    applyEhrTimestamps(clinical.rawSunoAction, partial)
+  }
+
   return {
-    partial: {
-      ehrId: clinical.canonicalEhrId,
-      classCode,
-      typeCode: route.typeCode,
-      data,
-      dataSchemaVersion: 1,
-      observedAt,
-    },
+    partial,
     capture,
     observedAt,
     earSide,
