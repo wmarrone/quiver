@@ -11,11 +11,13 @@ import {
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
 import type {
   AppointmentsHarvestStateResponse,
+  IncrementalHarvestStateResponse,
+  OrgEhrConnectionCountsByKind,
   CdrIngestionRunPatientMeasurePatient,
   OrgResponse,
   PatientMeasuresHarvestStateResponse,
 } from '@quiver/types'
-import { EHR_SYSTEM_BY_CODE } from '@quiver/types'
+import { EHR_SYSTEM_BY_CODE, INCREMENTAL_HARVEST_KINDS } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -58,19 +60,60 @@ type EhrConnectionPanelProps = {
   org: OrgResponse
 }
 
-function formatCounts(counts: {
-  clinic: number
-  ehr_user: number
-  appointment_type: number
-  patient: number
-  patient_policy: number
-  visit: number
-  device: number
-  noah_clinical: number
-  invoice: number
-  line_item: number
-}): string {
-  return `${counts.clinic} clinics, ${counts.ehr_user} users, ${counts.appointment_type} types, ${counts.patient} patients, ${counts.patient_policy} policies, ${counts.visit} visits, ${counts.device} devices, ${counts.noah_clinical} measures, ${counts.invoice} invoices, ${counts.line_item} line items`
+const KIND_LABELS: Record<keyof OrgEhrConnectionCountsByKind, string> = {
+  clinic: 'clinics',
+  ehr_user: 'users',
+  appointment_type: 'types',
+  patient: 'patients',
+  patient_policy: 'policies',
+  visit: 'visits',
+  device: 'devices',
+  noah_clinical: 'measures',
+  invoice: 'invoices',
+  line_item: 'line items',
+  payment: 'payments',
+}
+
+function formatWrittenCounts(counts: OrgEhrConnectionCountsByKind): string {
+  const parts: string[] = []
+  for (const [key, label] of Object.entries(KIND_LABELS) as Array<
+    [keyof OrgEhrConnectionCountsByKind, string]
+  >) {
+    if (counts[key] > 0) {
+      parts.push(`${counts[key]} ${label}`)
+    }
+  }
+  return parts.length > 0 ? parts.join(', ') : 'none'
+}
+
+function formatCreatedUpdatedCounts(
+  created: OrgEhrConnectionCountsByKind,
+  updated: OrgEhrConnectionCountsByKind,
+): string {
+  const parts: string[] = []
+  for (const [key, label] of Object.entries(KIND_LABELS) as Array<
+    [keyof OrgEhrConnectionCountsByKind, string]
+  >) {
+    const c = created[key]
+    const u = updated[key]
+    if (c === 0 && u === 0) continue
+    const bits: string[] = []
+    if (c > 0) bits.push(`${c} new`)
+    if (u > 0) bits.push(`${u} updated`)
+    parts.push(`${bits.join(', ')} ${label}`)
+  }
+  return parts.length > 0 ? parts.join('; ') : 'none'
+}
+
+function formatIncrementalWatermarks(state: IncrementalHarvestStateResponse): string {
+  const parts: string[] = []
+  for (const kind of INCREMENTAL_HARVEST_KINDS) {
+    const watermark = state[kind]
+    if (watermark != null) {
+      parts.push(`${kind.replace('_', ' ')} ${formatRelativeTime(watermark)}`)
+    }
+  }
+  return parts.length > 0 ? parts.join('; ') : 'Not yet synced incrementally.'
 }
 
 function formatPatientMeasureHarvest(stats: CdrIngestionRunPatientMeasurePatient): string {
@@ -90,17 +133,13 @@ function formatRelativeTime(iso: string): string {
   return rtf.format(Math.round(diffSec / 86400), 'day')
 }
 
-function formatAppointmentsHarvestState(state: AppointmentsHarvestStateResponse): string {
-  if (state.forwardThroughMoment == null) {
-    return 'Not yet harvested.'
-  }
-  const currentThrough = formatRelativeTime(state.forwardThroughMoment)
+function formatAppointmentsBackfillState(state: AppointmentsHarvestStateResponse): string | null {
   if (state.backfillCompletedAt != null) {
-    return `Current through ${currentThrough}. Full history backfilled to ${new Date(state.earliestBackfillEpoch).toLocaleDateString()}.`
+    return `Historical appointment backfill completed to ${new Date(state.earliestBackfillEpoch).toLocaleDateString()}.`
   }
   const backfillFrom = state.backfillFromMoment
   if (backfillFrom == null) {
-    return `Current through ${currentThrough}. History backfill in progress.`
+    return null
   }
   const epochMs = Date.parse(state.earliestBackfillEpoch)
   const backfillMs = Date.parse(backfillFrom)
@@ -113,7 +152,7 @@ function formatAppointmentsHarvestState(state: AppointmentsHarvestStateResponse)
       : null
   const progress =
     monthsTotal != null && monthsCovered != null ? ` (${monthsCovered}/${monthsTotal} months)` : ''
-  return `Current through ${currentThrough}. History backfilled through ${new Date(backfillFrom).toLocaleDateString()}${progress}.`
+  return `Historical appointment backfill in progress through ${new Date(backfillFrom).toLocaleDateString()}${progress}.`
 }
 
 function formatPatientMeasuresHarvestState(state: PatientMeasuresHarvestStateResponse): string {
@@ -174,6 +213,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [appointmentSyncDialogOpen, setAppointmentSyncDialogOpen] = useState(false)
   const [clinicalMeasuresSyncDialogOpen, setClinicalMeasuresSyncDialogOpen] = useState(false)
+  const [fullResyncDialogOpen, setFullResyncDialogOpen] = useState(false)
   const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
 
@@ -206,10 +246,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     }
   }
 
-  async function handleSync() {
+  async function handleSync(mode: 'incremental' | 'full' = 'incremental') {
     try {
-      await syncMutation.mutateAsync()
-      toast.success('Sync started')
+      await syncMutation.mutateAsync({ mode })
+      toast.success(mode === 'full' ? 'Full resync started' : 'Incremental sync started')
+      if (mode === 'full') {
+        setFullResyncDialogOpen(false)
+      }
     } catch {
       toast.error('Failed to start sync')
     }
@@ -344,17 +387,28 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     >
                       {connection.lastSync.status}
                     </Badge>{' '}
-                    ({formatCounts(connection.lastSync.countsByKind)}){' '}
+                    ({formatWrittenCounts(connection.lastSync.countsByKind)}){' '}
                     {new Date(connection.lastSync.at).toLocaleString()}
                   </p>
                 ) : null}
 
-                {connection?.appointmentsHarvestState != null ? (
+                {connection?.incrementalHarvestState != null ? (
                   <p className="text-muted-foreground text-sm">
-                    Appointments harvest:{' '}
-                    {formatAppointmentsHarvestState(connection.appointmentsHarvestState)}
+                    Incremental sync watermarks:{' '}
+                    {formatIncrementalWatermarks(connection.incrementalHarvestState)}
                   </p>
                 ) : null}
+
+                {connection?.appointmentsHarvestState != null
+                  ? (() => {
+                      const backfill = formatAppointmentsBackfillState(
+                        connection.appointmentsHarvestState,
+                      )
+                      return backfill != null ? (
+                        <p className="text-muted-foreground text-sm">{backfill}</p>
+                      ) : null
+                    })()
+                  : null}
 
                 {connection?.patientMeasuresHarvestState != null ? (
                   <p className="text-muted-foreground text-sm">
@@ -394,20 +448,30 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               <div className="space-y-1">
                 <CardTitle>Recent EHR Sync Runs</CardTitle>
                 <CardDescription>
-                  On-demand harvest from Suno (clinics, staff, appointment types, patients,
-                  insurance policies, visits, devices). Clinical measures use the dedicated sync
-                  actions below. The table refreshes every 2 seconds while a run is in progress.
+                  On-demand harvest from Suno. <strong>Bring current</strong> pulls only records
+                  changed since the last watermark; <strong>Full resync</strong> re-pulls
+                  everything. Sale items attach to invoices already imported via CSV. Clinical
+                  measures use the dedicated sync actions below. The table refreshes every 2 seconds
+                  while a run is in progress.
                 </CardDescription>
               </div>
               <Button
                 size="sm"
                 disabled={!connection?.bearerTokenConfigured || running || syncMutation.isPending}
-                onClick={() => void handleSync()}
+                onClick={() => void handleSync('incremental')}
               >
                 {syncMutation.isPending || running ? (
                   <Loader2 className="mr-2 size-4 animate-spin" />
                 ) : null}
-                Run sync now
+                Bring current
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!connection?.bearerTokenConfigured || running || syncMutation.isPending}
+                onClick={() => setFullResyncDialogOpen(true)}
+              >
+                Full resync
               </Button>
               <Button
                 size="sm"
@@ -482,7 +546,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         <TableCell className="text-muted-foreground text-xs">
                           {formatRunDuration(run.startedAt, run.finishedAt)}
                         </TableCell>
-                        <TableCell className="text-xs">{formatCounts(run.countsByKind)}</TableCell>
+                        <TableCell className="text-xs">
+                          {formatCreatedUpdatedCounts(
+                            run.countsCreatedByKind,
+                            run.countsUpdatedByKind,
+                          )}
+                        </TableCell>
                         <TableCell className="max-w-md text-xs">
                           {run.kindErrors.length > 0 ? (
                             <ul className="text-destructive list-disc pl-4">
@@ -602,9 +671,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Sync appointments from date</DialogTitle>
             <DialogDescription>
-              Pulls appointments from the chosen date through today in 180-day windows. Does not run
-              clinic, patient, or other harvest steps. Maximum lookback is{' '}
-              {APPOINTMENT_SYNC_MAX_YEARS} years.
+              Pulls appointments from the chosen date through today in 180-day windows for explicit
+              historical backfill. Ongoing visit catch-up uses incremental watermarks during Bring
+              current / Full resync. Does not run clinic, patient, or other harvest steps. Maximum
+              lookback is {APPOINTMENT_SYNC_MAX_YEARS} years.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -627,6 +697,27 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               onClick={() => void handleAppointmentSyncFromDate()}
             >
               Start sync
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={fullResyncDialogOpen} onOpenChange={setFullResyncDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Full resync?</DialogTitle>
+            <DialogDescription>
+              Re-pulls all clinics, staff, patients, policies, visits, and devices from Suno,
+              ignoring incremental watermarks. Slower than Bring current; use when watermarks are
+              stale or after major EHR data corrections.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFullResyncDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={syncMutation.isPending} onClick={() => void handleSync('full')}>
+              Start full resync
             </Button>
           </DialogFooter>
         </DialogContent>

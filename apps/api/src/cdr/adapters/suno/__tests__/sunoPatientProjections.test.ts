@@ -113,6 +113,19 @@ describe('projectCdrPatientFromSunoV1', () => {
     const p = projectCdrPatientFromSunoV1(row)
     expect(p.ehrUpdatedAt?.toISOString()).toBe('2026-03-15T10:00:00.000Z')
   })
+
+  it('maps ehr_created_at from created_at when present', () => {
+    const row = {
+      id: 1,
+      first_name: 'Jane',
+      last_name: 'Doe',
+      created_at: '2024-07-25T13:42:39.304Z',
+      updated_at: '2026-03-15T10:00:00.000Z',
+    }
+    const p = projectCdrPatientFromSunoV1(row)
+    expect(p.ehrCreatedAt?.toISOString()).toBe('2024-07-25T13:42:39.304Z')
+    expect(p.ehrUpdatedAt?.toISOString()).toBe('2026-03-15T10:00:00.000Z')
+  })
 })
 
 describe('mergeCdrPatientFromSunoApiOverlay', () => {

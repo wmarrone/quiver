@@ -1,11 +1,13 @@
 import type {
   AppointmentsHarvestState,
   HarvestState,
+  IncrementalHarvestKind,
   PatientMeasuresHarvestState,
 } from '@quiver/types'
 import {
   appointmentsHarvestStateSchema,
   harvestStateSchema,
+  incrementalKindStateSchema,
   patientMeasuresHarvestStateSchema,
 } from '@quiver/types'
 
@@ -44,4 +46,30 @@ export function mergePatientMeasuresState(
     ...patch,
   })
   return { ...current, patientMeasures: merged }
+}
+
+export function getIncrementalUpdatedThrough(
+  state: HarvestState | null | undefined,
+  kind: IncrementalHarvestKind,
+): string | null {
+  return state?.incremental?.[kind]?.updatedThrough ?? null
+}
+
+export function mergeIncrementalState(
+  current: HarvestState | null,
+  kind: IncrementalHarvestKind,
+  updatedThrough: string,
+): HarvestState {
+  const existingKind = current?.incremental?.[kind]
+  const mergedKind = incrementalKindStateSchema.parse({
+    ...existingKind,
+    updatedThrough,
+  })
+  return {
+    ...current,
+    incremental: {
+      ...current?.incremental,
+      [kind]: mergedKind,
+    },
+  }
 }

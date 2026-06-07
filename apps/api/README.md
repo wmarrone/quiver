@@ -29,4 +29,4 @@ Requires `DB_*` env vars (see `.env.example`).
 
 Core identity tables: `org`, `org_relationship`, `auth_domain`, `user`, `location`, `audit_log` — see [docs/identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md) §2 and `src/migrations/1745644800000-InitialSchema.ts`.
 
-Clinical Data Repository (phase 1): `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy` — see [docs/clinical-data-repository-architecture.md](../../docs/clinical-data-repository-architecture.md), [docs/cdr-deferred-clinical-entities.md](../../docs/cdr-deferred-clinical-entities.md), and `src/migrations/1745645100001-CdrInitialSchema.ts`.
+Clinical Data Repository (phase 1): `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy` — see [docs/clinical-data-repository-architecture.md](../../docs/clinical-data-repository-architecture.md) and `src/migrations/1745645100001-CdrInitialSchema.ts`.

@@ -1,6 +1,7 @@
 import type { AppointmentsHarvestState } from '@quiver/types'
 
 export const APPOINTMENT_WINDOW_MAX_DAYS = 180
+export const SALE_ITEM_WINDOW_MAX_DAYS = 365
 export const MAX_APPOINTMENT_RANGE_YEARS = 10
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000

@@ -117,6 +117,9 @@ export class CdrPatientPolicy {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
   ehrUpdatedAt!: Date | null
 
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_created_at' })
+  ehrCreatedAt!: Date | null
+
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'ehr_carrier_id' })
   ehrCarrierId!: string | null
 

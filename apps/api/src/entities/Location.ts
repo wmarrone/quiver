@@ -67,6 +67,9 @@ export class Location {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
   ehrUpdatedAt!: Date | null
 
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_created_at' })
+  ehrCreatedAt!: Date | null
+
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'phone_type' })
   phoneType!: number | null
 
