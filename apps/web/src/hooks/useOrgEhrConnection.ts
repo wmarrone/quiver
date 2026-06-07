@@ -1,6 +1,6 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { PutBearerTokenRequest } from '@quiver/types'
+import type { PutBearerTokenRequest, SyncHarvestRequest } from '@quiver/types'
 
 export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true) {
   const client = useApiClient()
@@ -63,7 +63,8 @@ export function useSyncOrgEhrConnectionMutation(orgSlug: string) {
   const client = useApiClient()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => client.orgEhrConnections.sync(orgSlug),
+    mutationFn: (body: SyncHarvestRequest = { mode: 'incremental' }) =>
+      client.orgEhrConnections.sync(orgSlug, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
       void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })

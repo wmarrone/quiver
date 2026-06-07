@@ -112,6 +112,12 @@ export class CdrPayment {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_created_at' })
+  ehrCreatedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
+  ehrUpdatedAt!: Date | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

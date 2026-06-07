@@ -1,6 +1,7 @@
 import type { CdrVisit } from '../../../entities/CdrVisit'
 import { isRecord } from './guards'
 import { sunoAppointmentStatusToVisitStatusKey } from './sunoCodeSets'
+import { applyEhrTimestamps } from './sunoEhrTimestamps'
 
 function trim(s: unknown): string | null {
   if (typeof s !== 'string') return null
@@ -23,16 +24,6 @@ function parseIsoDateTime(v: unknown): Date | null {
   if (typeof v !== 'string' || v.length === 0) return null
   const d = new Date(v)
   return Number.isNaN(d.getTime()) ? null : d
-}
-
-const EHR_UPDATED_AT_KEYS = ['updated_at', 'modified_at', 'modified_on'] as const
-
-function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
-  for (const key of EHR_UPDATED_AT_KEYS) {
-    const parsed = parseIsoDateTime(payload[key])
-    if (parsed) return parsed
-  }
-  return null
 }
 
 function extractNestedId(payload: unknown): string | null {
@@ -94,7 +85,7 @@ export function projectCdrVisitFromSunoAppointmentV1(payload: unknown): Partial<
     deactivatedAt = null
   }
 
-  return {
+  const out: Partial<CdrVisit> = {
     ehrId: numIdToString(payload.id),
     scheduledAt: parseIsoDateTime(payload.start_moment),
     scheduledEndAt: parseIsoDateTime(payload.end_moment),
@@ -106,7 +97,9 @@ export function projectCdrVisitFromSunoAppointmentV1(payload: unknown): Partial<
     ehrProviderId: extractSunoAppointmentProviderEhrId(payload),
     ehrAppointmentTypeId: extractSunoAppointmentTypeEhrId(payload),
     notes: trim(payload.notes),
-    ehrUpdatedAt: parseEhrUpdatedAt(payload),
     deactivatedAt,
   }
+
+  applyEhrTimestamps(payload, out)
+  return out
 }

@@ -92,6 +92,34 @@ export type CdrIngestionRunSummary = {
     line_item: number
     payment: number
   }
+  /** New fact rows created per kind. */
+  countsCreatedByKind: {
+    clinic: number
+    ehr_user: number
+    appointment_type: number
+    patient: number
+    patient_policy: number
+    visit: number
+    device: number
+    noah_clinical: number
+    invoice: number
+    line_item: number
+    payment: number
+  }
+  /** Existing fact rows updated per kind. */
+  countsUpdatedByKind: {
+    clinic: number
+    ehr_user: number
+    appointment_type: number
+    patient: number
+    patient_policy: number
+    visit: number
+    device: number
+    noah_clinical: number
+    invoice: number
+    line_item: number
+    payment: number
+  }
   /** Present when status is `partial` or `failed` and a harvest phase threw. */
   kindErrors: CdrIngestionRunKindError[]
   /** Per-window appointment harvest detail when the visit kind ran. */

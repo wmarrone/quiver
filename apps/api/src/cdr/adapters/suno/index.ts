@@ -119,6 +119,13 @@ export {
   type EarSideKey,
 } from './sunoEarSide'
 export {
+  SUNO_SALE_ITEM_V1_HASH_VERSION,
+  buildSunoSaleItemV1HashInput,
+  hashSunoSaleItemV1Payload,
+} from './sunoSaleItemHashRecipe'
+export { projectCdrLineItemFromSunoSaleItemV1 } from './sunoSaleItemProjections'
+export { sunoSaleIdToInvoiceEhrId } from './sunoSaleItemResolve'
+export {
   SUNO_INVOICE_CSV_V1_HASH_VERSION,
   buildSunoInvoiceCsvSlimCapture,
   buildSunoInvoiceCsvV1HashInput,

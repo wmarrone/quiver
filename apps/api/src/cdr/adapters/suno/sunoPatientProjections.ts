@@ -12,6 +12,7 @@ import {
   sunoPolicyRankToQuiverCode,
   sunoPolicyTypeToQuiverCode,
 } from './sunoCodeSets'
+import { applyEhrTimestamps, parseEhrUpdatedAt } from './sunoEhrTimestamps'
 
 function trim(s: unknown): string | null {
   if (typeof s !== 'string') return null
@@ -25,24 +26,6 @@ function numIdToString(v: unknown): string | null {
   return null
 }
 
-function parseIsoDateTime(v: unknown): Date | null {
-  if (typeof v !== 'string' || v.length === 0) return null
-  const d = new Date(v)
-  return Number.isNaN(d.getTime()) ? null : d
-}
-
-/** Vendor record last-updated; excluded from dedup hash (see sunoPatientHashRecipe). */
-const EHR_UPDATED_AT_KEYS = ['updated_at', 'modified_at', 'modified_on'] as const
-
-function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
-  for (const key of EHR_UPDATED_AT_KEYS) {
-    const parsed = parseIsoDateTime(payload[key])
-    if (parsed) return parsed
-  }
-  return null
-}
-
-/** Parses Suno decimal money strings (e.g. `"0.00"`) to integer cents for bigint columns. */
 function parseMoneyStringToCents(v: unknown): string | null {
   if (typeof v !== 'string' || v.trim().length === 0) return null
   const n = Number(v)
@@ -100,10 +83,7 @@ export function projectCdrPatientFromSunoV1(payload: unknown): Partial<CdrPatien
     out.deactivatedAt = deactivatedAt
   }
 
-  const ehrUpdatedAt = parseEhrUpdatedAt(payload)
-  if (ehrUpdatedAt) {
-    out.ehrUpdatedAt = ehrUpdatedAt
-  }
+  applyEhrTimestamps(payload, out)
 
   return out
 }
@@ -134,10 +114,7 @@ export function mergeCdrPatientFromSunoApiOverlay(payload: unknown): Partial<Cdr
         : null,
   }
 
-  const ehrUpdatedAt = parseEhrUpdatedAt(payload)
-  if (ehrUpdatedAt) {
-    out.ehrUpdatedAt = ehrUpdatedAt
-  }
+  applyEhrTimestamps(payload, out)
 
   if (isRecord(referral)) {
     out.referralSourceEhrId = numIdToString(referral.id)
@@ -240,10 +217,8 @@ export function projectCdrPatientPolicyFromSunoInsuranceV1(
     out.deactivatedAt = deactivatedAt
   }
 
-  const ehrUpdatedAt = parseEhrUpdatedAt(payload)
-  if (ehrUpdatedAt) {
-    out.ehrUpdatedAt = ehrUpdatedAt
-  }
+  applyEhrTimestamps(payload, out)
+  const ehrUpdatedAt = out.ehrUpdatedAt ?? parseEhrUpdatedAt(payload)
 
   // verified is tri-state on Suno: true (verified), false (explicitly not verified),
   // null/missing (never asked). Persist a real Date when true, clear when false; leave

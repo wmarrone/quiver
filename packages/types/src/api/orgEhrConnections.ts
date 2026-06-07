@@ -25,6 +25,13 @@ export type OrgEhrConnectionCountsByKind = {
   payment: number
 }
 
+export type IncrementalHarvestStateResponse = Partial<
+  Record<
+    'clinic' | 'ehr_user' | 'patient' | 'patient_policy' | 'visit' | 'device' | 'line_item',
+    string | null
+  >
+>
+
 export type AppointmentsHarvestStateResponse = {
   forwardThroughMoment: string | null
   backfillFromMoment: string | null
@@ -50,7 +57,15 @@ export type OrgEhrConnectionResponse = {
   } | null
   appointmentsHarvestState: AppointmentsHarvestStateResponse | null
   patientMeasuresHarvestState: PatientMeasuresHarvestStateResponse | null
+  /** Per-kind `updated_at__gte` watermarks from the last incremental sync. */
+  incrementalHarvestState: IncrementalHarvestStateResponse | null
 }
+
+export const syncHarvestSchema = z.object({
+  mode: z.enum(['incremental', 'full']).optional(),
+})
+
+export type SyncHarvestRequest = z.infer<typeof syncHarvestSchema>
 
 export type OrgEhrConnectionSyncResponse = {
   runSlug: string

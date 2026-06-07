@@ -1,6 +1,7 @@
 import type { Location } from '../../../entities/Location'
 import { isRecord } from './guards'
 import { sunoPhoneTypeToQuiverCode } from './sunoCodeSets'
+import { applyEhrTimestamps } from './sunoEhrTimestamps'
 
 function trim(s: unknown): string | null {
   if (typeof s !== 'string') return null
@@ -11,22 +12,6 @@ function trim(s: unknown): string | null {
 function numIdToString(v: unknown): string | null {
   if (typeof v === 'number' && Number.isFinite(v)) return String(v)
   if (typeof v === 'string' && v.trim().length > 0) return v.trim()
-  return null
-}
-
-function parseIsoDateTime(v: unknown): Date | null {
-  if (typeof v !== 'string' || v.length === 0) return null
-  const d = new Date(v)
-  return Number.isNaN(d.getTime()) ? null : d
-}
-
-const EHR_UPDATED_AT_KEYS = ['updated_at', 'modified_at', 'modified_on'] as const
-
-function parseEhrUpdatedAt(payload: Record<string, unknown>): Date | null {
-  for (const key of EHR_UPDATED_AT_KEYS) {
-    const parsed = parseIsoDateTime(payload[key])
-    if (parsed) return parsed
-  }
   return null
 }
 
@@ -55,11 +40,12 @@ export function projectLocationFromSunoClinicV1(payload: unknown): Partial<Locat
     phone: trim(payload.phone),
     phoneType: sunoPhoneTypeToQuiverCode(payload.phone_type),
     email: trim(payload.email),
-    ehrUpdatedAt: parseEhrUpdatedAt(payload),
   }
 
+  applyEhrTimestamps(payload, out)
+
   if (payload.is_active === false) {
-    out.deactivatedAt = parseEhrUpdatedAt(payload) ?? new Date()
+    out.deactivatedAt = out.ehrUpdatedAt ?? new Date()
   } else if (payload.is_active === true) {
     out.deactivatedAt = null
   }

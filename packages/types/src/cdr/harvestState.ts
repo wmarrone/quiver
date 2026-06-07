@@ -16,16 +16,40 @@ export const patientMeasuresHarvestStateSchema = z.object({
 
 export type PatientMeasuresHarvestState = z.infer<typeof patientMeasuresHarvestStateSchema>
 
+export const INCREMENTAL_HARVEST_KINDS = [
+  'clinic',
+  'ehr_user',
+  'patient',
+  'patient_policy',
+  'visit',
+  'device',
+  'line_item',
+] as const
+
+export type IncrementalHarvestKind = (typeof INCREMENTAL_HARVEST_KINDS)[number]
+
+export const incrementalKindStateSchema = z.object({
+  updatedThrough: z.string().nullable(),
+})
+
+export type IncrementalKindState = z.infer<typeof incrementalKindStateSchema>
+
+export type IncrementalHarvestState = Partial<Record<IncrementalHarvestKind, IncrementalKindState>>
+
 /** Passthrough JSON shape; sibling keys (e.g. future `patients`) are preserved on read/write. */
 export type HarvestState = {
   appointments?: AppointmentsHarvestState
   patientMeasures?: PatientMeasuresHarvestState
+  incremental?: IncrementalHarvestState
 } & Record<string, unknown>
+
+const incrementalHarvestStateSchema = z.record(z.string(), incrementalKindStateSchema).optional()
 
 const harvestStateSchema = z
   .object({
     appointments: appointmentsHarvestStateSchema.optional(),
     patientMeasures: patientMeasuresHarvestStateSchema.optional(),
+    incremental: incrementalHarvestStateSchema,
   })
   .passthrough()
 

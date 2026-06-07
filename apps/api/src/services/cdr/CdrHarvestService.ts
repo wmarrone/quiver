@@ -1,7 +1,11 @@
 import type { DataSource, EntityTarget, ObjectLiteral } from 'typeorm'
 import { IsNull } from 'typeorm'
-import type { AppointmentsHarvestState, AppointmentWindowResult, HarvestState } from '@quiver/types'
-import { CDR_IMPORT_MECHANISM_BY_KEY, EHR_SYSTEM_BY_CODE } from '@quiver/types'
+import type { AppointmentWindowResult, HarvestState, IncrementalHarvestKind } from '@quiver/types'
+import {
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  EHR_SYSTEM_BY_CODE,
+  INCREMENTAL_HARVEST_KINDS,
+} from '@quiver/types'
 import {
   SunoClient,
   hashSunoAppointmentTypeV1Payload,
@@ -11,6 +15,7 @@ import {
   hashSunoEhrUserV1Payload,
   hashSunoInsurancePolicyV1Payload,
   hashSunoPatientV1Payload,
+  hashSunoSaleItemV1Payload,
   isRecord,
   projectCdrAppointmentTypeFromSunoV1,
   projectCdrEhrUserFromSunoV1,
@@ -26,9 +31,13 @@ import {
   projectCdrPatientDeviceFromSunoV1,
   buildSunoDeviceSlimCapture,
   extractSunoDevicePatientEhrId,
+  projectCdrLineItemFromSunoSaleItemV1,
+  sunoSaleIdToInvoiceEhrId,
 } from '../../cdr/adapters/suno'
 import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../../entities/CdrEhrUser'
+import { CdrInvoice } from '../../entities/CdrInvoice'
+import { CdrLineItem } from '../../entities/CdrLineItem'
 import { Location } from '../../entities/Location'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
@@ -54,12 +63,14 @@ import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import type { SecretsLoader } from '../secrets/SecretsLoader'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import {
-  computeAppointmentHarvestWindows,
   computeAppointmentRangeWindows,
+  APPOINTMENT_WINDOW_MAX_DAYS,
+  SALE_ITEM_WINDOW_MAX_DAYS,
   type AppointmentWindow,
 } from './appointmentHarvestWindows'
 import {
-  mergeAppointmentsState,
+  getIncrementalUpdatedThrough,
+  mergeIncrementalState,
   mergePatientMeasuresState,
   parseHarvestState,
 } from './harvestState'
@@ -77,9 +88,24 @@ export type HarvestKind =
   | 'patient_policy'
   | 'visit'
   | 'device'
+  | 'line_item'
   | 'noah_clinical'
 
-export type KindCounts = Record<HarvestKind, { seen: number; written: number; skipped: number }>
+export type HarvestMode = 'incremental' | 'full'
+
+export type KindCounts = Record<
+  HarvestKind,
+  {
+    seen: number
+    created: number
+    updated: number
+    unchanged: number
+    skipped: number
+    written: number
+  }
+>
+
+export type FactUpsertOutcome = 'created' | 'updated' | 'unchanged' | 'skipped' | false
 
 /** Kinds harvested by **Run sync now** (clinical measures use dedicated sync actions). */
 const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = [
@@ -90,6 +116,7 @@ const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = [
   'patient_policy',
   'visit',
   'device',
+  'line_item',
 ]
 
 const ALL_KINDS_FOR_SUMMARY: readonly HarvestKind[] = [...HARVEST_ORDER, 'noah_clinical']
@@ -99,25 +126,78 @@ function kindCountsSummary(counts: KindCounts): Record<string, number> {
 }
 
 function kindWrittenSummary(counts: KindCounts): Record<string, number> {
-  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].written]))
+  return Object.fromEntries(
+    ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].created + counts[k].updated]),
+  )
+}
+
+function kindCreatedSummary(counts: KindCounts): Record<string, number> {
+  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].created]))
+}
+
+function kindUpdatedSummary(counts: KindCounts): Record<string, number> {
+  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].updated]))
+}
+
+function kindUnchangedSummary(counts: KindCounts): Record<string, number> {
+  return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].unchanged]))
 }
 
 function kindSkippedSummary(counts: KindCounts): Record<string, number> {
   return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].skipped]))
 }
 
+function recordFactOutcome(
+  counts: KindCounts,
+  kind: HarvestKind,
+  outcome: FactUpsertOutcome,
+): void {
+  if (outcome === 'skipped') {
+    counts[kind].skipped++
+    return
+  }
+  if (outcome === false) return
+  if (outcome === 'created') {
+    counts[kind].created++
+    counts[kind].written++
+    return
+  }
+  if (outcome === 'updated') {
+    counts[kind].updated++
+    counts[kind].written++
+    return
+  }
+  counts[kind].unchanged++
+}
+
 function emptyKindCounts(): KindCounts {
   return {
-    clinic: { seen: 0, written: 0, skipped: 0 },
-    ehr_user: { seen: 0, written: 0, skipped: 0 },
-    appointment_type: { seen: 0, written: 0, skipped: 0 },
-    patient: { seen: 0, written: 0, skipped: 0 },
-    patient_policy: { seen: 0, written: 0, skipped: 0 },
-    visit: { seen: 0, written: 0, skipped: 0 },
-    device: { seen: 0, written: 0, skipped: 0 },
-    noah_clinical: { seen: 0, written: 0, skipped: 0 },
+    clinic: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    ehr_user: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    appointment_type: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    patient: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    patient_policy: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    visit: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    device: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    line_item: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    noah_clinical: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
   }
 }
+
+function isIncrementalKind(kind: HarvestKind): kind is IncrementalHarvestKind {
+  return (INCREMENTAL_HARVEST_KINDS as readonly string[]).includes(kind)
+}
+
+function classifyFactOutcome(
+  wasNew: boolean,
+  factIsNew: boolean,
+): 'created' | 'updated' | 'unchanged' {
+  if (!wasNew) return 'unchanged'
+  return factIsNew ? 'created' : 'updated'
+}
+
+/** @internal exported for unit tests */
+export { classifyFactOutcome }
 
 function numIdToString(v: unknown): string | null {
   if (typeof v === 'number' && Number.isFinite(v)) return String(v)
@@ -161,6 +241,8 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
       return hashSunoAppointmentV1Payload(payload)
     case 'device':
       return hashSunoDeviceV1Payload(payload)
+    case 'line_item':
+      return hashSunoSaleItemV1Payload(payload)
     case 'noah_clinical':
       throw new Error('noah_clinical uses dedicated harvest path')
   }
@@ -176,7 +258,12 @@ export type CdrHarvestServiceDeps = {
 export class CdrHarvestService {
   constructor(private readonly deps: CdrHarvestServiceDeps) {}
 
-  async runHarvest(orgId: number, actorUserId: number | null): Promise<{ runSlug: string }> {
+  async runHarvest(
+    orgId: number,
+    actorUserId: number | null,
+    options: { mode?: HarvestMode } = {},
+  ): Promise<{ runSlug: string }> {
+    const mode = options.mode ?? 'incremental'
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
@@ -196,14 +283,14 @@ export class CdrHarvestService {
       orgId,
       ehrSystem: org.ehrSystem,
       importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
-      sourceRef: 'suno-on-demand',
+      sourceRef: mode === 'full' ? 'suno-full-resync' : 'suno-incremental-sync',
       actorUserId,
       startedAt: new Date(),
       status: 'running',
     })
     await runRepo.save(run)
 
-    void this.executeHarvestBackground(org, connection, run).catch((err) => {
+    void this.executeHarvestBackground(org, connection, run, mode).catch((err) => {
       console.error('CDR harvest background failed', err)
     })
 
@@ -291,6 +378,7 @@ export class CdrHarvestService {
     org: Org,
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
+    mode: HarvestMode,
   ): Promise<void> {
     const counts = emptyKindCounts()
     let totalSeen = 0
@@ -299,6 +387,8 @@ export class CdrHarvestService {
     const kindErrors: ReturnType<typeof harvestKindErrorFromException>[] = []
     let appointmentWindows: AppointmentWindowResult[] = []
     let nextHarvestState: HarvestState | null = connection.harvestState
+    const runStartedAt = run.startedAt.toISOString()
+    const kindsSucceeded = new Set<IncrementalHarvestKind>()
 
     try {
       const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
@@ -319,19 +409,44 @@ export class CdrHarvestService {
           if (kind === 'appointment_type') {
             await this.harvestAppointmentTypeKind(org, run, client, counts)
           } else if (kind === 'visit') {
-            const visitResult = await this.harvestVisitKind(org, run, connection, client, counts)
-            appointmentWindows = visitResult.windows
-            nextHarvestState = mergeAppointmentsState(
-              connection.harvestState,
-              visitResult.nextState,
+            const visitResult = await this.harvestVisitKind(
+              org,
+              run,
+              client,
+              counts,
+              mode,
+              parseHarvestState(nextHarvestState),
             )
+            appointmentWindows = visitResult.windows
+            if (visitResult.error == null) {
+              kindsSucceeded.add('visit')
+            }
             if (visitResult.error != null) {
               throw visitResult.error
             }
           } else if (kind === 'device') {
-            await this.harvestDeviceKind(org, run, client, counts)
+            await this.harvestDeviceKind(org, run, client, counts, mode, nextHarvestState)
+            kindsSucceeded.add('device')
+          } else if (kind === 'line_item') {
+            const saleItemResult = await this.harvestSaleItemKind(
+              org,
+              run,
+              client,
+              counts,
+              mode,
+              parseHarvestState(nextHarvestState),
+            )
+            if (saleItemResult.error == null) {
+              kindsSucceeded.add('line_item')
+            }
+            if (saleItemResult.error != null) {
+              throw saleItemResult.error
+            }
           } else {
-            await this.harvestKind(org, run, client, kind, counts)
+            await this.harvestKind(org, run, client, kind, counts, mode, nextHarvestState)
+            if (isIncrementalKind(kind)) {
+              kindsSucceeded.add(kind)
+            }
           }
         } catch (e) {
           const kindError = harvestKindErrorFromException(kind, e)
@@ -340,9 +455,13 @@ export class CdrHarvestService {
         }
       }
 
+      for (const kind of kindsSucceeded) {
+        nextHarvestState = mergeIncrementalState(nextHarvestState, kind, runStartedAt)
+      }
+
       for (const k of HARVEST_ORDER) {
         totalSeen += counts[k].seen
-        totalWritten += counts[k].written
+        totalWritten += counts[k].created + counts[k].updated
         totalSkipped += counts[k].skipped
       }
 
@@ -358,8 +477,12 @@ export class CdrHarvestService {
           recordsWritten: totalWritten,
           recordsSkipped: totalSkipped,
           errorsSummary: {
+            harvest_mode: mode,
             records_seen_by_kind: kindCountsSummary(counts),
             records_written_by_kind: kindWrittenSummary(counts),
+            records_created_by_kind: kindCreatedSummary(counts),
+            records_updated_by_kind: kindUpdatedSummary(counts),
+            records_unchanged_by_kind: kindUnchangedSummary(counts),
             records_skipped_by_kind: kindSkippedSummary(counts),
             kind_errors: kindErrors,
             ...(appointmentWindows.length > 0 ? { appointment_windows: appointmentWindows } : {}),
@@ -476,12 +599,12 @@ export class CdrHarvestService {
           finishedAt: new Date(),
           status: 'succeeded',
           recordsSeen: counts.visit.seen,
-          recordsWritten: counts.visit.written,
+          recordsWritten: counts.visit.created + counts.visit.updated,
           recordsSkipped: counts.visit.skipped,
           errorsSummary: {
             records_seen_by_kind: Object.fromEntries(HARVEST_ORDER.map((k) => [k, counts[k].seen])),
             records_written_by_kind: Object.fromEntries(
-              HARVEST_ORDER.map((k) => [k, counts[k].written]),
+              HARVEST_ORDER.map((k) => [k, counts[k].created + counts[k].updated]),
             ),
             records_skipped_by_kind: Object.fromEntries(
               HARVEST_ORDER.map((k) => [k, counts[k].skipped]),
@@ -706,13 +829,28 @@ export class CdrHarvestService {
     }
   }
 
+  private resolveUpdatedSince(
+    mode: HarvestMode,
+    harvestState: HarvestState | null | undefined,
+    kind: IncrementalHarvestKind,
+  ): Date | undefined {
+    if (mode === 'full') return undefined
+    const raw = getIncrementalUpdatedThrough(harvestState, kind)
+    if (raw == null) return undefined
+    const parsed = new Date(raw)
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed
+  }
+
   private async harvestDeviceKind(
     org: Org,
     run: CdrIngestionRun,
     client: SunoClient,
     counts: KindCounts,
+    mode: HarvestMode,
+    harvestState: HarvestState | null | undefined,
   ): Promise<void> {
-    for await (const payload of client.listDevices()) {
+    const updatedSince = this.resolveUpdatedSince(mode, harvestState, 'device')
+    for await (const payload of client.listDevices({ updatedSince })) {
       counts.device.seen++
       if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
         counts.device.skipped++
@@ -763,9 +901,7 @@ export class CdrHarvestService {
           { ...partial, patientId: patient.id },
           captureId,
         )
-        if (wasNew && factIsNew) {
-          counts.device.written++
-        }
+        recordFactOutcome(counts, 'device', classifyFactOutcome(wasNew, factIsNew))
       })
     }
   }
@@ -776,8 +912,14 @@ export class CdrHarvestService {
     client: SunoClient,
     kind: HarvestKind,
     counts: KindCounts,
+    mode: HarvestMode,
+    harvestState: HarvestState | null | undefined,
   ): Promise<void> {
-    const iterator = this.iteratorForKind(client, kind)
+    const updatedSince =
+      isIncrementalKind(kind) && kind !== 'device' && kind !== 'visit'
+        ? this.resolveUpdatedSince(mode, harvestState, kind)
+        : undefined
+    const iterator = this.iteratorForKind(client, kind, updatedSince)
     for await (const payload of iterator) {
       counts[kind].seen++
       if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
@@ -800,10 +942,16 @@ export class CdrHarvestService {
           runId: run.id,
         })
 
-        const saved = await this.projectFactRow(manager, org, run, kind, payload, captureId, wasNew)
-        if (saved && wasNew) {
-          counts[kind].written++
-        }
+        const outcome = await this.projectFactRow(
+          manager,
+          org,
+          run,
+          kind,
+          payload,
+          captureId,
+          wasNew,
+        )
+        recordFactOutcome(counts, kind, outcome)
       })
     }
   }
@@ -836,7 +984,7 @@ export class CdrHarvestService {
           runId: run.id,
         })
 
-        const saved = await this.projectFactRow(
+        const outcome = await this.projectFactRow(
           manager,
           org,
           run,
@@ -845,9 +993,7 @@ export class CdrHarvestService {
           captureId,
           wasNew,
         )
-        if (saved && wasNew) {
-          counts.appointment_type.written++
-        }
+        recordFactOutcome(counts, 'appointment_type', outcome)
       })
     }
   }
@@ -869,53 +1015,113 @@ export class CdrHarvestService {
   private async harvestVisitKind(
     org: Org,
     run: CdrIngestionRun,
-    connection: OrgEhrConnection,
     client: SunoClient,
     counts: KindCounts,
+    mode: HarvestMode,
+    harvestState: HarvestState,
   ): Promise<{
     windows: AppointmentWindowResult[]
-    nextState: AppointmentsHarvestState
     error?: unknown
   }> {
-    const current = parseHarvestState(connection.harvestState).appointments
-    const plan = computeAppointmentHarvestWindows({
-      current,
-      now: new Date(),
-      earliestBackfillEpoch: getSunoAppointmentBackfillEarliestEpoch(),
-    })
+    const updatedSince = this.resolveUpdatedSince(mode, harvestState, 'visit')
+    const now = new Date()
 
-    const cursorState: AppointmentsHarvestState = {
-      backfillFromMoment: current?.backfillFromMoment ?? null,
-      forwardThroughMoment: current?.forwardThroughMoment ?? null,
-      backfillCompletedAt: current?.backfillCompletedAt ?? null,
+    if (mode === 'full') {
+      const windows = computeAppointmentRangeWindows({
+        fromMoment: getSunoAppointmentBackfillEarliestEpoch(),
+        toMoment: now,
+      })
+      return this.harvestVisitWindows(org, run, client, counts, windows)
     }
-    const earliestEpoch = getSunoAppointmentBackfillEarliestEpoch()
 
-    const visitResult = await this.harvestVisitWindows(
-      org,
-      run,
-      client,
-      counts,
-      plan.windows,
-      (window) => {
-        if (window.phase === 'forward') {
-          cursorState.forwardThroughMoment = window.toMoment.toISOString()
-        } else if (window.phase === 'backward') {
-          cursorState.backfillFromMoment = window.fromMoment.toISOString()
-          if (window.fromMoment.getTime() <= earliestEpoch.getTime()) {
-            cursorState.backfillCompletedAt = new Date().toISOString()
-          }
-        }
-      },
+    if (updatedSince != null) {
+      return this.harvestVisitIncremental(org, run, client, counts, updatedSince)
+    }
+
+    const bootstrapFrom = new Date(
+      now.getTime() - APPOINTMENT_WINDOW_MAX_DAYS * 24 * 60 * 60 * 1000,
     )
+    return this.harvestVisitWindows(org, run, client, counts, [
+      { fromMoment: bootstrapFrom, toMoment: now, phase: 'forward' },
+    ])
+  }
 
-    if (visitResult.error != null) {
-      return { windows: visitResult.windows, nextState: cursorState, error: visitResult.error }
-    }
+  private async harvestVisitIncremental(
+    org: Org,
+    run: CdrIngestionRun,
+    client: SunoClient,
+    counts: KindCounts,
+    updatedSince: Date,
+  ): Promise<{ windows: AppointmentWindowResult[]; error?: unknown }> {
+    let windowSeen = 0
+    let windowWritten = 0
+    try {
+      for await (const payload of client.listAppointments({ updatedSince })) {
+        counts.visit.seen++
+        windowSeen++
+        if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
+          counts.visit.skipped++
+          continue
+        }
 
-    return {
-      windows: visitResult.windows,
-      nextState: plan.nextStateAfterAllSuccess,
+        const ehrRecordId = extractEhrRecordId(payload)
+        const { hashVersion, hex } = hashForKind('visit', payload)
+
+        await this.deps.dataSource.transaction(async (manager) => {
+          const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+            orgId: org.id,
+            ehrSystem: org.ehrSystem!,
+            ehrRecordKind: 'visit',
+            ehrRecordId,
+            payloadHash: hex,
+            hashVersion,
+            rawPayload: payload,
+            runId: run.id,
+          })
+
+          const outcome = await this.projectFactRow(
+            manager,
+            org,
+            run,
+            'visit',
+            payload,
+            captureId,
+            wasNew,
+          )
+          if (outcome === 'created' || outcome === 'updated') {
+            windowWritten++
+          }
+          recordFactOutcome(counts, 'visit', outcome)
+        })
+      }
+
+      return {
+        windows: [
+          {
+            from: updatedSince.toISOString(),
+            to: new Date().toISOString(),
+            phase: 'forward',
+            seen: windowSeen,
+            written: windowWritten,
+            status: 'ok',
+          },
+        ],
+      }
+    } catch (e) {
+      return {
+        windows: [
+          {
+            from: updatedSince.toISOString(),
+            to: new Date().toISOString(),
+            phase: 'forward',
+            seen: windowSeen,
+            written: windowWritten,
+            status: 'failed',
+            error: serializeError(e),
+          },
+        ],
+        error: e,
+      }
     }
   }
 
@@ -959,7 +1165,7 @@ export class CdrHarvestService {
               runId: run.id,
             })
 
-            const result = await this.projectFactRow(
+            const outcome = await this.projectFactRow(
               manager,
               org,
               run,
@@ -968,12 +1174,10 @@ export class CdrHarvestService {
               captureId,
               wasNew,
             )
-            if (result === 'skipped') {
-              counts.visit.skipped++
-            } else if (result && wasNew) {
-              counts.visit.written++
+            if (outcome === 'created' || outcome === 'updated') {
               windowWritten++
             }
+            recordFactOutcome(counts, 'visit', outcome)
           })
         }
 
@@ -1004,18 +1208,131 @@ export class CdrHarvestService {
     return { windows: windowResults }
   }
 
-  private iteratorForKind(client: SunoClient, kind: HarvestKind): AsyncIterable<unknown> {
+  private async harvestSaleItemKind(
+    org: Org,
+    run: CdrIngestionRun,
+    client: SunoClient,
+    counts: KindCounts,
+    mode: HarvestMode,
+    harvestState: HarvestState,
+  ): Promise<{ error?: unknown }> {
+    const now = new Date()
+    const epoch = getSunoAppointmentBackfillEarliestEpoch()
+    const windows = computeAppointmentRangeWindows({
+      fromMoment: epoch,
+      toMoment: now,
+      maxWindowDays: SALE_ITEM_WINDOW_MAX_DAYS,
+    })
+
+    const updatedSince =
+      mode === 'incremental' ? this.resolveUpdatedSince(mode, harvestState, 'line_item') : undefined
+
+    try {
+      for (const window of windows) {
+        for await (const payload of client.listSaleItems({
+          afterServiceDate: window.fromMoment,
+          beforeServiceDate: window.toMoment,
+          updatedSince,
+        })) {
+          counts.line_item.seen++
+
+          const ehrRecordId = extractEhrRecordId(payload)
+          if (ehrRecordId == null) {
+            counts.line_item.skipped++
+            continue
+          }
+
+          const saleEhrId = isRecord(payload) ? sunoSaleIdToInvoiceEhrId(payload.sale) : null
+          if (saleEhrId == null) {
+            counts.line_item.skipped++
+            continue
+          }
+
+          const { hashVersion, hex } = hashForKind('line_item', payload)
+
+          await this.deps.dataSource.transaction(async (manager) => {
+            const invoice = await manager.getRepository(CdrInvoice).findOne({
+              where: {
+                orgId: org.id,
+                ehrSystem: org.ehrSystem!,
+                ehrId: saleEhrId,
+              },
+            })
+            if (invoice == null) {
+              counts.line_item.skipped++
+              return
+            }
+
+            const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+              orgId: org.id,
+              ehrSystem: org.ehrSystem!,
+              ehrRecordKind: 'line_item',
+              ehrRecordId,
+              payloadHash: hex,
+              hashVersion,
+              rawPayload: payload,
+              runId: run.id,
+            })
+
+            if (!wasNew) {
+              recordFactOutcome(counts, 'line_item', 'unchanged')
+              return
+            }
+
+            const partial = projectCdrLineItemFromSunoSaleItemV1(payload)
+            if (partial.ehrId == null) {
+              counts.line_item.skipped++
+              return
+            }
+
+            const { isNew: factIsNew, id: factId } = await this.upsertFact(
+              manager,
+              CdrLineItem,
+              org.id,
+              org.ehrSystem!,
+              { ...partial, invoiceId: String(invoice.id) },
+              captureId,
+            )
+
+            if (factIsNew && factId != null) {
+              const resourceId = this.cdrAuditResourceId(factId)
+              if (resourceId != null) {
+                await this.auditHarvestCdrFact(org.id, run.actorUserId, {
+                  action: CDR_AUDIT_ACTIONS.lineItem.create,
+                  resourceType: 'cdr_line_item',
+                  resourceId,
+                  ehrId: partial.ehrId,
+                })
+              }
+            }
+
+            recordFactOutcome(counts, 'line_item', classifyFactOutcome(wasNew, factIsNew))
+          })
+        }
+      }
+
+      return {}
+    } catch (e) {
+      return { error: e }
+    }
+  }
+
+  private iteratorForKind(
+    client: SunoClient,
+    kind: HarvestKind,
+    updatedSince?: Date,
+  ): AsyncIterable<unknown> {
     switch (kind) {
       case 'clinic':
-        return client.listClinics()
+        return client.listClinics({ updatedSince })
       case 'ehr_user':
-        return client.listUsers()
+        return client.listUsers({ updatedSince })
       case 'patient':
-        return client.listPatients()
+        return client.listPatients({ updatedSince })
       case 'patient_policy':
-        return client.listInsurancePolicies()
+        return client.listInsurancePolicies({ updatedSince })
       case 'device':
-        return client.listDevices()
+        return client.listDevices({ updatedSince })
       default:
         return (async function* empty() {})()
     }
@@ -1029,7 +1346,9 @@ export class CdrHarvestService {
     payload: unknown,
     captureId: string,
     wasNew: boolean,
-  ): Promise<boolean | 'skipped'> {
+  ): Promise<FactUpsertOutcome> {
+    if (!wasNew) return 'unchanged'
+
     const ehrSystem = org.ehrSystem!
 
     switch (kind) {
@@ -1051,12 +1370,19 @@ export class CdrHarvestService {
             deactivationTransition,
           )
         }
-        return true
+        return classifyFactOutcome(wasNew, isNew)
       }
       case 'ehr_user': {
         const partial = projectCdrEhrUserFromSunoV1(payload)
-        await this.upsertFact(manager, CdrEhrUser, org.id, ehrSystem, partial, captureId)
-        return true
+        const { isNew } = await this.upsertFact(
+          manager,
+          CdrEhrUser,
+          org.id,
+          ehrSystem,
+          partial,
+          captureId,
+        )
+        return classifyFactOutcome(wasNew, isNew)
       }
       case 'appointment_type': {
         const partial = projectCdrAppointmentTypeFromSunoV1(payload)
@@ -1083,12 +1409,19 @@ export class CdrHarvestService {
             })
           }
         }
-        return true
+        return classifyFactOutcome(wasNew, factIsNew)
       }
       case 'patient': {
         const partial = projectCdrPatientFromSunoV1(payload)
-        await this.upsertFact(manager, CdrPatient, org.id, ehrSystem, partial, captureId)
-        return true
+        const { isNew } = await this.upsertFact(
+          manager,
+          CdrPatient,
+          org.id,
+          ehrSystem,
+          partial,
+          captureId,
+        )
+        return classifyFactOutcome(wasNew, isNew)
       }
       case 'patient_policy': {
         const partial = projectCdrPatientPolicyFromSunoInsuranceV1(payload)
@@ -1133,8 +1466,15 @@ export class CdrHarvestService {
           return false
         }
         ;(partial as Partial<CdrPatientPolicy>).patientId = patient.id
-        await this.upsertFact(manager, CdrPatientPolicy, org.id, ehrSystem, partial, captureId)
-        return true
+        const { isNew } = await this.upsertFact(
+          manager,
+          CdrPatientPolicy,
+          org.id,
+          ehrSystem,
+          partial,
+          captureId,
+        )
+        return classifyFactOutcome(wasNew, isNew)
       }
       case 'visit': {
         const partial = projectCdrVisitFromSunoAppointmentV1(payload)
@@ -1274,9 +1614,10 @@ export class CdrHarvestService {
             })
           }
         }
-        return true
+        return classifyFactOutcome(wasNew, factIsNew)
       }
       case 'device':
+      case 'line_item':
       case 'noah_clinical':
         return false
     }
