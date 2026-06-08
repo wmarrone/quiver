@@ -69,11 +69,14 @@ import { CdrPatientDeviceTypeSubtype1745645100022 } from '../migrations/17456451
 import { CdrProductTypeCodes1745645100023 } from '../migrations/1745645100023-CdrProductTypeCodes'
 import { CdrManagedCarePlanIndexes1745645100024 } from '../migrations/1745645100024-CdrManagedCarePlanIndexes'
 import { RptLocationMonthlyHours } from '../entities/RptLocationMonthlyHours'
+import { RptOrgMonthlyCohortMaterialized } from '../entities/RptOrgMonthlyCohortMaterialized'
+import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
 import { CdrEhrCreatedUpdatedAt1745645100028 } from '../migrations/1745645100028-CdrEhrCreatedUpdatedAt'
+import { RptOrgMonthlyPatientCohorts1745645100029 } from '../migrations/1745645100029-RptOrgMonthlyPatientCohorts'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -126,6 +129,8 @@ export const AppDataSource = new DataSource({
     CdrVisit,
     OrgEhrConnection,
     RptLocationMonthlyHours,
+    RptOrgMonthlyCohortMaterialized,
+    RptOrgMonthlyCohortMember,
     RptProviderLocationAssignment,
   ],
   migrations: [
@@ -171,6 +176,7 @@ export const AppDataSource = new DataSource({
     RptProviderHours1745645100026,
     LocationOpenedOn1745645100027,
     CdrEhrCreatedUpdatedAt1745645100028,
+    RptOrgMonthlyPatientCohorts1745645100029,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -8,6 +8,7 @@ import AdminAuthDomainDetailRoute from '@/routes/admin/auth-domains/[slug]'
 import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
 import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
+import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
@@ -30,7 +31,9 @@ import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
+import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
+import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
@@ -103,6 +106,15 @@ export default function App() {
                   <Route path="/locations" element={<OrgLocationsRoute />} />
                   <Route path="/reporting-hours" element={<ReportingHoursRoute />} />
                 </Route>
+                <Route
+                  element={
+                    <RequireAnyFeatureLayout
+                      features={['org-admin.users.manage', 'org-admin.locations.manage']}
+                    />
+                  }
+                >
+                  <Route path="/appointment-types" element={<AppointmentTypesRoute />} />
+                </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
                   <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
                 </Route>
@@ -136,6 +148,10 @@ export default function App() {
                   <Route
                     path="orgs/:slug/reporting-hours"
                     element={<AdminOrgReportingHoursRoute />}
+                  />
+                  <Route
+                    path="orgs/:slug/appointment-types"
+                    element={<AdminOrgAppointmentTypesRoute />}
                   />
                   <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
                     <Route index element={<AdminClinicalReviewRoute />} />

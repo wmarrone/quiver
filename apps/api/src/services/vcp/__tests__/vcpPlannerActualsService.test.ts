@@ -32,6 +32,15 @@ describe('VcpPlannerActualsService', () => {
     create: ReturnType<typeof vi.fn>
   }
   let assignmentRepo: { find: ReturnType<typeof vi.fn> }
+  let cohortMaterializedRepo: {
+    findOne: ReturnType<typeof vi.fn>
+    save: ReturnType<typeof vi.fn>
+    create: ReturnType<typeof vi.fn>
+  }
+  let cohortMemberRepo: {
+    delete: ReturnType<typeof vi.fn>
+  }
+  let queryMock: ReturnType<typeof vi.fn>
   let service: VcpPlannerActualsService
 
   beforeEach(() => {
@@ -64,10 +73,21 @@ describe('VcpPlannerActualsService', () => {
       create: vi.fn((row: unknown) => row),
     }
     assignmentRepo = { find: vi.fn().mockResolvedValue([]) }
+    cohortMaterializedRepo = {
+      findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
+      save: vi.fn(async (row: unknown) => row),
+      create: vi.fn((row: unknown) => row),
+    }
+    cohortMemberRepo = {
+      delete: vi.fn().mockResolvedValue(undefined),
+    }
+    queryMock = vi.fn().mockResolvedValue([])
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
     invoiceQb.addSelect.mockClear()
     invoiceQb.select.mockClear()
     const dataSource = {
+      query: queryMock,
+      transaction: vi.fn(async (fn: (manager: unknown) => Promise<unknown>) => fn({})),
       getRepository: (entity: { name?: string }) => {
         if (entity.name === 'CdrInvoice') {
           return { createQueryBuilder: () => invoiceQb }
@@ -86,6 +106,12 @@ describe('VcpPlannerActualsService', () => {
         }
         if (entity.name === 'RptProviderLocationAssignment') {
           return assignmentRepo
+        }
+        if (entity.name === 'RptOrgMonthlyCohortMaterialized') {
+          return cohortMaterializedRepo
+        }
+        if (entity.name === 'RptOrgMonthlyCohortMember') {
+          return cohortMemberRepo
         }
         throw new Error(`Unexpected entity ${entity.name}`)
       },
@@ -112,6 +138,12 @@ describe('VcpPlannerActualsService', () => {
     expect(result.hoursAvailableActual).toBeNull()
     expect(result.hoursAvailableMonthlySeries).toBeNull()
     expect(result.revenuePerHourActual).toBeNull()
+    expect(result.patientOppScheduledCountActual).toBeNull()
+    expect(result.patientOppScheduledMonthlySeries).toBeNull()
+    expect(result.patientOpportunityCountActual).toBeNull()
+    expect(result.patientOpportunityMonthlySeries).toBeNull()
+    expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.facts.newPatientCount).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
     expect(lineQb.getRawOne).not.toHaveBeenCalled()
@@ -174,6 +206,14 @@ describe('VcpPlannerActualsService', () => {
     expect(result.hoursAvailableMonthlySeries).toHaveLength(3)
     expect(result.hoursAvailableActual).toBeGreaterThan(0)
     expect(result.revenuePerHourActual).toBe(Math.round(1235 / result.hoursAvailableActual!))
+    expect(result.facts.newPatientCount).toBe(0)
+    expect(result.facts.repurchaseOppCount).toBe(0)
+    expect(result.facts.newPatientCohortMonthlySeries).toHaveLength(3)
+    expect(result.patientOppScheduledCountActual).toBe(0)
+    expect(result.patientOpportunityCountActual).toBe(0)
+    expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.patientOppScheduledMonthlySeries).toHaveLength(3)
+    expect(result.patientOpportunityMonthlySeries).toHaveLength(3)
     expect(result.practiceOrgCount).toBe(2)
     expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
     expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(4)

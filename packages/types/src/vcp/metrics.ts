@@ -8,6 +8,8 @@
  * - `currency` fields are stored as whole USD (not cents).
  */
 
+import type { VcpPlannerFacts } from './facts.js'
+
 /** Trailing-month window for actuals (extensible registry). */
 export const VCP_ACTUALS_HORIZONS = ['T3', 'T12'] as const
 export type VcpActualsHorizon = (typeof VCP_ACTUALS_HORIZONS)[number]
@@ -53,6 +55,7 @@ export type VcpCalculatorSnapshot = {
   /** ISO-8601 when metrics were computed or captured. */
   computedAt: string
   metrics: VcpCalculatorMetrics
+  facts?: VcpPlannerFacts
   /** Bump when field set or semantics change (future migrations). */
   schemaVersion: 2
 }

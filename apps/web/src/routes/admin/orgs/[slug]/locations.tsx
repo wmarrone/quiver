@@ -41,6 +41,7 @@ export default function PlatformOrgLocationsRoute() {
       <LocationList
         contextLabel={orgQuery.data?.name}
         reportingHoursPath={`/admin/orgs/${encodeURIComponent(slug)}/reporting-hours`}
+        appointmentTypesPath={`/admin/orgs/${encodeURIComponent(slug)}/appointment-types`}
       />
     </div>
   )

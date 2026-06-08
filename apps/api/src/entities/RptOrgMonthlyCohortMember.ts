@@ -1,0 +1,57 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm'
+import { Org } from './Org'
+
+export type RptOrgMonthlyCohortType = 'new_patient' | 'repurchase'
+
+@Entity('rpt_org_monthly_cohort_member')
+@Index(
+  'UQ_rpt_org_monthly_cohort_member_org_month_cohort_patient',
+  ['orgId', 'year', 'month', 'cohortType', 'patientId'],
+  { unique: true },
+)
+@Index('IX_rpt_org_monthly_cohort_member_org_month', ['orgId', 'year', 'month', 'cohortType'])
+export class RptOrgMonthlyCohortMember {
+  @PrimaryGeneratedColumn({ type: 'bigint' })
+  id!: string
+
+  @Column({ type: 'int', name: 'org_id' })
+  orgId!: number
+
+  @Column({ type: 'smallint' })
+  year!: number
+
+  /** Calendar month 1–12 (UTC). */
+  @Column({ type: 'tinyint' })
+  month!: number
+
+  @Column({ type: 'varchar', length: 16, name: 'cohort_type' })
+  cohortType!: RptOrgMonthlyCohortType
+
+  @Column({ type: 'int', name: 'patient_id' })
+  patientId!: number
+
+  @Column({ type: 'datetime', precision: 3, name: 'test_at', nullable: true })
+  testAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, name: 'computed_at' })
+  computedAt!: Date
+
+  @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
+  createdAt!: Date
+
+  @UpdateDateColumn({ type: 'datetime', precision: 3, name: 'updated_at' })
+  updatedAt!: Date
+
+  @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'org_id' })
+  org!: Org
+}

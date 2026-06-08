@@ -65,6 +65,33 @@ const mockActuals: VcpPlannerActualsResponse = {
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 170 },
   ],
   revenuePerHourActual: 521,
+  patientOppScheduledCountActual: 55,
+  patientOppScheduledMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 15 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', count: 18 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 22 },
+  ],
+  patientOpportunityCountActual: 50,
+  patientOpportunityMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 12 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', count: 15 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 23 },
+  ],
+  patientOppCompletedRateActual: 90.91,
+  facts: {
+    newPatientCount: 42,
+    newPatientCohortMonthlySeries: [
+      { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 10 },
+      { periodStart: '2026-04-01', periodEnd: '2026-04-30', count: 12 },
+      { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 20 },
+    ],
+    repurchaseOppCount: 8,
+    repurchaseCohortMonthlySeries: [
+      { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 2 },
+      { periodStart: '2026-04-01', periodEnd: '2026-04-30', count: 3 },
+      { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 3 },
+    ],
+  },
 }
 
 vi.mock('@/hooks/useSession', () => ({

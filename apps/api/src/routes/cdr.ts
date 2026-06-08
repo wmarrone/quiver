@@ -2,6 +2,7 @@ import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
+import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmentTypeController'
 import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
@@ -21,7 +22,12 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
     'bullseye.viewer',
   ])
   const operator = requireOperator()
+  const orgAdmin = requireAnyFeatureOrOperator(d.dataSource, [
+    'org-admin.users.manage',
+    'org-admin.locations.manage',
+  ])
   const c = createCdrPatientController(d)
+  const appointmentTypes = createCdrAppointmentTypeController(d.dataSource)
   const invoices = createCdrInvoiceController(d)
   const payments = createCdrPaymentController(d)
   r.get('/patients', read, c.list)
@@ -31,6 +37,8 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/line-items', read, invoices.listLineItems)
   r.get('/payments', read, payments.listPayments)
   r.get('/payments/:slug', read, payments.getPayment)
+  r.get('/appointment-types', orgAdmin, appointmentTypes.listMappings)
+  r.patch('/appointment-types/:slug', orgAdmin, appointmentTypes.patchMapping)
   r.post('/patients/:slug/sync-clinical-measures', operator, c.syncClinicalMeasures)
   r.get('/clinical-measures-sync-runs/:runSlug', operator, c.getClinicalMeasuresSyncRun)
   return r

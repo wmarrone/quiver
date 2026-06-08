@@ -30,10 +30,11 @@ const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   activeDatabaseCount: 'Count of active patients in the database.',
   activeDatabaseDeclineRate: 'Monthly rate patients leave the 18-month active set vs prior month.',
   patientOppScheduledCount:
-    'Number of new patients in the timeframe who were scheduled to have hearing tests.',
-  patientOpportunityCount: 'Count of patient opportunities in the funnel.',
+    'Distinct patients with a mapped testing or test-and-fit visit scheduled in each month who would qualify for the new patient or repurchase cohort if the visit completed (eligibility at scheduled_at; includes no-shows).',
+  patientOpportunityCount:
+    'Completed patient opportunities: patients in the new patient or repurchase cohort for each month (AUDG or mapped appointment types; mutually exclusive cohorts).',
   patientOppCompletedRate:
-    'Patient opportunities divided by scheduled new-patient hearing test appointments (patientOpportunityCount ÷ patientOppScheduledCount).',
+    'Completed patient opportunities divided by scheduled patient opportunities for the window (patientOpportunityCount ÷ patientOppScheduledCount). May exceed 100% when tests complete without a mapped scheduled visit.',
   patientTestedNotSoldCount: 'Patients tested but not sold (TNS).',
   averageTechLevel: 'Average technology level (ATL).',
   totalUnitCount: 'Total hearing aid units sold.',
@@ -89,6 +90,18 @@ function buildRevenuePerHourHelp(actuals: VcpPlannerActualsResponse): string {
   return `Total revenue for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}) divided by the sum of available provider hours for the same window, rounded to whole USD per hour; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
+function buildPatientOppScheduledCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of distinct patients with mapped testing or test-and-fit visits scheduled in each month of ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}) who would qualify for the new patient or repurchase cohort at schedule time; includes no-shows; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildPatientOpportunityCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of completed patient opportunities (new patient plus repurchase cohort members) across ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}); hearing tests via AUDG or mapped appointment types; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildPatientOppCompletedRateHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Completed patient opportunities divided by scheduled patient opportunities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage. Null when no scheduled opportunities in the window. May exceed 100% when tests complete without a mapped scheduled visit; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
 function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
   if (actuals == null) {
     if (field === 'revenue') {
@@ -130,6 +143,9 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'averageTransactionPrice') return buildAverageTransactionPriceHelp(actuals)
   if (field === 'hoursAvailable') return buildHoursAvailableHelp(actuals)
   if (field === 'revenuePerHour') return buildRevenuePerHourHelp(actuals)
+  if (field === 'patientOppScheduledCount') return buildPatientOppScheduledCountHelp(actuals)
+  if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
+  if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

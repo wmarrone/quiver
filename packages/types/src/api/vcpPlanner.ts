@@ -1,4 +1,5 @@
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
+import type { VcpPatientCohortMonthlySnapshot, VcpPlannerFacts } from '../vcp/facts.js'
 import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
 
 export type VcpPlannerActualsQuery = {
@@ -75,4 +76,16 @@ export type VcpPlannerActualsResponse = {
   hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
   /** Whole USD per hour; null when hours are zero or no practice orgs. */
   revenuePerHourActual: number | null
+  /** Sum of scheduled patient opportunities across the horizon; null when no practice orgs. */
+  patientOppScheduledCountActual: number | null
+  /** Monthly scheduled patient opportunity counts; null when no practice orgs. */
+  patientOppScheduledMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
+  /** Sum of completed patient opportunities (new + repurchase cohorts); null when no practice orgs. */
+  patientOpportunityCountActual: number | null
+  /** Monthly completed patient opportunity counts; null when no practice orgs. */
+  patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
+  /** patientOpportunityCount ÷ patientOppScheduledCount (0–100); null when scheduled is 0 or no practice orgs. */
+  patientOppCompletedRateActual: number | null
+  /** Underlying cohort facts for planner metrics; null series when no practice orgs. */
+  facts: VcpPlannerFacts
 }

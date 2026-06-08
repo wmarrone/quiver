@@ -20,3 +20,12 @@ export {
   emptyVcpCalculatorSnapshot,
   emptyVcpMetricTriple,
 } from './helpers.js'
+export {
+  VCP_FACT_DEFINITIONS,
+  VCP_FACT_FIELDS,
+  emptyVcpPlannerFacts,
+  type VcpFactDefinition,
+  type VcpFactField,
+  type VcpPatientCohortMonthlySnapshot,
+  type VcpPlannerFacts,
+} from './facts.js'

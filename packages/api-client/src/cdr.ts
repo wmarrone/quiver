@@ -1,4 +1,6 @@
 import type {
+  CdrAppointmentTypeMappingListResponse,
+  CdrAppointmentTypeMappingRow,
   CdrClinicalMeasuresSyncRunResponse,
   CdrInvoiceDetailResponse,
   CdrInvoiceListResponse,
@@ -8,6 +10,7 @@ import type {
   CdrPatientDetailResponse,
   CdrPatientListResponse,
   OrgEhrConnectionSyncResponse,
+  PatchCdrAppointmentTypeMappingRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -104,6 +107,12 @@ export type CdrApi = {
     runSlug: string,
     xOrgContext?: string,
   ): Promise<CdrClinicalMeasuresSyncRunResponse>
+  listAppointmentTypeMappings(xOrgContext?: string): Promise<CdrAppointmentTypeMappingListResponse>
+  patchAppointmentTypeMapping(
+    slug: string,
+    body: PatchCdrAppointmentTypeMappingRequest,
+    xOrgContext?: string,
+  ): Promise<CdrAppointmentTypeMappingRow>
 }
 
 export function createCdrApi(client: ApiRequester): CdrApi {
@@ -174,6 +183,20 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         'GET',
         `/api/cdr/clinical-measures-sync-runs/${encodeURIComponent(runSlug)}`,
         ctx(xOrgContext),
+      )
+    },
+    listAppointmentTypeMappings(xOrgContext) {
+      return client.request<CdrAppointmentTypeMappingListResponse>(
+        'GET',
+        '/api/cdr/appointment-types',
+        ctx(xOrgContext),
+      )
+    },
+    patchAppointmentTypeMapping(slug, body, xOrgContext) {
+      return client.request<CdrAppointmentTypeMappingRow>(
+        'PATCH',
+        `/api/cdr/appointment-types/${encodeURIComponent(slug)}`,
+        { ...ctx(xOrgContext), body },
       )
     },
   }
