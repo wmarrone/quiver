@@ -29,8 +29,11 @@ const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   minutesSpentNewNotHelped: 'Minutes spent with new patients who did not receive help.',
   activeDatabaseCount: 'Count of active patients in the database.',
   activeDatabaseDeclineRate: 'Monthly rate patients leave the 18-month active set vs prior month.',
-  patientScheduledCount: 'Count of patients scheduled for appointments.',
+  patientOppScheduledCount:
+    'Number of new patients in the timeframe who were scheduled to have hearing tests.',
   patientOpportunityCount: 'Count of patient opportunities in the funnel.',
+  patientOppCompletedRate:
+    'Patient opportunities divided by scheduled new-patient hearing test appointments (patientOpportunityCount ÷ patientOppScheduledCount).',
   patientTestedNotSoldCount: 'Patients tested but not sold (TNS).',
   averageTechLevel: 'Average technology level (ATL).',
   totalUnitCount: 'Total hearing aid units sold.',

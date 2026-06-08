@@ -79,7 +79,7 @@ export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
     projectedLabel: 'DV',
   },
   {
-    field: 'patientScheduledCount',
+    field: 'patientOppScheduledCount',
     label: 'SCHEDULED',
     format: 'number',
     projectedLabel: 'DV',
@@ -88,6 +88,12 @@ export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
     field: 'patientOpportunityCount',
     label: 'OPPS',
     format: 'number',
+    projectedLabel: 'DV',
+  },
+  {
+    field: 'patientOppCompletedRate',
+    label: 'SHOW RATE',
+    format: 'percentage',
     projectedLabel: 'DV',
   },
   {

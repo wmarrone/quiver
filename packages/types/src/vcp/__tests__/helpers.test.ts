@@ -8,9 +8,9 @@ import {
 import { VCP_ACTUALS_HORIZONS, VCP_METRIC_FIELDS } from '../metrics.js'
 
 describe('VCP metric registry', () => {
-  it('defines exactly 19 metrics', () => {
-    expect(VCP_METRIC_FIELDS).toHaveLength(19)
-    expect(VCP_METRIC_DEFINITIONS).toHaveLength(19)
+  it('defines exactly 20 metrics', () => {
+    expect(VCP_METRIC_FIELDS).toHaveLength(20)
+    expect(VCP_METRIC_DEFINITIONS).toHaveLength(20)
   })
 
   it('maps every field to a definition with matching field key', () => {
@@ -33,7 +33,7 @@ describe('emptyVcpMetricTriple', () => {
 describe('emptyVcpCalculatorMetrics', () => {
   it('initializes every field with an empty triple', () => {
     const metrics = emptyVcpCalculatorMetrics()
-    expect(Object.keys(metrics)).toHaveLength(19)
+    expect(Object.keys(metrics)).toHaveLength(20)
     for (const field of VCP_METRIC_FIELDS) {
       expect(metrics[field]).toEqual(emptyVcpMetricTriple())
     }

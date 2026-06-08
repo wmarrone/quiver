@@ -102,10 +102,11 @@ export const VCP_CALCULATOR_ROWS: readonly VcpCalculatorRowConfig[] = [
     ],
   },
   {
-    columns: 4,
+    columns: 5,
     cards: [
-      'patientScheduledCount',
+      'patientOppScheduledCount',
       'patientOpportunityCount',
+      'patientOppCompletedRate',
       'patientTestedNotSoldCount',
       'averageTechLevel',
     ],
