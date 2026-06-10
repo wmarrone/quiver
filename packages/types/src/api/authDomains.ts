@@ -55,6 +55,8 @@ export type AuthDomainResponse = {
   allowJitProvisioning: boolean
   emailOtpLoginEnabled: boolean
   deactivatedAt: string | null
+  /** Derived from domain — impersonation-only `*.example.com` subdomains in dev/test. */
+  impersonationOnly: boolean
   createdAt: string
   updatedAt: string
 }

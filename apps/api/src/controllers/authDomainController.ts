@@ -5,8 +5,10 @@ import type { AuthDomainResponse, PostVerifyResponse } from '@quiver/types'
 import {
   createAuthDomainRequestSchema,
   generateSlug,
+  isImpersonationOnlyAuthDomain,
   patchAuthDomainRequestSchema,
 } from '@quiver/types'
+import { isImpersonationAuthDomainsEnabled } from '../config/env'
 import { AuthDomain } from '../entities/AuthDomain'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -69,6 +71,7 @@ function toResponse(
     allowJitProvisioning: ad.allowJitProvisioning,
     emailOtpLoginEnabled: ad.emailOtpLoginEnabled,
     deactivatedAt: ad.deactivatedAt != null ? ad.deactivatedAt.toISOString() : null,
+    impersonationOnly: isImpersonationOnlyAuthDomain(ad.domain),
     createdAt: ad.createdAt.toISOString(),
     updatedAt: ad.updatedAt.toISOString(),
   }
@@ -122,35 +125,74 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const slug = parsed.value.slug ?? generateSlug()
-      const verification = newAuthDomainDnsVerificationValue()
-      let providerConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
-      if (isOidcLike(parsed.value.providerType)) {
-        const rawSecret = providerConfig.client_secret
-        if (typeof rawSecret !== 'string' || rawSecret.length === 0) {
+      const impersonationOnly = isImpersonationOnlyAuthDomain(parsed.value.domain)
+      if (impersonationOnly) {
+        if (!isImpersonationAuthDomainsEnabled()) {
           sendProblem(
             res,
             400,
             PROBLEM_TYPES.badRequest,
             'Invalid request',
-            'provider_config.client_secret is required for OIDC providers',
+            'example.com subdomains are reserved for non-production impersonation testing',
           )
           return
         }
-        const { secretArn } = await putAuthDomainOidcClientSecret(
-          d.secretsManagerClient,
-          d.secrets,
-          d.envName,
-          slug,
-          rawSecret,
-        )
-        const { client_secret: _c, ...rest } = providerConfig
-        providerConfig = {
-          ...rest,
-          oidc_client_secret_secret_arn: secretArn,
+        if (parsed.value.providerType !== 'cognito_native') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Impersonation-only example.com domains require cognito_native provider_type',
+          )
+          return
+        }
+        if (
+          parsed.value.allowJitProvisioning === true ||
+          parsed.value.emailOtpLoginEnabled === true
+        ) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'JIT and email OTP are not supported for impersonation-only example.com domains',
+          )
+          return
+        }
+      }
+      const slug = parsed.value.slug ?? generateSlug()
+      let providerConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
+      if (!impersonationOnly) {
+        if (isOidcLike(parsed.value.providerType)) {
+          const rawSecret = providerConfig.client_secret
+          if (typeof rawSecret !== 'string' || rawSecret.length === 0) {
+            sendProblem(
+              res,
+              400,
+              PROBLEM_TYPES.badRequest,
+              'Invalid request',
+              'provider_config.client_secret is required for OIDC providers',
+            )
+            return
+          }
+          const { secretArn } = await putAuthDomainOidcClientSecret(
+            d.secretsManagerClient,
+            d.secrets,
+            d.envName,
+            slug,
+            rawSecret,
+          )
+          const { client_secret: _c, ...rest } = providerConfig
+          providerConfig = {
+            ...rest,
+            oidc_client_secret_secret_arn: secretArn,
+          }
+        } else {
+          delete (providerConfig as { client_secret?: unknown }).client_secret
         }
       } else {
-        delete (providerConfig as { client_secret?: unknown }).client_secret
+        providerConfig = {}
       }
       const ad = new AuthDomain()
       ad.slug = slug
@@ -159,12 +201,21 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       ad.providerType = parsed.value.providerType
       ad.providerConfig = providerConfig
       ad.cognitoIdpName = null
-      ad.verificationToken = verification
-      ad.verifiedAt = null
-      ad.syncStatus = 'unverified'
-      ad.allowJitProvisioning = parsed.value.allowJitProvisioning ?? false
-      ad.emailOtpLoginEnabled =
-        parsed.value.providerType === 'cognito_native' && parsed.value.emailOtpLoginEnabled === true
+      if (impersonationOnly) {
+        ad.verificationToken = null
+        ad.verifiedAt = new Date()
+        ad.syncStatus = 'active'
+        ad.allowJitProvisioning = false
+        ad.emailOtpLoginEnabled = false
+      } else {
+        ad.verificationToken = newAuthDomainDnsVerificationValue()
+        ad.verifiedAt = null
+        ad.syncStatus = 'unverified'
+        ad.allowJitProvisioning = parsed.value.allowJitProvisioning ?? false
+        ad.emailOtpLoginEnabled =
+          parsed.value.providerType === 'cognito_native' &&
+          parsed.value.emailOtpLoginEnabled === true
+      }
       ad.deactivatedAt = null
       try {
         await d.dataSource.transaction(async (em) => {
@@ -197,12 +248,13 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
               domain: ad.domain,
               orgId: ad.orgId,
               providerType: ad.providerType,
+              ...(impersonationOnly ? { impersonationOnly: true } : {}),
             },
           },
           pCreate,
         )
       }
-      res.status(201).json(toResponse(ad, { includeVerificationRecord: true }))
+      res.status(201).json(toResponse(ad, { includeVerificationRecord: !impersonationOnly }))
     },
 
     getBySlug: async (req, res) => {
@@ -400,6 +452,16 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       const ad = await repo.findOne({ where: { slug, deactivatedAt: IsNull() } })
       if (ad == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
+        return
+      }
+      if (isImpersonationOnlyAuthDomain(ad.domain)) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'Impersonation-only domains do not require DNS verification',
+        )
         return
       }
       if (ad.syncStatus === 'active') {

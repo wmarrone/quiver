@@ -1,3 +1,4 @@
+export { isImpersonationOnlyAuthDomain } from './reservedAuthDomains.js'
 export {
   ORG_TYPES,
   ORG_TYPES_CREATABLE,

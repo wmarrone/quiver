@@ -27,6 +27,7 @@ import { Fingerprint } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
+import { ImpersonationOnlyBadge } from './ImpersonationOnlyBadge'
 import { SyncStatusBadge } from './SyncStatusBadge'
 
 const ALL = 'all'
@@ -216,7 +217,12 @@ function AuthDomainRow({ row, onNavigate }: { row: AuthDomainListRow; onNavigate
       role="link"
       aria-label={`Open auth domain ${row.domain}`}
     >
-      <TableCell className="font-medium">{row.domain}</TableCell>
+      <TableCell className="font-medium">
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{row.domain}</span>
+          {row.impersonationOnly ? <ImpersonationOnlyBadge /> : null}
+        </div>
+      </TableCell>
       <TableCell>
         {row.org != null ? (
           <div className="flex flex-col">

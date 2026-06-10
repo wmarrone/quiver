@@ -1,3 +1,4 @@
+import { isImpersonationOnlyAuthDomain } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type { CreateIdentityProviderCommandOutput } from '@aws-sdk/client-cognito-identity-provider'
@@ -51,6 +52,9 @@ export class AuthDomainSyncService {
     const row = await repo.findOne({ where: { id: adId, deactivatedAt: IsNull() } })
     if (row == null) {
       throw new Error('auth_domain not found')
+    }
+    if (isImpersonationOnlyAuthDomain(row.domain)) {
+      throw new Error('impersonation-only auth domains cannot be provisioned in Cognito')
     }
     if (row.syncStatus === 'active') {
       return row
@@ -218,6 +222,9 @@ export class AuthDomainSyncService {
     audit: AuditLogWriter,
     principal: Principal,
   ): Promise<void> {
+    if (isImpersonationOnlyAuthDomain(ad.domain)) {
+      return
+    }
     if (ad.syncStatus !== 'active' || ad.deactivatedAt) {
       return
     }
@@ -352,6 +359,9 @@ export class AuthDomainSyncService {
       issue: string
     }> = []
     for (const r of rows) {
+      if (isImpersonationOnlyAuthDomain(r.domain)) {
+        continue
+      }
       if (r.providerType === 'cognito_native' || r.cognitoIdpName == null) {
         continue
       }

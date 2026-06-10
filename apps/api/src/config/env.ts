@@ -31,6 +31,12 @@ export function getEnvName(): string {
   return n
 }
 
+/** Dev/test only: `*.example.com` auth domains skip DNS/Cognito and block login routing. */
+export function isImpersonationAuthDomainsEnabled(): boolean {
+  const env = getEnvName()
+  return env === 'dev' || env === 'test'
+}
+
 /**
  * Human-readable build version surfaced in the `X-Quiver-Version` response
  * header and the `/healthz` body. Set by the deploy workflow from

@@ -1,3 +1,4 @@
+import { isImpersonationOnlyAuthDomain } from '@quiver/types'
 import { IsNull, type DataSource } from 'typeorm'
 import { AuthDomain } from '../../entities/AuthDomain'
 import {
@@ -44,7 +45,7 @@ export class AuthDomainResolver {
     const ad = await repo.findOne({
       where: { domain, deactivatedAt: IsNull(), syncStatus: 'active' },
     })
-    if (ad == null) {
+    if (ad == null || isImpersonationOnlyAuthDomain(ad.domain)) {
       return null
     }
     const base = getCognitoOAuthBaseUrl()
@@ -105,7 +106,11 @@ export async function findActiveAuthDomainByEmailDomain(
     return t.slice(at + 1)
   })()
   if (d == null) return null
-  return dataSource.getRepository(AuthDomain).findOne({
+  const ad = await dataSource.getRepository(AuthDomain).findOne({
     where: { domain: d, deactivatedAt: IsNull(), syncStatus: 'active' },
   })
+  if (ad == null || isImpersonationOnlyAuthDomain(ad.domain)) {
+    return null
+  }
+  return ad
 }

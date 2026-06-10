@@ -1,4 +1,5 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
+import { getAppEnv } from '@/lib/env'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
   AuthDomainProviderTypeValue,
@@ -7,7 +8,11 @@ import type {
   CreateAuthDomainRequest,
   OrgResponse,
 } from '@quiver/types'
-import { buildProviderConfig, createAuthDomainFormSchema } from '@quiver/types'
+import {
+  buildProviderConfig,
+  createAuthDomainFormSchema,
+  isImpersonationOnlyAuthDomain,
+} from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -28,7 +33,7 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { Controller, useForm } from 'react-hook-form'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
 import { DnsVerificationStep } from './DnsVerificationStep'
@@ -72,8 +77,19 @@ export function AuthDomainCreateWizard({
     },
   })
 
+  const domainValue = form.watch('domain') ?? ''
   const providerType = form.watch('providerType') ?? 'cognito_native'
   const isNativeProvider = providerType === 'cognito_native'
+  const nonProdEnv = getAppEnv() === 'dev' || getAppEnv() === 'test'
+  const impersonationPath = nonProdEnv && isImpersonationOnlyAuthDomain(domainValue.trim())
+
+  useEffect(() => {
+    if (impersonationPath) {
+      form.setValue('providerType', 'cognito_native')
+      form.setValue('allowJitProvisioning', false)
+      form.setValue('emailOtpLoginEnabled', false)
+    }
+  }, [impersonationPath, form])
 
   const createMut = useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: CreateAuthDomainRequest }) =>
@@ -83,11 +99,16 @@ export function AuthDomainCreateWizard({
       setCreated(resp)
       if (resp.verificationRecord != null) {
         setStep('verify')
+        toast.success('Auth domain created. Add the TXT record to verify.')
       } else {
         setStep('done')
         onComplete(resp)
+        toast.success(
+          resp.impersonationOnly
+            ? 'Impersonation-only auth domain created — you can add users now.'
+            : 'Auth domain created.',
+        )
       }
-      toast.success('Auth domain created. Add the TXT record to verify.')
     },
     onError: () => {
       toast.error('Could not create auth domain.')
@@ -172,6 +193,13 @@ export function AuthDomainCreateWizard({
               <FieldError
                 errors={form.formState.errors.domain ? [form.formState.errors.domain] : []}
               />
+              {nonProdEnv ? (
+                <FieldDescription>
+                  Use a subdomain of <strong>example.com</strong> (e.g.{' '}
+                  <span className="font-mono">my-clinic.example.com</span>) for impersonation-only
+                  users — skips DNS and Cognito. Those users cannot sign in.
+                </FieldDescription>
+              ) : null}
             </Field>
             <Field data-invalid={form.formState.errors.providerType != null}>
               <FieldLabel>Provider type</FieldLabel>
@@ -181,6 +209,7 @@ export function AuthDomainCreateWizard({
                 render={({ field }) => (
                   <Select
                     value={field.value}
+                    disabled={impersonationPath}
                     onValueChange={(v) => {
                       field.onChange(v as AuthDomainProviderTypeValue)
                       if (v === 'cognito_native') {
@@ -209,74 +238,78 @@ export function AuthDomainCreateWizard({
                 }
               />
             </Field>
-            <Field data-invalid={form.formState.errors.allowJitProvisioning != null}>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel htmlFor="auth-domain-jit">
-                    Allow just-in-time user provisioning
-                  </FieldLabel>
-                  <FieldDescription>
-                    {isNativeProvider
-                      ? 'Not available for Cognito native (invite-only).'
-                      : 'Users from this domain will get a Quiver account on their first SSO login.'}
-                  </FieldDescription>
-                </div>
-                <Controller
-                  control={form.control}
-                  name="allowJitProvisioning"
-                  render={({ field }) => (
-                    <Switch
-                      id="auth-domain-jit"
-                      checked={field.value ?? false}
-                      onCheckedChange={field.onChange}
-                      disabled={isNativeProvider}
-                      aria-label="Allow just-in-time user provisioning"
+            {impersonationPath ? null : (
+              <>
+                <Field data-invalid={form.formState.errors.allowJitProvisioning != null}>
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <FieldLabel htmlFor="auth-domain-jit">
+                        Allow just-in-time user provisioning
+                      </FieldLabel>
+                      <FieldDescription>
+                        {isNativeProvider
+                          ? 'Not available for Cognito native (invite-only).'
+                          : 'Users from this domain will get a Quiver account on their first SSO login.'}
+                      </FieldDescription>
+                    </div>
+                    <Controller
+                      control={form.control}
+                      name="allowJitProvisioning"
+                      render={({ field }) => (
+                        <Switch
+                          id="auth-domain-jit"
+                          checked={field.value ?? false}
+                          onCheckedChange={field.onChange}
+                          disabled={isNativeProvider}
+                          aria-label="Allow just-in-time user provisioning"
+                        />
+                      )}
                     />
-                  )}
-                />
-              </div>
-              <FieldError
-                errors={
-                  form.formState.errors.allowJitProvisioning
-                    ? [form.formState.errors.allowJitProvisioning]
-                    : []
-                }
-              />
-            </Field>
-            <Field data-invalid={form.formState.errors.emailOtpLoginEnabled != null}>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel htmlFor="auth-domain-email-otp">
-                    Email one-time passcode sign-in
-                  </FieldLabel>
-                  <FieldDescription>
-                    {isNativeProvider
-                      ? 'Optional: users can sign in with a code sent to email (requires Cognito OTP Lambdas and SES).'
-                      : 'Only available for Quiver (Cognito native) auth domains.'}
-                  </FieldDescription>
-                </div>
-                <Controller
-                  control={form.control}
-                  name="emailOtpLoginEnabled"
-                  render={({ field }) => (
-                    <Switch
-                      id="auth-domain-email-otp"
-                      checked={field.value ?? false}
-                      onCheckedChange={field.onChange}
-                      disabled={!isNativeProvider}
-                      aria-label="Allow email one-time passcode sign-in"
+                  </div>
+                  <FieldError
+                    errors={
+                      form.formState.errors.allowJitProvisioning
+                        ? [form.formState.errors.allowJitProvisioning]
+                        : []
+                    }
+                  />
+                </Field>
+                <Field data-invalid={form.formState.errors.emailOtpLoginEnabled != null}>
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <FieldLabel htmlFor="auth-domain-email-otp">
+                        Email one-time passcode sign-in
+                      </FieldLabel>
+                      <FieldDescription>
+                        {isNativeProvider
+                          ? 'Optional: users can sign in with a code sent to email (requires Cognito OTP Lambdas and SES).'
+                          : 'Only available for Quiver (Cognito native) auth domains.'}
+                      </FieldDescription>
+                    </div>
+                    <Controller
+                      control={form.control}
+                      name="emailOtpLoginEnabled"
+                      render={({ field }) => (
+                        <Switch
+                          id="auth-domain-email-otp"
+                          checked={field.value ?? false}
+                          onCheckedChange={field.onChange}
+                          disabled={!isNativeProvider}
+                          aria-label="Allow email one-time passcode sign-in"
+                        />
+                      )}
                     />
-                  )}
-                />
-              </div>
-              <FieldError
-                errors={
-                  form.formState.errors.emailOtpLoginEnabled
-                    ? [form.formState.errors.emailOtpLoginEnabled]
-                    : []
-                }
-              />
-            </Field>
+                  </div>
+                  <FieldError
+                    errors={
+                      form.formState.errors.emailOtpLoginEnabled
+                        ? [form.formState.errors.emailOtpLoginEnabled]
+                        : []
+                    }
+                  />
+                </Field>
+              </>
+            )}
             <Field data-invalid={form.formState.errors.slug != null}>
               <FieldLabel htmlFor="auth-domain-slug">Slug (optional)</FieldLabel>
               <div className="flex gap-2">
@@ -305,15 +338,22 @@ export function AuthDomainCreateWizard({
               type="button"
               onClick={() => {
                 void form.trigger(['domain', 'providerType']).then((ok) => {
-                  if (ok && orgSlug != null) {
-                    setStep('provider')
-                  } else if (orgSlug == null) {
-                    toast.error('Select an organization to continue.')
+                  if (!ok) {
+                    return
                   }
+                  if (orgSlug == null) {
+                    toast.error('Select an organization to continue.')
+                    return
+                  }
+                  if (impersonationPath) {
+                    void form.handleSubmit(onSubmit)()
+                    return
+                  }
+                  setStep('provider')
                 })
               }}
             >
-              Next
+              {impersonationPath ? (createMut.isPending ? 'Creating…' : 'Create') : 'Next'}
             </Button>
           </div>
         </>
