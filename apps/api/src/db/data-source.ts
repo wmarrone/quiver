@@ -77,6 +77,7 @@ import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptPr
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
 import { CdrEhrCreatedUpdatedAt1745645100028 } from '../migrations/1745645100028-CdrEhrCreatedUpdatedAt'
 import { RptOrgMonthlyPatientCohorts1745645100029 } from '../migrations/1745645100029-RptOrgMonthlyPatientCohorts'
+import { CdrEhrUserProviderOverride1745645100030 } from '../migrations/1745645100030-CdrEhrUserProviderOverride'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -177,6 +178,7 @@ export const AppDataSource = new DataSource({
     LocationOpenedOn1745645100027,
     CdrEhrCreatedUpdatedAt1745645100028,
     RptOrgMonthlyPatientCohorts1745645100029,
+    CdrEhrUserProviderOverride1745645100030,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

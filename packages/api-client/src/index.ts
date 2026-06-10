@@ -30,6 +30,7 @@ export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locati
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
 export type {
   CdrApi,
+  CdrEhrUsersListQuery,
   CdrInvoicesListQuery,
   CdrLineItemsListQuery,
   CdrPaymentsListQuery,

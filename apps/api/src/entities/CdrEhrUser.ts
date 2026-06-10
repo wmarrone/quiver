@@ -64,6 +64,10 @@ export class CdrEhrUser {
   @Column({ type: 'boolean', default: false, name: 'is_provider' })
   isProvider!: boolean
 
+  /** When true, Suno harvest must not overwrite `isProvider`. */
+  @Column({ type: 'boolean', default: false, name: 'is_provider_overridden' })
+  isProviderOverridden!: boolean
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
   ehrUpdatedAt!: Date | null
 

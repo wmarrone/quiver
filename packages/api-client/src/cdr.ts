@@ -2,6 +2,7 @@ import type {
   CdrAppointmentTypeMappingListResponse,
   CdrAppointmentTypeMappingRow,
   CdrClinicalMeasuresSyncRunResponse,
+  CdrEhrUserResponse,
   CdrInvoiceDetailResponse,
   CdrInvoiceListResponse,
   CdrLineItemListResponse,
@@ -11,6 +12,7 @@ import type {
   CdrPatientListResponse,
   OrgEhrConnectionSyncResponse,
   PatchCdrAppointmentTypeMappingRequest,
+  PatchCdrEhrUserRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -58,6 +60,11 @@ export type CdrPaymentsListQuery = {
   limit?: number
   cursor?: string
   includeDeactivated?: boolean
+}
+
+export type CdrEhrUsersListQuery = {
+  includeDeactivated?: boolean
+  isProvider?: boolean
 }
 
 function ctx(xOrgContext?: string) {
@@ -113,6 +120,12 @@ export type CdrApi = {
     body: PatchCdrAppointmentTypeMappingRequest,
     xOrgContext?: string,
   ): Promise<CdrAppointmentTypeMappingRow>
+  listEhrUsers(query?: CdrEhrUsersListQuery, xOrgContext?: string): Promise<CdrEhrUserResponse[]>
+  patchEhrUser(
+    slug: string,
+    body: PatchCdrEhrUserRequest,
+    xOrgContext?: string,
+  ): Promise<CdrEhrUserResponse>
 }
 
 export function createCdrApi(client: ApiRequester): CdrApi {
@@ -196,6 +209,24 @@ export function createCdrApi(client: ApiRequester): CdrApi {
       return client.request<CdrAppointmentTypeMappingRow>(
         'PATCH',
         `/api/cdr/appointment-types/${encodeURIComponent(slug)}`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+    listEhrUsers(query, xOrgContext) {
+      return client.request<CdrEhrUserResponse[]>('GET', '/api/cdr/ehr-users', {
+        ...ctx(xOrgContext),
+        query: {
+          ...(query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : {}),
+          ...(query?.isProvider != null ? { isProvider: query.isProvider } : {}),
+        },
+      })
+    },
+    patchEhrUser(slug, body, xOrgContext) {
+      return client.request<CdrEhrUserResponse>(
+        'PATCH',
+        `/api/cdr/ehr-users/${encodeURIComponent(slug)}`,
         { ...ctx(xOrgContext), body },
       )
     },
