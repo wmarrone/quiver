@@ -36,7 +36,10 @@
       "secretsmanager:DeleteSecret",
       "secretsmanager:TagResource"
     ],
-    "Resource": "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/ehr/*"
+    "Resource": [
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*",
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/ehr/*"
+    ]
   },
   {
     "Effect": "Allow",
