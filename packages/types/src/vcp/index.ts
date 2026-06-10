@@ -29,10 +29,22 @@ export {
 } from './equilibriumReward.js'
 export {
   applyVcpEquilibriumProjections,
+  applyVcpPlannerEquilibriumProjections,
   computeVcpEquilibriumProjection,
+  computeVcpPlannerEquilibriumProjection,
+  metricsForPlannerEquilibrium,
+  plannerWindowMonths,
   vcpEquilibriumParamsFromMetrics,
   type VcpEquilibriumProjectionResult,
+  type VcpPlannerEquilibriumProjectionResult,
 } from './projections.js'
+export {
+  isVcpPlannerUserEditableActualField,
+  listMissingVcpEquilibriumActualFields,
+  VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS,
+  VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS,
+  type VcpPlannerUserEditableActualField,
+} from './plannerFields.js'
 export {
   applyVcpEquilibriumSampleActuals,
   vcpEquilibriumSampleMetrics,

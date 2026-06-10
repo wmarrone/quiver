@@ -149,8 +149,10 @@ export function VcpMetricDataHelpDialog({ actuals, className }: VcpMetricDataHel
           <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
             <DialogTitle>Metric data sources</DialogTitle>
             <DialogDescription className="text-pretty break-words">
-              What each VCP Planner data point includes. Actuals are org-hydrated when available;
-              projected values and saved goals are not implemented in this release.
+              What each VCP Planner data point includes. Org-hydrated actuals load for the selected
+              window; six fields accept manual Actual entry for equilibrium. DA VINCI on Revenue and
+              Revenue / Hour uses the equilibrium model when all inputs are complete. Goals are
+              manual only and not saved.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-4">

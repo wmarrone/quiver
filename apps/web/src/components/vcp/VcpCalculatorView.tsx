@@ -34,7 +34,7 @@ export function VcpCalculatorView() {
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">VCP Calculator</h1>
-          <VcpEquilibriumHelpDialog metrics={metrics} />
+          <VcpEquilibriumHelpDialog metrics={metrics} variant="calculator" />
           <Button
             type="button"
             variant="outline"

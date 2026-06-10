@@ -3,7 +3,7 @@ import {
   type EquilibriumParams,
   type EquilibriumRegime,
 } from './equilibriumReward.js'
-import type { VcpCalculatorMetrics, VcpMetricTriple } from './metrics.js'
+import type { VcpActualsHorizon, VcpCalculatorMetrics, VcpMetricTriple } from './metrics.js'
 
 export type VcpEquilibriumProjectionResult = {
   monthlyReward: number
@@ -11,6 +11,12 @@ export type VcpEquilibriumProjectionResult = {
   revenuePerHour: number | null
   criticalAvailableNew: number
   regime: EquilibriumRegime
+}
+
+/** Planner projection: window-scaled revenue for the selected T3/T12 horizon. */
+export type VcpPlannerEquilibriumProjectionResult = VcpEquilibriumProjectionResult & {
+  windowRevenue: number
+  windowMonths: 3 | 12
 }
 
 type MetricSource = 'actual' | 'goal'
@@ -158,6 +164,101 @@ export function applyVcpEquilibriumProjections(
   return {
     ...metrics,
     revenue: { ...metrics.revenue, projected: projection.annualRevenue },
+    revenuePerHour: {
+      ...metrics.revenuePerHour,
+      projected: projection.revenuePerHour,
+    },
+  }
+}
+
+export function plannerWindowMonths(horizon: VcpActualsHorizon): 3 | 12 {
+  return horizon === 'T3' ? 3 : 12
+}
+
+/**
+ * Clone metrics for equilibrium evaluation. Planner window-sum fields are
+ * converted to monthly rates for the steady-state model.
+ */
+export function metricsForPlannerEquilibrium(
+  metrics: VcpCalculatorMetrics,
+  horizon: VcpActualsHorizon,
+): VcpCalculatorMetrics {
+  const months = plannerWindowMonths(horizon)
+  let next = { ...metrics }
+
+  const hours = metrics.hoursAvailable.actual
+  if (hours !== null) {
+    next = {
+      ...next,
+      hoursAvailable: {
+        ...next.hoursAvailable,
+        actual: hours / months,
+      },
+    }
+  }
+
+  const availableNew = metrics.availableNewPatientCount.actual
+  if (availableNew !== null) {
+    next = {
+      ...next,
+      availableNewPatientCount: {
+        ...next.availableNewPatientCount,
+        actual: availableNew / months,
+      },
+    }
+  }
+
+  return next
+}
+
+export function computeVcpPlannerEquilibriumProjection(
+  metrics: VcpCalculatorMetrics,
+  horizon: VcpActualsHorizon,
+): VcpPlannerEquilibriumProjectionResult | null {
+  const windowMonths = plannerWindowMonths(horizon)
+  const hoursWindowSum = metrics.hoursAvailable.actual
+  const base = computeVcpEquilibriumProjection(
+    metricsForPlannerEquilibrium(metrics, horizon),
+    'actual',
+  )
+
+  if (base === null) {
+    return null
+  }
+
+  const windowRevenue = base.monthlyReward * windowMonths
+  const revenuePerHour =
+    hoursWindowSum === null || hoursWindowSum <= 0 ? null : windowRevenue / hoursWindowSum
+
+  return {
+    ...base,
+    windowRevenue,
+    windowMonths,
+    revenuePerHour,
+  }
+}
+
+/**
+ * Applies equilibrium projections using planner window normalization. Displayed
+ * actuals (window sums) are unchanged on the returned metrics.
+ */
+export function applyVcpPlannerEquilibriumProjections(
+  metrics: VcpCalculatorMetrics,
+  horizon: VcpActualsHorizon,
+): VcpCalculatorMetrics {
+  const projection = computeVcpPlannerEquilibriumProjection(metrics, horizon)
+
+  if (projection === null) {
+    return {
+      ...metrics,
+      revenue: { ...metrics.revenue, projected: null },
+      revenuePerHour: { ...metrics.revenuePerHour, projected: null },
+    }
+  }
+
+  return {
+    ...metrics,
+    revenue: { ...metrics.revenue, projected: projection.windowRevenue },
     revenuePerHour: {
       ...metrics.revenuePerHour,
       projected: projection.revenuePerHour,

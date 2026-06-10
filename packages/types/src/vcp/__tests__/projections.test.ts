@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { emptyVcpCalculatorMetrics } from '../helpers.js'
 import {
   applyVcpEquilibriumProjections,
+  applyVcpPlannerEquilibriumProjections,
   computeVcpEquilibriumProjection,
+  computeVcpPlannerEquilibriumProjection,
+  metricsForPlannerEquilibrium,
   vcpEquilibriumParamsFromMetrics,
 } from '../projections.js'
 import type { VcpCalculatorMetrics } from '../metrics.js'
@@ -89,5 +92,49 @@ describe('applyVcpEquilibriumProjections', () => {
     const result = applyVcpEquilibriumProjections(emptyVcpCalculatorMetrics())
     expect(result.revenue.projected).toBeNull()
     expect(result.revenuePerHour.projected).toBeNull()
+  })
+})
+
+/** Planner window totals equivalent to readme monthly example (25/mo, 100 hrs/mo). */
+function readmePlannerT12Metrics(): VcpCalculatorMetrics {
+  const metrics = readmeExampleMetrics()
+  metrics.availableNewPatientCount.actual = 300
+  metrics.hoursAvailable.actual = 1200
+  return metrics
+}
+
+describe('metricsForPlannerEquilibrium', () => {
+  it('normalizes window-sum hours and AV NEW to monthly rates', () => {
+    const normalized = metricsForPlannerEquilibrium(readmePlannerT12Metrics(), 'T12')
+    expect(normalized.hoursAvailable.actual).toBe(100)
+    expect(normalized.availableNewPatientCount.actual).toBe(25)
+  })
+})
+
+describe('applyVcpPlannerEquilibriumProjections', () => {
+  it('projects T12 window revenue and leaves display actuals as window sums', () => {
+    const metrics = readmePlannerT12Metrics()
+
+    const result = applyVcpPlannerEquilibriumProjections(metrics, 'T12')
+    expect(result.hoursAvailable.actual).toBe(1200)
+    expect(result.availableNewPatientCount.actual).toBe(300)
+    expect(result.revenue.projected).toBeCloseTo(18000)
+    expect(result.revenuePerHour.projected).toBeCloseTo(15)
+  })
+
+  it('projects T3 window revenue at one quarter of T12 for proportional inputs', () => {
+    const metrics = readmeExampleMetrics()
+    metrics.availableNewPatientCount.actual = 75
+    metrics.hoursAvailable.actual = 300
+
+    const projection = computeVcpPlannerEquilibriumProjection(metrics, 'T3')
+    expect(projection).not.toBeNull()
+    expect(projection!.monthlyReward).toBeCloseTo(1500)
+    expect(projection!.windowRevenue).toBeCloseTo(4500)
+    expect(projection!.windowMonths).toBe(3)
+    expect(projection!.revenuePerHour).toBeCloseTo(15)
+
+    const result = applyVcpPlannerEquilibriumProjections(metrics, 'T3')
+    expect(result.revenue.projected).toBeCloseTo(4500)
   })
 })

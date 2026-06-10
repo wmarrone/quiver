@@ -1,4 +1,5 @@
 import {
+  isVcpPlannerUserEditableActualField,
   VCP_METRIC_DEFINITIONS,
   VCP_METRIC_FIELDS,
   type VcpMetricField,
@@ -13,9 +14,17 @@ export type VcpMetricDataHelpRow = {
   goal: string
 }
 
-const PROJECTED_V1 = 'Not calculated in v1.'
+const PROJECTED_NOT_CALCULATED = 'Not calculated.'
+const PROJECTED_EQUILIBRIUM_REVENUE =
+  'DA VINCI equilibrium projection: monthly R* × the selected T3/T12 window (3 or 12 months), from org actuals plus manual equilibrium inputs. Comparable to the Revenue actual card on the same horizon.'
+const PROJECTED_EQUILIBRIUM_REVENUE_PER_HOUR =
+  'DA VINCI equilibrium projection: window equilibrium revenue ÷ window hours sum. Requires complete equilibrium inputs.'
 const GOAL_V1 = 'Manual entry only; not saved in v1.'
 const ACTUAL_NOT_HYDRATED = 'Not yet available from org data in v1.'
+const ACTUAL_MANUAL_EQUILIBRIUM =
+  'Manual entry for equilibrium; not org-hydrated in v1. Session-only; not saved.'
+const ACTUAL_MANUAL_AV_NEW =
+  'Manual window total for the selected T3/T12 period (not a monthly average). Session-only; not saved.'
 
 const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   revenue: 'Total billed revenue for the selected trailing period.',
@@ -131,7 +140,20 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
     if (field === 'revenuePerHour') {
       return 'Total revenue for the T3 or T12 window divided by the sum of available provider hours for the same window, rounded to whole USD per hour.'
     }
+    if (field === 'availableNewPatientCount') {
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_AV_NEW}`
+    }
+    if (isVcpPlannerUserEditableActualField(field)) {
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
+    }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
+  }
+
+  if (field === 'availableNewPatientCount') {
+    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_AV_NEW}`
+  }
+  if (isVcpPlannerUserEditableActualField(field)) {
+    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
   }
 
   if (field === 'revenue') return buildRevenueActualHelp(actuals)
@@ -147,7 +169,17 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
   if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
 
+  if (isVcpPlannerUserEditableActualField(field)) {
+    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
+  }
+
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
+}
+
+function buildProjectedHelp(field: VcpMetricField): string {
+  if (field === 'revenue') return PROJECTED_EQUILIBRIUM_REVENUE
+  if (field === 'revenuePerHour') return PROJECTED_EQUILIBRIUM_REVENUE_PER_HOUR
+  return PROJECTED_NOT_CALCULATED
 }
 
 export function buildVcpMetricDataHelpRows(
@@ -157,7 +189,7 @@ export function buildVcpMetricDataHelpRows(
     field,
     metricLabel: metricLabel(field),
     actual: buildActualHelp(field, actuals),
-    projected: PROJECTED_V1,
+    projected: buildProjectedHelp(field),
     goal: GOAL_V1,
   }))
 }
