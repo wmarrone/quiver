@@ -3,6 +3,7 @@ import { VcpHoursAvailableTrendDialog } from '@/components/vcp/VcpHoursAvailable
 import { VcpRevenueTrendDialog } from '@/components/vcp/VcpRevenueTrendDialog'
 import { VcpActiveDatabaseDeclineTrendDialog } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
+import { VcpEquilibriumHelpDialog } from '@/components/vcp/VcpEquilibriumHelpDialog'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
 import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
 import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
@@ -10,7 +11,9 @@ import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { cn } from '@quiver/core-ui/lib/utils'
 import {
+  applyVcpPlannerEquilibriumProjections,
   emptyVcpCalculatorMetrics,
+  isVcpPlannerUserEditableActualField,
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,
   type VcpCalculatorMetrics,
@@ -29,19 +32,24 @@ export function VcpPlannerView() {
   const [revenueTrendOpen, setRevenueTrendOpen] = useState(false)
   const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
 
-  const displayMetrics = useMemo(
+  const mergedMetrics = useMemo(
     () => mergePlannerActualsIntoMetrics(metrics, actuals),
     [actuals, metrics],
   )
 
+  const displayMetrics = useMemo(
+    () => applyVcpPlannerEquilibriumProjections(mergedMetrics, horizon),
+    [mergedMetrics, horizon],
+  )
+
   const onMetricChange = useCallback(
     (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
-      if (kind !== 'goal') {
+      if (kind === 'actual' && !isVcpPlannerUserEditableActualField(field)) {
         return
       }
       setMetrics((prev) => ({
         ...prev,
-        [field]: { ...prev[field], goal: value },
+        [field]: { ...prev[field], [kind]: value },
       }))
     },
     [],
@@ -50,9 +58,10 @@ export function VcpPlannerView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
           <VcpMetricDataHelpDialog actuals={actuals ?? null} />
+          <VcpEquilibriumHelpDialog metrics={mergedMetrics} variant="planner" horizon={horizon} />
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {VCP_ACTUALS_HORIZONS.map((h) => (
@@ -68,6 +77,11 @@ export function VcpPlannerView() {
           ))}
         </div>
       </div>
+
+      <p className="text-muted-foreground text-sm">
+        DA VINCI projects equilibrium revenue for the selected T3/T12 window, using org actuals plus
+        manual inputs (window totals where applicable).
+      </p>
 
       <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {isLoading ? (

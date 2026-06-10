@@ -4,7 +4,12 @@ import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabase
 import { VcpHoursAvailableTrendButton } from '@/components/vcp/VcpHoursAvailableTrendDialog'
 import { VcpRevenueTrendButton } from '@/components/vcp/VcpRevenueTrendDialog'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
-import type { VcpCalculatorMetrics, VcpMetricField, VcpPlannerActualsResponse } from '@quiver/types'
+import {
+  isVcpPlannerUserEditableActualField,
+  type VcpCalculatorMetrics,
+  type VcpMetricField,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const ROW_GRID_CLASS: Record<number, string> = {
@@ -76,6 +81,9 @@ export function VcpCalculatorGrid({
                   values={metrics[field]}
                   compact={compact}
                   variant={variant}
+                  actualEditable={
+                    variant === 'planner' && isVcpPlannerUserEditableActualField(field)
+                  }
                   headerAccessory={
                     variant === 'planner' &&
                     field === 'revenue' &&
