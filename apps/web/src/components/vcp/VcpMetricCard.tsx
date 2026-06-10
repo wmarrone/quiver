@@ -27,6 +27,11 @@ function displayActualValue(config: VcpMetricCardConfig, values: VcpMetricTriple
   return formatVcpTripleValue(config.format, values, 'actual')
 }
 
+function displayProjectedValue(config: VcpMetricCardConfig, values: VcpMetricTriple): string {
+  if (values.projected === null) return '—'
+  return formatVcpTripleValue(config.format, values, 'projected')
+}
+
 function goalControlClassName(config: VcpMetricCardConfig): string {
   if (config.field === 'revenue') {
     return 'w-full max-w-[12rem] min-w-[9rem]'
@@ -50,7 +55,7 @@ function MetricFooter({
   return (
     <div className="grid w-full grid-cols-2 gap-x-6 gap-y-1.5 text-center">
       <span className="inline-flex min-h-8 items-center justify-center text-sm font-semibold tabular-nums">
-        {formatVcpTripleValue(config.format, values, 'projected')}
+        {displayProjectedValue(config, values)}
       </span>
       <div className="flex min-h-8 items-center justify-center">
         <FormattedEditableValue

@@ -21,6 +21,24 @@ export {
   emptyVcpMetricTriple,
 } from './helpers.js'
 export {
+  criticalAvailableNew,
+  equilibriumReward,
+  type EquilibriumParams,
+  type EquilibriumRegime,
+  type EquilibriumResult,
+} from './equilibriumReward.js'
+export {
+  applyVcpEquilibriumProjections,
+  computeVcpEquilibriumProjection,
+  vcpEquilibriumParamsFromMetrics,
+  type VcpEquilibriumProjectionResult,
+} from './projections.js'
+export {
+  applyVcpEquilibriumSampleActuals,
+  vcpEquilibriumSampleMetrics,
+  VCP_EQUILIBRIUM_SAMPLE_ACTUALS,
+} from './sampleData.js'
+export {
   VCP_FACT_DEFINITIONS,
   VCP_FACT_FIELDS,
   emptyVcpPlannerFacts,
