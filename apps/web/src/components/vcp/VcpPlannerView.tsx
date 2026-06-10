@@ -3,7 +3,8 @@ import { VcpHoursAvailableTrendDialog } from '@/components/vcp/VcpHoursAvailable
 import { VcpRevenueTrendDialog } from '@/components/vcp/VcpRevenueTrendDialog'
 import { VcpActiveDatabaseDeclineTrendDialog } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
-import { VcpEquilibriumHelpDialog } from '@/components/vcp/VcpEquilibriumHelpDialog'
+import { VcpEquilibriumHelpPanel } from '@/components/vcp/VcpEquilibriumHelpPanel'
+import { VcpEquilibriumSummaryCard } from '@/components/vcp/VcpEquilibriumSummaryCard'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
 import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
 import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
@@ -57,45 +58,48 @@ export function VcpPlannerView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
-          <VcpMetricDataHelpDialog actuals={actuals ?? null} />
-          <VcpEquilibriumHelpDialog metrics={mergedMetrics} variant="planner" horizon={horizon} />
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {VCP_ACTUALS_HORIZONS.map((h) => (
-            <Button
-              key={h}
-              type="button"
-              size="sm"
-              variant={horizon === h ? 'default' : 'outline'}
-              onClick={() => setHorizon(h)}
-            >
-              {horizonLabel(h)}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <p className="text-muted-foreground text-sm">
-        DA VINCI projects equilibrium revenue for the selected T3/T12 window, using org actuals plus
-        manual inputs (window totals where applicable).
-      </p>
-
-      <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        {isLoading ? (
-          <span>Loading actuals…</span>
-        ) : actuals != null ? (
-          <>
-            <span>
-              Period: {actuals.periodStart} – {actuals.periodEnd}
-            </span>
-            {actuals.practiceOrgCount > 1 ? (
-              <span>Rolled up across {actuals.practiceOrgCount} practices</span>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
+            <VcpMetricDataHelpDialog actuals={actuals ?? null} />
+            <VcpEquilibriumHelpPanel metrics={mergedMetrics} variant="planner" horizon={horizon} />
+          </div>
+          <p className="text-muted-foreground mt-1 text-sm">
+            DA VINCI projects equilibrium revenue for the selected T3/T12 window, using org actuals
+            plus manual inputs (window totals where applicable).
+          </p>
+          <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {isLoading ? (
+              <span>Loading actuals…</span>
+            ) : actuals != null ? (
+              <>
+                <span>
+                  Period: {actuals.periodStart} – {actuals.periodEnd}
+                </span>
+                {actuals.practiceOrgCount > 1 ? (
+                  <span>Rolled up across {actuals.practiceOrgCount} practices</span>
+                ) : null}
+              </>
             ) : null}
-          </>
-        ) : null}
+          </div>
+        </div>
+        <div className="flex w-full shrink-0 flex-col items-stretch gap-2 sm:w-auto sm:items-end">
+          <VcpEquilibriumSummaryCard metrics={mergedMetrics} variant="planner" horizon={horizon} />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {VCP_ACTUALS_HORIZONS.map((h) => (
+              <Button
+                key={h}
+                type="button"
+                size="sm"
+                variant={horizon === h ? 'default' : 'outline'}
+                onClick={() => setHorizon(h)}
+              >
+                {horizonLabel(h)}
+              </Button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {isError ? (
