@@ -32,13 +32,18 @@ const ALL = 'all'
 type LocationListProps = {
   contextLabel?: string
   reportingHoursPath?: string
+  appointmentTypesPath?: string
 }
 
 function typeLabel(t: string): string {
   return t === 'physical' ? 'Physical' : 'Virtual'
 }
 
-export function LocationList({ contextLabel, reportingHoursPath }: LocationListProps) {
+export function LocationList({
+  contextLabel,
+  reportingHoursPath,
+  appointmentTypesPath,
+}: LocationListProps) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [typeFilter, setTypeFilter] = useState<string>(ALL)
   const [statusFilter, setStatusFilter] = useState<string>(ALL)
@@ -134,6 +139,11 @@ export function LocationList({ contextLabel, reportingHoursPath }: LocationListP
           {reportingHoursPath ? (
             <Button type="button" variant="outline" asChild>
               <Link to={reportingHoursPath}>Provider hours</Link>
+            </Button>
+          ) : null}
+          {appointmentTypesPath ? (
+            <Button type="button" variant="outline" asChild>
+              <Link to={appointmentTypesPath}>Appointment types</Link>
             </Button>
           ) : null}
           <Button

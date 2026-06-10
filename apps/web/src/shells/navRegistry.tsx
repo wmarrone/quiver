@@ -1,6 +1,7 @@
 import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
   Building2,
+  Calendar,
   Calculator,
   FlaskConical,
   Fingerprint,
@@ -22,6 +23,12 @@ export type NavLinkDefinition = {
   title: string
   url: string
   icon: ReactNode
+}
+
+export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
+  title: 'Appointment types',
+  url: '/appointment-types',
+  icon: <Calendar className="size-4" />,
 }
 
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {

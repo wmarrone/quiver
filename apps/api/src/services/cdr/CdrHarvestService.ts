@@ -1640,7 +1640,14 @@ export class CdrHarvestService {
     }
 
     if (existing != null) {
-      Object.assign(existing, partial, {
+      const partialToApply = { ...partial } as Partial<T>
+      if (entity === CdrAppointmentType) {
+        const existingType = existing as unknown as CdrAppointmentType
+        if (existingType.quiverAppointmentTypeKey != null) {
+          delete (partialToApply as Partial<CdrAppointmentType>).quiverAppointmentTypeKey
+        }
+      }
+      Object.assign(existing, partialToApply, {
         orgId,
         ehrSystem,
         sourceCaptureId: captureId,

@@ -11,6 +11,7 @@ const ROW_GRID_CLASS: Record<number, string> = {
   1: 'grid-cols-1 max-w-md',
   3: 'grid-cols-1 sm:grid-cols-3',
   4: 'grid-cols-2 lg:grid-cols-4',
+  5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
   6: 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6',
   8: 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 min-w-[48rem]',
 }
@@ -46,10 +47,6 @@ export function VcpCalculatorGrid({
 }: VcpCalculatorGridProps) {
   return (
     <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center gap-6 py-2">
-      <div
-        className="bg-border pointer-events-none absolute bottom-0 left-1/2 top-0 w-px -translate-x-1/2"
-        aria-hidden
-      />
       {VCP_CALCULATOR_ROWS.map((row, rowIndex) => {
         const compact = row.columns >= 6
         const scrollRow = row.columns === 8

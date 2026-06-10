@@ -357,6 +357,12 @@ export {
   putRptLocationMonthlyHoursRequestSchema,
   recomputeRptLocationMonthlyHoursRequestSchema,
 } from './api/rptProviderHours.js'
+export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
+export type {
+  CdrAppointmentTypeMappingListResponse,
+  CdrAppointmentTypeMappingRow,
+  PatchCdrAppointmentTypeMappingRequest,
+} from './api/cdrAppointmentTypes.js'
 export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
@@ -468,7 +474,23 @@ export {
   type VcpMetricFormat,
   type VcpMetricTriple,
   type VcpProjectedLabel,
+  VCP_FACT_DEFINITIONS,
+  VCP_FACT_FIELDS,
+  emptyVcpPlannerFacts,
+  type VcpFactDefinition,
+  type VcpFactField,
+  type VcpPatientCohortMonthlySnapshot,
+  type VcpPlannerFacts,
 } from './vcp/index.js'
+export {
+  QUIVER_APPOINTMENT_TYPES,
+  QUIVER_APPOINTMENT_TYPE_BY_KEY,
+  QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS,
+  isQuiverAppointmentTypeKey,
+  type QuiverAppointmentTypeDefinition,
+  type QuiverAppointmentTypeKey,
+  type QuiverHearingTestAppointmentTypeKey,
+} from './quiverAppointmentTypes.js'
 export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,

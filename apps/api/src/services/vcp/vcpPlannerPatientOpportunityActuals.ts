@@ -1,0 +1,66 @@
+import type { DataSource } from 'typeorm'
+import type { VcpPatientCohortMonthlySnapshot } from '@quiver/types'
+import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import {
+  queryOpportunityCountsFromMembership,
+  queryScheduledOpportunityCountsForWindow,
+} from './vcpPatientOpportunityQueries'
+import type { TrailingMonthWindow } from './vcpTrailingWindow'
+
+export type VcpPlannerPatientOpportunityParams = {
+  orgIds: readonly number[]
+  window: TrailingMonthWindow
+}
+
+export type VcpPlannerPatientOpportunityActuals = {
+  patientOppScheduledCountActual: number | null
+  patientOppScheduledMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
+  patientOpportunityCountActual: number | null
+  patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
+  patientOppCompletedRateActual: number | null
+}
+
+export function computeCompletedRatePercent(
+  opportunityCount: number,
+  scheduledCount: number,
+): number | null {
+  if (scheduledCount === 0) {
+    return null
+  }
+  return Math.round((opportunityCount / scheduledCount) * 10000) / 100
+}
+
+export async function queryVcpPlannerPatientOpportunityActuals(
+  dataSource: DataSource,
+  params: VcpPlannerPatientOpportunityParams,
+): Promise<VcpPlannerPatientOpportunityActuals> {
+  if (params.orgIds.length === 0) {
+    return {
+      patientOppScheduledCountActual: null,
+      patientOppScheduledMonthlySeries: null,
+      patientOpportunityCountActual: null,
+      patientOpportunityMonthlySeries: null,
+      patientOppCompletedRateActual: null,
+    }
+  }
+
+  for (const orgId of params.orgIds) {
+    await ensureOrgCohortMonths(dataSource, orgId, params.window)
+  }
+
+  const [scheduledActuals, opportunityActuals] = await Promise.all([
+    queryScheduledOpportunityCountsForWindow(dataSource, params.orgIds, params.window),
+    queryOpportunityCountsFromMembership(dataSource, params.orgIds, params.window),
+  ])
+
+  return {
+    patientOppScheduledCountActual: scheduledActuals.patientOppScheduledCount,
+    patientOppScheduledMonthlySeries: scheduledActuals.patientOppScheduledMonthlySeries,
+    patientOpportunityCountActual: opportunityActuals.patientOpportunityCount,
+    patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
+    patientOppCompletedRateActual: computeCompletedRatePercent(
+      opportunityActuals.patientOpportunityCount,
+      scheduledActuals.patientOppScheduledCount,
+    ),
+  }
+}

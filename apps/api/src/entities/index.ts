@@ -1,4 +1,6 @@
 export { RptLocationMonthlyHours } from './RptLocationMonthlyHours'
+export { RptOrgMonthlyCohortMaterialized } from './RptOrgMonthlyCohortMaterialized'
+export { RptOrgMonthlyCohortMember } from './RptOrgMonthlyCohortMember'
 export { RptProviderLocationAssignment } from './RptProviderLocationAssignment'
 export { AuditLog } from './AuditLog'
 export { AuthDomain } from './AuthDomain'

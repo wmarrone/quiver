@@ -5,6 +5,7 @@ import { featuresInNavSection, navCategoriesOrdered, navSectionsInCategory } fro
 import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
+  APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -81,6 +82,13 @@ function buildSectionLinks(
       continue
     }
     links.push(FEATURE_NAV_LINKS[feat.key])
+  }
+  if (
+    sectionKey === 'org-admin' &&
+    (canAccessFeature(ac, 'org-admin.users.manage') ||
+      canAccessFeature(ac, 'org-admin.locations.manage'))
+  ) {
+    links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
   }
   return links
 }

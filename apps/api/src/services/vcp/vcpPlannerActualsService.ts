@@ -1,5 +1,9 @@
 import type { DataSource } from 'typeorm'
-import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
+import {
+  emptyVcpPlannerFacts,
+  type VcpActualsHorizon,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
@@ -7,6 +11,8 @@ import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailable
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
+import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
+import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -36,6 +42,12 @@ function emptyActualsResponse(
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     revenuePerHourActual: null,
+    patientOppScheduledCountActual: null,
+    patientOppScheduledMonthlySeries: null,
+    patientOpportunityCountActual: null,
+    patientOpportunityMonthlySeries: null,
+    patientOppCompletedRateActual: null,
+    facts: emptyVcpPlannerFacts(),
   }
 }
 
@@ -61,14 +73,23 @@ export class VcpPlannerActualsService {
     const windowParams = { orgIds: rollup.orgIds, window }
 
     const revenueActuals = await queryVcpPlannerRevenueActuals(this.dataSource, windowParams)
-    const [unitActuals, atpActuals, activeDatabaseActuals, declineActuals, hoursActuals] =
-      await Promise.all([
-        queryVcpPlannerUnitActuals(this.dataSource, windowParams),
-        queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
-        queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
-        queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
-        queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
-      ])
+    const [
+      unitActuals,
+      atpActuals,
+      activeDatabaseActuals,
+      declineActuals,
+      hoursActuals,
+      cohortFacts,
+      opportunityActuals,
+    ] = await Promise.all([
+      queryVcpPlannerUnitActuals(this.dataSource, windowParams),
+      queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
+      queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
+      queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
+      queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
+      queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
+      queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
+    ])
 
     const { revenueCents, revenueActual } = revenueActuals
 
@@ -96,6 +117,12 @@ export class VcpPlannerActualsService {
         hoursActuals.hoursAvailableActual == null
           ? null
           : computeRevenuePerHourActual(revenueActual, hoursActuals.hoursAvailableActual),
+      patientOppScheduledCountActual: opportunityActuals.patientOppScheduledCountActual,
+      patientOppScheduledMonthlySeries: opportunityActuals.patientOppScheduledMonthlySeries,
+      patientOpportunityCountActual: opportunityActuals.patientOpportunityCountActual,
+      patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
+      patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
+      facts: cohortFacts,
     }
   }
 }

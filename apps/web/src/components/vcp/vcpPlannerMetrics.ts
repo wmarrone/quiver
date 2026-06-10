@@ -42,5 +42,17 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.revenuePerHour,
       actual: actuals.revenuePerHourActual,
     },
+    patientOppScheduledCount: {
+      ...metrics.patientOppScheduledCount,
+      actual: actuals.patientOppScheduledCountActual,
+    },
+    patientOpportunityCount: {
+      ...metrics.patientOpportunityCount,
+      actual: actuals.patientOpportunityCountActual,
+    },
+    patientOppCompletedRate: {
+      ...metrics.patientOppCompletedRate,
+      actual: actuals.patientOppCompletedRateActual,
+    },
   }
 }
