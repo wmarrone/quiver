@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { patchCdrEhrUserRequestSchema } from '@quiver/types'
+import { patchCdrEhrUserRequestSchema } from '../schemas/cdrEhrUsers.js'
 
 describe('patchCdrEhrUserRequestSchema', () => {
   it('accepts isProvider boolean', () => {
