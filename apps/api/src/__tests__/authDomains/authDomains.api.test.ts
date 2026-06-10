@@ -859,4 +859,122 @@ describe('auth domain HTTP handlers', () => {
     expect(res.status).toBe(200)
     expect(res.body.allowJitProvisioning).toBe(true)
   })
+
+  it('POST create *.example.com in test env → active impersonation-only', async () => {
+    const prev = process.env.QUIVER_ENV
+    process.env.QUIVER_ENV = 'test'
+    try {
+      const { domains, dataSource } = makeStore()
+      const o = new Org()
+      o.slug = 'acme'
+      o.name = 'Acme'
+      o.type = 1
+      o.isHipaaCe = false
+      o.deactivatedAt = null
+      await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+      const sync = {
+        provisionAfterVerify: vi.fn(),
+        updateCognitoIdp: vi.fn(),
+        deleteCognitoIdp: vi.fn(),
+        listDrift: vi.fn().mockResolvedValue([]),
+      }
+      const { app } = makeApp(dataSource, sync)
+      const res = await request(app).post('/orgs/acme/auth-domains').send({
+        domain: 'clinic.example.com',
+        providerType: 'cognito_native',
+        providerConfig: {},
+      })
+      expect(res.status).toBe(201)
+      expect(res.body.syncStatus).toBe('active')
+      expect(res.body.impersonationOnly).toBe(true)
+      expect(res.body.verificationRecord).toBeNull()
+      expect(putSecret).not.toHaveBeenCalled()
+      expect(domains[0]!.syncStatus).toBe('active')
+      expect(domains[0]!.verificationToken).toBeNull()
+    } finally {
+      if (prev === undefined) {
+        delete process.env.QUIVER_ENV
+      } else {
+        process.env.QUIVER_ENV = prev
+      }
+    }
+  })
+
+  it('POST create *.example.com in prod → 400', async () => {
+    const prev = process.env.QUIVER_ENV
+    process.env.QUIVER_ENV = 'prod'
+    try {
+      const { dataSource } = makeStore()
+      const o = new Org()
+      o.slug = 'acme'
+      o.name = 'Acme'
+      o.type = 1
+      o.isHipaaCe = false
+      o.deactivatedAt = null
+      await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+      const sync = {
+        provisionAfterVerify: vi.fn(),
+        updateCognitoIdp: vi.fn(),
+        deleteCognitoIdp: vi.fn(),
+        listDrift: vi.fn().mockResolvedValue([]),
+      }
+      const { app } = makeApp(dataSource, sync)
+      const res = await request(app).post('/orgs/acme/auth-domains').send({
+        domain: 'clinic.example.com',
+        providerType: 'cognito_native',
+        providerConfig: {},
+      })
+      expect(res.status).toBe(400)
+    } finally {
+      if (prev === undefined) {
+        delete process.env.QUIVER_ENV
+      } else {
+        process.env.QUIVER_ENV = prev
+      }
+    }
+  })
+
+  it('POST create OIDC on *.example.com in test → 400', async () => {
+    const prev = process.env.QUIVER_ENV
+    process.env.QUIVER_ENV = 'test'
+    try {
+      const { dataSource } = makeStore()
+      const o = new Org()
+      o.slug = 'acme'
+      o.name = 'Acme'
+      o.type = 1
+      o.isHipaaCe = false
+      o.deactivatedAt = null
+      await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+      const sync = {
+        provisionAfterVerify: vi.fn(),
+        updateCognitoIdp: vi.fn(),
+        deleteCognitoIdp: vi.fn(),
+        listDrift: vi.fn().mockResolvedValue([]),
+      }
+      const { app } = makeApp(dataSource, sync)
+      const res = await request(app)
+        .post('/orgs/acme/auth-domains')
+        .send({
+          domain: 'clinic.example.com',
+          providerType: 'oidc_generic',
+          providerConfig: {
+            client_id: 'cid',
+            client_secret: 'secret',
+            oidc_issuer: 'https://issuer.example',
+          },
+        })
+      expect(res.status).toBe(400)
+      expect(putSecret).not.toHaveBeenCalled()
+    } finally {
+      if (prev === undefined) {
+        delete process.env.QUIVER_ENV
+      } else {
+        process.env.QUIVER_ENV = prev
+      }
+    }
+  })
 })

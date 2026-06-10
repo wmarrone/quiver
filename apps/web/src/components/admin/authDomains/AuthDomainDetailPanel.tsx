@@ -2,6 +2,7 @@ import { AuthDomainMembershipsPanel } from '@/components/admin/authDomains/AuthD
 import { AuthDomainDeleteDialog } from '@/components/admin/authDomains/AuthDomainDeleteDialog'
 import { AuthDomainEditDialog } from '@/components/admin/authDomains/AuthDomainEditDialog'
 import { DnsVerificationStep } from '@/components/admin/authDomains/DnsVerificationStep'
+import { ImpersonationOnlyBadge } from '@/components/admin/authDomains/ImpersonationOnlyBadge'
 import { SyncStatusBadge } from '@/components/admin/authDomains/SyncStatusBadge'
 import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
 import { useApiClient } from '@/providers/ApiClientProvider'
@@ -74,11 +75,13 @@ export function AuthDomainDetailPanel({
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
             {authDomain.domain}
             <SyncStatusBadge status={authDomain.syncStatus} />
+            {authDomain.impersonationOnly ? <ImpersonationOnlyBadge /> : null}
           </h1>
         ) : (
           <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
             {authDomain.domain}
             <SyncStatusBadge status={authDomain.syncStatus} />
+            {authDomain.impersonationOnly ? <ImpersonationOnlyBadge /> : null}
           </h2>
         )}
         <p className="text-muted-foreground font-mono text-sm">{authDomain.slug}</p>
@@ -125,7 +128,14 @@ export function AuthDomainDetailPanel({
         heading
       )}
 
-      {authDomain.verificationRecord != null ? (
+      {authDomain.impersonationOnly ? (
+        <p className="text-muted-foreground text-sm">
+          Impersonation-only domain — users can be pre-provisioned and impersonated; sign-in is not
+          available.
+        </p>
+      ) : null}
+
+      {authDomain.verificationRecord != null && !authDomain.impersonationOnly ? (
         <Card>
           <CardHeader>
             <CardTitle>Verify Domain Ownership</CardTitle>

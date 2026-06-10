@@ -1,13 +1,20 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { AddUserForm } from '@/components/users/AddUserForm'
+import {
+  buildUnifiedUserRoster,
+  filterUnifiedRosterRows,
+  type UnifiedRosterRow,
+} from '@/components/users/buildUnifiedUserRoster'
 import { DeactivateUserDialog } from '@/components/users/DeactivateUserDialog'
+import { EditEhrUserDialog } from '@/components/users/EditEhrUserDialog'
 import { EditUserDialog } from '@/components/users/EditUserDialog'
+import { useCdrEhrUsersList } from '@/hooks/useCdrEhrUsers'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUsersList } from '@/hooks/useUsers'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
-import type { UserResponse } from '@quiver/types'
+import type { CdrEhrUserResponse, UserResponse } from '@quiver/types'
 import { isPracticeOrgTypeCode, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -39,6 +46,10 @@ import { toast } from 'sonner'
 const ALL = 'all'
 const ROLE_ADMIN = 'admin'
 const ROLE_MEMBER = 'member'
+const SOURCE_ALL = 'all'
+const SOURCE_LINKED = 'linked'
+const SOURCE_QUIVER_ONLY = 'quiver_only'
+const SOURCE_EHR_ONLY = 'ehr_only'
 
 type UserListProps = {
   /** Shown next to the page title for platform-admin org context. */
@@ -71,6 +82,43 @@ function roleLabel(u: UserResponse, practiceOrg: boolean): string {
   return 'PCC'
 }
 
+function sourceLabel(kind: UnifiedRosterRow['kind']): string {
+  switch (kind) {
+    case 'linked':
+      return 'Both'
+    case 'quiver_only':
+      return 'Quiver'
+    case 'ehr_only':
+      return 'EHR'
+  }
+}
+
+function ehrProviderBadge(ehrUser: CdrEhrUserResponse | null) {
+  if (ehrUser == null) {
+    return <span className="text-muted-foreground">—</span>
+  }
+  if (ehrUser.isProvider) {
+    return (
+      <Badge variant={ehrUser.isProviderOverridden ? 'secondary' : 'default'}>
+        {ehrUser.isProviderOverridden ? 'Provider (manual)' : 'Provider'}
+      </Badge>
+    )
+  }
+  return <Badge variant="outline">Not provider</Badge>
+}
+
+function rowStatus(row: UnifiedRosterRow): 'active' | 'deactivated' {
+  const quiverDeactivated = row.quiverUser?.deactivatedAt != null
+  const ehrDeactivated = row.ehrUser?.deactivatedAt != null
+  if (row.kind === 'ehr_only') {
+    return ehrDeactivated ? 'deactivated' : 'active'
+  }
+  if (row.kind === 'quiver_only') {
+    return quiverDeactivated ? 'deactivated' : 'active'
+  }
+  return quiverDeactivated || ehrDeactivated ? 'deactivated' : 'active'
+}
+
 export function UserList({
   contextLabel,
   effectiveOrgTypeForUsers,
@@ -79,9 +127,10 @@ export function UserList({
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [roleFilter, setRoleFilter] = useState<string>(ALL)
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
+  const [sourceFilter, setSourceFilter] = useState<string>(SOURCE_ALL)
   const [search, setSearch] = useState('')
   const [addOpen, setAddOpen] = useState(false)
-  const [editUser, setEditUser] = useState<UserResponse | null>(null)
+  const [editRow, setEditRow] = useState<UnifiedRosterRow | null>(null)
   const [deactivateUser, setDeactivateUser] = useState<UserResponse | null>(null)
   const [impersonatePendingId, setImpersonatePendingId] = useState<number | null>(null)
 
@@ -98,6 +147,8 @@ export function UserList({
     ...(locationFilter !== ALL ? { locationId: Number(locationFilter) } : {}),
   })
 
+  const ehrListQuery = useCdrEhrUsersList({ includeDeactivated: showDeactivated }, practiceOrg)
+
   const locationsQuery = useLocationsList({ includeDeactivated: true })
 
   const locationNameById = useMemo(() => {
@@ -112,15 +163,42 @@ export function UserList({
     showOperatorImpersonate && isOperatorSession(session?.principal, session?.impersonation ?? null)
 
   const rows = useMemo(() => {
-    const raw = listQuery.data ?? []
-    const q = search.trim().toLowerCase()
-    if (q.length === 0) {
-      return raw
+    if (!practiceOrg) {
+      const raw = listQuery.data ?? []
+      const q = search.trim().toLowerCase()
+      const filtered =
+        q.length === 0
+          ? raw
+          : raw.filter((u) => {
+              const name = [u.firstName, u.lastName].filter(Boolean).join(' ').toLowerCase()
+              return u.email.toLowerCase().includes(q) || name.includes(q)
+            })
+      return filtered.map(
+        (u): UnifiedRosterRow => ({
+          key: `quiver-${u.id}`,
+          email: u.email,
+          displayName: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email,
+          quiverUser: u,
+          ehrUser: null,
+          kind: 'quiver_only',
+        }),
+      )
     }
-    return raw.filter((u) => u.email.toLowerCase().includes(q))
-  }, [listQuery.data, search])
 
-  if (listQuery.isLoading) {
+    const merged = buildUnifiedUserRoster(listQuery.data ?? [], ehrListQuery.data ?? [])
+    return filterUnifiedRosterRows(merged, {
+      search,
+      source:
+        sourceFilter === SOURCE_ALL
+          ? 'all'
+          : (sourceFilter as 'linked' | 'quiver_only' | 'ehr_only'),
+    })
+  }, [practiceOrg, listQuery.data, ehrListQuery.data, search, sourceFilter])
+
+  const isLoading = listQuery.isLoading || (practiceOrg && ehrListQuery.isLoading)
+  const isError = listQuery.isError || (practiceOrg && ehrListQuery.isError)
+
+  if (isLoading) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-10 w-full" />
@@ -144,7 +222,7 @@ export function UserList({
     }
   }
 
-  if (listQuery.isError) {
+  if (isError) {
     return (
       <p className="text-destructive text-sm" role="alert">
         Failed to load users.
@@ -164,10 +242,10 @@ export function UserList({
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
           <div className="space-y-2">
-            <Label htmlFor="user-search">Search email</Label>
+            <Label htmlFor="user-search">Search</Label>
             <Input
               id="user-search"
-              placeholder="Filter by email"
+              placeholder="Name or email"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full sm:w-56"
@@ -186,6 +264,22 @@ export function UserList({
               </SelectContent>
             </Select>
           </div>
+          {practiceOrg ? (
+            <div className="space-y-2">
+              <Label>Source</Label>
+              <Select value={sourceFilter} onValueChange={setSourceFilter}>
+                <SelectTrigger className="w-full sm:w-44">
+                  <SelectValue placeholder="Source" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SOURCE_ALL}>All sources</SelectItem>
+                  <SelectItem value={SOURCE_LINKED}>Linked</SelectItem>
+                  <SelectItem value={SOURCE_QUIVER_ONLY}>Quiver only</SelectItem>
+                  <SelectItem value={SOURCE_EHR_ONLY}>EHR only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <div className="space-y-2">
             <Label>Location</Label>
             <Select value={locationFilter} onValueChange={setLocationFilter}>
@@ -231,32 +325,50 @@ export function UserList({
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Email</TableHead>
+                {practiceOrg ? <TableHead>Source</TableHead> : null}
                 <TableHead>Role</TableHead>
+                {practiceOrg ? <TableHead>EHR provider</TableHead> : null}
                 <TableHead>Locations</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((u) => {
+              {rows.map((row) => {
+                const u = row.quiverUser
+                const status = rowStatus(row)
                 const impersonateBlocked =
+                  u == null ||
                   u.deactivatedAt != null ||
                   (effectiveOrgTypeForUsers === PLATFORM_ORG_TYPE_CODE && u.isAdmin)
+
                 return (
-                  <TableRow key={u.id}>
-                    <TableCell className="font-medium">
-                      {[u.firstName, u.lastName].filter(Boolean).join(' ') || '—'}
-                    </TableCell>
+                  <TableRow key={row.key}>
+                    <TableCell className="font-medium">{row.displayName}</TableCell>
                     <TableCell className="max-w-[200px] truncate font-mono text-sm">
-                      {u.email}
+                      {row.email ?? (
+                        <Badge variant="outline" className="font-sans">
+                          No email
+                        </Badge>
+                      )}
                     </TableCell>
+                    {practiceOrg ? (
+                      <TableCell>
+                        <Badge variant="outline">{sourceLabel(row.kind)}</Badge>
+                      </TableCell>
+                    ) : null}
                     <TableCell>
-                      <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
-                        {roleLabel(u, practiceOrg)}
-                      </Badge>
+                      {u != null ? (
+                        <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
+                          {roleLabel(u, practiceOrg)}
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
+                    {practiceOrg ? <TableCell>{ehrProviderBadge(row.ehrUser)}</TableCell> : null}
                     <TableCell className="max-w-[220px] text-sm">
-                      {u.locationIds.length === 0 ? (
+                      {u == null || u.locationIds.length === 0 ? (
                         <span className="text-muted-foreground">—</span>
                       ) : (
                         <span className="line-clamp-2">
@@ -267,7 +379,7 @@ export function UserList({
                       )}
                     </TableCell>
                     <TableCell>
-                      {u.deactivatedAt != null ? (
+                      {status === 'deactivated' ? (
                         <Badge variant="outline">Deactivated</Badge>
                       ) : (
                         <Badge variant="default">Active</Badge>
@@ -275,7 +387,7 @@ export function UserList({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-2">
-                        {showImpersonate ? (
+                        {showImpersonate && u != null ? (
                           <Button
                             type="button"
                             variant="secondary"
@@ -290,20 +402,22 @@ export function UserList({
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={u.deactivatedAt != null}
-                          onClick={() => setEditUser(u)}
+                          disabled={row.kind === 'ehr_only' ? false : u?.deactivatedAt != null}
+                          onClick={() => setEditRow(row)}
                         >
                           Edit
                         </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={u.deactivatedAt != null}
-                          onClick={() => setDeactivateUser(u)}
-                        >
-                          Deactivate
-                        </Button>
+                        {u != null ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={u.deactivatedAt != null}
+                            onClick={() => setDeactivateUser(u)}
+                          >
+                            Deactivate
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -320,17 +434,29 @@ export function UserList({
         locationOptions={locationsQuery.data ?? []}
         showPracticeProvider={practiceOrg}
       />
-      {editUser != null ? (
+      {editRow?.quiverUser != null ? (
         <EditUserDialog
-          user={editUser}
+          user={editRow.quiverUser}
+          ehrUser={editRow.ehrUser}
           open
           onOpenChange={(o) => {
             if (!o) {
-              setEditUser(null)
+              setEditRow(null)
             }
           }}
           locationOptions={locationsQuery.data ?? []}
           showPracticeProvider={practiceOrg}
+        />
+      ) : null}
+      {editRow?.quiverUser == null && editRow?.ehrUser != null ? (
+        <EditEhrUserDialog
+          ehrUser={editRow.ehrUser}
+          open
+          onOpenChange={(o) => {
+            if (!o) {
+              setEditRow(null)
+            }
+          }}
         />
       ) : null}
       {deactivateUser != null ? (

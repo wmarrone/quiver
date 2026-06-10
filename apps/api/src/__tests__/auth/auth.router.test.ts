@@ -141,6 +141,32 @@ describe('createAuthRouter', () => {
     expect(res.body.signInOptions).toEqual({ emailOtp: true, cognitoHosted: true })
   })
 
+  it('POST /initiate / impersonation-only example.com subdomain returns { redirectUrl: null }', async () => {
+    const ad = makeAuthDomain({
+      domain: 'clinic.example.com',
+      providerType: 'cognito_native',
+      cognitoIdpName: null,
+    })
+    const app = express()
+    app.use(express.json())
+    app.use(
+      '/auth',
+      createAuthRouter({
+        dataSource: makeDataSource({ auth: ad }),
+        stateSigningSecret: '0'.repeat(32),
+        idTokenVerifier: {} as CognitoIdTokenVerifier,
+        cognitoAppClient: { clientId: 'c', clientSecret: null },
+        callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
+        spaBaseUrl: 'https://app.example.com',
+      }),
+    )
+    const res = await request(app)
+      .post('/auth/initiate')
+      .send({ email: 'u@clinic.example.com', next: 'https://app.example.com/' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ redirectUrl: null })
+  })
+
   it('POST /initiate / unknown email domain returns { redirectUrl: null } with same shape', async () => {
     const app = express()
     app.use(express.json())

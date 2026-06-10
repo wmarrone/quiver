@@ -21,6 +21,7 @@ const domain: AuthDomainResponse = {
   allowJitProvisioning: false,
   emailOtpLoginEnabled: false,
   deactivatedAt: null,
+  impersonationOnly: false,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-02T00:00:00.000Z',
 }

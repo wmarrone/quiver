@@ -21,7 +21,10 @@ const ad = {
   syncStatus: 'unverified',
   verifiedAt: null,
   verificationRecord: { host: '_quiver-verify.example.com', value: 'tok' },
+  allowJitProvisioning: false,
+  emailOtpLoginEnabled: false,
   deactivatedAt: null,
+  impersonationOnly: false,
   createdAt: '2020-01-01T00:00:00.000Z',
   updatedAt: '2020-01-01T00:00:00.000Z',
 }

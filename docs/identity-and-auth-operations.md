@@ -685,7 +685,19 @@ For full local-bringup instructions, see [../README.md](../README.md) and [../ap
 - **Cognito for local development:** point at a non-production user pool you control, with a non-confidential app client (or set `COGNITO_APP_CLIENT_SECRET` for confidential-client testing). DNS verification works against real public DNS — for testing, you can verify against a domain you actually control.
 - **Integration tests:** `pnpm --filter @quiver/api test:integration` runs the integration suite under [../tests/integration/](../tests/integration/), which covers the whole flow with mocked Cognito and DNS resolvers ([../tests/integration/mocks/cognitoMock.ts](../tests/integration/mocks/cognitoMock.ts), [../tests/integration/mocks/dnsMock.ts](../tests/integration/mocks/dnsMock.ts)).
 
-### 12.1 Smoke testing a deployed API
+### 12.1 Impersonation-only auth domains (dev / test)
+
+In **dev** and **test**, email domains that are **subdomains of `example.com`** (e.g. `my-clinic.example.com`, not the apex `example.com`) are treated as **impersonation-only**:
+
+- Creating the auth domain skips DNS verification and Cognito provisioning; the row is immediately **active** with **Quiver (Cognito native)**.
+- Operators can **pre-provision users** on that domain and **impersonate** them for UI walkthroughs.
+- **Sign-in is blocked** for those emails — the email-first login route does not send users to Cognito.
+
+In **production** (and other deployed envs), `*.example.com` auth domains are **rejected** at create.
+
+**Workflow:** Admin → org → Auth domains → domain `demo-practice.example.com` → add users → Act as user from the operator shell.
+
+### 12.2 Smoke testing a deployed API
 
 After a deployment, run [../scripts/smoke.ts](../scripts/smoke.ts) to validate basic health and admin reachability. Documentation: [../scripts/README.smoke.md](../scripts/README.smoke.md).
 
@@ -702,6 +714,10 @@ The script exits non-zero on the first failure with a `[smoke] FAIL:` line on st
 ---
 
 ## 13. FAQ / troubleshooting
+
+### 13.0 "This email's domain is not configured for this organization."
+
+The user's email domain must match an **active** auth domain and the target org must be on that domain's eligible-org list. In dev/test, create an impersonation-only domain (`something.example.com`) or complete normal DNS verification for a real domain. See §12.1.
 
 ### 13.1 "I logged in but I see nothing."
 

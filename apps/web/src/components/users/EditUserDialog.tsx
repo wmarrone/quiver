@@ -1,5 +1,6 @@
+import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
-import type { LocationResponse, UserResponse } from '@quiver/types'
+import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -22,12 +23,17 @@ import { Input } from '@quiver/core-ui/components/ui/input'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect, useMemo } from 'react'
-import type { z } from 'zod'
+import { z } from 'zod'
 
-type EditUserFormValues = z.infer<typeof editUserFormSchema>
+const editLinkedUserFormSchema = editUserFormSchema.extend({
+  ehrIsProvider: z.boolean(),
+})
+
+type EditLinkedUserFormValues = z.infer<typeof editLinkedUserFormSchema>
 
 type EditUserDialogProps = {
   user: UserResponse
+  ehrUser?: CdrEhrUserResponse | null
   open: boolean
   onOpenChange: (open: boolean) => void
   locationOptions: LocationResponse[]
@@ -36,23 +42,27 @@ type EditUserDialogProps = {
 
 export function EditUserDialog({
   user,
+  ehrUser = null,
   open,
   onOpenChange,
   locationOptions,
   showPracticeProvider,
 }: EditUserDialogProps) {
   const updateMut = useUpdateUserMutation()
+  const patchEhrMut = usePatchCdrEhrUserMutation()
   const assignableLocations = useMemo(
     () => locationOptions.filter((l) => l.deactivatedAt == null),
     [locationOptions],
   )
+  const linked = ehrUser != null
 
-  const form = useForm<EditUserFormValues>({
-    resolver: zodResolver(editUserFormSchema),
+  const form = useForm<EditLinkedUserFormValues>({
+    resolver: zodResolver(editLinkedUserFormSchema),
     defaultValues: {
       isAdmin: user.isAdmin,
       isProvider: user.isProvider,
       locationIds: user.locationIds,
+      ehrIsProvider: ehrUser?.isProvider ?? false,
     },
   })
 
@@ -62,11 +72,12 @@ export function EditUserDialog({
         isAdmin: user.isAdmin,
         isProvider: user.isProvider,
         locationIds: user.locationIds,
+        ehrIsProvider: ehrUser?.isProvider ?? false,
       })
     }
-  }, [open, user, form])
+  }, [open, user, ehrUser, form])
 
-  async function onSubmit(values: EditUserFormValues) {
+  async function onSubmit(values: EditLinkedUserFormValues) {
     try {
       await updateMut.mutateAsync({
         slug: user.slug,
@@ -76,6 +87,16 @@ export function EditUserDialog({
           locationIds: values.locationIds,
         },
       })
+
+      if (linked && ehrUser != null) {
+        if (values.ehrIsProvider !== ehrUser.isProvider) {
+          await patchEhrMut.mutateAsync({
+            slug: ehrUser.slug,
+            body: { isProvider: values.ehrIsProvider },
+          })
+        }
+      }
+
       toast.success('User updated.')
       onOpenChange(false)
     } catch {
@@ -83,13 +104,17 @@ export function EditUserDialog({
     }
   }
 
+  const saving = updateMut.isPending || patchEhrMut.isPending
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Edit user</DialogTitle>
           <DialogDescription>
-            Update role and locations. Email cannot be changed here.
+            {linked
+              ? 'Update Quiver access and EHR roster flags. Email cannot be changed here.'
+              : 'Update role and locations. Email cannot be changed here.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -139,11 +164,36 @@ export function EditUserDialog({
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
                     <FieldLabel htmlFor="edit-user-provider" className="font-normal">
-                      Clinical provider
+                      Quiver access: Provider
                     </FieldLabel>
                   </Field>
                 )}
               />
+            ) : null}
+            {linked ? (
+              <>
+                <Controller
+                  name="ehrIsProvider"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field orientation="horizontal" className="items-center gap-2">
+                      <Checkbox
+                        id="edit-user-ehr-provider"
+                        checked={field.value}
+                        onCheckedChange={(v) => field.onChange(v === true)}
+                      />
+                      <FieldLabel htmlFor="edit-user-ehr-provider" className="font-normal">
+                        EHR roster: Provider
+                      </FieldLabel>
+                    </Field>
+                  )}
+                />
+                {ehrUser?.isProviderOverridden ? (
+                  <FieldDescription>
+                    EHR provider flag manually set — won&apos;t change on EHR sync.
+                  </FieldDescription>
+                ) : null}
+              </>
             ) : null}
             <Controller
               name="locationIds"
@@ -187,8 +237,8 @@ export function EditUserDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={updateMut.isPending}>
-              {updateMut.isPending ? 'Saving…' : 'Save changes'}
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving…' : 'Save changes'}
             </Button>
           </DialogFooter>
         </form>

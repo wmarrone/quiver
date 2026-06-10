@@ -1647,6 +1647,12 @@ export class CdrHarvestService {
           delete (partialToApply as Partial<CdrAppointmentType>).quiverAppointmentTypeKey
         }
       }
+      if (entity === CdrEhrUser) {
+        const existingUser = existing as unknown as CdrEhrUser
+        if (existingUser.isProviderOverridden) {
+          delete (partialToApply as Partial<CdrEhrUser>).isProvider
+        }
+      }
       Object.assign(existing, partialToApply, {
         orgId,
         ehrSystem,

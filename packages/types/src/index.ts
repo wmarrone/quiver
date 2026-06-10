@@ -1,3 +1,4 @@
+export { isImpersonationOnlyAuthDomain } from './reservedAuthDomains.js'
 export {
   ORG_TYPES,
   ORG_TYPES_CREATABLE,
@@ -358,11 +359,13 @@ export {
   recomputeRptLocationMonthlyHoursRequestSchema,
 } from './api/rptProviderHours.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
+export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export type {
   CdrAppointmentTypeMappingListResponse,
   CdrAppointmentTypeMappingRow,
   PatchCdrAppointmentTypeMappingRequest,
 } from './api/cdrAppointmentTypes.js'
+export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,

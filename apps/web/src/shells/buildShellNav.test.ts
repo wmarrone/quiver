@@ -193,6 +193,7 @@ describe('buildShellNav', () => {
     expect(categoryGroup(practice, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
       'Users',
       'Locations',
+      'Appointment types',
     ])
 
     const portfolio = buildShellNav({
@@ -201,7 +202,13 @@ describe('buildShellNav', () => {
       features,
     })
     expect(portfolio.map((g) => g.label)).toEqual(['Admin'])
-    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual(['Users'])
+    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual([
+      'Organization admin',
+    ])
+    expect(categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
+      'Users',
+      'Appointment types',
+    ])
   })
 
   it('places clinical review and vcp under Clinical and Financial', () => {

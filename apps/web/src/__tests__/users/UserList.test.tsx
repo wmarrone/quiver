@@ -1,6 +1,11 @@
 import { UserList } from '@/components/users/UserList'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
-import { ORG_TYPE_BY_KEY, type LocationResponse, type UserResponse } from '@quiver/types'
+import {
+  ORG_TYPE_BY_KEY,
+  type CdrEhrUserResponse,
+  type LocationResponse,
+  type UserResponse,
+} from '@quiver/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -64,7 +69,23 @@ const deactivatedUser: UserResponse = {
   deactivatedAt: '2025-02-01T00:00:00.000Z',
 }
 
+const ehrOnlyStaff: CdrEhrUserResponse = {
+  id: 50,
+  slug: 'ehr1',
+  givenName: 'Dana',
+  familyName: 'Provider',
+  fullName: 'Dana Provider',
+  email: 'dana@clinic.example',
+  title: 'Audiologist',
+  roleCode: 'provider',
+  isProvider: true,
+  isProviderOverridden: false,
+  deactivatedAt: null,
+  ehrUpdatedAt: '2025-01-01T00:00:00.000Z',
+}
+
 const userRequests: string[] = []
+const ehrUserRequests: string[] = []
 
 const sessionPrincipal = {
   id: 99,
@@ -132,12 +153,23 @@ const server = setupServer(
     }
     return HttpResponse.json(rows)
   }),
+  http.get(`${testApiBase}/api/cdr/ehr-users`, ({ request }) => {
+    ehrUserRequests.push(request.url)
+    const url = new URL(request.url)
+    const includeDeactivated = url.searchParams.get('includeDeactivated') === 'true'
+    let rows: CdrEhrUserResponse[] = [ehrOnlyStaff]
+    if (!includeDeactivated) {
+      rows = rows.filter((u) => u.deactivatedAt == null)
+    }
+    return HttpResponse.json(rows)
+  }),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   userRequests.length = 0
+  ehrUserRequests.length = 0
 })
 afterAll(() => server.close())
 
@@ -164,7 +196,7 @@ describe('UserList', () => {
     const user = userEvent.setup()
     renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
     await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
-    await user.type(screen.getByPlaceholderText(/filter by email/i), 'bob')
+    await user.type(screen.getByPlaceholderText(/name or email/i), 'bob')
     expect(screen.queryByText('alice@clinic.example')).not.toBeInTheDocument()
     expect(screen.getByText('bob@clinic.example')).toBeInTheDocument()
   })
@@ -184,6 +216,13 @@ describe('UserList', () => {
     expect(screen.getByText('alice@clinic.example')).toBeInTheDocument()
     expect(screen.queryByText('bob@clinic.example')).not.toBeInTheDocument()
     expect(screen.queryByText('carl@clinic.example')).not.toBeInTheDocument()
+  })
+
+  it('loads EHR staff for practice orgs and shows source column', async () => {
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('dana@clinic.example')).toBeInTheDocument())
+    expect(screen.getByText('EHR')).toBeInTheDocument()
+    expect(ehrUserRequests.length).toBeGreaterThan(0)
   })
 
   it('shows Impersonate for platform operator on admin org users route', async () => {
