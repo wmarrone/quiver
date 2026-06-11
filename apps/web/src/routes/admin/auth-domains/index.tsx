@@ -26,7 +26,7 @@ export default function AdminAuthDomainsListRoute() {
       </div>
       <AuthDomainList onCreateClick={() => setCreateOpen(true)} />
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-h-[min(90vh,900px)] max-w-[min(96vw,960px)] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>New auth domain</DialogTitle>
           </DialogHeader>

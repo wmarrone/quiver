@@ -11,6 +11,7 @@ import { Input } from '@quiver/core-ui/components/ui/input'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form'
+import { FederatedOidcSetupGuide } from './FederatedOidcSetupGuide'
 
 type ProviderConfigFieldsProps = {
   providerType: AuthDomainProviderTypeValue
@@ -20,6 +21,10 @@ type ProviderConfigFieldsProps = {
   /** Hides the client_secret input when editing (writes are explicit via Rotate). */
   clientSecretMode?: 'required' | 'optional' | 'hidden'
   idPrefix?: string
+}
+
+function showFederatedSetupGuide(providerType: AuthDomainProviderTypeValue): boolean {
+  return providerType === 'microsoft_entra' || providerType === 'google_workspace'
 }
 
 /**
@@ -44,8 +49,18 @@ export function ProviderConfigFields({
   }
 
   if (isOidcProvider(providerType)) {
+    const oidcIssuerPlaceholder =
+      providerType === 'microsoft_entra'
+        ? 'https://login.microsoftonline.com/{tenant-id}/v2.0'
+        : providerType === 'google_workspace'
+          ? 'https://accounts.google.com'
+          : 'https://login.example.com/'
+
     return (
       <FieldGroup>
+        {showFederatedSetupGuide(providerType) ? (
+          <FederatedOidcSetupGuide providerType={providerType} />
+        ) : null}
         <Field data-invalid={errors.clientId != null}>
           <FieldLabel htmlFor={`${idPrefix}-client-id`}>Client ID</FieldLabel>
           <Input id={`${idPrefix}-client-id`} {...register('clientId')} autoComplete="off" />
@@ -75,21 +90,26 @@ export function ProviderConfigFields({
           </FieldLabel>
           <Input
             id={`${idPrefix}-oidc-issuer`}
-            placeholder="https://login.example.com/"
+            placeholder={oidcIssuerPlaceholder}
             {...register('oidcIssuer')}
           />
+          {providerType === 'microsoft_entra' ? (
+            <FieldDescription>
+              Must include the <span className="font-mono">/v2.0</span> suffix, e.g.{' '}
+              <span className="font-mono">
+                https://login.microsoftonline.com/&#123;tenant-id&#125;/v2.0
+              </span>
+              .
+            </FieldDescription>
+          ) : null}
           <FieldError errors={errors.oidcIssuer ? [errors.oidcIssuer] : []} />
         </Field>
         <Field data-invalid={errors.authorizeScopes != null}>
-          <FieldLabel htmlFor={`${idPrefix}-authorize-scopes`}>
-            Authorize scopes (optional)
-          </FieldLabel>
-          <Input
-            id={`${idPrefix}-authorize-scopes`}
-            placeholder="openid email profile"
-            {...register('authorizeScopes')}
-          />
-          <FieldDescription>Space-separated. Defaults to openid email profile.</FieldDescription>
+          <FieldLabel htmlFor={`${idPrefix}-authorize-scopes`}>Authorize scopes</FieldLabel>
+          <Input id={`${idPrefix}-authorize-scopes`} {...register('authorizeScopes')} />
+          <FieldDescription>
+            Space-separated OIDC scopes sent to the identity provider.
+          </FieldDescription>
           <FieldError errors={errors.authorizeScopes ? [errors.authorizeScopes] : []} />
         </Field>
       </FieldGroup>

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
-import { getEnvName } from '../config/env'
+import { getCognitoOAuthBaseUrl, getEnvName } from '../config/env'
 import {
   createAuthDomainController,
   type AuthDomainControllerDeps,
@@ -67,6 +67,10 @@ export function createInternalAuthDomainsRouter(
   const fac = createFeatureAccessInternalController(d.dataSource)
   const operator = requireOperator()
   r.post('/auth-domains/reconcile', operator, c.reconcile)
+  r.get('/auth-domains/setup-hints', operator, (_req, res) => {
+    const base = getCognitoOAuthBaseUrl().replace(/\/$/, '')
+    res.status(200).json({ cognitoIdpRedirectUri: `${base}/oauth2/idpresponse` })
+  })
   r.get('/feature-access/defaults', operator, fac.getDefaults)
   r.put('/feature-access/defaults', operator, fac.putDefaults)
   r.delete('/feature-access/defaults', operator, fac.deleteDefaults)

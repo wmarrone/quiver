@@ -71,6 +71,12 @@ export type AuthDomainReconcileResponse = {
   }>
 }
 
+/** Operator hints for configuring federated OIDC identity providers (Entra, Google, etc.). */
+export type AuthDomainSetupHintsResponse = {
+  /** Redirect URI to register on the external IdP — Cognito's OIDC callback, not Quiver's API. */
+  cognitoIdpRedirectUri: string
+}
+
 export type PostVerifyResponse = {
   status: 'active' | 'verified_pending_provision' | 'already_active'
   authDomain: AuthDomainResponse

@@ -11,6 +11,7 @@ import type {
 import {
   buildProviderConfig,
   createAuthDomainFormSchema,
+  DEFAULT_OIDC_AUTHORIZE_SCOPES,
   isImpersonationOnlyAuthDomain,
 } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -35,7 +36,7 @@ import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { Controller, useForm } from 'react-hook-form'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
+import { isOidcProvider, PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
 import { DnsVerificationStep } from './DnsVerificationStep'
 import { ProviderConfigFields } from './ProviderConfigFields'
 
@@ -74,6 +75,7 @@ export function AuthDomainCreateWizard({
       slug: '',
       allowJitProvisioning: false,
       emailOtpLoginEnabled: false,
+      authorizeScopes: DEFAULT_OIDC_AUTHORIZE_SCOPES,
     },
   })
 
@@ -90,6 +92,16 @@ export function AuthDomainCreateWizard({
       form.setValue('emailOtpLoginEnabled', false)
     }
   }, [impersonationPath, form])
+
+  useEffect(() => {
+    if (!isOidcProvider(providerType)) {
+      return
+    }
+    const current = form.getValues('authorizeScopes')?.trim() ?? ''
+    if (current.length === 0) {
+      form.setValue('authorizeScopes', DEFAULT_OIDC_AUTHORIZE_SCOPES)
+    }
+  }, [providerType, form])
 
   const createMut = useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: CreateAuthDomainRequest }) =>

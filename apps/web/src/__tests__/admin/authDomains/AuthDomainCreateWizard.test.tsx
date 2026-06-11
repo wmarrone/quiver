@@ -46,8 +46,15 @@ function makeResponse(domain: string): AuthDomainResponse {
   }
 }
 
+const SETUP_HINTS = {
+  cognitoIdpRedirectUri: 'https://pool.auth.us-east-2.amazoncognito.com/oauth2/idpresponse',
+}
+
 const server = setupServer(
   http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json(orgs)),
+  http.get(`${testApiBase}/api/internal/auth-domains/setup-hints`, () =>
+    HttpResponse.json(SETUP_HINTS),
+  ),
   http.post(`${testApiBase}/api/orgs/:slug/auth-domains`, async ({ request }) => {
     postedBody = (await request.json()) as Record<string, unknown>
     const domain = typeof postedBody.domain === 'string' ? postedBody.domain : 'placeholder.example'
@@ -125,8 +132,68 @@ describe('AuthDomainCreateWizard', () => {
         client_id: 'oidc-cid',
         client_secret: 'oidc-csec',
         oidc_issuer: 'https://idp.example/',
+        authorize_scopes: 'openid email profile',
       },
     })
+  })
+
+  it('shows Entra setup guide and submits default scopes', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<AuthDomainCreateWizard onCancel={vi.fn()} onComplete={vi.fn()} />, {
+      path: '/admin/auth-domains/new',
+      initialEntries: ['/admin/auth-domains/new'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Organization' })).toBeInTheDocument(),
+    )
+    await pickOrg(user)
+    await user.type(screen.getByLabelText('Email domain'), 'acme.example')
+    await pickProvider(user, 'Microsoft Entra')
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(screen.getByText('Microsoft Entra setup')).toBeInTheDocument())
+    expect(screen.getByDisplayValue(SETUP_HINTS.cognitoIdpRedirectUri)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Client ID'), 'entra-cid')
+    await user.type(screen.getByLabelText(/^Client secret/i), 'entra-csec')
+    await user.type(
+      screen.getByLabelText(/OIDC issuer/i),
+      'https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0',
+    )
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(postedBody).not.toBeNull())
+    expect(postedBody).toMatchObject({
+      domain: 'acme.example',
+      providerType: 'microsoft_entra',
+      providerConfig: {
+        client_id: 'entra-cid',
+        client_secret: 'entra-csec',
+        oidc_issuer: 'https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0',
+        authorize_scopes: 'openid email profile',
+      },
+    })
+  })
+
+  it('blocks Entra create when issuer is missing /v2.0', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<AuthDomainCreateWizard onCancel={vi.fn()} onComplete={vi.fn()} />, {
+      path: '/admin/auth-domains/new',
+      initialEntries: ['/admin/auth-domains/new'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Organization' })).toBeInTheDocument(),
+    )
+    await pickOrg(user)
+    await user.type(screen.getByLabelText('Email domain'), 'acme.example')
+    await pickProvider(user, 'Microsoft Entra')
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await user.type(screen.getByLabelText('Client ID'), 'entra-cid')
+    await user.type(screen.getByLabelText(/^Client secret/i), 'entra-csec')
+    await user.type(
+      screen.getByLabelText(/OIDC issuer/i),
+      'https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111',
+    )
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(screen.getByText(/Must end with \/v2\.0/i)).toBeInTheDocument())
+    expect(postedBody).toBeNull()
   })
 
   it('submits SAML body with metadata_url', async () => {

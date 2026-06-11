@@ -3,6 +3,7 @@ import type {
   AuthDomainMembershipResponse,
   AuthDomainReconcileResponse,
   AuthDomainResponse,
+  AuthDomainSetupHintsResponse,
   CreateAuthDomainMembershipRequest,
   CreateAuthDomainRequest,
   PatchAuthDomainMembershipRequest,
@@ -31,6 +32,7 @@ export type AuthDomainsApi = {
   delete(slug: string, xOrgContext?: string): Promise<void>
   verify(slug: string, xOrgContext?: string): Promise<PostVerifyResponse>
   reconcile(xOrgContext?: string): Promise<AuthDomainReconcileResponse>
+  getSetupHints(xOrgContext?: string): Promise<AuthDomainSetupHintsResponse>
   listMemberships(slug: string, xOrgContext?: string): Promise<AuthDomainMembershipListResponse>
   createMembership(
     slug: string,
@@ -100,6 +102,14 @@ export function createAuthDomainsApi(client: ApiRequester): AuthDomainsApi {
       return client.request<AuthDomainReconcileResponse>(
         'POST',
         '/api/internal/auth-domains/reconcile',
+        ctx(xOrgContext),
+      )
+    },
+
+    getSetupHints(xOrgContext) {
+      return client.request<AuthDomainSetupHintsResponse>(
+        'GET',
+        '/api/internal/auth-domains/setup-hints',
         ctx(xOrgContext),
       )
     },

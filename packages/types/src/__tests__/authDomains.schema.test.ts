@@ -62,6 +62,30 @@ describe('createAuthDomainFormSchema', () => {
     expect(r.success).toBe(false)
   })
 
+  it('rejects Microsoft Entra issuer missing /v2.0 suffix', () => {
+    const r = createAuthDomainFormSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'microsoft_entra',
+      clientId: 'cid',
+      clientSecret: 'csec',
+      oidcIssuer: 'https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111',
+    })
+    expect(r.success).toBe(false)
+    if (r.success) return
+    expect(r.error.issues.some((i) => i.path.join('.') === 'oidcIssuer')).toBe(true)
+  })
+
+  it('accepts Microsoft Entra issuer with /v2.0 suffix', () => {
+    const r = createAuthDomainFormSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'microsoft_entra',
+      clientId: 'cid',
+      clientSecret: 'csec',
+      oidcIssuer: 'https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0',
+    })
+    expect(r.success).toBe(true)
+  })
+
   it('rejects emailOtpLoginEnabled for non-cognito_native', () => {
     const r = createAuthDomainFormSchema.safeParse({
       domain: 'acme.example',

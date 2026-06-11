@@ -106,4 +106,17 @@ describe('authDomains', () => {
     const r = await client.authDomains.reconcile()
     expect(r.drift).toEqual([])
   })
+
+  it('getSetupHints', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/internal/auth-domains/setup-hints`, () =>
+        HttpResponse.json({
+          cognitoIdpRedirectUri: 'https://pool.auth.us-east-2.amazoncognito.com/oauth2/idpresponse',
+        }),
+      ),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.authDomains.getSetupHints()
+    expect(r.cognitoIdpRedirectUri).toContain('/oauth2/idpresponse')
+  })
 })

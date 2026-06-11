@@ -248,6 +248,7 @@ export type {
 export type {
   AuthDomainReconcileResponse,
   AuthDomainResponse,
+  AuthDomainSetupHintsResponse,
   AuthDomainSyncStatus,
   AuthDomainProviderType,
   AuthDomainVerificationRecord,
@@ -417,6 +418,7 @@ export {
 export {
   AUTH_DOMAIN_PROVIDER_TYPES,
   AUTH_DOMAIN_SYNC_STATUSES,
+  DEFAULT_OIDC_AUTHORIZE_SCOPES,
   buildProviderConfig,
   createAuthDomainFormSchema,
   createAuthDomainRequestSchema,

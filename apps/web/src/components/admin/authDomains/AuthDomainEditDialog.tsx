@@ -5,7 +5,11 @@ import type {
   AuthDomainResponse,
   EditAuthDomainFormValues,
 } from '@quiver/types'
-import { buildProviderConfig, editAuthDomainFormSchema } from '@quiver/types'
+import {
+  buildProviderConfig,
+  DEFAULT_OIDC_AUTHORIZE_SCOPES,
+  editAuthDomainFormSchema,
+} from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -45,7 +49,7 @@ function defaultsFromDomain(d: AuthDomainResponse): EditAuthDomainFormValues {
     clientId: asString(cfg.client_id),
     clientSecret: '',
     oidcIssuer: asString(cfg.oidc_issuer),
-    authorizeScopes: asString(cfg.authorize_scopes),
+    authorizeScopes: asString(cfg.authorize_scopes) || DEFAULT_OIDC_AUTHORIZE_SCOPES,
     metadataUrl: asString(cfg.metadata_url),
     metadataXml: asString(cfg.metadata_xml),
     idpSignout: cfg.idp_signout === true,

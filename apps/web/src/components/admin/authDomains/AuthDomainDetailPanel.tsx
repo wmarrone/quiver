@@ -2,6 +2,7 @@ import { AuthDomainMembershipsPanel } from '@/components/admin/authDomains/AuthD
 import { AuthDomainDeleteDialog } from '@/components/admin/authDomains/AuthDomainDeleteDialog'
 import { AuthDomainEditDialog } from '@/components/admin/authDomains/AuthDomainEditDialog'
 import { DnsVerificationStep } from '@/components/admin/authDomains/DnsVerificationStep'
+import { FederatedOidcSetupGuide } from '@/components/admin/authDomains/FederatedOidcSetupGuide'
 import { ImpersonationOnlyBadge } from '@/components/admin/authDomains/ImpersonationOnlyBadge'
 import { SyncStatusBadge } from '@/components/admin/authDomains/SyncStatusBadge'
 import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
@@ -212,6 +213,12 @@ export function AuthDomainDetailPanel({
           <CardTitle>Provider Configuration</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {authDomain.providerType === 'microsoft_entra' ||
+          authDomain.providerType === 'google_workspace' ? (
+            <FederatedOidcSetupGuide
+              providerType={authDomain.providerType as 'microsoft_entra' | 'google_workspace'}
+            />
+          ) : null}
           <ProviderConfigDisplay authDomain={authDomain} />
         </CardContent>
       </Card>
