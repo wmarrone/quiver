@@ -1,35 +1,25 @@
-import { formatVcpValue } from '@/components/vcp/vcpCalculatorConfig'
 import {
-  equilibriumRequiredFieldLabel,
   getVcpEquilibriumHelpSections,
   type VcpEquilibriumHelpSection,
   type VcpEquilibriumHelpTableRow,
   type VcpEquilibriumHelpTechnicalRow,
   type VcpEquilibriumHelpVariant,
 } from '@/components/vcp/vcpEquilibriumHelpContent'
+import { VcpEquilibriumLiveCalculationSection } from '@/components/vcp/vcpEquilibriumDisplay'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@quiver/core-ui/components/ui/dialog'
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@quiver/core-ui/components/ui/sheet'
 import { cn } from '@quiver/core-ui/lib/utils'
-import {
-  computeVcpEquilibriumProjection,
-  computeVcpPlannerEquilibriumProjection,
-  listMissingVcpEquilibriumActualFields,
-  type VcpActualsHorizon,
-  type VcpCalculatorMetrics,
-  type VcpMetricField,
-  type VcpPlannerEquilibriumProjectionResult,
-} from '@quiver/types'
+import type { VcpActualsHorizon, VcpCalculatorMetrics } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-type VcpEquilibriumHelpDialogProps = {
+type VcpEquilibriumHelpPanelProps = {
   metrics: VcpCalculatorMetrics
   variant?: VcpEquilibriumHelpVariant
   horizon?: VcpActualsHorizon
@@ -157,128 +147,12 @@ function HelpSection({ section }: { section: VcpEquilibriumHelpSection }) {
   )
 }
 
-function regimeLabel(regime: 'at-or-above-critical' | 'below-critical'): string {
-  return regime === 'at-or-above-critical' ? 'Capacity-bound' : 'Demand-bound'
-}
-
-function formatMissingFields(fields: readonly VcpMetricField[]): string {
-  return fields.map((field) => equilibriumRequiredFieldLabel(field)).join(', ')
-}
-
-function LiveCalculationSection({
-  metrics,
-  variant,
-  horizon,
-}: {
-  metrics: VcpCalculatorMetrics
-  variant: VcpEquilibriumHelpVariant
-  horizon?: VcpActualsHorizon
-}) {
-  const projection = useMemo(() => {
-    if (variant === 'planner' && horizon != null) {
-      return computeVcpPlannerEquilibriumProjection(metrics, horizon)
-    }
-    return computeVcpEquilibriumProjection(metrics)
-  }, [metrics, variant, horizon])
-
-  const missingFields = useMemo(() => listMissingVcpEquilibriumActualFields(metrics), [metrics])
-
-  if (projection === null) {
-    return (
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Your current calculation</h3>
-        <p className="text-muted-foreground text-sm leading-relaxed">
-          {missingFields.length > 0 ? (
-            <>
-              Still missing Actual values for:{' '}
-              <span className="text-foreground font-medium">
-                {formatMissingFields(missingFields)}
-              </span>
-              .
-            </>
-          ) : (
-            'All nine equilibrium Actual values are present, but the model could not compute a result with the current inputs.'
-          )}
-        </p>
-        {variant === 'calculator' ? (
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            Use <span className="text-foreground font-medium">Load sample data</span> to populate
-            them quickly.
-          </p>
-        ) : (
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            Type the six manual Actual fields on their cards. Org-hydrated fields load when planner
-            actuals are available.
-          </p>
-        )}
-      </section>
-    )
-  }
-
-  return (
-    <section className="space-y-3">
-      <h3 className="text-sm font-semibold">Your current calculation</h3>
-      <div className="border-border bg-card overflow-hidden rounded-lg border">
-        <table className="w-full border-collapse text-sm">
-          <tbody>
-            <tr className="border-border border-b">
-              <td className="text-muted-foreground px-3 py-2.5 font-medium">Regime</td>
-              <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                {regimeLabel(projection.regime)}
-              </td>
-            </tr>
-            <tr className="border-border border-b">
-              <td className="text-muted-foreground px-3 py-2.5 font-medium">
-                Critical threshold (ν̃)
-              </td>
-              <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                {formatVcpValue('number', projection.criticalAvailableNew)}
-              </td>
-            </tr>
-            <tr className="border-border border-b">
-              <td className="text-muted-foreground px-3 py-2.5 font-medium">
-                Monthly equilibrium (R*)
-              </td>
-              <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                {formatVcpValue('currency', projection.monthlyReward)}
-              </td>
-            </tr>
-            <tr className="border-border border-b">
-              <td className="text-muted-foreground px-3 py-2.5 font-medium">
-                {variant === 'planner' && horizon != null
-                  ? `Window revenue (DA VINCI, ${horizon})`
-                  : 'Annual revenue (DA VINCI)'}
-              </td>
-              <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                {formatVcpValue(
-                  'currency',
-                  variant === 'planner' && horizon != null
-                    ? (projection as VcpPlannerEquilibriumProjectionResult).windowRevenue
-                    : projection.annualRevenue,
-                )}
-              </td>
-            </tr>
-            <tr>
-              <td className="text-muted-foreground px-3 py-2.5 font-medium">Revenue / hour</td>
-              <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                {projection.revenuePerHour === null
-                  ? '—'
-                  : formatVcpValue('currency', projection.revenuePerHour)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
-}
-
-export function VcpEquilibriumHelpDialog({
+export function VcpEquilibriumHelpPanel({
   metrics,
   variant = 'calculator',
   horizon,
   className,
-}: VcpEquilibriumHelpDialogProps) {
+}: VcpEquilibriumHelpPanelProps) {
   const [open, setOpen] = useState(false)
   const sections = useMemo(() => getVcpEquilibriumHelpSections(variant), [variant])
 
@@ -295,27 +169,33 @@ export function VcpEquilibriumHelpDialog({
       >
         <CircleHelp className="size-4" aria-hidden />
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[min(90vh,800px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-          <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
-            <DialogTitle>Equilibrium projection (DA VINCI)</DialogTitle>
-            <DialogDescription className="text-pretty break-words">
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="right"
+          className="flex h-full flex-col gap-0 p-0 data-[side=right]:!w-[min(38.5rem,90vw)] data-[side=right]:!max-w-[min(38.5rem,90vw)]"
+        >
+          <SheetHeader className="border-border shrink-0 space-y-2 border-b px-6 pb-4 pt-6">
+            <SheetTitle>Equilibrium projection (DA VINCI)</SheetTitle>
+            <SheetDescription className="text-pretty break-words">
               {variant === 'planner'
                 ? 'How the VCP Planner combines org actuals and manual inputs into projected revenue.'
                 : 'How the VCP Calculator turns your monthly operating inputs into projected revenue.'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-4">
-            <div className="space-y-6">
+            </SheetDescription>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-6">
+            <div className="space-y-6 pt-4">
               {sections.map((section) => (
                 <HelpSection key={section.id} section={section} />
               ))}
-              <LiveCalculationSection metrics={metrics} variant={variant} horizon={horizon} />
+              <VcpEquilibriumLiveCalculationSection
+                metrics={metrics}
+                variant={variant}
+                horizon={horizon}
+              />
             </div>
           </div>
-          <DialogFooter showCloseButton className="mx-0 mb-0 shrink-0 border-t px-6 pb-6 pt-4" />
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
     </>
   )
 }

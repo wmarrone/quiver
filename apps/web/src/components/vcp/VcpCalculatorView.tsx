@@ -1,5 +1,6 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
-import { VcpEquilibriumHelpDialog } from '@/components/vcp/VcpEquilibriumHelpDialog'
+import { VcpEquilibriumHelpPanel } from '@/components/vcp/VcpEquilibriumHelpPanel'
+import { VcpEquilibriumSummaryCard } from '@/components/vcp/VcpEquilibriumSummaryCard'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   applyVcpEquilibriumProjections,
@@ -31,23 +32,26 @@ export function VcpCalculatorView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">VCP Calculator</h1>
-          <VcpEquilibriumHelpDialog metrics={metrics} variant="calculator" />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={loadSampleData}
-            title="Fill equilibrium inputs with example monthly values"
-          >
-            Load sample data
-          </Button>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">VCP Calculator</h1>
+            <VcpEquilibriumHelpPanel metrics={metrics} variant="calculator" />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={loadSampleData}
+              title="Fill equilibrium inputs with example monthly values"
+            >
+              Load sample data
+            </Button>
+          </div>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Enter actuals below; DA VINCI projects equilibrium revenue from those inputs.
+          </p>
         </div>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Enter actuals below; DA VINCI projects equilibrium revenue from those inputs.
-        </p>
+        <VcpEquilibriumSummaryCard metrics={metrics} />
       </div>
       <VcpCalculatorGrid metrics={displayMetrics} onMetricChange={onMetricChange} />
     </div>
