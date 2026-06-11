@@ -387,4 +387,32 @@ export class AuthDomainSyncService {
     }
     return drift
   }
+
+  /**
+   * Re-attaches federated IdPs that exist in the pool but are missing from the app client's
+   * SupportedIdentityProviders (e.g. after a Terraform apply reset the list to COGNITO only).
+   */
+  async repairAppClientIdpAttachments(): Promise<{
+    repaired: Array<{ slug: string; cognitoIdpName: string }>
+    errors: Array<{ slug: string; cognitoIdpName: string; message: string }>
+  }> {
+    const drift = await this.listDrift()
+    const repaired: Array<{ slug: string; cognitoIdpName: string }> = []
+    const errors: Array<{ slug: string; cognitoIdpName: string; message: string }> = []
+    for (const d of drift) {
+      if (d.issue !== 'cognito_idp_unattached' || d.cognitoIdpName == null) {
+        continue
+      }
+      try {
+        const out = await this.cognito.attachIdpToAppClient(d.cognitoIdpName)
+        if (out.attached) {
+          repaired.push({ slug: d.slug, cognitoIdpName: d.cognitoIdpName })
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        errors.push({ slug: d.slug, cognitoIdpName: d.cognitoIdpName, message })
+      }
+    }
+    return { repaired, errors }
+  }
 }

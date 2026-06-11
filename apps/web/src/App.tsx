@@ -39,6 +39,7 @@ import OrgUsersRoute from '@/routes/users/index'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
 import { SelectOrgPage } from '@/routes/auth/SelectOrgPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
+import { HomeRedirect } from '@/routes/HomeRedirect'
 import { ValuationOutlet } from '@/routes/valuation/ValuationOutlet'
 import ValuationParametersRoute from '@/routes/valuation/parameters'
 import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
@@ -63,10 +64,10 @@ export default function App() {
         <AppQueryClientProvider>
           <Routes>
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
-            <Route path="/" element={<Navigate to="/valuation" replace />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
+                <Route path="/" element={<HomeRedirect />} />
                 <Route path="/valuation" element={<ValuationOutlet />}>
                   <Route element={<RequireFeatureLayout feature="acquisitions.summary" />}>
                     <Route index element={<ValuationSummaryRoute />} />
@@ -179,9 +180,10 @@ export default function App() {
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                 </Route>
+                <Route path="*" element={<HomeRedirect />} />
               </Route>
             </Route>
-            <Route path="*" element={<Navigate to="/valuation" replace />} />
+            <Route path="*" element={<Navigate to="/auth/initiate" replace />} />
           </Routes>
           <Toaster richColors closeButton />
           <VersionFooter />

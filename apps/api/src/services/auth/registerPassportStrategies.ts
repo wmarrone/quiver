@@ -1,14 +1,13 @@
 import type { PassportStatic } from 'passport'
 import type { DataSource } from 'typeorm'
 import { User } from '../../entities/User'
-import { IsNull } from 'typeorm'
-import { AuthDomain } from '../../entities/AuthDomain'
-import type { CognitoProvisioningService } from '../cognito/CognitoProvisioningService'
+import type { AuthDomainSyncService } from '../authDomainSync/AuthDomainSyncService'
 
 export type RegisterPassportOptions = {
   passport: PassportStatic
   dataSource: DataSource
-  cognitoProv: CognitoProvisioningService
+  /** When set, logs remaining auth-domain drift after boot repair (missing IdPs, etc.). */
+  authDomainSync?: AuthDomainSyncService | null
 }
 
 /**
@@ -17,7 +16,7 @@ export type RegisterPassportOptions = {
  * docs/identity-and-auth-architecture.md §5.7.
  */
 export async function registerPassportStrategies(opts: RegisterPassportOptions): Promise<void> {
-  const { passport, dataSource, cognitoProv } = opts
+  const { passport, dataSource, authDomainSync } = opts
   const userRepo = dataSource.getRepository(User)
 
   passport.serializeUser((user, done) => {
@@ -35,27 +34,24 @@ export async function registerPassportStrategies(opts: RegisterPassportOptions):
     })()
   })
 
+  if (authDomainSync == null) {
+    return
+  }
+
   try {
-    const idps = await cognitoProv.listIdentityProviders()
-    const supportedOnClient = await cognitoProv.listAppClientSupportedIdentityProviders()
-    const oidcRows = await dataSource
-      .getRepository(AuthDomain)
-      .find({ where: { deactivatedAt: IsNull(), syncStatus: 'active' } })
-    for (const ad of oidcRows) {
-      if (ad.cognitoIdpName) {
-        const has = idps.Providers?.some((p) => p.ProviderName === ad.cognitoIdpName)
-        if (has === false) {
-          void process.stderr.write(
-            `auth: auth_domain ${ad.slug} lists cognitoIdpName=${ad.cognitoIdpName} but Cognito has no such IdP\n`,
-          )
-        } else if (!supportedOnClient.includes(ad.cognitoIdpName)) {
-          void process.stderr.write(
-            `auth: auth_domain ${ad.slug} IdP ${ad.cognitoIdpName} exists in the pool but is not enabled on the app client (SupportedIdentityProviders)\n`,
-          )
-        }
+    const drift = await authDomainSync.listDrift()
+    for (const d of drift) {
+      if (d.issue === 'cognito_idp_missing') {
+        void process.stderr.write(
+          `auth: auth_domain ${d.slug} lists cognitoIdpName=${d.cognitoIdpName ?? 'null'} but Cognito has no such IdP\n`,
+        )
+      } else if (d.issue === 'cognito_idp_unattached') {
+        void process.stderr.write(
+          `auth: auth_domain ${d.slug} IdP ${d.cognitoIdpName} exists in the pool but is not enabled on the app client (SupportedIdentityProviders)\n`,
+        )
       }
     }
   } catch {
-    // Local dev / tests without AWS — IdP list is best-effort at boot
+    // Local dev / tests without AWS — drift list is best-effort at boot
   }
 }

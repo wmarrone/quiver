@@ -12,7 +12,7 @@ import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
 import { useMemo } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { buildShellNav, isPlatformPathAllowed, platformDefaultPath } from './buildShellNav'
+import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
 import { pickShell } from './pickShell'
 
 function buildShellConfig(
@@ -68,10 +68,11 @@ export function ShellSelector() {
   }
 
   if (
-    shell === 'operator' &&
-    !isPlatformPathAllowed(location.pathname, principal, { features: featureList })
+    shell != null &&
+    location.pathname !== '/' &&
+    !isShellPathAllowed(shell, location.pathname, principal, { features: featureList })
   ) {
-    return <Navigate to={platformDefaultPath(principal, { features: featureList })} replace />
+    return <Navigate to={shellDefaultPath(shell, principal, { features: featureList })} replace />
   }
 
   async function onSignOut() {

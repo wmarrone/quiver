@@ -34,17 +34,18 @@ export function buildShellNav(ctx: NavBuildContext): NavGroup[] {
   })
 }
 
-/** First path operators should land on when the current URL is not allowed. */
-export function platformDefaultPath(
+/** First path users should land on when the current URL is not allowed. */
+export function shellDefaultPath(
+  shell: ShellKey,
   principal: SessionPrincipal,
   features: FeatureAccessResponse,
 ): string {
-  if (principal.homeIsAdmin) {
+  if (shell === 'operator' && principal.homeIsAdmin) {
     return '/admin/orgs'
   }
   const urls = navUrlsFromGroups(
     buildShellNav({
-      shell: 'operator',
+      shell,
       principal,
       features: features.features,
     }),
@@ -52,21 +53,41 @@ export function platformDefaultPath(
   return urls[0] ?? '/bullseye/simulator'
 }
 
-/** Whether a pathname is reachable for the platform shell (nav + admin subtree rules). */
-export function isPlatformPathAllowed(
+/** Whether a pathname is reachable for the given shell (nav + admin subtree rules). */
+export function isShellPathAllowed(
+  shell: ShellKey,
   pathname: string,
   principal: SessionPrincipal,
   features: FeatureAccessResponse,
 ): boolean {
-  if (principal.homeIsAdmin && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
-    return true
+  if (shell === 'operator' && principal.homeIsAdmin) {
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+      return true
+    }
   }
   const urls = navUrlsFromGroups(
     buildShellNav({
-      shell: 'operator',
+      shell,
       principal,
       features: features.features,
     }),
   )
   return urls.some((url) => isPathUnderNavUrl(pathname, url))
+}
+
+/** @deprecated Use {@link shellDefaultPath} with shell `'operator'`. */
+export function platformDefaultPath(
+  principal: SessionPrincipal,
+  features: FeatureAccessResponse,
+): string {
+  return shellDefaultPath('operator', principal, features)
+}
+
+/** @deprecated Use {@link isShellPathAllowed} with shell `'operator'`. */
+export function isPlatformPathAllowed(
+  pathname: string,
+  principal: SessionPrincipal,
+  features: FeatureAccessResponse,
+): boolean {
+  return isShellPathAllowed('operator', pathname, principal, features)
 }

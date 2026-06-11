@@ -2,7 +2,13 @@ import { ORG_TYPES } from '@quiver/types'
 import type { SessionPrincipal } from '@quiver/types'
 import type { NavGroup } from '@quiver/core-ui/layouts'
 import { describe, expect, it } from 'vitest'
-import { buildShellNav, isPlatformPathAllowed, platformDefaultPath } from './buildShellNav'
+import {
+  buildShellNav,
+  isPlatformPathAllowed,
+  isShellPathAllowed,
+  platformDefaultPath,
+  shellDefaultPath,
+} from './buildShellNav'
 
 const PLATFORM = ORG_TYPES.find((t) => t.key === 'platform')!.code
 
@@ -243,29 +249,42 @@ describe('buildShellNav', () => {
   })
 })
 
-describe('platform routing helpers', () => {
-  it('defaults admins to /admin/orgs and non-admins to first nav item', () => {
-    expect(platformDefaultPath(principal({ homeIsAdmin: true }), { features: [] })).toBe(
+describe('shell routing helpers', () => {
+  it('defaults operator admins to /admin/orgs and non-admins to first nav item', () => {
+    expect(shellDefaultPath('operator', principal({ homeIsAdmin: true }), { features: [] })).toBe(
       '/admin/orgs',
     )
     expect(
-      platformDefaultPath(principal({ homeIsAdmin: false }), {
+      shellDefaultPath('operator', principal({ homeIsAdmin: false }), {
         features: ['bullseye.simulator'],
       }),
     ).toBe('/bullseye/simulator')
+    expect(platformDefaultPath(principal({ homeIsAdmin: true }), { features: [] })).toBe(
+      '/admin/orgs',
+    )
   })
 
-  it('allows /admin for admins and standalone tool paths from nav', () => {
+  it('defaults practice users to first nav item', () => {
     expect(
-      isPlatformPathAllowed('/admin/orgs', principal({ homeIsAdmin: true }), { features: [] }),
+      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2 }), {
+        features: ['cdr.clinical-review.read'],
+      }),
+    ).toBe('/clinical-review')
+  })
+
+  it('allows /admin for operator admins and standalone tool paths from nav', () => {
+    expect(
+      isShellPathAllowed('operator', '/admin/orgs', principal({ homeIsAdmin: true }), {
+        features: [],
+      }),
     ).toBe(true)
     expect(
-      isPlatformPathAllowed('/admin/orgs', principal({ homeIsAdmin: false }), {
+      isShellPathAllowed('operator', '/admin/orgs', principal({ homeIsAdmin: false }), {
         features: ['bullseye.simulator'],
       }),
     ).toBe(false)
     expect(
-      isPlatformPathAllowed('/bullseye/simulator', principal({ homeIsAdmin: false }), {
+      isShellPathAllowed('operator', '/bullseye/simulator', principal({ homeIsAdmin: false }), {
         features: ['bullseye.simulator'],
       }),
     ).toBe(true)
@@ -274,5 +293,13 @@ describe('platform routing helpers', () => {
         features: ['acquisitions.summary'],
       }),
     ).toBe(true)
+  })
+
+  it('denies practice users paths outside their nav', () => {
+    const p = principal({ orgType: 2, homeOrgType: 2 })
+    const features = { features: ['cdr.clinical-review.read'] as string[] }
+    expect(isShellPathAllowed('practice', '/valuation', p, features)).toBe(false)
+    expect(isShellPathAllowed('practice', '/clinical-review', p, features)).toBe(true)
+    expect(isShellPathAllowed('practice', '/clinical-review/invoices', p, features)).toBe(true)
   })
 })

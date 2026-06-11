@@ -5,7 +5,11 @@ import type {
   AuthDomainResponse,
   EditAuthDomainFormValues,
 } from '@quiver/types'
-import { buildProviderConfig, editAuthDomainFormSchema } from '@quiver/types'
+import {
+  buildProviderConfig,
+  DEFAULT_OIDC_AUTHORIZE_SCOPES,
+  editAuthDomainFormSchema,
+} from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -45,7 +49,7 @@ function defaultsFromDomain(d: AuthDomainResponse): EditAuthDomainFormValues {
     clientId: asString(cfg.client_id),
     clientSecret: '',
     oidcIssuer: asString(cfg.oidc_issuer),
-    authorizeScopes: asString(cfg.authorize_scopes),
+    authorizeScopes: asString(cfg.authorize_scopes) || DEFAULT_OIDC_AUTHORIZE_SCOPES,
     metadataUrl: asString(cfg.metadata_url),
     metadataXml: asString(cfg.metadata_xml),
     idpSignout: cfg.idp_signout === true,
@@ -160,7 +164,7 @@ export function AuthDomainEditDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-h-[min(90vh,900px)] max-w-[min(96vw,960px)] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Edit auth domain</DialogTitle>
           <DialogDescription>

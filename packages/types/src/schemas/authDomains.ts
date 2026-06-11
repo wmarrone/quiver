@@ -23,6 +23,31 @@ export const AUTH_DOMAIN_SYNC_STATUSES = [
 
 export type AuthDomainSyncStatusValue = (typeof AUTH_DOMAIN_SYNC_STATUSES)[number]
 
+/** Default OIDC authorize scopes for federated auth domains. */
+export const DEFAULT_OIDC_AUTHORIZE_SCOPES = 'openid email profile'
+
+/** Microsoft Entra v2.0 issuer URL pattern (tenant GUID or well-known alias). */
+const MICROSOFT_ENTRA_ISSUER_RE =
+  /^https:\/\/login\.microsoftonline\.com\/(?:[0-9a-f-]+|common|organizations|consumers)\/v2\.0\/?$/i
+
+function validateMicrosoftEntraIssuer(issuer: string, ctx: z.RefinementCtx, path: string): void {
+  if (issuer.length === 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [path],
+      message: 'Microsoft Entra requires an oidc_issuer URL',
+    })
+    return
+  }
+  if (!MICROSOFT_ENTRA_ISSUER_RE.test(issuer)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [path],
+      message: 'Must end with /v2.0 (e.g. https://login.microsoftonline.com/{tenant-id}/v2.0)',
+    })
+  }
+}
+
 const domainField = emailDomainField
 
 const providerTypeField = z.enum(AUTH_DOMAIN_PROVIDER_TYPES)
@@ -68,14 +93,7 @@ export const createAuthDomainFormSchema = z
         })
       }
       if (v.providerType === 'microsoft_entra') {
-        const issuer = v.oidcIssuer?.trim() ?? ''
-        if (issuer.length === 0) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['oidcIssuer'],
-            message: 'Microsoft Entra requires an oidc_issuer URL',
-          })
-        }
+        validateMicrosoftEntraIssuer(v.oidcIssuer?.trim() ?? '', ctx, 'oidcIssuer')
       }
     }
     if (v.providerType === 'saml_generic') {
@@ -136,6 +154,12 @@ export const editAuthDomainFormSchema = z
           path: ['clientId'],
           message: 'Client ID is required for OIDC providers',
         })
+      }
+      if (v.providerType === 'microsoft_entra') {
+        const issuer = v.oidcIssuer?.trim() ?? ''
+        if (issuer.length > 0) {
+          validateMicrosoftEntraIssuer(issuer, ctx, 'oidcIssuer')
+        }
       }
     }
     if (v.providerType === 'saml_generic') {

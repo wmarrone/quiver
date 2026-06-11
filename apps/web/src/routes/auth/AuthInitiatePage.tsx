@@ -18,8 +18,7 @@ export function AuthInitiatePage() {
   const client = useApiClient()
   const navigate = useNavigate()
   const location = useLocation()
-  const from =
-    (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/admin/orgs'
+  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/'
 
   async function onSubmitEmail(e: React.FormEvent) {
     e.preventDefault()

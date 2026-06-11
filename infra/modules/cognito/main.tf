@@ -162,4 +162,11 @@ resource "aws_cognito_user_pool_client" "app" {
 
   read_attributes  = length(var.extra_app_client_attributes.read_attributes) > 0 ? var.extra_app_client_attributes.read_attributes : null
   write_attributes = length(var.extra_app_client_attributes.write_attributes) > 0 ? var.extra_app_client_attributes.write_attributes : null
+
+  # Per-tenant federated IdPs are attached at runtime by the API (attachIdpToAppClient).
+  # Without this, every apply that touches the app client reverts SupportedIdentityProviders
+  # to var.supported_identity_providers (COGNITO only) and breaks Managed Login SSO.
+  lifecycle {
+    ignore_changes = [supported_identity_providers]
+  }
 }

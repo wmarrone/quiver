@@ -507,7 +507,7 @@ Passport's role is reduced to:
 
 - `serializeUser(u, cb) → cb(null, u.id)`
 - `deserializeUser(id, cb) → cb(null, await userRepo.findOne({ id }))`
-- A boot-time best-effort comparison of active `auth_domain` rows against Cognito's IdP list, which logs to stderr if a row references an IdP that no longer exists.
+- A boot-time best-effort repair of `cognito_idp_unattached` drift (`repairAppClientIdpAttachments`), then stderr warnings for any remaining drift (missing pool IdPs, failed repairs).
 
 There are no Passport `cognito-oidc` or `cognito-native` strategies. The browser OAuth flow is handled directly in `routes/auth.ts` because the hand-rolled flow is simpler than configuring a Passport strategy that would have to duplicate the work `tokenExchange` and `onAuthSuccess` already do.
 
@@ -646,7 +646,8 @@ Synchronous one-call verification.
 - For OIDC: `CreateIdentityProvider` with `ProviderType: 'OIDC'`, sourcing `client_secret` from Secrets Manager and `oidc_issuer` from config (or built-in defaults for `google_workspace` / `microsoft_entra` with `tenant_id`).
 - For SAML: `CreateIdentityProvider` with `ProviderType: 'SAML'` and either `MetadataURL` or `MetadataFile`.
 - The Cognito `ProviderName` is normalized as `idp-<slug>` truncated to 20 characters (Cognito limit).
-- After a federated IdP is created, Quiver calls `UpdateUserPoolClient` to append that `ProviderName` to the central app client's `SupportedIdentityProviders` (Managed Login). Without this, users would hit Cognito `/error` after signing in at the external IdP. The app client id comes from `COGNITO_APP_CLIENT_ID`.
+- After a federated IdP is created, Quiver calls `UpdateUserPoolClient` to append that `ProviderName` to the central app client's `SupportedIdentityProviders` (Managed Login). Without this, users would hit Cognito `/error` ("Login option is not available") when Quiver passes `identity_provider=<cognitoIdpName>`. The app client id comes from `COGNITO_APP_CLIENT_ID`.
+- Terraform seeds `supported_identity_providers = ["COGNITO"]` on **create** only; [`infra/modules/cognito/main.tf`](../infra/modules/cognito/main.tf) uses `lifecycle { ignore_changes = [supported_identity_providers] }` so later applies do not detach runtime attachments. The API re-attaches on boot and via Reconcile (§7.6).
 
 On Cognito failure, the row is reverted to `verified` and an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error code/message and `phase: 'provision'` (create failed), `phase: 'attach'` (app-client update failed after create — the new IdP is then deleted best-effort), or `phase: 'attach_rollback'` (that delete failed, leaving a dangling IdP to clean up manually).
 
@@ -665,7 +666,13 @@ Only `provider_config` is mutable. The PATCH body shape is constrained by `patch
 
 ### 7.6 Drift reconciliation (`POST /api/internal/auth-domains/reconcile`)
 
-[AuthDomainSyncService.listDrift](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) lists all `active` `auth_domain` rows where either (a) `cognito_idp_name` does not appear in Cognito's IdP list (`issue: cognito_idp_missing`), or (b) the IdP exists in the pool but is not in the app client's `SupportedIdentityProviders` (`issue: cognito_idp_unattached`). Returns `{ drift: [...] }`. The boot-time check in [registerPassportStrategies](../apps/api/src/services/auth/registerPassportStrategies.ts) does the same comparisons and writes warnings to stderr — useful in dev where a Cognito user pool may have been wiped while DB rows persist, or where an IdP was created before app-client auto-attach shipped.
+[AuthDomainSyncService.listDrift](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) lists all `active` `auth_domain` rows where either (a) `cognito_idp_name` does not appear in Cognito's IdP list (`issue: cognito_idp_missing`), or (b) the IdP exists in the pool but is not in the app client's `SupportedIdentityProviders` (`issue: cognito_idp_unattached`).
+
+[AuthDomainSyncService.repairAppClientIdpAttachments](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) re-attaches every `cognito_idp_unattached` row via `attachIdpToAppClient` (idempotent). It does **not** recreate IdPs missing from the pool (`cognito_idp_missing` — use Verify again).
+
+**Boot:** [app.ts](../apps/api/src/app.ts) calls `repairAppClientIdpAttachments` before routes mount, then [registerPassportStrategies](../apps/api/src/services/auth/registerPassportStrategies.ts) logs stderr warnings for any remaining drift.
+
+**Reconcile endpoint:** runs repair, then `listDrift`, and returns `{ drift, repaired, errors }`. Operators can also click **Reconcile** in the auth-domain admin UI.
 
 ### 7.7 Login-time resolution
 

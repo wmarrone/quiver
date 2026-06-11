@@ -548,9 +548,7 @@ To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.5 Reconciling Cognito drift
 
-If you suspect that the Cognito user pool has been edited outside Quiver (manual deletion of an identity provider, for example), call `POST /api/internal/auth-domains/reconcile`. The endpoint returns a `drift` array listing every active `auth_domain` whose `cognito_idp_name` does not appear in Cognito. There is also a one-shot best-effort check at API startup that writes a stderr line for each drift it finds — handy in development.
-
-The reconcile endpoint **only reports** drift; it does not auto-heal. Recovery is to either re-create the identity provider in Cognito (manually, with the same `ProviderName`) or delete + re-create the auth domain in Quiver (requires a fresh DNS verification).
+If you suspect that the Cognito user pool has been edited outside Quiver (manual deletion of an identity provider, or a Terraform apply that reset the app client's supported IdPs before `lifecycle.ignore_changes` was added), call `POST /api/internal/auth-domains/reconcile` or click **Reconcile** in the auth-domain admin UI. The endpoint **re-attaches** federated IdPs that exist in the pool but are unchecked on the app client, then returns `{ drift, repaired, errors }`. Remaining `cognito_idp_missing` rows need DNS **Verify** again to recreate the pool IdP.
 
 ### 9.6 Rotating an OIDC client secret
 
@@ -744,6 +742,15 @@ This means DNS verification succeeded but Cognito provisioning could not complet
 - That the API task role has the Cognito IdP CRUD permissions listed in §11.5.
 
 After fixing the root cause, click **Verify** again — `provisionAfterVerify` will retry without requiring the customer to re-add DNS.
+
+### 13.3a "Login option is not available" (Cognito Managed Login)
+
+Users see this when Quiver passes `identity_provider=<cognitoIdpName>` but that IdP is **not enabled on the Cognito app client** (Login pages → Identity providers), even if the IdP still exists under Social and external providers.
+
+1. Click **Reconcile** on the auth domain (or restart the API — boot self-heal runs the same repair).
+2. If `repaired` lists your IdP, retry sign-in.
+3. If drift remains with `cognito_idp_unattached`, check API task IAM for `UpdateUserPoolClient`.
+4. If drift shows `cognito_idp_missing`, the pool IdP was deleted — click **Verify** again on the auth domain.
 
 ### 13.4 "A platform admin needs to act on a tenant's data."
 

@@ -2,6 +2,7 @@ import { AuthDomainMembershipsPanel } from '@/components/admin/authDomains/AuthD
 import { AuthDomainDeleteDialog } from '@/components/admin/authDomains/AuthDomainDeleteDialog'
 import { AuthDomainEditDialog } from '@/components/admin/authDomains/AuthDomainEditDialog'
 import { DnsVerificationStep } from '@/components/admin/authDomains/DnsVerificationStep'
+import { FederatedOidcSetupGuide } from '@/components/admin/authDomains/FederatedOidcSetupGuide'
 import { ImpersonationOnlyBadge } from '@/components/admin/authDomains/ImpersonationOnlyBadge'
 import { SyncStatusBadge } from '@/components/admin/authDomains/SyncStatusBadge'
 import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
@@ -212,6 +213,12 @@ export function AuthDomainDetailPanel({
           <CardTitle>Provider Configuration</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {authDomain.providerType === 'microsoft_entra' ||
+          authDomain.providerType === 'google_workspace' ? (
+            <FederatedOidcSetupGuide
+              providerType={authDomain.providerType as 'microsoft_entra' | 'google_workspace'}
+            />
+          ) : null}
           <ProviderConfigDisplay authDomain={authDomain} />
         </CardContent>
       </Card>
@@ -229,30 +236,65 @@ export function AuthDomainDetailPanel({
           <DialogHeader>
             <DialogTitle>Reconcile result</DialogTitle>
             <DialogDescription>
-              Compares all auth-domain rows against Cognito identity providers and reports drift.
+              Re-attaches federated IdPs on the Cognito app client when needed, then reports
+              remaining drift.
             </DialogDescription>
           </DialogHeader>
           {reconcileResult == null ? (
             <p className="text-muted-foreground text-sm">No data.</p>
-          ) : reconcileResult.drift.length === 0 ? (
-            <p className="text-sm">No drift detected.</p>
           ) : (
-            <ul className="divide-y rounded-md border text-sm">
-              {reconcileResult.drift.map((d) => (
-                <li key={d.authDomainId} className="space-y-1 p-3">
-                  <div className="font-mono text-xs">{d.slug}</div>
-                  <div>
-                    <Badge variant="outline" className="mr-2">
-                      {d.syncStatus}
-                    </Badge>
-                    <span className="text-muted-foreground">
-                      {d.cognitoIdpName ?? 'no Cognito IdP'}
-                    </span>
-                  </div>
-                  <div>{d.issue}</div>
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-4 text-sm">
+              {reconcileResult.repaired.length > 0 ? (
+                <div className="space-y-2">
+                  <h4 className="font-medium">Re-attached on app client</h4>
+                  <ul className="divide-y rounded-md border">
+                    {reconcileResult.repaired.map((r) => (
+                      <li key={`${r.slug}-${r.cognitoIdpName}`} className="p-3 font-mono text-xs">
+                        {r.cognitoIdpName} ({r.slug})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {reconcileResult.errors.length > 0 ? (
+                <div className="space-y-2">
+                  <h4 className="text-destructive font-medium">Repair errors</h4>
+                  <ul className="border-destructive/30 divide-y rounded-md border">
+                    {reconcileResult.errors.map((e) => (
+                      <li key={`${e.slug}-${e.cognitoIdpName}`} className="space-y-1 p-3">
+                        <div className="font-mono text-xs">
+                          {e.cognitoIdpName} ({e.slug})
+                        </div>
+                        <div className="text-muted-foreground">{e.message}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {reconcileResult.drift.length === 0 ? (
+                <p>No remaining drift detected.</p>
+              ) : (
+                <div className="space-y-2">
+                  <h4 className="font-medium">Remaining drift</h4>
+                  <ul className="divide-y rounded-md border">
+                    {reconcileResult.drift.map((d) => (
+                      <li key={d.authDomainId} className="space-y-1 p-3">
+                        <div className="font-mono text-xs">{d.slug}</div>
+                        <div>
+                          <Badge variant="outline" className="mr-2">
+                            {d.syncStatus}
+                          </Badge>
+                          <span className="text-muted-foreground">
+                            {d.cognitoIdpName ?? 'no Cognito IdP'}
+                          </span>
+                        </div>
+                        <div>{d.issue}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           )}
         </DialogContent>
       </Dialog>
