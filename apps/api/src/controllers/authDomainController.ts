@@ -587,8 +587,9 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
     },
 
     reconcile: async (_req, res) => {
+      const { repaired, errors } = await d.sync.repairAppClientIdpAttachments()
       const drift = await d.sync.listDrift()
-      res.json({ drift })
+      res.json({ drift, repaired, errors })
     },
   }
 }

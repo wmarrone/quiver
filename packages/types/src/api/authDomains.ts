@@ -69,6 +69,15 @@ export type AuthDomainReconcileResponse = {
     cognitoIdpName: string | null
     issue: string
   }>
+  repaired: Array<{
+    slug: string
+    cognitoIdpName: string
+  }>
+  errors: Array<{
+    slug: string
+    cognitoIdpName: string
+    message: string
+  }>
 }
 
 /** Operator hints for configuring federated OIDC identity providers (Entra, Google, etc.). */

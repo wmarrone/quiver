@@ -291,7 +291,8 @@ function makeApp(
   sync: Pick<
     AuthDomainSyncService,
     'provisionAfterVerify' | 'updateCognitoIdp' | 'deleteCognitoIdp' | 'listDrift'
-  >,
+  > &
+    Partial<Pick<AuthDomainSyncService, 'repairAppClientIdpAttachments'>>,
 ) {
   const auditLog: unknown[] = []
   const audit = {
@@ -300,12 +301,16 @@ function makeApp(
     }),
   }
   const secrets = { clearCache: vi.fn() } as unknown as SecretsLoader
+  const fullSync = {
+    repairAppClientIdpAttachments: vi.fn().mockResolvedValue({ repaired: [], errors: [] }),
+    ...sync,
+  }
   const c = createAuthDomainController({
     dataSource,
     secrets,
     secretsManagerClient: {} as unknown as SecretsManagerClient,
     envName: 'test',
-    sync: sync as AuthDomainSyncService,
+    sync: fullSync as AuthDomainSyncService,
   })
   const r = Router()
   r.get('/orgs/:orgSlug/auth-domains', c.listByOrg)
@@ -644,7 +649,7 @@ describe('auth domain HTTP handlers', () => {
     )
   })
 
-  it('GET reconcile returns drift from sync.listDrift', async () => {
+  it('POST reconcile repairs app client attachments then returns drift', async () => {
     const { dataSource } = makeStore()
     const drift = [
       {
@@ -655,15 +660,25 @@ describe('auth domain HTTP handlers', () => {
         issue: 'cognito_idp_missing',
       },
     ]
+    const repairAppClientIdpAttachments = vi.fn().mockResolvedValue({
+      repaired: [{ slug: 'y', cognitoIdpName: 'idp-y' }],
+      errors: [],
+    })
+    const listDrift = vi.fn().mockResolvedValue(drift)
     const sync = {
       provisionAfterVerify: vi.fn(),
       updateCognitoIdp: vi.fn(),
       deleteCognitoIdp: vi.fn(),
-      listDrift: vi.fn().mockResolvedValue(drift),
+      listDrift,
+      repairAppClientIdpAttachments,
     }
     const { app } = makeApp(dataSource, sync)
     const res = await request(app).post('/internal/auth-domains/reconcile').send({})
     expect(res.status).toBe(200)
+    expect(repairAppClientIdpAttachments).toHaveBeenCalled()
+    expect(listDrift).toHaveBeenCalled()
+    expect(res.body.repaired).toEqual([{ slug: 'y', cognitoIdpName: 'idp-y' }])
+    expect(res.body.errors).toEqual([])
     expect(res.body.drift).toEqual(drift)
   })
 

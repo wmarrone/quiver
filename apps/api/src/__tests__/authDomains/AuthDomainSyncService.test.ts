@@ -318,4 +318,65 @@ describe('AuthDomainSyncService', () => {
     expect(drift).toHaveLength(1)
     expect(drift[0]!.issue).toBe('cognito_idp_unattached')
   })
+
+  it('repairAppClientIdpAttachments attaches only unattached IdPs', async () => {
+    const row = makeAd({ syncStatus: 'active', cognitoIdpName: 'idp-f', slug: 'acme-entra' })
+    const dataSource = {
+      getRepository: () => ({
+        find: async () => [row],
+      }),
+    } as unknown as DataSource
+    const attachIdpToAppClient = vi.fn().mockResolvedValue({ attached: true })
+    const cognito = {
+      listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [{ ProviderName: 'idp-f' }] }),
+      listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
+      attachIdpToAppClient,
+    } as unknown as CognitoProvisioningService
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const out = await sync.repairAppClientIdpAttachments()
+    expect(attachIdpToAppClient).toHaveBeenCalledWith('idp-f')
+    expect(out.repaired).toEqual([{ slug: 'acme-entra', cognitoIdpName: 'idp-f' }])
+    expect(out.errors).toEqual([])
+  })
+
+  it('repairAppClientIdpAttachments skips cognito_idp_missing', async () => {
+    const row = makeAd({ syncStatus: 'active', cognitoIdpName: 'orphan', slug: 'missing-idp' })
+    const dataSource = {
+      getRepository: () => ({
+        find: async () => [row],
+      }),
+    } as unknown as DataSource
+    const attachIdpToAppClient = vi.fn()
+    const cognito = {
+      listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [] }),
+      listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
+      attachIdpToAppClient,
+    } as unknown as CognitoProvisioningService
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const out = await sync.repairAppClientIdpAttachments()
+    expect(attachIdpToAppClient).not.toHaveBeenCalled()
+    expect(out.repaired).toEqual([])
+    expect(out.errors).toEqual([])
+  })
+
+  it('repairAppClientIdpAttachments collects attach failures', async () => {
+    const row = makeAd({ syncStatus: 'active', cognitoIdpName: 'idp-f', slug: 'fail-slug' })
+    const dataSource = {
+      getRepository: () => ({
+        find: async () => [row],
+      }),
+    } as unknown as DataSource
+    const attachIdpToAppClient = vi.fn().mockRejectedValue(new Error('SDK denied'))
+    const cognito = {
+      listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [{ ProviderName: 'idp-f' }] }),
+      listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
+      attachIdpToAppClient,
+    } as unknown as CognitoProvisioningService
+    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const out = await sync.repairAppClientIdpAttachments()
+    expect(out.repaired).toEqual([])
+    expect(out.errors).toEqual([
+      { slug: 'fail-slug', cognitoIdpName: 'idp-f', message: 'SDK denied' },
+    ])
+  })
 })

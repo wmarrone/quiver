@@ -24,26 +24,26 @@ One Cognito user pool plus one OAuth-enabled app client per env. AWS-issued doma
 
 ## Inputs (highlights)
 
-| Variable                        | Default       | Notes                                                                                 |
-| ------------------------------- | ------------- | ------------------------------------------------------------------------------------- |
-| `name_prefix`                   | —             | e.g. `quiver-test`                                                                    |
-| `callback_urls`                 | —             | `["https://api.<domain>/auth/callback"]` per plan §8.4                                |
-| `logout_urls`                   | —             | `["https://app.<domain>/logged-out"]` per plan §8.4                                   |
-| `domain_prefix`                 | `name_prefix` | Must be unique within the region                                                      |
-| `mfa_configuration`             | `OPTIONAL`    | Flip to `ON` once the org-wide enrolment story is in place                            |
-| `advanced_security_mode`        | `ENFORCED`    | Drop to `AUDIT` only if risk-based blocking starts producing false positives          |
-| `password_minimum_length`       | `12`          | NIST 800-63B floor is 8; we're stricter                                               |
-| `access_token_validity_minutes` | `60`          |                                                                                       |
-| `id_token_validity_minutes`     | `60`          |                                                                                       |
-| `refresh_token_validity_days`   | `30`          |                                                                                       |
-| `auth_session_validity_minutes` | `15`          | Multi-step sign-in window (must cover email OTP, ~10 min)                             |
-| `supported_identity_providers`  | `["COGNITO"]` | Per-tenant IdPs are registered at runtime via the API (see app's auth flow doc)       |
-| `extra_app_client_attributes`   | `{ [], [] }`  | Override Cognito defaults for the app client's read/write attribute lists             |
-| `email_otp_challenge_enabled`   | `false`       | Provisions Define/Create/Verify auth-challenge Lambdas + SES policy + pool triggers   |
-| `otp_ses_from_address`          | `""`          | Required when OTP enabled — verified SES From address for the create-challenge Lambda |
-| `otp_ses_identity_arn`          | `""`          | Required when OTP enabled — SES identity ARN scoped in IAM for `ses:SendEmail`        |
-| `log_retention_days`            | `90`          | CloudWatch retention for the three OTP Lambda log groups                              |
-| `log_kms_key_arn`               | `null`        | KMS key ARN for OTP log-group encryption. Pass the central CMK in deployed envs       |
+| Variable                        | Default       | Notes                                                                                                                             |
+| ------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `name_prefix`                   | —             | e.g. `quiver-test`                                                                                                                |
+| `callback_urls`                 | —             | `["https://api.<domain>/auth/callback"]` per plan §8.4                                                                            |
+| `logout_urls`                   | —             | `["https://app.<domain>/logged-out"]` per plan §8.4                                                                               |
+| `domain_prefix`                 | `name_prefix` | Must be unique within the region                                                                                                  |
+| `mfa_configuration`             | `OPTIONAL`    | Flip to `ON` once the org-wide enrolment story is in place                                                                        |
+| `advanced_security_mode`        | `ENFORCED`    | Drop to `AUDIT` only if risk-based blocking starts producing false positives                                                      |
+| `password_minimum_length`       | `12`          | NIST 800-63B floor is 8; we're stricter                                                                                           |
+| `access_token_validity_minutes` | `60`          |                                                                                                                                   |
+| `id_token_validity_minutes`     | `60`          |                                                                                                                                   |
+| `refresh_token_validity_days`   | `30`          |                                                                                                                                   |
+| `auth_session_validity_minutes` | `15`          | Multi-step sign-in window (must cover email OTP, ~10 min)                                                                         |
+| `supported_identity_providers`  | `["COGNITO"]` | Seeds **COGNITO** on create only; `lifecycle.ignore_changes` lets the API own federated IdPs after that (see app's auth flow doc) |
+| `extra_app_client_attributes`   | `{ [], [] }`  | Override Cognito defaults for the app client's read/write attribute lists                                                         |
+| `email_otp_challenge_enabled`   | `false`       | Provisions Define/Create/Verify auth-challenge Lambdas + SES policy + pool triggers                                               |
+| `otp_ses_from_address`          | `""`          | Required when OTP enabled — verified SES From address for the create-challenge Lambda                                             |
+| `otp_ses_identity_arn`          | `""`          | Required when OTP enabled — SES identity ARN scoped in IAM for `ses:SendEmail`                                                    |
+| `log_retention_days`            | `90`          | CloudWatch retention for the three OTP Lambda log groups                                                                          |
+| `log_kms_key_arn`               | `null`        | KMS key ARN for OTP log-group encryption. Pass the central CMK in deployed envs                                                   |
 
 ## Outputs
 
@@ -88,4 +88,4 @@ Lambdas read cosmetic keys from Cognito `ClientMetadata` (populated server-side 
 - **SMS MFA** — operationally noisier (per-message cost, region-specific spending limits, deliverability). TOTP-only is a reasonable default.
 - **SES for `email_configuration` on the user pool** — Cognito's COGNITO_DEFAULT sender is still in use for Cognito-issued mail (verification codes, forgot-password). The `ses_identity` module powers the OTP Lambdas directly; switching the pool's `email_configuration` to SES is a separate workstream.
 - **Identity Pool (Cognito Federated Identities)** — not used; the API authenticates with the user pool directly and brokers AWS access via the task role rather than per-user temporary creds.
-- **Federated IdPs at Terraform time** — per-tenant IdPs are registered at runtime by the API (`docs/identity-and-auth-architecture.md`); doing it in Terraform would couple infra apply to tenant provisioning.
+- **Federated IdPs at Terraform time** — per-tenant IdPs are registered at runtime by the API (`docs/identity-and-auth-architecture.md`); doing it in Terraform would couple infra apply to tenant provisioning. The app client's `supported_identity_providers` is ignored after create so applies do not detach runtime attachments; the API re-attaches on boot and via Reconcile when drift occurs.

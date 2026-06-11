@@ -39,6 +39,7 @@ import {
 import { SecretsLoader } from './services/secrets/SecretsLoader'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
+import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
 import { AppDataSource } from './db/data-source'
 import { createAuditContextMiddleware } from './middleware/auditContext'
 import { createOrgContextMiddleware } from './middleware/orgContext'
@@ -107,10 +108,24 @@ export async function createApp(
       secrets,
       envName,
     )
+  const authDomainSync = new AuthDomainSyncService(dataSource, prov)
+  try {
+    const { repaired, errors } = await authDomainSync.repairAppClientIdpAttachments()
+    for (const r of repaired) {
+      void process.stderr.write(`auth: re-attached ${r.cognitoIdpName} for auth_domain ${r.slug}\n`)
+    }
+    for (const e of errors) {
+      void process.stderr.write(
+        `auth: failed to re-attach ${e.cognitoIdpName} for auth_domain ${e.slug}: ${e.message}\n`,
+      )
+    }
+  } catch {
+    // Local dev / tests without AWS — repair is best-effort at boot
+  }
   await registerPassportStrategies({
     passport,
     dataSource,
-    cognitoProv: prov,
+    authDomainSync,
   })
 
   const app = express()
