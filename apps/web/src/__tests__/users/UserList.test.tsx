@@ -258,7 +258,7 @@ describe('UserList', () => {
       ).toBeGreaterThanOrEqual(1)
       await user.click(screen.getAllByRole('button', { name: /^Impersonate$/i })[0]!)
       await waitFor(() => expect(posted).toEqual({ userId: 1 }))
-      await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/valuation'))
+      await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/'))
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: origLoc })
     }

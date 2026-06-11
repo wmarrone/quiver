@@ -15,10 +15,10 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 
 function safeNextPath(raw: string | null): string {
   if (raw == null || raw.length === 0) {
-    return '/valuation'
+    return '/'
   }
   if (!raw.startsWith('/') || raw.startsWith('//')) {
-    return '/valuation'
+    return '/'
   }
   return raw
 }

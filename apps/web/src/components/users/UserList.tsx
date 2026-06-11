@@ -213,7 +213,7 @@ export function UserList({
       await client.me.startImpersonation(userId)
       await qc.invalidateQueries({ queryKey: ['session'] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
-      window.location.assign('/valuation')
+      window.location.assign('/')
     } catch (e) {
       const msg = e instanceof ApiError ? (e.detail ?? e.title) : 'Could not start impersonation.'
       toast.error(msg)
