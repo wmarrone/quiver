@@ -36,17 +36,17 @@ where:
 
 ```mermaid
 flowchart TD
-    A[Input: values, windowSize] --> B{windowSize >= 1?}
-    B -->|no| C[Throw RangeError]
-    B -->|yes| D{All values finite?}
-    D -->|no| E[Throw TypeError]
-    D -->|yes| F[For each index i]
-    F --> G[Compute start = max(0, i - k + 1)]
-    G --> H[Sum slice values[start..i]]
-    H --> I[Append sum / count]
-    I --> J{More indices?}
+    A["Input: values, windowSize"] --> B{"windowSize >= 1?"}
+    B -->|no| C["Throw RangeError"]
+    B -->|yes| D{"All values finite?"}
+    D -->|no| E["Throw TypeError"]
+    D -->|yes| F["For each index i"]
+    F --> G["Compute start = max(0, i - k + 1)"]
+    G --> H["Sum slice values from start to i"]
+    H --> I["Append sum / count"]
+    I --> J{"More indices?"}
     J -->|yes| F
-    J -->|no| K[Return result array]
+    J -->|no| K["Return result array"]
 ```
 
 ## Acceptance criteria
