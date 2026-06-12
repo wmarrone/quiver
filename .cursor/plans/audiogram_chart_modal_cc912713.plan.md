@@ -4,13 +4,13 @@ overview: Add a reusable @quiver/core-ui audiogram control (chart + dialog), the
 todos:
   - id: core-ui-audg-data
     content: Add packages/core-ui audiogram module (audg-data.ts zod parse, chart series helpers) + vitest
-    status: pending
+    status: completed
   - id: core-ui-chart-dialog
     content: Build AudiogramChart + AudiogramDialog in core-ui; export via package.json
-    status: pending
+    status: completed
   - id: web-wire
     content: Thin AudiogramTrigger in apps/web + wire MeasuresCard Source column for eligible AUDG rows
-    status: pending
+    status: completed
 isProject: false
 ---
 

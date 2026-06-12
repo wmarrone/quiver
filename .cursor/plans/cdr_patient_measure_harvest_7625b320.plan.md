@@ -6,7 +6,7 @@ todos:
     content: Split cdr_patient_measure + cdr_patient_device out of deferred migration (1745645100010 + 1745645100011); add device_id FK + observed_at on device; move entities; register in data-source
     status: completed
   - id: api-contract-validation
-    content: Validate /v1/devices/ and /v1/patients/{id}/noah-sessions/ contracts (pagination, filters, response size) before wiring harvest
+    content: Confirm with Suno that /v1/devices/ and /v1/patients/{id}/noah-sessions/ contracts (pagination, filters, response size) are stable for production ingest (harvest client is wired)
     status: pending
   - id: types-vocabulary
     content: Add USLG (instrument usage logging) to MEASURE_TYPES in @quiver/types; confirm SPCH covers QuickSIN
