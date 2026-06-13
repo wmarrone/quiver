@@ -53,6 +53,22 @@ Suno sync, harvest, billing, and NOAH KB import.
 
 - [ ] Optional: Audiogram demo on ztheme Charts/Components page (v1 audiogram modal is shipped; [plan](.cursor/plans/audiogram_chart_modal_cc912713.plan.md) complete)
 
+## VCP Planner
+
+Org-backed Actual metrics that still show "—" after hydration, plus equilibrium inputs that remain manual-only in v1.
+
+### Org-hydrated metrics — not yet implemented
+
+- [ ] **TNS (`patientTestedNotSoldCount`)** — hydrate Actual from CDR: patients with a completed hearing test in the T3/T12 window who did not purchase HAID within a defined follow-up window; build on [`vcpHearingTestEvents.ts`](apps/api/src/services/vcp/vcpHearingTestEvents.ts) + HAID invoice linkage; wire through API + [`mergePlannerActualsIntoMetrics`](apps/web/src/components/vcp/vcpPlannerMetrics.ts)
+- [ ] **ATL (`averageTechLevel`)** — hydrate Actual from HAID line items (average technology tier across units sold in window); blocked on tech-level vocabulary — [`cdr_line_item`](apps/api/src/entities/CdrLineItem.ts) has `type_code`/`subtype_code` only; may need Suno products endpoint or CSV subtype → tier mapping
+
+### Equilibrium Actuals — manual in v1, derivable from org data
+
+- [ ] **CLOSE (`closeRate`)** — derive from CDR: HAID purchases by new-patient cohort members ÷ new-patient opportunities in window (`facts.newPatientCount` + unit/revenue queries)
+- [ ] **REP (`repurchaseRate`)** — derive from CDR: HAID repurchases by repurchase-cohort patients ÷ repurchase opportunities (`facts.repurchaseOppCount` + invoice window)
+- [ ] **TIME ON EXISTING / TIME NEW HELPED / TIME NEW NOT HELPED** — derive average visit minutes from [`cdr_visit`](apps/api/src/entities/CdrVisit.ts) (`started_at`/`ended_at` or scheduled duration, else appointment-type default); split by new vs existing and helped vs not-helped
+- [ ] **AV NEW ACT (`availableNewPatientCount`)** — define data source and hydrate window total (not monthly average); may require product decision (marketing leads vs scheduled pipeline vs external source)
+
 ## Bullseye
 
 - [ ] SII-based delta weighting — proprietary algorithm in briefs; not in v1 code
