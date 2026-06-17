@@ -151,3 +151,4 @@ build/
 infra/modules/cognito/lambda_dist/
 
 _sandbox/
+.claude/skills/quiver-requirement/quiver-requirement.skill
