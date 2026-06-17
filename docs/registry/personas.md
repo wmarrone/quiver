@@ -23,4 +23,4 @@ _Scope note: the `p:AUD` vs `p:HIS` distinction is about scope of practice — `
 Audiology) has the broader clinical scope; `p:HIS` focuses on instrument fitting/dispensing. Adjust
 if you draw the line differently._
 
-_System configuration / administration tasks belong to `p:SysAdmin` (Platform org) — not `p:Exec`._
+_System configuration / administration tasks belong to `p:SysAdmin` (Platform org) — not `p:Exec`. In practice, `p:SysAdmin` is an `is_admin` member of the `platform` org type._
