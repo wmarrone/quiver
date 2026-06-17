@@ -17,7 +17,10 @@
 | `p:Integrator` | **Acquisition / Integration**                   | Onboards acquired practices.                                                       | Smooth data + ops integration of new clinics.                                           | No structured workflow for integration.                                |
 | `p:OpsSupport` | **Operations Support**                          | Manages clinic facilities — real estate/leases, utilities, equipment & assets.     | Keep clinic facilities and equipment running; manage leases, utilities, assets.         | Facilities/asset data scattered; no central view _(ties to `s:IWMS`)_. |
 | `p:HR`         | **Human Resources**                             | Corporate people ops — hiring, onboarding, records.                                | Manage staffing/onboarding/records across clinics.                                      | People data fragmented across acquired practices.                      |
+| `p:SysAdmin`   | **System Administrator**                        | Platform org (Tech Core); responsible for system configuration.                    | Configure & maintain the platform — settings, orgs/users/roles, feature‑flag config.    | Config scattered or manual; no safe self‑serve configuration tooling.  |
 
 _Scope note: the `p:AUD` vs `p:HIS` distinction is about scope of practice — `p:AUD` (Doctor of
 Audiology) has the broader clinical scope; `p:HIS` focuses on instrument fitting/dispensing. Adjust
 if you draw the line differently._
+
+_System configuration / administration tasks belong to `p:SysAdmin` (Platform org) — not `p:Exec`._

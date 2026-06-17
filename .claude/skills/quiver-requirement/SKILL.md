@@ -4,8 +4,9 @@ description: >
   Author a Quiver product requirement through a guided conversation. Use when the user wants to
   draft or spec a FEAT/FIX/DOC/INFRA work item — capturing business and user requirements only
   (no technical design, data models, APIs, or code). Reads the local repo clone's docs/registry to
-  resolve persona/app/system shortcodes, enforces a mandatory PHI/security & compliance section for
-  HITRUST traceability, and writes a lean spec into the item's OneDrive-synced SharePoint folder.
+  resolve persona/app/system shortcodes, draws on the repo's docs/ (technical & operator docs) for
+  system context, enforces a mandatory PHI/security & compliance section for HITRUST traceability,
+  and writes a lean spec into the item's OneDrive-synced SharePoint folder.
   Cross-platform; needs no SharePoint credentials.
 ---
 
@@ -48,6 +49,11 @@ Both paths must be inside a folder connected to Cowork (the repo clone and the O
 - **Registry:** read `repoPath/docs/registry/` (personas `p:`, apps `a:`, systems `s:`). Use it to
   resolve shortcodes; if the user names something not in it, offer to add an entry there rather than
   describing it inline.
+- **System docs:** consult the relevant **technical and operator documentation in `repoPath/docs/`**
+  (most major feature sets ship with these) to understand existing system usage, structure,
+  terminology, and _who does what_. This grounds the requirement and prevents role mistakes — e.g.
+  **system configuration is `p:SysAdmin`'s job, not `p:Exec`'s**. Read what's relevant to the feature
+  area, not the entire docs tree.
 - **Existing material:** check `requirementsRoot/<currentItemId>/` for an existing spec or supporting
   files and read them, so you **continue rather than duplicate**. (If the folder isn't synced
   locally, fall back to the Microsoft 365 connector: search the `Requirements` library for the
