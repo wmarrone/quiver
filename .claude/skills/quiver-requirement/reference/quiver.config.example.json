@@ -1,0 +1,4 @@
+{
+  "_comment": "OPTIONAL per-project override. The stable paths (repoPath, requirementsRoot) normally live once in your user-level CLAUDE.md — see reference/CLAUDE_quiver_paths.md. currentItemId is usually inferred from the item folder name (e.g. you open the project on the FEAT-7 folder), so you often need no config file at all. Drop this file in a project root only to override: set currentItemId if you're NOT working inside the item's folder, or add repoPath/requirementsRoot to override the CLAUDE.md defaults for this one project.",
+  "currentItemId": "FEAT-7"
+}
