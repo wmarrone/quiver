@@ -44,10 +44,10 @@ export type NavCategoryDefinition = {
 }
 
 export const NAV_CATEGORIES: readonly NavCategoryDefinition[] = [
-  { key: 'admin', label: 'Admin', sortOrder: 10 },
-  { key: 'financial', label: 'Financial', sortOrder: 20 },
-  { key: 'operational', label: 'Operational', sortOrder: 30 },
-  { key: 'clinical', label: 'Clinical', sortOrder: 40 },
+  { key: 'clinical', label: 'Clinical', sortOrder: 10 },
+  { key: 'operational', label: 'Operational', sortOrder: 20 },
+  { key: 'financial', label: 'Financial', sortOrder: 30 },
+  { key: 'admin', label: 'Admin', sortOrder: 40 },
 ] as const
 
 /** Sidebar section keys (product/task domains; not org types). */
