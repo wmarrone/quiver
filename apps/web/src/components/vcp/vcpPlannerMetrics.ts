@@ -54,5 +54,17 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.patientOppCompletedRate,
       actual: actuals.patientOppCompletedRateActual,
     },
+    minutesSpentExisting: {
+      ...metrics.minutesSpentExisting,
+      actual: actuals.minutesSpentExistingActual,
+    },
+    minutesSpentNewHelped: {
+      ...metrics.minutesSpentNewHelped,
+      actual: actuals.minutesSpentNewHelpedActual,
+    },
+    minutesSpentNewNotHelped: {
+      ...metrics.minutesSpentNewNotHelped,
+      actual: actuals.minutesSpentNewNotHelpedActual,
+    },
   }
 }

@@ -81,7 +81,18 @@ describe('VcpPlannerActualsService', () => {
     cohortMemberRepo = {
       delete: vi.fn().mockResolvedValue(undefined),
     }
-    queryMock = vi.fn().mockResolvedValue([])
+    queryMock = vi.fn().mockImplementation((sql: string) => {
+      if (typeof sql === 'string' && sql.includes('classified_visits')) {
+        return Promise.resolve([
+          {
+            minutesSpentExisting: '50',
+            minutesSpentNewHelped: '105',
+            minutesSpentNewNotHelped: '45',
+          },
+        ])
+      }
+      return Promise.resolve([])
+    })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
     invoiceQb.addSelect.mockClear()
     invoiceQb.select.mockClear()
@@ -143,6 +154,9 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityCountActual).toBeNull()
     expect(result.patientOpportunityMonthlySeries).toBeNull()
     expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.minutesSpentExistingActual).toBeNull()
+    expect(result.minutesSpentNewHelpedActual).toBeNull()
+    expect(result.minutesSpentNewNotHelpedActual).toBeNull()
     expect(result.facts.newPatientCount).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
@@ -212,6 +226,9 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOppScheduledCountActual).toBe(0)
     expect(result.patientOpportunityCountActual).toBe(0)
     expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.minutesSpentExistingActual).toBe(50)
+    expect(result.minutesSpentNewHelpedActual).toBe(105)
+    expect(result.minutesSpentNewNotHelpedActual).toBe(45)
     expect(result.patientOppScheduledMonthlySeries).toHaveLength(3)
     expect(result.patientOpportunityMonthlySeries).toHaveLength(3)
     expect(result.practiceOrgCount).toBe(2)

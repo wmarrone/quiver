@@ -111,7 +111,35 @@ function buildPatientOppCompletedRateHelp(actuals: VcpPlannerActualsResponse): s
   return `Completed patient opportunities divided by scheduled patient opportunities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage. Null when no scheduled opportunities in the window. May exceed 100% when tests complete without a mapped scheduled visit; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
-function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsResponse | null): string {
+function buildVisitTimeActualHelp(actuals: VcpPlannerActualsResponse, bucket: string): string {
+  return `Average minutes per provider visit for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): ${bucket}. Visit length uses scheduled slot duration (booked start/end), else appointment-type default — not actual encounter time (Arrived→Completed stamps are unreliable until close-out hygiene improves). Only completed, arrived, or ready visits with a provider assigned and a resolvable duration are included; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildMinutesSpentExistingHelp(actuals: VcpPlannerActualsResponse): string {
+  return buildVisitTimeActualHelp(
+    actuals,
+    'visits outside a new-patient 90-day time-on window (from first audiogram)',
+  )
+}
+
+function buildMinutesSpentNewHelpedHelp(actuals: VcpPlannerActualsResponse): string {
+  return buildVisitTimeActualHelp(
+    actuals,
+    'visits within the new-patient 90-day window where the patient purchased HAID within that window',
+  )
+}
+
+function buildMinutesSpentNewNotHelpedHelp(actuals: VcpPlannerActualsResponse): string {
+  return buildVisitTimeActualHelp(
+    actuals,
+    'visits within the new-patient 90-day window where the patient did not purchase HAID within that window',
+  )
+}
+
+export function buildVcpActualHelp(
+  field: VcpMetricField,
+  actuals: VcpPlannerActualsResponse | null,
+): string {
   if (actuals == null) {
     if (field === 'revenue') {
       return 'Sum of invoice totals by service date for the selected T3 or T12 window; excludes draft and canceled invoices; rolled up across practice orgs in scope. The trend chart shows month-by-month values for the window.'
@@ -139,6 +167,13 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
     }
     if (field === 'revenuePerHour') {
       return 'Total revenue for the T3 or T12 window divided by the sum of available provider hours for the same window, rounded to whole USD per hour.'
+    }
+    if (
+      field === 'minutesSpentExisting' ||
+      field === 'minutesSpentNewHelped' ||
+      field === 'minutesSpentNewNotHelped'
+    ) {
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Average scheduled visit length (minutes) per qualifying provider visit from org visit data for the selected window.`
     }
     if (field === 'availableNewPatientCount') {
       return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_AV_NEW}`
@@ -168,6 +203,9 @@ function buildActualHelp(field: VcpMetricField, actuals: VcpPlannerActualsRespon
   if (field === 'patientOppScheduledCount') return buildPatientOppScheduledCountHelp(actuals)
   if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
   if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
+  if (field === 'minutesSpentExisting') return buildMinutesSpentExistingHelp(actuals)
+  if (field === 'minutesSpentNewHelped') return buildMinutesSpentNewHelpedHelp(actuals)
+  if (field === 'minutesSpentNewNotHelped') return buildMinutesSpentNewNotHelpedHelp(actuals)
 
   if (isVcpPlannerUserEditableActualField(field)) {
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
@@ -188,7 +226,7 @@ export function buildVcpMetricDataHelpRows(
   return VCP_METRIC_FIELDS.map((field) => ({
     field,
     metricLabel: metricLabel(field),
-    actual: buildActualHelp(field, actuals),
+    actual: buildVcpActualHelp(field, actuals),
     projected: buildProjectedHelp(field),
     goal: GOAL_V1,
   }))

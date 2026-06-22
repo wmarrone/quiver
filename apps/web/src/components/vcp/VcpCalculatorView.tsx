@@ -32,8 +32,8 @@ export function VcpCalculatorView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">VCP Calculator</h1>
             <VcpEquilibriumHelpPanel metrics={metrics} variant="calculator" />
@@ -48,7 +48,8 @@ export function VcpCalculatorView() {
             </Button>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            Enter actuals below; DA VINCI projects equilibrium revenue from those inputs.
+            Enter actuals below; DA VINCI calculates potential equilibrium revenue from those
+            inputs.
           </p>
         </div>
         <VcpEquilibriumSummaryCard metrics={metrics} />

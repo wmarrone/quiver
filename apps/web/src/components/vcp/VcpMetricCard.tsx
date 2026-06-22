@@ -9,6 +9,7 @@ import { emptyVcpMetricTriple, type VcpMetricField, type VcpMetricTriple } from 
 import { Card, CardContent, CardFooter } from '@quiver/core-ui/components/ui/card'
 import { FormattedEditableValue } from '@quiver/core-ui/components/ui/formatted-editable-value'
 import { Input } from '@quiver/core-ui/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -20,6 +21,8 @@ type VcpMetricCardProps = {
   variant?: 'calculator' | 'planner'
   /** Planner: allow typing Actual on fields not org-hydrated. */
   actualEditable?: boolean
+  /** Planner: tooltip on the Actual label describing how the value is sourced. */
+  actualHelp?: string
   headerAccessory?: ReactNode
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
@@ -87,6 +90,7 @@ export function VcpMetricCard({
   compact,
   variant = 'calculator',
   actualEditable = false,
+  actualHelp,
   headerAccessory,
   onMetricChange,
 }: VcpMetricCardProps) {
@@ -139,9 +143,28 @@ export function VcpMetricCard({
             {displayActualValue(config, values)}
           </span>
         )}
-        <p className="text-muted-foreground text-[10px] font-medium uppercase tracking-widest">
-          ACTUAL
-        </p>
+        {actualHelp != null ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                className="text-muted-foreground cursor-help text-[10px] font-medium uppercase tracking-widest underline decoration-dotted underline-offset-2"
+                aria-label={`${config.label} actual definition`}
+              >
+                ACTUAL
+              </span>
+            </TooltipTrigger>
+            <TooltipContent
+              side="bottom"
+              className="max-w-sm whitespace-normal text-left leading-snug"
+            >
+              {actualHelp}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <p className="text-muted-foreground text-[10px] font-medium uppercase tracking-widest">
+            ACTUAL
+          </p>
+        )}
       </CardContent>
       <CardFooter className="justify-center py-3">
         <MetricFooter config={config} values={values} onMetricChange={onMetricChange} />

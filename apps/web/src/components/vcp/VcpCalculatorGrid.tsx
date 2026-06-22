@@ -1,4 +1,5 @@
 import { VcpMetricCard } from '@/components/vcp/VcpMetricCard'
+import { buildVcpActualHelp } from '@/components/vcp/vcpMetricDataHelpContent'
 import { VcpActiveDatabaseDeclineTrendButton } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VcpHoursAvailableTrendButton } from '@/components/vcp/VcpHoursAvailableTrendDialog'
@@ -10,6 +11,7 @@ import {
   type VcpMetricField,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const ROW_GRID_CLASS: Record<number, string> = {
@@ -50,7 +52,7 @@ export function VcpCalculatorGrid({
   onRevenueTrendOpen,
   onMetricChange,
 }: VcpCalculatorGridProps) {
-  return (
+  const grid = (
     <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center gap-6 py-2">
       {VCP_CALCULATOR_ROWS.map((row, rowIndex) => {
         const compact = row.columns >= 6
@@ -83,6 +85,9 @@ export function VcpCalculatorGrid({
                   variant={variant}
                   actualEditable={
                     variant === 'planner' && isVcpPlannerUserEditableActualField(field)
+                  }
+                  actualHelp={
+                    variant === 'planner' ? buildVcpActualHelp(field, actuals ?? null) : undefined
                   }
                   headerAccessory={
                     variant === 'planner' &&
@@ -118,4 +123,10 @@ export function VcpCalculatorGrid({
       })}
     </div>
   )
+
+  if (variant === 'planner') {
+    return <TooltipProvider>{grid}</TooltipProvider>
+  }
+
+  return grid
 }

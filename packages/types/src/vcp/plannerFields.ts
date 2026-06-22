@@ -5,9 +5,6 @@ export const VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS = [
   'availableNewPatientCount',
   'closeRate',
   'repurchaseRate',
-  'minutesSpentExisting',
-  'minutesSpentNewHelped',
-  'minutesSpentNewNotHelped',
 ] as const satisfies readonly VcpMetricField[]
 
 export type VcpPlannerUserEditableActualField =

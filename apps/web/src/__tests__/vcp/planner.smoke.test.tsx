@@ -92,6 +92,9 @@ const mockActuals: VcpPlannerActualsResponse = {
       { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 3 },
     ],
   },
+  minutesSpentExistingActual: 50,
+  minutesSpentNewHelpedActual: 105,
+  minutesSpentNewNotHelpedActual: 45,
 }
 
 vi.mock('@/hooks/useSession', () => ({
@@ -189,6 +192,9 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
       expect(screen.getByLabelText('AVAILABLE HOURS actual')).toHaveTextContent('480')
       expect(screen.getByLabelText('REVENUE / HOUR actual')).toHaveTextContent('$521')
+      expect(screen.getByLabelText('TIME ON EXISTING actual')).toHaveTextContent('50')
+      expect(screen.getByLabelText('TIME NEW HELPED actual')).toHaveTextContent('105')
+      expect(screen.getByLabelText('TIME NEW NOT HELPED actual')).toHaveTextContent('45')
       expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),

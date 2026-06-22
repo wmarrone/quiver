@@ -88,4 +88,10 @@ export type VcpPlannerActualsResponse = {
   patientOppCompletedRateActual: number | null
   /** Underlying cohort facts for planner metrics; null series when no practice orgs. */
   facts: VcpPlannerFacts
+  /** Average minutes per existing-patient visit in the window; null when no qualifying visits. */
+  minutesSpentExistingActual: number | null
+  /** Average minutes per new-patient helped visit in the window; null when none. */
+  minutesSpentNewHelpedActual: number | null
+  /** Average minutes per new-patient not-helped visit in the window; null when none. */
+  minutesSpentNewNotHelpedActual: number | null
 }

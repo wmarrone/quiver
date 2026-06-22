@@ -7,15 +7,19 @@ import {
 } from '../plannerFields.js'
 
 describe('isVcpPlannerUserEditableActualField', () => {
-  it('returns true for the six manual planner actual fields', () => {
+  it('returns true for the three manual planner actual fields', () => {
     for (const field of VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS) {
       expect(isVcpPlannerUserEditableActualField(field)).toBe(true)
     }
+    expect(VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS).toHaveLength(3)
   })
 
   it('returns false for org-hydrated fields', () => {
     expect(isVcpPlannerUserEditableActualField('hoursAvailable')).toBe(false)
     expect(isVcpPlannerUserEditableActualField('averageTransactionPrice')).toBe(false)
+    expect(isVcpPlannerUserEditableActualField('minutesSpentExisting')).toBe(false)
+    expect(isVcpPlannerUserEditableActualField('minutesSpentNewHelped')).toBe(false)
+    expect(isVcpPlannerUserEditableActualField('minutesSpentNewNotHelped')).toBe(false)
   })
 })
 

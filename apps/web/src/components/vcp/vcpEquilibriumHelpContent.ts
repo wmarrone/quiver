@@ -1,9 +1,5 @@
-import type {
-  VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS} from '@quiver/types';
-import {
-  VCP_METRIC_DEFINITION_BY_FIELD,
-  type VcpMetricField,
-} from '@quiver/types'
+import type { VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS } from '@quiver/types'
+import { VCP_METRIC_DEFINITION_BY_FIELD, type VcpMetricField } from '@quiver/types'
 
 export type VcpEquilibriumHelpVariant = 'calculator' | 'planner'
 
@@ -103,13 +99,7 @@ export const VCP_EQUILIBRIUM_REQUIRED_INPUTS: readonly VcpEquilibriumHelpTableRo
 
 const VCP_EQUILIBRIUM_PLANNER_INPUT_ROWS: readonly VcpEquilibriumHelpTableRow[] =
   VCP_EQUILIBRIUM_REQUIRED_INPUTS.map((row) => {
-    const manualLabels = new Set([
-      'TIME NEW HELPED',
-      'TIME NEW NOT HELPED',
-      'TIME ON EXISTING',
-      'CLOSE',
-      'REP',
-    ])
+    const manualLabels = new Set(['CLOSE', 'REP'])
     const source = manualLabels.has(row.label) ? 'Manual entry' : 'Org-hydrated'
     if (row.label === 'AV NEW ACT') {
       return {

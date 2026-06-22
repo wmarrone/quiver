@@ -13,6 +13,7 @@ import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
+import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -48,6 +49,9 @@ function emptyActualsResponse(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     facts: emptyVcpPlannerFacts(),
+    minutesSpentExistingActual: null,
+    minutesSpentNewHelpedActual: null,
+    minutesSpentNewNotHelpedActual: null,
   }
 }
 
@@ -81,6 +85,7 @@ export class VcpPlannerActualsService {
       hoursActuals,
       cohortFacts,
       opportunityActuals,
+      visitTimeActuals,
     ] = await Promise.all([
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
@@ -89,6 +94,7 @@ export class VcpPlannerActualsService {
       queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
+      queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
     ])
 
     const { revenueCents, revenueActual } = revenueActuals
@@ -123,6 +129,9 @@ export class VcpPlannerActualsService {
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
       facts: cohortFacts,
+      minutesSpentExistingActual: visitTimeActuals.minutesSpentExistingActual,
+      minutesSpentNewHelpedActual: visitTimeActuals.minutesSpentNewHelpedActual,
+      minutesSpentNewNotHelpedActual: visitTimeActuals.minutesSpentNewNotHelpedActual,
     }
   }
 }
