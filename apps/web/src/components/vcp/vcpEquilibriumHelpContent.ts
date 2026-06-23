@@ -1,9 +1,5 @@
-import type {
-  VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS} from '@quiver/types';
-import {
-  VCP_METRIC_DEFINITION_BY_FIELD,
-  type VcpMetricField,
-} from '@quiver/types'
+import type { VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS } from '@quiver/types'
+import { VCP_METRIC_DEFINITION_BY_FIELD, type VcpMetricField } from '@quiver/types'
 
 export type VcpEquilibriumHelpVariant = 'calculator' | 'planner'
 
@@ -35,7 +31,7 @@ const EQUILIBRIUM_FIELD_LABELS: Record<
   (typeof VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS)[number],
   string
 > = {
-  availableNewPatientCount: 'AV NEW ACT',
+  availableNewPatientCount: 'AV NEW',
   hoursAvailable: 'AVAILABLE HOURS',
   minutesSpentNewHelped: 'TIME NEW HELPED',
   minutesSpentNewNotHelped: 'TIME NEW NOT HELPED',
@@ -43,7 +39,7 @@ const EQUILIBRIUM_FIELD_LABELS: Record<
   closeRate: 'CLOSE',
   activeDatabaseDeclineRate: 'DECLINE',
   averageTransactionPrice: 'ATP',
-  repurchaseRate: 'REP',
+  repurchaseRate: 'REPURCHASE',
 }
 
 export function equilibriumRequiredFieldLabel(field: VcpMetricField): string {
@@ -55,7 +51,7 @@ export function equilibriumRequiredFieldLabel(field: VcpMetricField): string {
 
 export const VCP_EQUILIBRIUM_REQUIRED_INPUTS: readonly VcpEquilibriumHelpTableRow[] = [
   {
-    label: 'AV NEW ACT',
+    label: 'AV NEW',
     description: 'How many new patient opportunities you have each month.',
     detail: 'Monthly count',
   },
@@ -95,7 +91,7 @@ export const VCP_EQUILIBRIUM_REQUIRED_INPUTS: readonly VcpEquilibriumHelpTableRo
     detail: 'Dollars',
   },
   {
-    label: 'REP',
+    label: 'REPURCHASE',
     description: 'Percentage of existing patients who repurchase in a month.',
     detail: '0–100%',
   },
@@ -108,10 +104,10 @@ const VCP_EQUILIBRIUM_PLANNER_INPUT_ROWS: readonly VcpEquilibriumHelpTableRow[] 
       'TIME NEW NOT HELPED',
       'TIME ON EXISTING',
       'CLOSE',
-      'REP',
+      'REPURCHASE',
     ])
     const source = manualLabels.has(row.label) ? 'Manual entry' : 'Org-hydrated'
-    if (row.label === 'AV NEW ACT') {
+    if (row.label === 'AV NEW') {
       return {
         ...row,
         description: 'Total new patient opportunities over the selected T3/T12 window.',
@@ -135,7 +131,7 @@ export const VCP_EQUILIBRIUM_TECHNICAL_MAPPING: readonly VcpEquilibriumHelpTechn
   {
     symbol: 'ν',
     meaning: 'Available new customers per period',
-    vcpField: 'AV NEW ACT',
+    vcpField: 'AV NEW',
     transform: 'As-is (per month)',
   },
   {
@@ -177,7 +173,7 @@ export const VCP_EQUILIBRIUM_TECHNICAL_MAPPING: readonly VcpEquilibriumHelpTechn
   {
     symbol: 'r_E',
     meaning: 'Reward for each existing customer per period',
-    vcpField: 'REP × ATP',
+    vcpField: 'REPURCHASE × ATP',
     transform: '(Repurchase % ÷ 100) × ATP',
   },
 ]
@@ -190,7 +186,7 @@ If ν ≥ ν̃ (capacity-bound):
 If ν < ν̃ (demand-bound):
   R* = ρ_N × ν × (r_N + r_E / ρ_E)
 
-Annual revenue (DA VINCI) = R* × 12
+Annual revenue = R* × 12
 Revenue / hour = annual revenue / (hoursAvailable × 12)`
 
 export const VCP_EQUILIBRIUM_FORMULAS_PLANNER = `ν̃ = (ρ_E × κ) / (ρ_E × τ_N + ρ_N × τ_E)
@@ -201,8 +197,9 @@ If ν ≥ ν̃ (capacity-bound):
 If ν < ν̃ (demand-bound):
   R* = ρ_N × ν × (r_N + r_E / ρ_E)
 
-Planner: κ and ν use monthly rates (window sum ÷ months for hours and AV NEW ACT)
-Window revenue (DA VINCI) = R* × windowMonths   (3 for T3, 12 for T12)
+Planner: κ and ν use monthly rates (window sum ÷ months for hours and AV NEW)
+Window revenue = R* × windowMonths   (3 for T3, 12 for T12)
+Annual revenue = R* × 12
 Revenue / hour = window revenue / hoursWindowSum`
 
 /** @deprecated Use VCP_EQUILIBRIUM_FORMULAS_CALCULATOR */
@@ -210,11 +207,12 @@ export const VCP_EQUILIBRIUM_FORMULAS = VCP_EQUILIBRIUM_FORMULAS_CALCULATOR
 
 const SHARED_SECTIONS: readonly VcpEquilibriumHelpSection[] = [
   {
-    id: 'what-is-da-vinci',
-    heading: 'What is DA VINCI?',
+    id: 'what-is-equilibrium',
+    heading: 'What is the equilibrium model?',
     paragraphs: [
-      'DA VINCI is the equilibrium revenue projection — a steady-state estimate of how much revenue your practice can sustain when you balance time between winning new patients and caring for your existing patient book.',
+      'The equilibrium model estimates a best-case revenue level your practice could sustain when you balance time between winning new patients and caring for your existing patient book.',
       'It is a model output from the numbers you enter, not a forecast guarantee. Think of it as answering: "If these operating conditions held steady, what revenue rate would the practice settle into?"',
+      'This is separate from the Potential (DA VINCI) column on each card, which will show how similar clinics perform once that dataset is available.',
     ],
   },
   {
@@ -231,8 +229,9 @@ const SHARED_SECTIONS: readonly VcpEquilibriumHelpSection[] = [
     id: 'what-you-get',
     heading: 'What you get',
     paragraphs: [
-      'Only Revenue and Revenue / Hour show a DA VINCI (projected) value. All other cards stay as — until we add more derivations.',
+      'In the Calculator, Revenue and Revenue / Hour show the equilibrium best-case estimate on each card. The Potential (DA VINCI) footer stays as — until the comparable-clinic dataset is available.',
       'Monthly equilibrium revenue R* is annualized (× 12) for the Revenue card. Revenue / Hour divides that annual figure by your annual available hours.',
+      'The equilibrium summary panel shows regime, critical threshold, monthly R*, and annual revenue.',
     ],
   },
   {
@@ -263,8 +262,8 @@ export function getVcpEquilibriumHelpSections(
           id: 'what-you-enter',
           heading: 'What you enter',
           paragraphs: [
-            'Enter all nine Actual values below. The calculator treats them as monthly figures. Use the Load sample data button in the header to fill realistic example values and see the model run immediately.',
-            'Goals are optional targets for comparison; they do not change the DA VINCI projection.',
+            'Enter all nine equilibrium inputs below. The calculator treats them as monthly figures. Use the Load sample data button in the header to fill realistic example values and see the model run immediately.',
+            'Goals are optional targets for comparison; they do not change the equilibrium estimate.',
           ],
           table: [...VCP_EQUILIBRIUM_REQUIRED_INPUTS],
         }
@@ -272,9 +271,9 @@ export function getVcpEquilibriumHelpSections(
           id: 'what-you-enter',
           heading: 'What you enter',
           paragraphs: [
-            'DA VINCI uses the same T3/T12 window as the rest of the Planner. Org-hydrated actuals (DECLINE, ATP, AVAILABLE HOURS, etc.) load from your selected window and stay read-only.',
-            'AV NEW ACT is a window total (like hours and revenue actuals), not a monthly figure. The model converts window sums to monthly rates internally. Six fields accept manual entry: AV NEW ACT, CLOSE, REP, and the three TIME fields.',
-            'Goals are optional targets for comparison; they do not change the DA VINCI projection.',
+            'The equilibrium model uses the same T3/T12 window as the rest of the Planner. Org-hydrated values (DECLINE, ATP, AVAILABLE HOURS, etc.) load from your selected window and stay read-only.',
+            'AV NEW is a window total (like hours and revenue), not a monthly figure. The model converts window sums to monthly rates internally. Six fields accept manual entry: AV NEW, CLOSE, REPURCHASE, and the three TIME fields.',
+            'Goals are optional targets for comparison; they do not change the equilibrium estimate.',
           ],
           table: [...VCP_EQUILIBRIUM_PLANNER_INPUT_ROWS],
         }
@@ -286,9 +285,9 @@ export function getVcpEquilibriumHelpSections(
           id: 'what-you-get',
           heading: 'What you get',
           paragraphs: [
-            'Only Revenue and Revenue / Hour show a DA VINCI (projected) value. All other cards stay as — until we add more derivations.',
-            'Revenue DA VINCI is the equilibrium total for your selected T3 or T12 window (monthly R* × 3 or × 12), comparable to the Revenue actual card on the same horizon.',
-            'Revenue / Hour DA VINCI is window revenue ÷ window hours sum, matching how planner revenue-per-hour actuals are computed.',
+            'The equilibrium summary panel shows regime, critical threshold, monthly R*, window revenue, annual revenue, and revenue / hour for your selected T3 or T12 window.',
+            'Revenue and Revenue / Hour cards show hydrated invoice revenue on the main value. The Potential (DA VINCI) footer stays as — until the comparable-clinic dataset is available.',
+            'Equilibrium estimates appear in the summary panel and help sheet, not on the revenue cards.',
           ],
         }
 
@@ -327,12 +326,12 @@ export function getVcpEquilibriumHelpSections(
         ? [
             'All equilibrium inputs are interpreted as monthly values. This is a closed-form steady-state model, not the legacy 12-month Equilibrium simulation.',
             'Mappings from VCP cards to model parameters are best-guess approximations.',
-            'DA VINCI updates live as you type. Until all required Actual fields are filled, projected revenue stays as —.',
+            'The equilibrium estimate updates live as you type. Until all required inputs are filled, revenue stays as —.',
           ]
         : [
-            'The steady-state model runs on monthly rates; window-sum fields (AVAILABLE HOURS, AV NEW ACT) are divided by 3 or 12 before evaluation. DA VINCI outputs are scaled back to the selected window.',
-            'Switching T3/T12 changes org-hydrated data, the normalization divisor, and the projected revenue scale. This is not the legacy 12-month Equilibrium simulation.',
-            'Manual planner actuals are session-only and not saved. DA VINCI stays as — until all nine equilibrium actuals are present.',
+            'The steady-state model runs on monthly rates; window-sum fields (AVAILABLE HOURS, AV NEW) are divided by 3 or 12 before evaluation. Equilibrium outputs are scaled back to the selected window.',
+            'Switching T3/T12 changes org-hydrated data, the normalization divisor, and the equilibrium revenue scale. This is not the legacy 12-month Equilibrium simulation.',
+            'Manual planner inputs are session-only and not saved. The equilibrium estimate stays as — until all nine equilibrium inputs are present.',
           ],
   }
 

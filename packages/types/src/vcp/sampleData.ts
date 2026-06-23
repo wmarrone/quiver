@@ -27,7 +27,7 @@ export function vcpEquilibriumSampleMetrics(): VcpCalculatorMetrics {
 
 /**
  * Merges equilibrium sample actuals into existing metrics, preserving goals
- * and leaving projected values for the caller to derive.
+ * and leaving potential values for the caller to derive.
  */
 export function applyVcpEquilibriumSampleActuals(
   metrics: VcpCalculatorMetrics,

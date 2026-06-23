@@ -7,7 +7,7 @@ import {
 } from './metrics.js'
 
 export function emptyVcpMetricTriple(): VcpMetricTriple {
-  return { actual: null, projected: null, goal: null }
+  return { actual: null, potential: null, goal: null }
 }
 
 export function emptyVcpCalculatorMetrics(): VcpCalculatorMetrics {

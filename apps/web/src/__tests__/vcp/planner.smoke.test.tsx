@@ -180,15 +180,17 @@ describe('vcp planner routes smoke', () => {
     expect(screen.getByRole('button', { name: /T3 \(3 months\)/i })).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(screen.getByLabelText('REVENUE actual')).toHaveTextContent('$250,000')
-      expect(screen.getByLabelText('UNITS actual')).toHaveTextContent('120')
-      expect(screen.getByLabelText('TPA actual')).toHaveTextContent('30')
-      expect(screen.getByLabelText('% TPA actual')).toHaveTextContent('25%')
-      expect(screen.getByLabelText('ATP actual')).toHaveTextContent('$2,500')
-      expect(screen.getByLabelText('ACTIVE DATABASE actual')).toHaveTextContent('1,842')
-      expect(screen.getByLabelText('DECLINE actual')).toHaveTextContent('4.2%')
-      expect(screen.getByLabelText('AVAILABLE HOURS actual')).toHaveTextContent('480')
-      expect(screen.getByLabelText('REVENUE / HOUR actual')).toHaveTextContent('$521')
+      expect(screen.getByLabelText('REVENUE')).toHaveTextContent('$250,000')
+      expect(screen.getByLabelText('UNITS')).toHaveTextContent('120')
+      expect(screen.getByLabelText('TPA')).toHaveTextContent('30')
+      expect(screen.getByLabelText('% TPA')).toHaveTextContent('25%')
+      expect(screen.getByLabelText('ATP')).toHaveTextContent('$2,500')
+      expect(screen.getByLabelText('ACTIVE DATABASE')).toHaveTextContent('1,842')
+      expect(screen.getByLabelText('DECLINE')).toHaveTextContent('4.2%')
+      expect(screen.getByLabelText('AVAILABLE HOURS')).toHaveTextContent('480')
+      expect(screen.getByLabelText('REVENUE / HOUR')).toHaveTextContent('$521')
+      expect(screen.getByText('AV NEW')).toBeInTheDocument()
+      expect(screen.getByText('REPURCHASE')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),
@@ -201,7 +203,8 @@ describe('vcp planner routes smoke', () => {
       ).toBeInTheDocument()
     })
     expect(screen.queryByText('ANNUAL DECLINE')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('REVENUE actual')).not.toHaveAttribute('type', 'number')
+    expect(screen.queryByText('ACTUAL')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('REVENUE')).not.toHaveAttribute('type', 'number')
     expect(screen.getAllByLabelText(/goal/i).length).toBeGreaterThanOrEqual(1)
 
     await user.click(screen.getByRole('button', { name: /View revenue trend/i }))

@@ -3,14 +3,14 @@ import {
   type VcpMetricField,
   type VcpMetricFormat,
   type VcpMetricTriple,
-  type VcpProjectedLabel,
+  type VcpPotentialLabel,
 } from '@quiver/types'
 
 export type VcpMetricCardConfig = {
   field: VcpMetricField
   label: string
   format: VcpMetricFormat
-  projectedLabel: VcpProjectedLabel
+  potentialLabel: VcpPotentialLabel
 }
 
 export type VcpCalculatorRowConfig = {
@@ -27,7 +27,7 @@ export function vcpMetricCardConfig(
     field,
     label: labelOverrides?.[field] ?? definition.label,
     format: definition.format,
-    projectedLabel: definition.projectedLabel,
+    potentialLabel: definition.potentialLabel,
   }
 }
 

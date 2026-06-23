@@ -164,8 +164,8 @@ export function VcpEquilibriumHelpPanel({
         size="icon-sm"
         className={cn('text-muted-foreground shrink-0', className)}
         onClick={() => setOpen(true)}
-        aria-label="Help: equilibrium projection"
-        title="Equilibrium projection help"
+        aria-label="Help: equilibrium estimate"
+        title="Equilibrium estimate help"
       >
         <CircleHelp className="size-4" aria-hidden />
       </Button>
@@ -175,11 +175,11 @@ export function VcpEquilibriumHelpPanel({
           className="flex h-full flex-col gap-0 p-0 data-[side=right]:!w-[min(38.5rem,90vw)] data-[side=right]:!max-w-[min(38.5rem,90vw)]"
         >
           <SheetHeader className="border-border shrink-0 space-y-2 border-b px-6 pb-4 pt-6">
-            <SheetTitle>Equilibrium projection (DA VINCI)</SheetTitle>
+            <SheetTitle>Equilibrium estimate</SheetTitle>
             <SheetDescription className="text-pretty break-words">
               {variant === 'planner'
-                ? 'How the VCP Planner combines org actuals and manual inputs into projected revenue.'
-                : 'How the VCP Calculator turns your monthly operating inputs into projected revenue.'}
+                ? 'How the VCP Planner combines org data and manual inputs into a best-case equilibrium revenue estimate.'
+                : 'How the VCP Calculator turns your monthly operating inputs into a best-case equilibrium revenue estimate.'}
             </SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-6">

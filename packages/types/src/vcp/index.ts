@@ -13,7 +13,7 @@ export {
   VCP_METRIC_DEFINITIONS,
   VCP_METRIC_DEFINITION_BY_FIELD,
   type VcpMetricDefinition,
-  type VcpProjectedLabel,
+  type VcpPotentialLabel,
 } from './definitions.js'
 export {
   emptyVcpCalculatorMetrics,
@@ -28,8 +28,7 @@ export {
   type EquilibriumResult,
 } from './equilibriumReward.js'
 export {
-  applyVcpEquilibriumProjections,
-  applyVcpPlannerEquilibriumProjections,
+  applyVcpEquilibriumActuals,
   computeVcpEquilibriumProjection,
   computeVcpPlannerEquilibriumProjection,
   metricsForPlannerEquilibrium,

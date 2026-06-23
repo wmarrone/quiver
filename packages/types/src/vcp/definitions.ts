@@ -1,14 +1,14 @@
 import { VCP_METRIC_FIELDS, type VcpMetricField, type VcpMetricFormat } from './metrics.js'
 
-export type VcpProjectedLabel = 'DA VINCI' | 'DV'
+export type VcpPotentialLabel = 'DA VINCI' | 'DV'
 
 export type VcpMetricDefinition = {
   field: VcpMetricField
   /** VCP_v8_mapped display title. */
   label: string
   format: VcpMetricFormat
-  /** UI footer label for projected column (legacy: DA VINCI vs DV). */
-  projectedLabel: VcpProjectedLabel
+  /** UI footer label for potential column (DA VINCI dataset vs DV). */
+  potentialLabel: VcpPotentialLabel
 }
 
 export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
@@ -16,121 +16,121 @@ export const VCP_METRIC_DEFINITIONS: readonly VcpMetricDefinition[] = [
     field: 'revenue',
     label: 'ANNUAL REVENUE',
     format: 'currency',
-    projectedLabel: 'DA VINCI',
+    potentialLabel: 'DA VINCI',
   },
   {
     field: 'availableNewPatientCount',
-    label: 'AV NEW ACT',
+    label: 'AV NEW',
     format: 'number',
-    projectedLabel: 'DA VINCI',
+    potentialLabel: 'DA VINCI',
   },
   {
     field: 'closeRate',
     label: 'CLOSE',
     format: 'percentage',
-    projectedLabel: 'DA VINCI',
+    potentialLabel: 'DA VINCI',
   },
   {
     field: 'averageTransactionPrice',
     label: 'ATP',
     format: 'currency',
-    projectedLabel: 'DA VINCI',
+    potentialLabel: 'DA VINCI',
   },
   {
     field: 'repurchaseRate',
-    label: 'REP',
+    label: 'REPURCHASE',
     format: 'percentage',
-    projectedLabel: 'DA VINCI',
+    potentialLabel: 'DA VINCI',
   },
   {
     field: 'hoursAvailable',
     label: 'AVAILABLE HOURS',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'minutesSpentExisting',
     label: 'TIME ON EXISTING',
     format: 'time',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'minutesSpentNewHelped',
     label: 'TIME NEW HELPED',
     format: 'time',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'minutesSpentNewNotHelped',
     label: 'TIME NEW NOT HELPED',
     format: 'time',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'activeDatabaseCount',
     label: 'ACTIVE DATABASE',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'activeDatabaseDeclineRate',
     label: 'DECLINE',
     format: 'percentage',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'patientOppScheduledCount',
     label: 'SCHEDULED',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'patientOpportunityCount',
     label: 'OPPS',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'patientOppCompletedRate',
     label: 'SHOW RATE',
     format: 'percentage',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'patientTestedNotSoldCount',
     label: 'TNS',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'averageTechLevel',
     label: 'ATL',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'totalUnitCount',
     label: 'UNITS',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'tpaUnitCount',
     label: 'TPA',
     format: 'number',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'tpaUnitPercent',
     label: '% TPA',
     format: 'percentage',
-    projectedLabel: 'DV',
+    potentialLabel: 'DV',
   },
   {
     field: 'revenuePerHour',
     label: 'REVENUE / HOUR',
     format: 'currency',
-    projectedLabel: 'DA VINCI',
+    potentialLabel: 'DA VINCI',
   },
 ] as const
 
