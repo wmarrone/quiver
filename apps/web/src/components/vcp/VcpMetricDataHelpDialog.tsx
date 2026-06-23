@@ -41,13 +41,13 @@ function HelpTable({ rows }: { rows: VcpMetricDataHelpRow[] }) {
               scope="col"
               className="border-border text-muted-foreground w-[34%] px-3 py-2.5 text-left text-xs font-medium"
             >
-              Actual
+              Current
             </th>
             <th
               scope="col"
               className="border-border text-muted-foreground w-[22%] px-3 py-2.5 text-left text-xs font-medium"
             >
-              Projected
+              Potential (DA VINCI)
             </th>
             <th
               scope="col"
@@ -67,7 +67,7 @@ function HelpTable({ rows }: { rows: VcpMetricDataHelpRow[] }) {
                 {row.actual}
               </td>
               <td className="text-muted-foreground max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
-                {row.projected}
+                {row.potential}
               </td>
               <td className="text-muted-foreground max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
                 {row.goal}
@@ -149,10 +149,10 @@ export function VcpMetricDataHelpDialog({ actuals, className }: VcpMetricDataHel
           <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
             <DialogTitle>Metric data sources</DialogTitle>
             <DialogDescription className="text-pretty break-words">
-              What each VCP Planner data point includes. Org-hydrated actuals load for the selected
-              window; six fields accept manual Actual entry for equilibrium. DA VINCI on Revenue and
-              Revenue / Hour uses the equilibrium model when all inputs are complete. Goals are
-              manual only and not saved.
+              What each VCP Planner data point includes. Org-hydrated values load for the selected
+              window; three fields accept manual entry for equilibrium. Potential (DA VINCI) will
+              show comparable-clinic benchmarks when that dataset is available. Goals are manual
+              only and not saved.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-4">

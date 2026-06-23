@@ -42,7 +42,7 @@ export type VcpMetricFormat = 'currency' | 'number' | 'percentage' | 'time'
 
 export type VcpMetricTriple = {
   actual: number | null
-  projected: number | null
+  potential: number | null
   goal: number | null
 }
 

@@ -10,15 +10,12 @@ export type VcpMetricDataHelpRow = {
   field: VcpMetricField
   metricLabel: string
   actual: string
-  projected: string
+  potential: string
   goal: string
 }
 
-const PROJECTED_NOT_CALCULATED = 'Not calculated.'
-const PROJECTED_EQUILIBRIUM_REVENUE =
-  'DA VINCI equilibrium projection: monthly R* × the selected T3/T12 window (3 or 12 months), from org actuals plus manual equilibrium inputs. Comparable to the Revenue actual card on the same horizon.'
-const PROJECTED_EQUILIBRIUM_REVENUE_PER_HOUR =
-  'DA VINCI equilibrium projection: window equilibrium revenue ÷ window hours sum. Requires complete equilibrium inputs.'
+const POTENTIAL_NOT_AVAILABLE =
+  'Not yet available. Will show a comparable-clinic benchmark from the DA VINCI dataset when that data is wired in.'
 const GOAL_V1 = 'Manual entry only; not saved in v1.'
 const ACTUAL_NOT_HYDRATED = 'Not yet available from org data in v1.'
 const ACTUAL_MANUAL_EQUILIBRIUM =
@@ -28,7 +25,7 @@ const ACTUAL_MANUAL_AV_NEW =
 
 const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   revenue: 'Total billed revenue for the selected trailing period.',
-  availableNewPatientCount: 'Available new patients (e.g. accounts).',
+  availableNewPatientCount: 'Available new patients.',
   closeRate: 'Percentage of new patient opportunities that close to a sale.',
   averageTransactionPrice: 'Average transaction price for HAID invoices with positive total.',
   repurchaseRate: 'Percentage of existing patients who repurchase in the period.',
@@ -214,10 +211,8 @@ export function buildVcpActualHelp(
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }
 
-function buildProjectedHelp(field: VcpMetricField): string {
-  if (field === 'revenue') return PROJECTED_EQUILIBRIUM_REVENUE
-  if (field === 'revenuePerHour') return PROJECTED_EQUILIBRIUM_REVENUE_PER_HOUR
-  return PROJECTED_NOT_CALCULATED
+function buildPotentialHelp(_field: VcpMetricField): string {
+  return POTENTIAL_NOT_AVAILABLE
 }
 
 export function buildVcpMetricDataHelpRows(
@@ -227,7 +222,7 @@ export function buildVcpMetricDataHelpRows(
     field,
     metricLabel: metricLabel(field),
     actual: buildVcpActualHelp(field, actuals),
-    projected: buildProjectedHelp(field),
+    potential: buildPotentialHelp(field),
     goal: GOAL_V1,
   }))
 }

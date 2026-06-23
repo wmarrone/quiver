@@ -3,7 +3,7 @@ import { VcpEquilibriumHelpPanel } from '@/components/vcp/VcpEquilibriumHelpPane
 import { VcpEquilibriumSummaryCard } from '@/components/vcp/VcpEquilibriumSummaryCard'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
-  applyVcpEquilibriumProjections,
+  applyVcpEquilibriumActuals,
   applyVcpEquilibriumSampleActuals,
   emptyVcpCalculatorMetrics,
   type VcpCalculatorMetrics,
@@ -11,13 +11,18 @@ import {
 } from '@quiver/types'
 import { useCallback, useMemo, useState } from 'react'
 
+const COMPUTED_ACTUAL_FIELDS = new Set<VcpMetricField>(['revenue', 'revenuePerHour'])
+
 export function VcpCalculatorView() {
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
 
-  const displayMetrics = useMemo(() => applyVcpEquilibriumProjections(metrics), [metrics])
+  const displayMetrics = useMemo(() => applyVcpEquilibriumActuals(metrics), [metrics])
 
   const onMetricChange = useCallback(
     (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
+      if (kind === 'actual' && COMPUTED_ACTUAL_FIELDS.has(field)) {
+        return
+      }
       setMetrics((prev) => ({
         ...prev,
         [field]: { ...prev[field], [kind]: value },
@@ -48,8 +53,7 @@ export function VcpCalculatorView() {
             </Button>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            Enter actuals below; DA VINCI calculates potential equilibrium revenue from those
-            inputs.
+            Enter your operating inputs; the equilibrium model estimates your best-case revenue.
           </p>
         </div>
         <VcpEquilibriumSummaryCard metrics={metrics} />

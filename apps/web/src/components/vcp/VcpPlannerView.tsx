@@ -12,7 +12,6 @@ import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { cn } from '@quiver/core-ui/lib/utils'
 import {
-  applyVcpPlannerEquilibriumProjections,
   emptyVcpCalculatorMetrics,
   isVcpPlannerUserEditableActualField,
   VCP_ACTUALS_HORIZONS,
@@ -38,10 +37,7 @@ export function VcpPlannerView() {
     [actuals, metrics],
   )
 
-  const displayMetrics = useMemo(
-    () => applyVcpPlannerEquilibriumProjections(mergedMetrics, horizon),
-    [mergedMetrics, horizon],
-  )
+  const displayMetrics = mergedMetrics
 
   const onMetricChange = useCallback(
     (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
@@ -66,8 +62,8 @@ export function VcpPlannerView() {
             <VcpEquilibriumHelpPanel metrics={mergedMetrics} variant="planner" horizon={horizon} />
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            DA VINCI calculates potential equilibrium revenue for the selected T3/T12 window, using
-            org actuals plus manual inputs (window totals where applicable).
+            The equilibrium model estimates best-case revenue for the selected T3/T12 window, using
+            org data plus manual inputs (window totals where applicable).
           </p>
           <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {isLoading ? (

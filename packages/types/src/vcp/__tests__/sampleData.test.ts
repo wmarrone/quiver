@@ -39,6 +39,6 @@ describe('applyVcpEquilibriumSampleActuals', () => {
 
     expect(result.closeRate.actual).toBe(38)
     expect(result.closeRate.goal).toBe(50)
-    expect(result.closeRate.projected).toBeNull()
+    expect(result.closeRate.potential).toBeNull()
   })
 })

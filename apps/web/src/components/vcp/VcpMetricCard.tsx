@@ -17,9 +17,9 @@ type VcpMetricCardProps = {
   config: VcpMetricCardConfig
   values?: VcpMetricTriple
   compact?: boolean
-  /** Planner shows actual/projected as display text; calculator uses inputs for actual. */
+  /** Planner shows hero/potential as display text; calculator uses inputs for editable levers. */
   variant?: 'calculator' | 'planner'
-  /** Planner: allow typing Actual on fields not org-hydrated. */
+  /** Planner: allow typing on fields not org-hydrated. */
   actualEditable?: boolean
   /** Planner: tooltip on the Actual label describing how the value is sourced. */
   actualHelp?: string
@@ -27,14 +27,16 @@ type VcpMetricCardProps = {
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
+const COMPUTED_ACTUAL_FIELDS = new Set<VcpMetricField>(['revenue', 'revenuePerHour'])
+
 function displayActualValue(config: VcpMetricCardConfig, values: VcpMetricTriple): string {
   if (values.actual === null) return '—'
   return formatVcpTripleValue(config.format, values, 'actual')
 }
 
-function displayProjectedValue(config: VcpMetricCardConfig, values: VcpMetricTriple): string {
-  if (values.projected === null) return '—'
-  return formatVcpTripleValue(config.format, values, 'projected')
+function displayPotentialValue(config: VcpMetricCardConfig, values: VcpMetricTriple): string {
+  if (values.potential === null) return '—'
+  return formatVcpTripleValue(config.format, values, 'potential')
 }
 
 function goalControlClassName(config: VcpMetricCardConfig): string {
@@ -60,7 +62,7 @@ function MetricFooter({
   return (
     <div className="grid w-full grid-cols-2 gap-x-6 gap-y-1.5 text-center">
       <span className="inline-flex min-h-8 items-center justify-center text-sm font-semibold tabular-nums">
-        {displayProjectedValue(config, values)}
+        {displayPotentialValue(config, values)}
       </span>
       <div className="flex min-h-8 items-center justify-center">
         <FormattedEditableValue
@@ -75,7 +77,7 @@ function MetricFooter({
         />
       </div>
       <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-        {config.projectedLabel}
+        {config.potentialLabel}
       </span>
       <span className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
         GOAL
@@ -94,7 +96,8 @@ export function VcpMetricCard({
   headerAccessory,
   onMetricChange,
 }: VcpMetricCardProps) {
-  const showActualInput = variant === 'calculator' || actualEditable
+  const isComputedActual = COMPUTED_ACTUAL_FIELDS.has(config.field)
+  const showActualInput = !isComputedActual && (variant === 'calculator' || actualEditable)
   const actualDisplayClass = cn(
     'font-semibold tabular-nums tracking-tight',
     compact ? 'text-xl' : 'text-3xl',
@@ -133,24 +136,20 @@ export function VcpMetricCard({
             onChange={(e) =>
               onMetricChange(config.field, 'actual', parseVcpInputValue(e.target.value))
             }
-            aria-label={`${config.label} actual`}
+            aria-label={config.label}
           />
-        ) : (
-          <span
-            className={cn(actualDisplayClass, compact ? 'min-h-7' : 'min-h-9')}
-            aria-label={`${config.label} actual`}
-          >
-            {displayActualValue(config, values)}
-          </span>
-        )}
-        {actualHelp != null ? (
+        ) : actualHelp != null ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <span
-                className="text-muted-foreground cursor-help text-[10px] font-medium uppercase tracking-widest underline decoration-dotted underline-offset-2"
-                aria-label={`${config.label} actual definition`}
+                className={cn(
+                  actualDisplayClass,
+                  compact ? 'min-h-7' : 'min-h-9',
+                  'cursor-help underline decoration-dotted underline-offset-4',
+                )}
+                aria-label={config.label}
               >
-                ACTUAL
+                {displayActualValue(config, values)}
               </span>
             </TooltipTrigger>
             <TooltipContent
@@ -161,9 +160,12 @@ export function VcpMetricCard({
             </TooltipContent>
           </Tooltip>
         ) : (
-          <p className="text-muted-foreground text-[10px] font-medium uppercase tracking-widest">
-            ACTUAL
-          </p>
+          <span
+            className={cn(actualDisplayClass, compact ? 'min-h-7' : 'min-h-9')}
+            aria-label={config.label}
+          >
+            {displayActualValue(config, values)}
+          </span>
         )}
       </CardContent>
       <CardFooter className="justify-center py-3">

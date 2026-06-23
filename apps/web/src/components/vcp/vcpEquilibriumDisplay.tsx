@@ -48,6 +48,14 @@ type VcpEquilibriumCalculationTableProps = {
   compact?: boolean
 }
 
+function isPlannerProjection(
+  projection: VcpEquilibriumProjectionResult | VcpPlannerEquilibriumProjectionResult,
+  variant: VcpEquilibriumHelpVariant,
+  horizon?: VcpActualsHorizon,
+): projection is VcpPlannerEquilibriumProjectionResult {
+  return variant === 'planner' && horizon != null && 'windowRevenue' in projection
+}
+
 export function VcpEquilibriumCalculationTable({
   projection,
   variant,
@@ -62,24 +70,21 @@ export function VcpEquilibriumCalculationTable({
     projection === null ? '—' : formatVcpValue('number', projection.criticalAvailableNew)
   const monthlyValue =
     projection === null ? '—' : formatVcpValue('currency', projection.monthlyReward)
-
-  const revenueLabel =
-    variant === 'planner' && horizon != null
-      ? `Window revenue (DA VINCI, ${horizon})`
-      : 'Annual revenue (DA VINCI)'
-  const revenueValue =
-    projection === null
-      ? '—'
-      : formatVcpValue(
-          'currency',
-          variant === 'planner' && horizon != null
-            ? (projection as VcpPlannerEquilibriumProjectionResult).windowRevenue
-            : projection.annualRevenue,
-        )
+  const annualValue =
+    projection === null ? '—' : formatVcpValue('currency', projection.annualRevenue)
+  const windowRevenueValue =
+    projection === null || !isPlannerProjection(projection, variant, horizon)
+      ? null
+      : formatVcpValue('currency', projection.windowRevenue)
   const revenuePerHourValue =
     projection === null || projection.revenuePerHour === null
       ? '—'
       : formatVcpValue('currency', projection.revenuePerHour)
+
+  const windowRevenueLabel = horizon != null ? `Window revenue (${horizon})` : 'Window revenue'
+
+  const showPlannerSummaryExtras = tableVariant === 'summary' && variant === 'planner'
+  const monthlyRowHasMoreBelow = tableVariant === 'full' || showPlannerSummaryExtras
 
   return (
     <div className="border-border bg-card overflow-hidden rounded-lg border">
@@ -99,7 +104,7 @@ export function VcpEquilibriumCalculationTable({
               {criticalValue}
             </td>
           </tr>
-          <tr className={tableVariant === 'full' ? 'border-border border-b' : undefined}>
+          <tr className={monthlyRowHasMoreBelow ? 'border-border border-b' : undefined}>
             <td className={`text-muted-foreground ${cellPadding} font-medium`}>
               Monthly equilibrium (R*)
             </td>
@@ -107,14 +112,44 @@ export function VcpEquilibriumCalculationTable({
               {monthlyValue}
             </td>
           </tr>
-          {tableVariant === 'full' ? (
+          {showPlannerSummaryExtras ? (
             <>
               <tr className="border-border border-b">
                 <td className={`text-muted-foreground ${cellPadding} font-medium`}>
-                  {revenueLabel}
+                  Annual equilibrium revenue
                 </td>
                 <td className={`${cellPadding} text-right font-semibold tabular-nums`}>
-                  {revenueValue}
+                  {annualValue}
+                </td>
+              </tr>
+              <tr>
+                <td className={`text-muted-foreground ${cellPadding} font-medium`}>
+                  Equilibrium revenue / hour
+                </td>
+                <td className={`${cellPadding} text-right font-semibold tabular-nums`}>
+                  {revenuePerHourValue}
+                </td>
+              </tr>
+            </>
+          ) : null}
+          {tableVariant === 'full' ? (
+            <>
+              {windowRevenueValue != null ? (
+                <tr className="border-border border-b">
+                  <td className={`text-muted-foreground ${cellPadding} font-medium`}>
+                    {windowRevenueLabel}
+                  </td>
+                  <td className={`${cellPadding} text-right font-semibold tabular-nums`}>
+                    {windowRevenueValue}
+                  </td>
+                </tr>
+              ) : null}
+              <tr className="border-border border-b">
+                <td className={`text-muted-foreground ${cellPadding} font-medium`}>
+                  Annual revenue
+                </td>
+                <td className={`${cellPadding} text-right font-semibold tabular-nums`}>
+                  {annualValue}
                 </td>
               </tr>
               <tr>
@@ -154,14 +189,14 @@ export function VcpEquilibriumLiveCalculationSection({
         <p className="text-muted-foreground text-sm leading-relaxed">
           {missingFields.length > 0 ? (
             <>
-              Still missing Actual values for:{' '}
+              Still missing inputs for:{' '}
               <span className="text-foreground font-medium">
                 {formatMissingEquilibriumFields(missingFields)}
               </span>
               .
             </>
           ) : (
-            'All nine equilibrium Actual values are present, but the model could not compute a result with the current inputs.'
+            'All nine equilibrium inputs are present, but the model could not compute a result with the current values.'
           )}
         </p>
         {variant === 'calculator' ? (
@@ -171,8 +206,8 @@ export function VcpEquilibriumLiveCalculationSection({
           </p>
         ) : (
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Type the six manual Actual fields on their cards. Org-hydrated fields load when planner
-            actuals are available.
+            Type the six manual fields on their cards. Org-hydrated fields load when planner data is
+            available.
           </p>
         )}
       </section>

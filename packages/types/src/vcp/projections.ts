@@ -145,28 +145,26 @@ export function computeVcpEquilibriumProjection(
 }
 
 /**
- * Returns metrics with equilibrium projections applied to revenue fields only.
- * Preserves user-entered actual and goal values.
+ * Returns metrics with equilibrium best-case revenue applied to revenue actual fields.
+ * Preserves user-entered goals and potential values.
  */
-export function applyVcpEquilibriumProjections(
-  metrics: VcpCalculatorMetrics,
-): VcpCalculatorMetrics {
+export function applyVcpEquilibriumActuals(metrics: VcpCalculatorMetrics): VcpCalculatorMetrics {
   const projection = computeVcpEquilibriumProjection(metrics, 'actual')
 
   if (projection === null) {
     return {
       ...metrics,
-      revenue: { ...metrics.revenue, projected: null },
-      revenuePerHour: { ...metrics.revenuePerHour, projected: null },
+      revenue: { ...metrics.revenue, actual: null },
+      revenuePerHour: { ...metrics.revenuePerHour, actual: null },
     }
   }
 
   return {
     ...metrics,
-    revenue: { ...metrics.revenue, projected: projection.annualRevenue },
+    revenue: { ...metrics.revenue, actual: projection.annualRevenue },
     revenuePerHour: {
       ...metrics.revenuePerHour,
-      projected: projection.revenuePerHour,
+      actual: projection.revenuePerHour,
     },
   }
 }
@@ -235,33 +233,5 @@ export function computeVcpPlannerEquilibriumProjection(
     windowRevenue,
     windowMonths,
     revenuePerHour,
-  }
-}
-
-/**
- * Applies equilibrium projections using planner window normalization. Displayed
- * actuals (window sums) are unchanged on the returned metrics.
- */
-export function applyVcpPlannerEquilibriumProjections(
-  metrics: VcpCalculatorMetrics,
-  horizon: VcpActualsHorizon,
-): VcpCalculatorMetrics {
-  const projection = computeVcpPlannerEquilibriumProjection(metrics, horizon)
-
-  if (projection === null) {
-    return {
-      ...metrics,
-      revenue: { ...metrics.revenue, projected: null },
-      revenuePerHour: { ...metrics.revenuePerHour, projected: null },
-    }
-  }
-
-  return {
-    ...metrics,
-    revenue: { ...metrics.revenue, projected: projection.windowRevenue },
-    revenuePerHour: {
-      ...metrics.revenuePerHour,
-      projected: projection.revenuePerHour,
-    },
   }
 }

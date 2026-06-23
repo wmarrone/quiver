@@ -24,7 +24,7 @@ describe('emptyVcpMetricTriple', () => {
   it('returns all null values', () => {
     expect(emptyVcpMetricTriple()).toEqual({
       actual: null,
-      projected: null,
+      potential: null,
       goal: null,
     })
   })
