@@ -206,8 +206,8 @@ export function VcpEquilibriumLiveCalculationSection({
           </p>
         ) : (
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Type the six manual fields on their cards. Org-hydrated fields load when planner data is
-            available.
+            Type any missing equilibrium inputs on their cards. Org-hydrated values load when
+            planner data is available; otherwise enter a planning assumption so the model can run.
           </p>
         )}
       </section>

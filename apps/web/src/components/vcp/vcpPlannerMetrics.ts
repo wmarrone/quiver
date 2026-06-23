@@ -1,11 +1,19 @@
 import type {
   VcpActualsHorizon,
   VcpCalculatorMetrics,
+  VcpMetricTriple,
   VcpPlannerActualsResponse,
 } from '@quiver/types'
 
 export function horizonLabel(horizon: VcpActualsHorizon): string {
   return horizon === 'T3' ? 'T3 (3 months)' : 'T12 (12 months)'
+}
+
+function mergeEquilibriumActual(
+  hydrated: number | null,
+  current: VcpMetricTriple,
+): VcpMetricTriple {
+  return { ...current, actual: hydrated ?? current.actual }
 }
 
 export function mergePlannerActualsIntoMetrics(
@@ -22,22 +30,19 @@ export function mergePlannerActualsIntoMetrics(
     totalUnitCount: { ...metrics.totalUnitCount, actual: actuals.totalUnitCountActual },
     tpaUnitCount: { ...metrics.tpaUnitCount, actual: actuals.tpaUnitCountActual },
     tpaUnitPercent: { ...metrics.tpaUnitPercent, actual: actuals.tpaUnitPercentActual },
-    averageTransactionPrice: {
-      ...metrics.averageTransactionPrice,
-      actual: actuals.averageTransactionPriceActual,
-    },
+    averageTransactionPrice: mergeEquilibriumActual(
+      actuals.averageTransactionPriceActual,
+      metrics.averageTransactionPrice,
+    ),
     activeDatabaseCount: {
       ...metrics.activeDatabaseCount,
       actual: actuals.activeDatabaseCountActual,
     },
-    activeDatabaseDeclineRate: {
-      ...metrics.activeDatabaseDeclineRate,
-      actual: actuals.activeDatabaseDeclineRateActual,
-    },
-    hoursAvailable: {
-      ...metrics.hoursAvailable,
-      actual: actuals.hoursAvailableActual,
-    },
+    activeDatabaseDeclineRate: mergeEquilibriumActual(
+      actuals.activeDatabaseDeclineRateActual,
+      metrics.activeDatabaseDeclineRate,
+    ),
+    hoursAvailable: mergeEquilibriumActual(actuals.hoursAvailableActual, metrics.hoursAvailable),
     revenuePerHour: {
       ...metrics.revenuePerHour,
       actual: actuals.revenuePerHourActual,
@@ -54,29 +59,23 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.patientOppCompletedRate,
       actual: actuals.patientOppCompletedRateActual,
     },
-    availableNewPatientCount: {
-      ...metrics.availableNewPatientCount,
-      actual: actuals.facts.newPatientCount,
-    },
-    closeRate: {
-      ...metrics.closeRate,
-      actual: actuals.closeRateActual,
-    },
-    repurchaseRate: {
-      ...metrics.repurchaseRate,
-      actual: actuals.repurchaseRateActual,
-    },
-    minutesSpentExisting: {
-      ...metrics.minutesSpentExisting,
-      actual: actuals.minutesSpentExistingActual,
-    },
-    minutesSpentNewHelped: {
-      ...metrics.minutesSpentNewHelped,
-      actual: actuals.minutesSpentNewHelpedActual,
-    },
-    minutesSpentNewNotHelped: {
-      ...metrics.minutesSpentNewNotHelped,
-      actual: actuals.minutesSpentNewNotHelpedActual,
-    },
+    availableNewPatientCount: mergeEquilibriumActual(
+      actuals.facts.newPatientCount,
+      metrics.availableNewPatientCount,
+    ),
+    closeRate: mergeEquilibriumActual(actuals.closeRateActual, metrics.closeRate),
+    repurchaseRate: mergeEquilibriumActual(actuals.repurchaseRateActual, metrics.repurchaseRate),
+    minutesSpentExisting: mergeEquilibriumActual(
+      actuals.minutesSpentExistingActual,
+      metrics.minutesSpentExisting,
+    ),
+    minutesSpentNewHelped: mergeEquilibriumActual(
+      actuals.minutesSpentNewHelpedActual,
+      metrics.minutesSpentNewHelped,
+    ),
+    minutesSpentNewNotHelped: mergeEquilibriumActual(
+      actuals.minutesSpentNewNotHelpedActual,
+      metrics.minutesSpentNewNotHelped,
+    ),
   }
 }

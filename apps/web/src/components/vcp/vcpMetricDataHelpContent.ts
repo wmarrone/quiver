@@ -1,4 +1,6 @@
 import {
+  getVcpPlannerHydratedActual,
+  VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS,
   VCP_METRIC_DEFINITIONS,
   VCP_METRIC_FIELDS,
   type VcpMetricField,
@@ -12,6 +14,28 @@ export type VcpMetricDataHelpRow = {
 }
 
 const ACTUAL_NOT_HYDRATED = 'Not yet available from org data in v1.'
+const EQUILIBRIUM_MANUAL_FALLBACK =
+  ' Org data is unavailable for this window; you may enter a planning assumption on the card (session-only until plan persistence ships).'
+
+export function buildVcpManualFallbackTooltip(metricLabel: string): string {
+  return `Org data could not be calculated for ${metricLabel} in the selected window. Enter a planning assumption on the card so the equilibrium model can run. Session-only until plan persistence ships.`
+}
+
+const EQUILIBRIUM_FIELD_SET = new Set<VcpMetricField>(VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS)
+
+function withEquilibriumManualFallback(
+  field: VcpMetricField,
+  actuals: VcpPlannerActualsResponse,
+  help: string,
+): string {
+  if (!EQUILIBRIUM_FIELD_SET.has(field)) {
+    return help
+  }
+  if (getVcpPlannerHydratedActual(field, actuals) != null) {
+    return help
+  }
+  return `${help}${EQUILIBRIUM_MANUAL_FALLBACK}`
+}
 
 const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   revenue: 'Total billed revenue for the selected trailing period.',
@@ -196,19 +220,41 @@ export function buildVcpActualHelp(
   if (field === 'tpaUnitCount') return buildTpaUnitCountHelp(actuals)
   if (field === 'tpaUnitPercent') return buildTpaUnitPercentHelp(actuals)
   if (field === 'activeDatabaseCount') return buildActiveDatabaseCountHelp(actuals)
-  if (field === 'activeDatabaseDeclineRate') return buildActiveDatabaseDeclineRateHelp(actuals)
-  if (field === 'averageTransactionPrice') return buildAverageTransactionPriceHelp(actuals)
-  if (field === 'hoursAvailable') return buildHoursAvailableHelp(actuals)
+  if (field === 'activeDatabaseDeclineRate') {
+    return withEquilibriumManualFallback(
+      field,
+      actuals,
+      buildActiveDatabaseDeclineRateHelp(actuals),
+    )
+  }
+  if (field === 'averageTransactionPrice') {
+    return withEquilibriumManualFallback(field, actuals, buildAverageTransactionPriceHelp(actuals))
+  }
+  if (field === 'hoursAvailable') {
+    return withEquilibriumManualFallback(field, actuals, buildHoursAvailableHelp(actuals))
+  }
   if (field === 'revenuePerHour') return buildRevenuePerHourHelp(actuals)
   if (field === 'patientOppScheduledCount') return buildPatientOppScheduledCountHelp(actuals)
   if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
   if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
-  if (field === 'closeRate') return buildCloseRateHelp(actuals)
-  if (field === 'availableNewPatientCount') return buildAvailableNewPatientCountHelp(actuals)
-  if (field === 'repurchaseRate') return buildRepurchaseRateHelp(actuals)
-  if (field === 'minutesSpentExisting') return buildMinutesSpentExistingHelp(actuals)
-  if (field === 'minutesSpentNewHelped') return buildMinutesSpentNewHelpedHelp(actuals)
-  if (field === 'minutesSpentNewNotHelped') return buildMinutesSpentNewNotHelpedHelp(actuals)
+  if (field === 'closeRate') {
+    return withEquilibriumManualFallback(field, actuals, buildCloseRateHelp(actuals))
+  }
+  if (field === 'availableNewPatientCount') {
+    return withEquilibriumManualFallback(field, actuals, buildAvailableNewPatientCountHelp(actuals))
+  }
+  if (field === 'repurchaseRate') {
+    return withEquilibriumManualFallback(field, actuals, buildRepurchaseRateHelp(actuals))
+  }
+  if (field === 'minutesSpentExisting') {
+    return withEquilibriumManualFallback(field, actuals, buildMinutesSpentExistingHelp(actuals))
+  }
+  if (field === 'minutesSpentNewHelped') {
+    return withEquilibriumManualFallback(field, actuals, buildMinutesSpentNewHelpedHelp(actuals))
+  }
+  if (field === 'minutesSpentNewNotHelped') {
+    return withEquilibriumManualFallback(field, actuals, buildMinutesSpentNewNotHelpedHelp(actuals))
+  }
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

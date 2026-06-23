@@ -1,25 +1,95 @@
 import { describe, expect, it } from 'vitest'
-import { emptyVcpCalculatorMetrics } from '../helpers.js'
+import type { VcpPlannerActualsResponse } from '../../api/vcpPlanner.js'
 import {
+  getVcpPlannerHydratedActual,
   isVcpPlannerUserEditableActualField,
   listMissingVcpEquilibriumActualFields,
   VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS,
 } from '../plannerFields.js'
+import { emptyVcpCalculatorMetrics } from '../helpers.js'
+
+function mockActuals(
+  overrides: Partial<VcpPlannerActualsResponse> = {},
+): VcpPlannerActualsResponse {
+  return {
+    horizon: 'T12',
+    computedAt: '2026-06-04T00:00:00.000Z',
+    periodStart: '2025-06-01',
+    periodEnd: '2026-05-31',
+    practiceOrgCount: 1,
+    practiceOrgSlugs: ['practice-a'],
+    revenueCents: 0,
+    revenueActual: null,
+    revenueMonthlySeries: null,
+    totalUnitCountActual: null,
+    tpaUnitCountActual: null,
+    tpaUnitPercentActual: null,
+    averageTransactionPriceActual: 2500,
+    activeDatabaseCountActual: null,
+    activeDatabaseMonthlySeries: null,
+    activeDatabaseDeclineRateActual: 4,
+    activeDatabaseDeclineMonthlySeries: null,
+    hoursAvailableActual: 480,
+    hoursAvailableMonthlySeries: null,
+    revenuePerHourActual: null,
+    patientOppScheduledCountActual: null,
+    patientOppScheduledMonthlySeries: null,
+    patientOpportunityCountActual: null,
+    patientOpportunityMonthlySeries: null,
+    patientOppCompletedRateActual: null,
+    closeRateActual: 40,
+    repurchaseRateActual: null,
+    facts: {
+      newPatientCount: 42,
+      newPatientCohortMonthlySeries: [],
+      repurchaseOppCount: 0,
+      repurchaseCohortMonthlySeries: [],
+    },
+    minutesSpentExistingActual: 50,
+    minutesSpentNewHelpedActual: 105,
+    minutesSpentNewNotHelpedActual: 45,
+    ...overrides,
+  }
+}
+
+describe('getVcpPlannerHydratedActual', () => {
+  it('maps equilibrium fields to planner actuals sources', () => {
+    const actuals = mockActuals({ repurchaseRateActual: 25 })
+
+    expect(getVcpPlannerHydratedActual('availableNewPatientCount', actuals)).toBe(42)
+    expect(getVcpPlannerHydratedActual('repurchaseRate', actuals)).toBe(25)
+    expect(getVcpPlannerHydratedActual('closeRate', actuals)).toBe(40)
+    expect(getVcpPlannerHydratedActual('revenue', actuals)).toBeNull()
+  })
+})
 
 describe('isVcpPlannerUserEditableActualField', () => {
-  it('returns false when no planner actual fields are manually editable', () => {
+  it('returns false when no static editable fields exist', () => {
     expect(VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS).toHaveLength(0)
-    expect(isVcpPlannerUserEditableActualField('availableNewPatientCount')).toBe(false)
-    expect(isVcpPlannerUserEditableActualField('repurchaseRate')).toBe(false)
   })
 
-  it('returns false for org-hydrated fields', () => {
-    expect(isVcpPlannerUserEditableActualField('closeRate')).toBe(false)
-    expect(isVcpPlannerUserEditableActualField('hoursAvailable')).toBe(false)
-    expect(isVcpPlannerUserEditableActualField('averageTransactionPrice')).toBe(false)
-    expect(isVcpPlannerUserEditableActualField('minutesSpentExisting')).toBe(false)
-    expect(isVcpPlannerUserEditableActualField('minutesSpentNewHelped')).toBe(false)
-    expect(isVcpPlannerUserEditableActualField('minutesSpentNewNotHelped')).toBe(false)
+  it('returns true for repurchase when hydration is null', () => {
+    const actuals = mockActuals({ repurchaseRateActual: null })
+    expect(isVcpPlannerUserEditableActualField('repurchaseRate', actuals)).toBe(true)
+  })
+
+  it('returns false for repurchase when hydration is present', () => {
+    const actuals = mockActuals({ repurchaseRateActual: 25 })
+    expect(isVcpPlannerUserEditableActualField('repurchaseRate', actuals)).toBe(false)
+  })
+
+  it('returns true for close rate when hydration is null', () => {
+    const actuals = mockActuals({ closeRateActual: null })
+    expect(isVcpPlannerUserEditableActualField('closeRate', actuals)).toBe(true)
+  })
+
+  it('returns false for non-equilibrium fields', () => {
+    const actuals = mockActuals()
+    expect(isVcpPlannerUserEditableActualField('revenue', actuals)).toBe(false)
+  })
+
+  it('returns false without actuals', () => {
+    expect(isVcpPlannerUserEditableActualField('repurchaseRate')).toBe(false)
   })
 })
 

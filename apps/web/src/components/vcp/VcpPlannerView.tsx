@@ -45,7 +45,7 @@ export function VcpPlannerView() {
 
   const onMetricChange = useCallback(
     (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
-      if (kind === 'actual' && !isVcpPlannerUserEditableActualField(field)) {
+      if (kind === 'actual' && !isVcpPlannerUserEditableActualField(field, actuals)) {
         return
       }
       setMetrics((prev) => ({
@@ -53,7 +53,7 @@ export function VcpPlannerView() {
         [field]: { ...prev[field], [kind]: value },
       }))
     },
-    [],
+    [actuals],
   )
 
   return (
@@ -67,8 +67,9 @@ export function VcpPlannerView() {
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
             The equilibrium model estimates best-case revenue for the selected T3/T12 window from
-            org-hydrated levers. Goals are optional session-only targets until plan persistence
-            ships.
+            org-hydrated levers. When org data is unavailable for an equilibrium input, you can type
+            a planning assumption on that card. Goals are optional session-only targets until plan
+            persistence ships.
           </p>
           <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {isLoading ? (

@@ -59,11 +59,32 @@ describe('mergePlannerActualsIntoMetrics', () => {
 
   it('hydrates repurchase rate from repurchaseRateActual', () => {
     const metrics = emptyVcpCalculatorMetrics()
+    metrics.repurchaseRate.actual = 5
     const actuals = mockActuals({ repurchaseRateActual: 25 })
 
     const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
 
     expect(merged.repurchaseRate.actual).toBe(25)
+  })
+
+  it('preserves user repurchase rate when hydration is null', () => {
+    const metrics = emptyVcpCalculatorMetrics()
+    metrics.repurchaseRate.actual = 5
+    const actuals = mockActuals({ repurchaseRateActual: null })
+
+    const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
+
+    expect(merged.repurchaseRate.actual).toBe(5)
+  })
+
+  it('preserves user close rate when hydration is null', () => {
+    const metrics = emptyVcpCalculatorMetrics()
+    metrics.closeRate.actual = 12
+    const actuals = mockActuals({ closeRateActual: null })
+
+    const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
+
+    expect(merged.closeRate.actual).toBe(12)
   })
 
   it('does not merge when practiceOrgCount is zero', () => {
