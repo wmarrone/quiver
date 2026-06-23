@@ -111,11 +111,14 @@ export function VcpMetricCard({
   const label = <p className={labelClassName}>{config.label}</p>
 
   return (
-    <Card size={compact ? 'sm' : 'default'} className="h-full">
-      <CardContent className="flex flex-col items-center gap-1 pt-2 text-center">
+    <Card
+      size={compact ? 'sm' : 'default'}
+      className="h-full [&>div]:flex [&>div]:h-full [&>div]:flex-col"
+    >
+      <CardContent className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 pb-1 pt-2 text-center">
         <div
           className={cn(
-            'relative flex w-full items-center justify-center',
+            'relative flex w-full shrink-0 items-center justify-center',
             compact ? 'min-h-5' : 'min-h-6',
           )}
         >
@@ -136,30 +139,32 @@ export function VcpMetricCard({
             <div className="absolute right-0 top-1/2 -translate-y-1/2">{headerAccessory}</div>
           ) : null}
         </div>
-        {showActualInput ? (
-          <Input
-            type="number"
-            className={cn(
-              'w-full max-w-[9rem] text-center font-semibold tabular-nums tracking-tight',
-              compact ? 'h-9 text-xl' : 'h-12 text-3xl',
-            )}
-            placeholder="—"
-            value={vcpInputDisplayValue(values.actual)}
-            onChange={(e) =>
-              onMetricChange(config.field, 'actual', parseVcpInputValue(e.target.value))
-            }
-            aria-label={config.label}
-          />
-        ) : (
-          <span
-            className={cn(actualDisplayClass, compact ? 'min-h-7' : 'min-h-9')}
-            aria-label={config.label}
-          >
-            {displayActualValue(config, values)}
-          </span>
-        )}
+        <div className={cn('flex w-full items-center justify-center', compact ? 'h-9' : 'h-12')}>
+          {showActualInput ? (
+            <Input
+              type="number"
+              className={cn(
+                'h-full w-full max-w-[9rem] text-center font-semibold tabular-nums tracking-tight',
+                compact ? 'text-xl' : 'text-3xl',
+              )}
+              placeholder="—"
+              value={vcpInputDisplayValue(values.actual)}
+              onChange={(e) =>
+                onMetricChange(config.field, 'actual', parseVcpInputValue(e.target.value))
+              }
+              aria-label={config.label}
+            />
+          ) : (
+            <span
+              className={cn(actualDisplayClass, 'flex h-full items-center justify-center')}
+              aria-label={config.label}
+            >
+              {displayActualValue(config, values)}
+            </span>
+          )}
+        </div>
       </CardContent>
-      <CardFooter className="justify-center py-3">
+      <CardFooter className="shrink-0 justify-center py-3">
         <MetricFooter config={config} values={values} onMetricChange={onMetricChange} />
       </CardFooter>
     </Card>

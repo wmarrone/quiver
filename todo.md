@@ -55,12 +55,15 @@ Suno sync, harvest, billing, and NOAH KB import.
 
 ## VCP Planner
 
-Org-backed Actual metrics that still show "—" after hydration, plus equilibrium inputs that remain manual-only in v1.
+Org-backed Actual metrics that still show "—" after hydration. (No lever is statically manual-only; equilibrium-input cards become editable only when org hydration returns null for that lever.)
 
 ### Org-hydrated metrics — not yet implemented
 
-- [ ] **TNS (`patientTestedNotSoldCount`)** — hydrate Actual from CDR: patients with a completed hearing test in the T3/T12 window who did not purchase HAID within a defined follow-up window; build on [`vcpHearingTestEvents.ts`](apps/api/src/services/vcp/vcpHearingTestEvents.ts) + HAID invoice linkage; wire through API + [`mergePlannerActualsIntoMetrics`](apps/web/src/components/vcp/vcpPlannerMetrics.ts)
 - [ ] **ATL (`averageTechLevel`)** — hydrate Actual from HAID line items (average technology tier across units sold in window); blocked on tech-level vocabulary — [`cdr_line_item`](apps/api/src/entities/CdrLineItem.ts) has `type_code`/`subtype_code` only; may need Suno products endpoint or CSV subtype → tier mapping
+
+### Org-hydrated metrics — recently completed
+
+- [x] **TNS (`patientTestedNotSoldCount`)** — window total from completed patient opportunities (new + repurchase cohort) with no HAID sale within one calendar month of the test; [`vcpPlannerTnsActuals.ts`](apps/api/src/services/vcp/vcpPlannerTnsActuals.ts) + merge in [`vcpPlannerMetrics.ts`](apps/web/src/components/vcp/vcpPlannerMetrics.ts)
 
 ### Equilibrium Actuals — org-hydrated on Planner
 

@@ -59,6 +59,10 @@ export function mergePlannerActualsIntoMetrics(
       ...metrics.patientOppCompletedRate,
       actual: actuals.patientOppCompletedRateActual,
     },
+    patientTestedNotSoldCount: {
+      ...metrics.patientTestedNotSoldCount,
+      actual: actuals.patientTestedNotSoldCountActual,
+    },
     availableNewPatientCount: mergeEquilibriumActual(
       actuals.facts.newPatientCount,
       metrics.availableNewPatientCount,

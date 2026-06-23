@@ -34,6 +34,7 @@ function mockActuals(
     patientOppCompletedRateActual: null,
     closeRateActual: null,
     repurchaseRateActual: null,
+    patientTestedNotSoldCountActual: null,
     facts: {
       newPatientCount: 42,
       newPatientCohortMonthlySeries: [],
@@ -75,6 +76,15 @@ describe('mergePlannerActualsIntoMetrics', () => {
     const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
 
     expect(merged.repurchaseRate.actual).toBe(5)
+  })
+
+  it('hydrates TNS from patientTestedNotSoldCountActual', () => {
+    const metrics = emptyVcpCalculatorMetrics()
+    const actuals = mockActuals({ patientTestedNotSoldCountActual: 18 })
+
+    const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
+
+    expect(merged.patientTestedNotSoldCount.actual).toBe(18)
   })
 
   it('preserves user close rate when hydration is null', () => {

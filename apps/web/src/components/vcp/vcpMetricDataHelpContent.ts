@@ -127,6 +127,10 @@ function buildPatientOppCompletedRateHelp(actuals: VcpPlannerActualsResponse): s
   return `Scheduled patients whose visit reached arrived, ready, or completed status divided by scheduled patient opportunities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage. Null when no scheduled opportunities in the window; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
+function buildPatientTestedNotSoldCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Count of completed patient opportunities (new patient plus repurchase cohort members) across ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}) with no hearing-aid sale within one calendar month of the test; hearing tests via AUDG or mapped appointment types; excludes draft and canceled invoices; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
 function buildCloseRateHelp(actuals: VcpPlannerActualsResponse): string {
   return `Percent of new-patient opportunities (first-ever hearing test in the window; excludes repurchase) that convert to a hearing-aid sale within 90 days of the test, for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}). Null when there are no new patients in the window; rolled up across ${practiceRollupLabel(actuals)}.`
 }
@@ -212,6 +216,9 @@ export function buildVcpActualHelp(
     if (field === 'repurchaseRate') {
       return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Org-hydrated from repurchase cohort and HAID sales within 90 days of test. Use the trend chart for monthly opportunity counts.`
     }
+    if (field === 'patientTestedNotSoldCount') {
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Org-hydrated from completed patient opportunities with no HAID sale within one calendar month of the test.`
+    }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
   }
 
@@ -237,6 +244,7 @@ export function buildVcpActualHelp(
   if (field === 'patientOppScheduledCount') return buildPatientOppScheduledCountHelp(actuals)
   if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
   if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
+  if (field === 'patientTestedNotSoldCount') return buildPatientTestedNotSoldCountHelp(actuals)
   if (field === 'closeRate') {
     return withEquilibriumManualFallback(field, actuals, buildCloseRateHelp(actuals))
   }

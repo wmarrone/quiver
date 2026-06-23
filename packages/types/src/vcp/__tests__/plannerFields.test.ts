@@ -39,6 +39,7 @@ function mockActuals(
     patientOppCompletedRateActual: null,
     closeRateActual: 40,
     repurchaseRateActual: null,
+    patientTestedNotSoldCountActual: null,
     facts: {
       newPatientCount: 42,
       newPatientCohortMonthlySeries: [],

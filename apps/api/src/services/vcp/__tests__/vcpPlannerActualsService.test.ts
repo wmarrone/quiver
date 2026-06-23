@@ -97,6 +97,9 @@ describe('VcpPlannerActualsService', () => {
       if (typeof sql === 'string' && sql.includes('window_repurchase_opps')) {
         return Promise.resolve([{ repurchaseOppCount: '0', repurchasedCount: '0' }])
       }
+      if (typeof sql === 'string' && sql.includes('window_opps')) {
+        return Promise.resolve([{ tnsCount: '0' }])
+      }
       return Promise.resolve([])
     })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
@@ -162,6 +165,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOppCompletedRateActual).toBeNull()
     expect(result.closeRateActual).toBeNull()
     expect(result.repurchaseRateActual).toBeNull()
+    expect(result.patientTestedNotSoldCountActual).toBeNull()
     expect(result.minutesSpentExistingActual).toBeNull()
     expect(result.minutesSpentNewHelpedActual).toBeNull()
     expect(result.minutesSpentNewNotHelpedActual).toBeNull()
@@ -236,6 +240,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOppCompletedRateActual).toBeNull()
     expect(result.closeRateActual).toBeNull()
     expect(result.repurchaseRateActual).toBeNull()
+    expect(result.patientTestedNotSoldCountActual).toBe(0)
     expect(result.minutesSpentExistingActual).toBe(50)
     expect(result.minutesSpentNewHelpedActual).toBe(105)
     expect(result.minutesSpentNewNotHelpedActual).toBe(45)

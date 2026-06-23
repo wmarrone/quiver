@@ -80,6 +80,7 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   patientOppCompletedRateActual: 90.91,
   closeRateActual: 42.5,
   repurchaseRateActual: 37.5,
+  patientTestedNotSoldCountActual: 18,
   facts: {
     newPatientCount: 42,
     newPatientCohortMonthlySeries: [
@@ -209,6 +210,7 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('TIME NEW NOT HELPED')).toHaveTextContent('45')
       expect(screen.getByLabelText('AV NEW')).toHaveTextContent('42')
       expect(screen.getByLabelText('REPURCHASE')).toHaveTextContent('37.5%')
+      expect(screen.getByLabelText('TNS')).toHaveTextContent('18')
       expect(screen.getByText('AV NEW')).toBeInTheDocument()
       expect(screen.getByText('REPURCHASE')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
