@@ -33,27 +33,15 @@ function HelpTable({ rows }: { rows: VcpMetricDataHelpRow[] }) {
           <tr className="border-border bg-muted/40 border-b">
             <th
               scope="col"
-              className="border-border text-muted-foreground w-[16%] px-3 py-2.5 text-left text-xs font-medium"
+              className="border-border text-muted-foreground w-[22%] px-3 py-2.5 text-left text-xs font-medium"
             >
               Metric
             </th>
             <th
               scope="col"
-              className="border-border text-muted-foreground w-[34%] px-3 py-2.5 text-left text-xs font-medium"
-            >
-              Current
-            </th>
-            <th
-              scope="col"
-              className="border-border text-muted-foreground w-[22%] px-3 py-2.5 text-left text-xs font-medium"
-            >
-              Potential (DA VINCI)
-            </th>
-            <th
-              scope="col"
               className="border-border text-muted-foreground px-3 py-2.5 text-left text-xs font-medium"
             >
-              Goal
+              Current
             </th>
           </tr>
         </thead>
@@ -65,12 +53,6 @@ function HelpTable({ rows }: { rows: VcpMetricDataHelpRow[] }) {
               </td>
               <td className="text-muted-foreground max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
                 {row.actual}
-              </td>
-              <td className="text-muted-foreground max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
-                {row.potential}
-              </td>
-              <td className="text-muted-foreground max-w-0 whitespace-normal break-words px-3 py-3 align-top text-sm leading-snug">
-                {row.goal}
               </td>
             </tr>
           ))}
@@ -150,9 +132,7 @@ export function VcpMetricDataHelpDialog({ actuals, className }: VcpMetricDataHel
             <DialogTitle>Metric data sources</DialogTitle>
             <DialogDescription className="text-pretty break-words">
               What each VCP Planner data point includes. Org-hydrated values load for the selected
-              window; six fields accept manual entry for equilibrium. Potential (DA VINCI) will show
-              comparable-clinic benchmarks when that dataset is available. Goals are manual only and
-              not saved.
+              window; two fields accept manual entry for equilibrium.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pb-4">

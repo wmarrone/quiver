@@ -478,6 +478,7 @@ export {
   metricsForPlannerEquilibrium,
   plannerWindowMonths,
   vcpEquilibriumParamsFromMetrics,
+  getVcpPlannerHydratedActual,
   isVcpPlannerUserEditableActualField,
   listMissingVcpEquilibriumActualFields,
   VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS,

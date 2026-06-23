@@ -81,7 +81,27 @@ describe('VcpPlannerActualsService', () => {
     cohortMemberRepo = {
       delete: vi.fn().mockResolvedValue(undefined),
     }
-    queryMock = vi.fn().mockResolvedValue([])
+    queryMock = vi.fn().mockImplementation((sql: string) => {
+      if (typeof sql === 'string' && sql.includes('patient_totals')) {
+        return Promise.resolve([
+          {
+            minutesSpentExisting: '50',
+            minutesSpentNewHelped: '105',
+            minutesSpentNewNotHelped: '45',
+          },
+        ])
+      }
+      if (typeof sql === 'string' && sql.includes('window_new_patients')) {
+        return Promise.resolve([{ newPatientCount: '0', closedCount: '0' }])
+      }
+      if (typeof sql === 'string' && sql.includes('window_repurchase_opps')) {
+        return Promise.resolve([{ repurchaseOppCount: '0', repurchasedCount: '0' }])
+      }
+      if (typeof sql === 'string' && sql.includes('window_opps')) {
+        return Promise.resolve([{ tnsCount: '0' }])
+      }
+      return Promise.resolve([])
+    })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })
     invoiceQb.addSelect.mockClear()
     invoiceQb.select.mockClear()
@@ -143,6 +163,12 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityCountActual).toBeNull()
     expect(result.patientOpportunityMonthlySeries).toBeNull()
     expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.closeRateActual).toBeNull()
+    expect(result.repurchaseRateActual).toBeNull()
+    expect(result.patientTestedNotSoldCountActual).toBeNull()
+    expect(result.minutesSpentExistingActual).toBeNull()
+    expect(result.minutesSpentNewHelpedActual).toBeNull()
+    expect(result.minutesSpentNewNotHelpedActual).toBeNull()
     expect(result.facts.newPatientCount).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
@@ -212,6 +238,12 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOppScheduledCountActual).toBe(0)
     expect(result.patientOpportunityCountActual).toBe(0)
     expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.closeRateActual).toBeNull()
+    expect(result.repurchaseRateActual).toBeNull()
+    expect(result.patientTestedNotSoldCountActual).toBe(0)
+    expect(result.minutesSpentExistingActual).toBe(50)
+    expect(result.minutesSpentNewHelpedActual).toBe(105)
+    expect(result.minutesSpentNewNotHelpedActual).toBe(45)
     expect(result.patientOppScheduledMonthlySeries).toHaveLength(3)
     expect(result.patientOpportunityMonthlySeries).toHaveLength(3)
     expect(result.practiceOrgCount).toBe(2)

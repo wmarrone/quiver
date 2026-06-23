@@ -11,8 +11,12 @@ import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailable
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
+import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
+import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
+import { queryVcpPlannerTnsActuals } from './vcpPlannerTnsActuals'
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
+import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -47,7 +51,13 @@ function emptyActualsResponse(
     patientOpportunityCountActual: null,
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
+    closeRateActual: null,
+    repurchaseRateActual: null,
+    patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
+    minutesSpentExistingActual: null,
+    minutesSpentNewHelpedActual: null,
+    minutesSpentNewNotHelpedActual: null,
   }
 }
 
@@ -81,6 +91,10 @@ export class VcpPlannerActualsService {
       hoursActuals,
       cohortFacts,
       opportunityActuals,
+      visitTimeActuals,
+      closeRateActuals,
+      repurchaseRateActuals,
+      tnsActuals,
     ] = await Promise.all([
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
@@ -89,6 +103,10 @@ export class VcpPlannerActualsService {
       queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
+      queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
+      queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
+      queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
+      queryVcpPlannerTnsActuals(this.dataSource, windowParams),
     ])
 
     const { revenueCents, revenueActual } = revenueActuals
@@ -122,7 +140,13 @@ export class VcpPlannerActualsService {
       patientOpportunityCountActual: opportunityActuals.patientOpportunityCountActual,
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
+      closeRateActual: closeRateActuals.closeRateActual,
+      repurchaseRateActual: repurchaseRateActuals.repurchaseRateActual,
+      patientTestedNotSoldCountActual: tnsActuals.patientTestedNotSoldCountActual,
       facts: cohortFacts,
+      minutesSpentExistingActual: visitTimeActuals.minutesSpentExistingActual,
+      minutesSpentNewHelpedActual: visitTimeActuals.minutesSpentNewHelpedActual,
+      minutesSpentNewNotHelpedActual: visitTimeActuals.minutesSpentNewNotHelpedActual,
     }
   }
 }

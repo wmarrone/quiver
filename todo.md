@@ -53,6 +53,25 @@ Suno sync, harvest, billing, and NOAH KB import.
 
 - [ ] Optional: Audiogram demo on ztheme Charts/Components page (v1 audiogram modal is shipped; [plan](.cursor/plans/audiogram_chart_modal_cc912713.plan.md) complete)
 
+## VCP Planner
+
+Org-backed Actual metrics that still show "—" after hydration. (No lever is statically manual-only; equilibrium-input cards become editable only when org hydration returns null for that lever.)
+
+### Org-hydrated metrics — not yet implemented
+
+- [ ] **ATL (`averageTechLevel`)** — hydrate Actual from HAID line items (average technology tier across units sold in window); blocked on tech-level vocabulary — [`cdr_line_item`](apps/api/src/entities/CdrLineItem.ts) has `type_code`/`subtype_code` only; may need Suno products endpoint or CSV subtype → tier mapping
+
+### Org-hydrated metrics — recently completed
+
+- [x] **TNS (`patientTestedNotSoldCount`)** — window total from completed patient opportunities (new + repurchase cohort) with no HAID sale within one calendar month of the test; [`vcpPlannerTnsActuals.ts`](apps/api/src/services/vcp/vcpPlannerTnsActuals.ts) + merge in [`vcpPlannerMetrics.ts`](apps/web/src/components/vcp/vcpPlannerMetrics.ts)
+
+### Equilibrium Actuals — org-hydrated on Planner
+
+- [x] **CLOSE (`closeRate`)** — hydrated from new-patient cohort + HAID sales within 90 days of first test
+- [x] **REP (`repurchaseRate`)** — hydrated from repurchase cohort opps + HAID sales within 90 days of test (`facts.repurchaseOppCount` denominator)
+- [x] **TIME ON EXISTING / TIME NEW HELPED / TIME NEW NOT HELPED** — per-patient average scheduled visit minutes from org visit data
+- [x] **AV NEW ACT (`availableNewPatientCount`)** — window total from `facts.newPatientCount` (new-patient cohort); trend chart on card
+
 ## Bullseye
 
 - [ ] SII-based delta weighting — proprietary algorithm in briefs; not in v1 code

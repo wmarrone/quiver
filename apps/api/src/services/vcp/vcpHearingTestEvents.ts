@@ -13,7 +13,55 @@ export const SCHEDULED_HEARING_TEST_VISIT_STATUSES = [
   'no_show',
 ] as const
 export const VISIT_ANCHOR_SQL = 'COALESCE(visit.scheduled_at, visit.started_at)'
-const AUDG_TYPE_CODE = 'AUDG'
+export const AUDG_TYPE_CODE = 'AUDG'
+
+const HEARING_TEST_STATUS_SQL = HEARING_TEST_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')
+
+/**
+ * UNION ALL of hearing-test visit rows (AUDG measure or mapped appointment type),
+ * scoped to `orgIds`. Use {@link hearingTestEventsUnionParams} to bind the placeholders
+ * in the correct order; never hand-build the leading params.
+ */
+export function sqlHearingTestEventsUnion(): string {
+  const orgScope = ' AND visit.org_id IN (?)'
+  return `
+    SELECT visit.org_id, visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
+    FROM cdr_visit visit
+    INNER JOIN cdr_patient_measure measure ON measure.visit_id = visit.id
+      AND measure.org_id = visit.org_id
+      AND measure.deactivated_at IS NULL
+      AND measure.type_code = '${AUDG_TYPE_CODE}'
+    WHERE visit.deactivated_at IS NULL
+      AND visit.status IN (${HEARING_TEST_STATUS_SQL})
+      AND ${VISIT_ANCHOR_SQL} IS NOT NULL
+      ${orgScope}
+
+    UNION ALL
+
+    SELECT visit.org_id, visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
+    FROM cdr_visit visit
+    INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
+      AND apt.org_id = visit.org_id
+      AND apt.deactivated_at IS NULL
+      AND apt.quiver_appointment_type_key IN (?)
+    WHERE visit.deactivated_at IS NULL
+      AND visit.status IN (${HEARING_TEST_STATUS_SQL})
+      AND ${VISIT_ANCHOR_SQL} IS NOT NULL
+      ${orgScope}
+  `
+}
+
+/**
+ * Ordered bind params for {@link sqlHearingTestEventsUnion}: branch-1 org scope,
+ * appointment-type keys, branch-2 org scope. Spread this ahead of any trailing
+ * params so the placeholder order can never desync from the SQL.
+ */
+export function hearingTestEventsUnionParams(
+  orgIds: readonly number[],
+  hearingTestKeys: readonly string[],
+): unknown[] {
+  return [orgIds, hearingTestKeys, orgIds]
+}
 
 export type HearingTestEventParams = {
   orgIds: readonly number[]
@@ -46,42 +94,55 @@ export async function queryHearingTestEventsForMonth(
     `
     SELECT patient_id AS patientId, MIN(test_at) AS testAt
     FROM (
-      SELECT visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
-      FROM cdr_visit visit
-      INNER JOIN cdr_patient_measure measure ON measure.visit_id = visit.id
-        AND measure.org_id = visit.org_id
-        AND measure.deactivated_at IS NULL
-        AND measure.type_code = ?
-      WHERE visit.org_id IN (?)
-        AND visit.deactivated_at IS NULL
-        AND visit.status IN (?)
-        AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-        AND ${VISIT_ANCHOR_SQL} >= ?
-        AND ${VISIT_ANCHOR_SQL} < ?
-
-      UNION ALL
-
-      SELECT visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
-      FROM cdr_visit visit
-      INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
-        AND apt.org_id = visit.org_id
-        AND apt.deactivated_at IS NULL
-        AND apt.quiver_appointment_type_key IN (?)
-      WHERE visit.org_id IN (?)
-        AND visit.deactivated_at IS NULL
-        AND visit.status IN (?)
-        AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-        AND ${VISIT_ANCHOR_SQL} >= ?
-        AND ${VISIT_ANCHOR_SQL} < ?
+      ${sqlHearingTestEventsUnion()}
     ) hearing_tests
+    WHERE test_at >= ?
+      AND test_at < ?
     GROUP BY patient_id
     `,
     [
-      AUDG_TYPE_CODE,
-      params.orgIds,
-      [...HEARING_TEST_VISIT_STATUSES],
+      ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
       params.monthStart,
       params.monthEndExclusive,
+    ],
+  )
+
+  return raw.map((row) => ({
+    patientId: Number(row.patientId),
+    testAt: row.testAt instanceof Date ? row.testAt : new Date(row.testAt),
+  }))
+}
+
+/** Distinct patients whose mapped hearing-test appointment reached arrived, ready, or completed in the UTC month. */
+export async function queryScheduledCompletedHearingTestEventsForMonth(
+  dataSource: DataSource,
+  params: HearingTestEventParams,
+): Promise<ScheduledHearingTestEventRow[]> {
+  if (params.orgIds.length === 0) {
+    return []
+  }
+
+  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
+
+  const raw = await dataSource.query<
+    Array<{ patientId: string | number; scheduledAt: Date | string }>
+  >(
+    `
+    SELECT visit.patient_id AS patientId, MIN(visit.scheduled_at) AS scheduledAt
+    FROM cdr_visit visit
+    INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
+      AND apt.org_id = visit.org_id
+      AND apt.deactivated_at IS NULL
+      AND apt.quiver_appointment_type_key IN (?)
+    WHERE visit.org_id IN (?)
+      AND visit.deactivated_at IS NULL
+      AND visit.status IN (?)
+      AND visit.scheduled_at IS NOT NULL
+      AND visit.scheduled_at >= ?
+      AND visit.scheduled_at < ?
+    GROUP BY visit.patient_id
+    `,
+    [
       hearingTestKeys,
       params.orgIds,
       [...HEARING_TEST_VISIT_STATUSES],
@@ -92,7 +153,7 @@ export async function queryHearingTestEventsForMonth(
 
   return raw.map((row) => ({
     patientId: Number(row.patientId),
-    testAt: row.testAt instanceof Date ? row.testAt : new Date(row.testAt),
+    scheduledAt: row.scheduledAt instanceof Date ? row.scheduledAt : new Date(row.scheduledAt),
   }))
 }
 
@@ -154,43 +215,11 @@ export async function patientIdsWithPriorHearingTest(
     `
     SELECT DISTINCT patient_id AS patientId
     FROM (
-      SELECT visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
-      FROM cdr_visit visit
-      INNER JOIN cdr_patient_measure measure ON measure.visit_id = visit.id
-        AND measure.org_id = visit.org_id
-        AND measure.deactivated_at IS NULL
-        AND measure.type_code = ?
-      WHERE visit.org_id IN (?)
-        AND visit.deactivated_at IS NULL
-        AND visit.status IN (?)
-        AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-        AND ${VISIT_ANCHOR_SQL} < ?
-
-      UNION ALL
-
-      SELECT visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
-      FROM cdr_visit visit
-      INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
-        AND apt.org_id = visit.org_id
-        AND apt.deactivated_at IS NULL
-        AND apt.quiver_appointment_type_key IN (?)
-      WHERE visit.org_id IN (?)
-        AND visit.deactivated_at IS NULL
-        AND visit.status IN (?)
-        AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-        AND ${VISIT_ANCHOR_SQL} < ?
+      ${sqlHearingTestEventsUnion()}
     ) hearing_tests
+    WHERE test_at < ?
     `,
-    [
-      AUDG_TYPE_CODE,
-      orgIds,
-      [...HEARING_TEST_VISIT_STATUSES],
-      beforeExclusive,
-      hearingTestKeys,
-      orgIds,
-      [...HEARING_TEST_VISIT_STATUSES],
-      beforeExclusive,
-    ],
+    [...hearingTestEventsUnionParams(orgIds, hearingTestKeys), beforeExclusive],
   )
 
   return new Set(raw.map((row) => Number(row.patientId)))

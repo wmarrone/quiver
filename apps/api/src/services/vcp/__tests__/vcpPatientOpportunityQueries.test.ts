@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   queryOpportunityCountsFromMembership,
+  queryScheduledCompletedOpportunityMembershipForMonth,
   queryScheduledOpportunityCountsForWindow,
   queryScheduledOpportunityMembershipForMonth,
 } from '../vcpPatientOpportunityQueries.js'
@@ -8,11 +9,13 @@ import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import {
   patientIdsInRepurchaseCohortForEvents,
   patientIdsWithPriorHearingTest,
+  queryScheduledCompletedHearingTestEventsForMonth,
   queryScheduledHearingTestEventsForMonth,
 } from '../vcpHearingTestEvents.js'
 
 vi.mock('../vcpHearingTestEvents.js', () => ({
   queryScheduledHearingTestEventsForMonth: vi.fn(),
+  queryScheduledCompletedHearingTestEventsForMonth: vi.fn(),
   patientIdsWithPriorHearingTest: vi.fn(),
   patientIdsInRepurchaseCohortForEvents: vi.fn(),
 }))
@@ -22,6 +25,7 @@ describe('queryScheduledOpportunityMembershipForMonth', () => {
 
   beforeEach(() => {
     vi.mocked(queryScheduledHearingTestEventsForMonth).mockReset()
+    vi.mocked(queryScheduledCompletedHearingTestEventsForMonth).mockReset()
     vi.mocked(patientIdsWithPriorHearingTest).mockReset()
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockReset()
   })
@@ -71,9 +75,39 @@ describe('queryScheduledOpportunityMembershipForMonth', () => {
   })
 })
 
+describe('queryScheduledCompletedOpportunityMembershipForMonth', () => {
+  const dataSource = {} as never
+
+  beforeEach(() => {
+    vi.mocked(queryScheduledCompletedHearingTestEventsForMonth).mockReset()
+    vi.mocked(patientIdsWithPriorHearingTest).mockReset()
+    vi.mocked(patientIdsInRepurchaseCohortForEvents).mockReset()
+  })
+
+  it('includes scheduled patients whose visit reached arrived, ready, or completed', async () => {
+    vi.mocked(queryScheduledCompletedHearingTestEventsForMonth).mockResolvedValue([
+      { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z') },
+    ])
+    vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set())
+    vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set())
+
+    const result = await queryScheduledCompletedOpportunityMembershipForMonth(
+      dataSource,
+      [10],
+      2026,
+      2,
+    )
+
+    expect(result.newPatientMembers).toEqual([
+      { patientId: 1, testAt: new Date('2026-03-10T12:00:00.000Z') },
+    ])
+  })
+})
+
 describe('queryScheduledOpportunityCountsForWindow', () => {
   beforeEach(() => {
     vi.mocked(queryScheduledHearingTestEventsForMonth).mockReset()
+    vi.mocked(queryScheduledCompletedHearingTestEventsForMonth).mockReset()
     vi.mocked(patientIdsWithPriorHearingTest).mockReset()
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockReset()
   })
@@ -86,6 +120,10 @@ describe('queryScheduledOpportunityCountsForWindow', () => {
         { patientId: 3, scheduledAt: new Date('2026-04-15T12:00:00.000Z') },
       ])
       .mockResolvedValueOnce([])
+    vi.mocked(queryScheduledCompletedHearingTestEventsForMonth)
+      .mockResolvedValueOnce([{ patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z') }])
+      .mockResolvedValueOnce([{ patientId: 2, scheduledAt: new Date('2026-04-05T12:00:00.000Z') }])
+      .mockResolvedValueOnce([])
     vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set())
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set())
 
@@ -96,8 +134,15 @@ describe('queryScheduledOpportunityCountsForWindow', () => {
     )
 
     expect(result.patientOppScheduledCount).toBe(3)
+    expect(result.patientOppScheduledCompletedCount).toBe(2)
     expect(result.patientOppScheduledMonthlySeries).toHaveLength(3)
+    expect(result.patientOppScheduledCompletedMonthlySeries).toHaveLength(3)
     expect(result.patientOppScheduledMonthlySeries[0]).toEqual({
+      periodStart: '2026-03-01',
+      periodEnd: '2026-03-31',
+      count: 1,
+    })
+    expect(result.patientOppScheduledCompletedMonthlySeries[0]).toEqual({
       periodStart: '2026-03-01',
       periodEnd: '2026-03-31',
       count: 1,
@@ -107,7 +152,13 @@ describe('queryScheduledOpportunityCountsForWindow', () => {
       periodEnd: '2026-04-30',
       count: 2,
     })
+    expect(result.patientOppScheduledCompletedMonthlySeries[1]).toEqual({
+      periodStart: '2026-04-01',
+      periodEnd: '2026-04-30',
+      count: 1,
+    })
     expect(result.patientOppScheduledMonthlySeries[2]?.count).toBe(0)
+    expect(result.patientOppScheduledCompletedMonthlySeries[2]?.count).toBe(0)
   })
 })
 

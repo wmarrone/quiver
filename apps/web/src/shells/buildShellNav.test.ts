@@ -223,7 +223,7 @@ describe('buildShellNav', () => {
       principal: principal({ orgType: 2, homeOrgType: 2 }),
       features: ['cdr.clinical-review.read', 'vcp.calculator'],
     })
-    expect(groups.map((g) => g.label)).toEqual(['Financial', 'Clinical'])
+    expect(groups.map((g) => g.label)).toEqual(['Clinical', 'Financial'])
     expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
     expect(categoryGroup(groups, 'Financial')?.items[0]?.title).toBe('VCP Calculator')
   })

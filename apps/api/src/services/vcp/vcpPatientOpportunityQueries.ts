@@ -9,6 +9,7 @@ import {
 import {
   patientIdsInRepurchaseCohortForEvents,
   patientIdsWithPriorHearingTest,
+  queryScheduledCompletedHearingTestEventsForMonth,
   queryScheduledHearingTestEventsForMonth,
 } from './vcpHearingTestEvents'
 
@@ -54,9 +55,52 @@ export async function queryScheduledOpportunityMembershipForMonth(
   return { newPatientMembers, repurchaseMembers }
 }
 
+export async function queryScheduledCompletedOpportunityMembershipForMonth(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+  year: number,
+  monthIndex0: number,
+): Promise<ScheduledOpportunityMonthMembership> {
+  if (orgIds.length === 0) {
+    return { newPatientMembers: [], repurchaseMembers: [] }
+  }
+
+  const monthStart = new Date(Date.UTC(year, monthIndex0, 1, 0, 0, 0, 0))
+  const monthEndExclusive = new Date(Date.UTC(year, monthIndex0 + 1, 1, 0, 0, 0, 0))
+
+  const [events, priorPatientIds] = await Promise.all([
+    queryScheduledCompletedHearingTestEventsForMonth(dataSource, {
+      orgIds,
+      monthStart,
+      monthEndExclusive,
+    }),
+    patientIdsWithPriorHearingTest(dataSource, orgIds, monthStart),
+  ])
+
+  const newPatientMembers = events
+    .filter((event) => !priorPatientIds.has(event.patientId))
+    .map((event) => ({ patientId: event.patientId, testAt: event.scheduledAt }))
+
+  const repurchaseEvents = events
+    .filter((event) => priorPatientIds.has(event.patientId))
+    .map((event) => ({ patientId: event.patientId, testAt: event.scheduledAt }))
+  const repurchaseIds = await patientIdsInRepurchaseCohortForEvents(
+    dataSource,
+    orgIds,
+    repurchaseEvents,
+  )
+  const repurchaseMembers = repurchaseEvents
+    .filter((event) => repurchaseIds.has(event.patientId))
+    .map((event) => ({ patientId: event.patientId, testAt: event.testAt }))
+
+  return { newPatientMembers, repurchaseMembers }
+}
+
 export type PatientOpportunityWindowActuals = {
   patientOppScheduledCount: number
   patientOppScheduledMonthlySeries: VcpPatientCohortMonthlySnapshot[]
+  patientOppScheduledCompletedCount: number
+  patientOppScheduledCompletedMonthlySeries: VcpPatientCohortMonthlySnapshot[]
 }
 
 export async function queryScheduledOpportunityCountsForWindow(
@@ -74,26 +118,41 @@ export async function queryScheduledOpportunityCountsForWindow(
     return {
       patientOppScheduledCount: 0,
       patientOppScheduledMonthlySeries: emptySeries,
+      patientOppScheduledCompletedCount: 0,
+      patientOppScheduledCompletedMonthlySeries: emptySeries,
     }
   }
 
   let patientOppScheduledCount = 0
+  let patientOppScheduledCompletedCount = 0
   const patientOppScheduledMonthlySeries: VcpPatientCohortMonthlySnapshot[] = []
+  const patientOppScheduledCompletedMonthlySeries: VcpPatientCohortMonthlySnapshot[] = []
 
   for (const { year, month } of months) {
-    const membership = await queryScheduledOpportunityMembershipForMonth(
-      dataSource,
-      orgIds,
-      year,
-      month,
-    )
+    const [membership, completedMembership] = await Promise.all([
+      queryScheduledOpportunityMembershipForMonth(dataSource, orgIds, year, month),
+      queryScheduledCompletedOpportunityMembershipForMonth(dataSource, orgIds, year, month),
+    ])
     const monthCount = membership.newPatientMembers.length + membership.repurchaseMembers.length
+    const completedMonthCount =
+      completedMembership.newPatientMembers.length + completedMembership.repurchaseMembers.length
     patientOppScheduledCount += monthCount
+    patientOppScheduledCompletedCount += completedMonthCount
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
     patientOppScheduledMonthlySeries.push({ periodStart, periodEnd, count: monthCount })
+    patientOppScheduledCompletedMonthlySeries.push({
+      periodStart,
+      periodEnd,
+      count: completedMonthCount,
+    })
   }
 
-  return { patientOppScheduledCount, patientOppScheduledMonthlySeries }
+  return {
+    patientOppScheduledCount,
+    patientOppScheduledMonthlySeries,
+    patientOppScheduledCompletedCount,
+    patientOppScheduledCompletedMonthlySeries,
+  }
 }
 
 type OpportunityCountRow = {

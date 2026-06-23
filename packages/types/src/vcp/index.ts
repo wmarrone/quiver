@@ -38,6 +38,7 @@ export {
   type VcpPlannerEquilibriumProjectionResult,
 } from './projections.js'
 export {
+  getVcpPlannerHydratedActual,
   isVcpPlannerUserEditableActualField,
   listMissingVcpEquilibriumActualFields,
   VCP_EQUILIBRIUM_REQUIRED_ACTUAL_FIELDS,

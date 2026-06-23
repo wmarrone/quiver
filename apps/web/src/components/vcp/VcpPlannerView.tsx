@@ -1,5 +1,7 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
 import { VcpHoursAvailableTrendDialog } from '@/components/vcp/VcpHoursAvailableTrendDialog'
+import { VcpNewPatientTrendDialog } from '@/components/vcp/VcpNewPatientTrendDialog'
+import { VcpRepurchaseTrendDialog } from '@/components/vcp/VcpRepurchaseTrendDialog'
 import { VcpRevenueTrendDialog } from '@/components/vcp/VcpRevenueTrendDialog'
 import { VcpActiveDatabaseDeclineTrendDialog } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendDialog } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
@@ -30,6 +32,8 @@ export function VcpPlannerView() {
   const [activeDatabaseDeclineTrendOpen, setActiveDatabaseDeclineTrendOpen] = useState(false)
   const [hoursAvailableTrendOpen, setHoursAvailableTrendOpen] = useState(false)
   const [revenueTrendOpen, setRevenueTrendOpen] = useState(false)
+  const [newPatientTrendOpen, setNewPatientTrendOpen] = useState(false)
+  const [repurchaseTrendOpen, setRepurchaseTrendOpen] = useState(false)
   const { data: actuals, isLoading, isError, error } = useVcpPlannerActualsQuery(horizon)
 
   const mergedMetrics = useMemo(
@@ -41,7 +45,7 @@ export function VcpPlannerView() {
 
   const onMetricChange = useCallback(
     (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => {
-      if (kind === 'actual' && !isVcpPlannerUserEditableActualField(field)) {
+      if (kind === 'actual' && !isVcpPlannerUserEditableActualField(field, actuals)) {
         return
       }
       setMetrics((prev) => ({
@@ -49,21 +53,23 @@ export function VcpPlannerView() {
         [field]: { ...prev[field], [kind]: value },
       }))
     },
-    [],
+    [actuals],
   )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
             <VcpMetricDataHelpDialog actuals={actuals ?? null} />
             <VcpEquilibriumHelpPanel metrics={mergedMetrics} variant="planner" horizon={horizon} />
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            The equilibrium model estimates best-case revenue for the selected T3/T12 window, using
-            org data plus manual inputs (window totals where applicable).
+            The equilibrium model estimates best-case revenue for the selected T3/T12 window from
+            org-hydrated levers. When org data is unavailable for an equilibrium input, you can type
+            a planning assumption on that card. Goals are optional session-only targets until plan
+            persistence ships.
           </p>
           <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {isLoading ? (
@@ -80,7 +86,7 @@ export function VcpPlannerView() {
             ) : null}
           </div>
         </div>
-        <div className="flex w-full shrink-0 flex-col items-stretch gap-2 sm:w-auto sm:items-end">
+        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
           <VcpEquilibriumSummaryCard metrics={mergedMetrics} variant="planner" horizon={horizon} />
           <div className="flex flex-wrap items-center justify-end gap-2">
             {VCP_ACTUALS_HORIZONS.map((h) => (
@@ -117,6 +123,8 @@ export function VcpPlannerView() {
           onActiveDatabaseDeclineTrendOpen={() => setActiveDatabaseDeclineTrendOpen(true)}
           onHoursAvailableTrendOpen={() => setHoursAvailableTrendOpen(true)}
           onRevenueTrendOpen={() => setRevenueTrendOpen(true)}
+          onNewPatientTrendOpen={() => setNewPatientTrendOpen(true)}
+          onRepurchaseTrendOpen={() => setRepurchaseTrendOpen(true)}
           onMetricChange={onMetricChange}
         />
       </div>
@@ -165,6 +173,30 @@ export function VcpPlannerView() {
           periodStart={actuals.periodStart}
           periodEnd={actuals.periodEnd}
           series={actuals.hoursAvailableMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.facts.newPatientCohortMonthlySeries != null ? (
+        <VcpNewPatientTrendDialog
+          open={newPatientTrendOpen}
+          onOpenChange={setNewPatientTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.facts.newPatientCohortMonthlySeries}
+          practiceOrgCount={actuals.practiceOrgCount}
+        />
+      ) : null}
+
+      {actuals?.facts.repurchaseCohortMonthlySeries != null ? (
+        <VcpRepurchaseTrendDialog
+          open={repurchaseTrendOpen}
+          onOpenChange={setRepurchaseTrendOpen}
+          horizon={actuals.horizon}
+          periodStart={actuals.periodStart}
+          periodEnd={actuals.periodEnd}
+          series={actuals.facts.repurchaseCohortMonthlySeries}
           practiceOrgCount={actuals.practiceOrgCount}
         />
       ) : null}

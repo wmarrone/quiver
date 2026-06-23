@@ -7,10 +7,10 @@ import type { VcpPlannerActualsResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-const mockActuals: VcpPlannerActualsResponse = {
+const baseMockActuals: VcpPlannerActualsResponse = {
   horizon: 'T12',
   computedAt: '2026-06-04T00:00:00.000Z',
   periodStart: '2025-06-01',
@@ -78,6 +78,9 @@ const mockActuals: VcpPlannerActualsResponse = {
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 23 },
   ],
   patientOppCompletedRateActual: 90.91,
+  closeRateActual: 42.5,
+  repurchaseRateActual: 37.5,
+  patientTestedNotSoldCountActual: 18,
   facts: {
     newPatientCount: 42,
     newPatientCohortMonthlySeries: [
@@ -92,7 +95,16 @@ const mockActuals: VcpPlannerActualsResponse = {
       { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 3 },
     ],
   },
+  minutesSpentExistingActual: 50,
+  minutesSpentNewHelpedActual: 105,
+  minutesSpentNewNotHelpedActual: 45,
 }
+
+const plannerActualsState = vi.hoisted(() => ({
+  actuals: null as VcpPlannerActualsResponse | null,
+}))
+
+plannerActualsState.actuals = structuredClone(baseMockActuals)
 
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => ({
@@ -143,7 +155,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
     ...actual,
     useApiClient: () => ({
       vcp: {
-        getPlannerActuals: vi.fn(async () => mockActuals),
+        getPlannerActuals: vi.fn(async () => plannerActualsState.actuals ?? baseMockActuals),
       },
     }),
   }
@@ -169,6 +181,10 @@ function renderAppAt(initialEntry: string) {
 }
 
 describe('vcp planner routes smoke', () => {
+  beforeEach(() => {
+    plannerActualsState.actuals = structuredClone(baseMockActuals)
+  })
+
   it('renders VCP Planner with full grid, help dialog, and hydrated revenue', async () => {
     const user = userEvent.setup()
     renderAppAt('/vcp/planner')
@@ -189,9 +205,19 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('DECLINE')).toHaveTextContent('4.2%')
       expect(screen.getByLabelText('AVAILABLE HOURS')).toHaveTextContent('480')
       expect(screen.getByLabelText('REVENUE / HOUR')).toHaveTextContent('$521')
+      expect(screen.getByLabelText('TIME ON EXISTING')).toHaveTextContent('50')
+      expect(screen.getByLabelText('TIME NEW HELPED')).toHaveTextContent('105')
+      expect(screen.getByLabelText('TIME NEW NOT HELPED')).toHaveTextContent('45')
+      expect(screen.getByLabelText('AV NEW')).toHaveTextContent('42')
+      expect(screen.getByLabelText('REPURCHASE')).toHaveTextContent('37.5%')
+      expect(screen.getByLabelText('TNS')).toHaveTextContent('18')
       expect(screen.getByText('AV NEW')).toBeInTheDocument()
       expect(screen.getByText('REPURCHASE')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /View new patient trend/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View repurchase opportunity trend/i }),
+      ).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),
       ).toBeInTheDocument()
@@ -229,8 +255,41 @@ describe('vcp planner routes smoke', () => {
     expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
     await user.keyboard('{Escape}')
 
+    await user.click(screen.getByRole('button', { name: /View new patient trend/i }))
+    expect(screen.getByRole('dialog', { name: /New patient trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View repurchase opportunity trend/i }))
+    expect(
+      screen.getByRole('dialog', { name: /Repurchase opportunity trend/i }),
+    ).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
     await user.click(screen.getByRole('button', { name: /Help: metric data sources/i }))
     expect(screen.getByRole('dialog', { name: /Metric data sources/i })).toBeInTheDocument()
     expect(screen.getByText(/issued_at/i)).toBeInTheDocument()
+  })
+
+  it('allows manual repurchase entry when org hydration is unavailable', async () => {
+    const user = userEvent.setup()
+    plannerActualsState.actuals = {
+      ...structuredClone(baseMockActuals),
+      repurchaseRateActual: null,
+    }
+    renderAppAt('/vcp/planner')
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('REPURCHASE')).toHaveAttribute('type', 'number')
+      expect(screen.getByLabelText('REPURCHASE: org data unavailable')).toBeInTheDocument()
+    })
+
+    await user.clear(screen.getByLabelText('REPURCHASE'))
+    await user.type(screen.getByLabelText('REPURCHASE'), '8')
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('REPURCHASE')).toHaveValue(8)
+    })
   })
 })
