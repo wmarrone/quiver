@@ -10,6 +10,7 @@ import {
   DEFAULT_BULLSEYE_CONFIG,
   type BullseyeConfig,
 } from '@/components/bullseye/BullseyeConfigControls'
+import { toApiWeights } from '@/components/bullseye/bullseyeWeightUtils'
 import { BullseyePatientPicker } from '@/components/bullseye/BullseyePatientPicker'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { useBullseyeComputeMutation, useBullseyePreviewQuery } from '@/hooks/useBullseyeCompute'
@@ -105,7 +106,7 @@ export function BullseyeView() {
             config: {
               rings: operatorConfig.rings,
               breakpoints: operatorConfig.breakpoints,
-              weights: operatorConfig.weights,
+              weights: toApiWeights(operatorConfig.weights),
             },
           }
         : {}),

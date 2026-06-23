@@ -206,7 +206,7 @@ sign      = over  if diff > 0
             perfect if diff = 0
 ```
 
-Default weight sum: **14.7** (see table below).
+Default weight sum: **1.0** (see table below).
 
 Only **over** and **under** signs add to band accumulators; **perfect** contributes 0.
 
@@ -214,15 +214,15 @@ Only **over** and **under** signs add to band accumulators; **perfect** contribu
 
 | Hz (column) | `weight_f` |
 | ----------- | ---------- |
-| 250         | 1.0        |
-| 500         | 1.0        |
-| 1000        | 1.5        |
-| 1500        | 1.7        |
-| 2000        | 2.0        |
-| 3000        | 2.0        |
-| 4000        | 2.0        |
-| 6000        | 1.5        |
-| 8000        | 1.0        |
+| 250         | 0.0328     |
+| 500         | 0.16335    |
+| 1000        | 0.18555    |
+| 1500        | 0.1726     |
+| 2000        | 0.0898     |
+| 3000        | 0.1712     |
+| 4000        | 0.0771     |
+| 6000        | 0.0891     |
+| 8000        | 0.0185     |
 
 Source: `BULLSEYE_DEFAULT_WEIGHTS` in [`bullseyeConfig.ts`](../apps/api/src/services/bullseye/bullseyeConfig.ts).
 
@@ -309,19 +309,19 @@ Examples with default breakpoints:
 | `diff`                  | 1.3 − 40.9 = **−39.6**                          |
 | `absError`              | **39.6** (asserted with `toBeCloseTo(39.6, 1)`) |
 | `sign`                  | `under`                                         |
-| `weight`                | 2.0                                             |
-| `wNorm`                 | 2.0 / 14.7 ≈ **0.1361**                         |
-| `wtError`               | 39.6 × 0.1361 ≈ **5.39**                        |
+| `weight`                | 0.0771                                          |
+| `wNorm`                 | 0.0771 / 1.0 = **0.0771**                       |
+| `wtError`               | 39.6 × 0.0771 ≈ **3.05**                        |
 
 ### 4000 Hz — left ear (clinical doc example)
 
-| Field                  | Value                      |
-| ---------------------- | -------------------------- |
-| `targetRem.left[4000]` | 41.4                       |
-| `actualRem.left[4000]` | −3.1                       |
-| `diff`                 | **−44.5**                  |
-| `absError`             | **44.5**                   |
-| `wtError`              | 44.5 × (2/14.7) ≈ **6.05** |
+| Field                  | Value                    |
+| ---------------------- | ------------------------ |
+| `targetRem.left[4000]` | 41.4                     |
+| `actualRem.left[4000]` | −3.1                     |
+| `diff`                 | **−44.5**                |
+| `absError`             | **44.5**                 |
+| `wtError`              | 44.5 × 0.0771 ≈ **3.43** |
 
 ### Full prototype expectations
 

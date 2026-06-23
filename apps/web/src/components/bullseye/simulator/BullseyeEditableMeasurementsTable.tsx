@@ -22,6 +22,7 @@ import {
   type BullseyeSimulatorState,
   type RemComponentMaps,
 } from '@/components/bullseye/simulator/bullseyeSimulatorState'
+import { parseUiWeight } from '@/components/bullseye/bullseyeWeightUtils'
 import {
   BULLSEYE_ALIGNED_TABLE_CLASS,
   BullseyeStackedEarColGroup,
@@ -200,13 +201,13 @@ function WeightRows({
             <TableCell key={`wt-${freq}`} className={cn('p-1', index === 0 && 'border-l')}>
               <Input
                 type="number"
-                step={0.1}
+                step={0.01}
                 className="h-8 text-center tabular-nums"
                 value={weights[freqKey] ?? 1}
                 onChange={(e) =>
                   onWeightsChange({
                     ...weights,
-                    [freqKey]: parseFloat(e.target.value) || 0,
+                    [freqKey]: parseUiWeight(e.target.value),
                   })
                 }
               />
