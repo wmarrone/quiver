@@ -10,13 +10,8 @@ export type VcpMetricDataHelpRow = {
   field: VcpMetricField
   metricLabel: string
   actual: string
-  potential: string
-  goal: string
 }
 
-const POTENTIAL_NOT_AVAILABLE =
-  'Not yet available. Will show a comparable-clinic benchmark from the DA VINCI dataset when that data is wired in.'
-const GOAL_V1 = 'Manual entry only; not saved in v1.'
 const ACTUAL_NOT_HYDRATED = 'Not yet available from org data in v1.'
 const ACTUAL_MANUAL_EQUILIBRIUM =
   'Manual entry for equilibrium; not org-hydrated in v1. Session-only; not saved.'
@@ -26,13 +21,16 @@ const ACTUAL_MANUAL_AV_NEW =
 const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   revenue: 'Total billed revenue for the selected trailing period.',
   availableNewPatientCount: 'Available new patients.',
-  closeRate: 'Percentage of new patient opportunities that close to a sale.',
+  closeRate:
+    'Percentage of new patient opportunities (not repurchase) that close to a hearing-aid sale.',
   averageTransactionPrice: 'Average transaction price for HAID invoices with positive total.',
   repurchaseRate: 'Percentage of existing patients who repurchase in the period.',
   hoursAvailable: 'Provider hours available for patient care.',
-  minutesSpentExisting: 'Minutes spent with existing patients.',
-  minutesSpentNewHelped: 'Minutes spent with new patients who received help.',
-  minutesSpentNewNotHelped: 'Minutes spent with new patients who did not receive help.',
+  minutesSpentExisting: 'Average total minutes spent per existing patient in the window.',
+  minutesSpentNewHelped:
+    'Average total minutes spent per new patient who received help (hearing-aid sale within 90 days).',
+  minutesSpentNewNotHelped:
+    'Average total minutes spent per new patient who did not receive help within 90 days.',
   activeDatabaseCount: 'Count of active patients in the database.',
   activeDatabaseDeclineRate: 'Monthly rate patients leave the 18-month active set vs prior month.',
   patientOppScheduledCount:
@@ -40,7 +38,7 @@ const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   patientOpportunityCount:
     'Completed patient opportunities: patients in the new patient or repurchase cohort for each month (AUDG or mapped appointment types; mutually exclusive cohorts).',
   patientOppCompletedRate:
-    'Completed patient opportunities divided by scheduled patient opportunities for the window (patientOpportunityCount ÷ patientOppScheduledCount). May exceed 100% when tests complete without a mapped scheduled visit.',
+    'Scheduled patients whose visit reached arrived, ready, or completed status divided by scheduled patient opportunities for the window.',
   patientTestedNotSoldCount: 'Patients tested but not sold (TNS).',
   averageTechLevel: 'Average technology level (ATL).',
   totalUnitCount: 'Total hearing aid units sold.',
@@ -105,31 +103,35 @@ function buildPatientOpportunityCountHelp(actuals: VcpPlannerActualsResponse): s
 }
 
 function buildPatientOppCompletedRateHelp(actuals: VcpPlannerActualsResponse): string {
-  return `Completed patient opportunities divided by scheduled patient opportunities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage. Null when no scheduled opportunities in the window. May exceed 100% when tests complete without a mapped scheduled visit; rolled up across ${practiceRollupLabel(actuals)}.`
+  return `Scheduled patients whose visit reached arrived, ready, or completed status divided by scheduled patient opportunities for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}), expressed as a percentage. Null when no scheduled opportunities in the window; rolled up across ${practiceRollupLabel(actuals)}.`
+}
+
+function buildCloseRateHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Percent of new-patient opportunities (first-ever hearing test in the window; excludes repurchase) that convert to a hearing-aid sale within 90 days of the test, for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}). Null when there are no new patients in the window; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
 function buildVisitTimeActualHelp(actuals: VcpPlannerActualsResponse, bucket: string): string {
-  return `Average minutes per provider visit for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): ${bucket}. Visit length uses scheduled slot duration (booked start/end), else appointment-type default — not actual encounter time (Arrived→Completed stamps are unreliable until close-out hygiene improves). Only completed, arrived, or ready visits with a provider assigned and a resolvable duration are included; rolled up across ${practiceRollupLabel(actuals)}.`
+  return `Average total scheduled visit time (minutes) per patient for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): ${bucket}. Total visit time per patient is the sum of qualifying visit lengths; visit length uses scheduled slot duration (booked start/end), else appointment-type default — not actual encounter time (Arrived→Completed stamps are unreliable until close-out hygiene improves). Only completed, arrived, or ready visits with a provider assigned and a resolvable duration are included; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
 function buildMinutesSpentExistingHelp(actuals: VcpPlannerActualsResponse): string {
   return buildVisitTimeActualHelp(
     actuals,
-    'visits outside a new-patient 90-day time-on window (from first audiogram)',
+    "existing patients — sum of visit lengths outside each patient's new-patient 90-day window (from first audiogram), averaged across patients with at least one such visit",
   )
 }
 
 function buildMinutesSpentNewHelpedHelp(actuals: VcpPlannerActualsResponse): string {
   return buildVisitTimeActualHelp(
     actuals,
-    'visits within the new-patient 90-day window where the patient purchased HAID within that window',
+    'new patients who purchased HAID within 90 days of their first audiogram — sum of visit lengths from first audiogram through 90 days, averaged across helped patients with at least one such visit',
   )
 }
 
 function buildMinutesSpentNewNotHelpedHelp(actuals: VcpPlannerActualsResponse): string {
   return buildVisitTimeActualHelp(
     actuals,
-    'visits within the new-patient 90-day window where the patient did not purchase HAID within that window',
+    'new patients who did not purchase HAID within 90 days of their first audiogram — sum of visit lengths from first audiogram through 90 days, averaged across not-helped patients with at least one such visit',
   )
 }
 
@@ -170,7 +172,10 @@ export function buildVcpActualHelp(
       field === 'minutesSpentNewHelped' ||
       field === 'minutesSpentNewNotHelped'
     ) {
-      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Average scheduled visit length (minutes) per qualifying provider visit from org visit data for the selected window.`
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Average total scheduled visit time (minutes) per patient from org visit data for the selected window.`
+    }
+    if (field === 'closeRate') {
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Org-hydrated from new-patient cohort and HAID sales within 90 days of first test.`
     }
     if (field === 'availableNewPatientCount') {
       return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_AV_NEW}`
@@ -200,6 +205,7 @@ export function buildVcpActualHelp(
   if (field === 'patientOppScheduledCount') return buildPatientOppScheduledCountHelp(actuals)
   if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
   if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
+  if (field === 'closeRate') return buildCloseRateHelp(actuals)
   if (field === 'minutesSpentExisting') return buildMinutesSpentExistingHelp(actuals)
   if (field === 'minutesSpentNewHelped') return buildMinutesSpentNewHelpedHelp(actuals)
   if (field === 'minutesSpentNewNotHelped') return buildMinutesSpentNewNotHelpedHelp(actuals)
@@ -211,10 +217,6 @@ export function buildVcpActualHelp(
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }
 
-function buildPotentialHelp(_field: VcpMetricField): string {
-  return POTENTIAL_NOT_AVAILABLE
-}
-
 export function buildVcpMetricDataHelpRows(
   actuals: VcpPlannerActualsResponse | null,
 ): VcpMetricDataHelpRow[] {
@@ -222,7 +224,5 @@ export function buildVcpMetricDataHelpRows(
     field,
     metricLabel: metricLabel(field),
     actual: buildVcpActualHelp(field, actuals),
-    potential: buildPotentialHelp(field),
-    goal: GOAL_V1,
   }))
 }

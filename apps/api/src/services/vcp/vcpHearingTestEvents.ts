@@ -113,6 +113,50 @@ export async function queryHearingTestEventsForMonth(
   }))
 }
 
+/** Distinct patients whose mapped hearing-test appointment reached arrived, ready, or completed in the UTC month. */
+export async function queryScheduledCompletedHearingTestEventsForMonth(
+  dataSource: DataSource,
+  params: HearingTestEventParams,
+): Promise<ScheduledHearingTestEventRow[]> {
+  if (params.orgIds.length === 0) {
+    return []
+  }
+
+  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
+
+  const raw = await dataSource.query<
+    Array<{ patientId: string | number; scheduledAt: Date | string }>
+  >(
+    `
+    SELECT visit.patient_id AS patientId, MIN(visit.scheduled_at) AS scheduledAt
+    FROM cdr_visit visit
+    INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
+      AND apt.org_id = visit.org_id
+      AND apt.deactivated_at IS NULL
+      AND apt.quiver_appointment_type_key IN (?)
+    WHERE visit.org_id IN (?)
+      AND visit.deactivated_at IS NULL
+      AND visit.status IN (?)
+      AND visit.scheduled_at IS NOT NULL
+      AND visit.scheduled_at >= ?
+      AND visit.scheduled_at < ?
+    GROUP BY visit.patient_id
+    `,
+    [
+      hearingTestKeys,
+      params.orgIds,
+      [...HEARING_TEST_VISIT_STATUSES],
+      params.monthStart,
+      params.monthEndExclusive,
+    ],
+  )
+
+  return raw.map((row) => ({
+    patientId: Number(row.patientId),
+    scheduledAt: row.scheduledAt instanceof Date ? row.scheduledAt : new Date(row.scheduledAt),
+  }))
+}
+
 /** Distinct patients with earliest mapped hearing-test appointment scheduled in the UTC month. */
 export async function queryScheduledHearingTestEventsForMonth(
   dataSource: DataSource,

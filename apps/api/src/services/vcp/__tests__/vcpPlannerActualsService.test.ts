@@ -82,7 +82,7 @@ describe('VcpPlannerActualsService', () => {
       delete: vi.fn().mockResolvedValue(undefined),
     }
     queryMock = vi.fn().mockImplementation((sql: string) => {
-      if (typeof sql === 'string' && sql.includes('classified_visits')) {
+      if (typeof sql === 'string' && sql.includes('patient_totals')) {
         return Promise.resolve([
           {
             minutesSpentExisting: '50',
@@ -90,6 +90,9 @@ describe('VcpPlannerActualsService', () => {
             minutesSpentNewNotHelped: '45',
           },
         ])
+      }
+      if (typeof sql === 'string' && sql.includes('window_new_patients')) {
+        return Promise.resolve([{ newPatientCount: '0', closedCount: '0' }])
       }
       return Promise.resolve([])
     })
@@ -154,6 +157,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityCountActual).toBeNull()
     expect(result.patientOpportunityMonthlySeries).toBeNull()
     expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.closeRateActual).toBeNull()
     expect(result.minutesSpentExistingActual).toBeNull()
     expect(result.minutesSpentNewHelpedActual).toBeNull()
     expect(result.minutesSpentNewNotHelpedActual).toBeNull()
@@ -226,6 +230,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOppScheduledCountActual).toBe(0)
     expect(result.patientOpportunityCountActual).toBe(0)
     expect(result.patientOppCompletedRateActual).toBeNull()
+    expect(result.closeRateActual).toBeNull()
     expect(result.minutesSpentExistingActual).toBe(50)
     expect(result.minutesSpentNewHelpedActual).toBe(105)
     expect(result.minutesSpentNewNotHelpedActual).toBe(45)

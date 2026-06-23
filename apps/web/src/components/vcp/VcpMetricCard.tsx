@@ -102,6 +102,13 @@ export function VcpMetricCard({
     'font-semibold tabular-nums tracking-tight',
     compact ? 'text-xl' : 'text-3xl',
   )
+  const labelClassName = cn(
+    'text-muted-foreground font-medium uppercase tracking-wide',
+    compact ? 'text-[10px] leading-tight' : 'text-xs',
+    actualHelp != null && 'cursor-help underline decoration-dotted underline-offset-4',
+  )
+
+  const label = <p className={labelClassName}>{config.label}</p>
 
   return (
     <Card size={compact ? 'sm' : 'default'} className="h-full">
@@ -112,14 +119,19 @@ export function VcpMetricCard({
             compact ? 'min-h-5' : 'min-h-6',
           )}
         >
-          <p
-            className={cn(
-              'text-muted-foreground font-medium uppercase tracking-wide',
-              compact ? 'text-[10px] leading-tight' : 'text-xs',
-            )}
-          >
-            {config.label}
-          </p>
+          {actualHelp != null ? (
+            <Tooltip>
+              <TooltipTrigger asChild>{label}</TooltipTrigger>
+              <TooltipContent
+                side="bottom"
+                className="max-w-sm whitespace-normal text-left leading-snug"
+              >
+                {actualHelp}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            label
+          )}
           {headerAccessory != null ? (
             <div className="absolute right-0 top-1/2 -translate-y-1/2">{headerAccessory}</div>
           ) : null}
@@ -138,27 +150,6 @@ export function VcpMetricCard({
             }
             aria-label={config.label}
           />
-        ) : actualHelp != null ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                className={cn(
-                  actualDisplayClass,
-                  compact ? 'min-h-7' : 'min-h-9',
-                  'cursor-help underline decoration-dotted underline-offset-4',
-                )}
-                aria-label={config.label}
-              >
-                {displayActualValue(config, values)}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              className="max-w-sm whitespace-normal text-left leading-snug"
-            >
-              {actualHelp}
-            </TooltipContent>
-          </Tooltip>
         ) : (
           <span
             className={cn(actualDisplayClass, compact ? 'min-h-7' : 'min-h-9')}

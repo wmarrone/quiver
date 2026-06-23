@@ -3,7 +3,6 @@ import type { VcpCalculatorMetrics, VcpMetricField } from './metrics.js'
 /** Planner Actual inputs the user may type; not overwritten by org hydration. */
 export const VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS = [
   'availableNewPatientCount',
-  'closeRate',
   'repurchaseRate',
 ] as const satisfies readonly VcpMetricField[]
 

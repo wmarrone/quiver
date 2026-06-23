@@ -78,6 +78,7 @@ const mockActuals: VcpPlannerActualsResponse = {
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 23 },
   ],
   patientOppCompletedRateActual: 90.91,
+  closeRateActual: 42.5,
   facts: {
     newPatientCount: 42,
     newPatientCohortMonthlySeries: [

@@ -113,21 +113,31 @@ export async function queryVcpPlannerVisitTimeActuals(
         AND line.org_id = invoice.org_id
         AND line.deactivated_at IS NULL
         AND line.type_code = 'HAID'
+    ),
+    patient_totals AS (
+      SELECT
+        cv.org_id,
+        cv.patient_id,
+        cv.is_new_patient_window,
+        CASE WHEN ph.patient_id IS NOT NULL THEN 1 ELSE 0 END AS is_helped,
+        SUM(cv.duration_minutes) AS total_minutes
+      FROM classified_visits cv
+      LEFT JOIN patient_helped ph
+        ON ph.org_id = cv.org_id
+        AND ph.patient_id = cv.patient_id
+      GROUP BY cv.org_id, cv.patient_id, cv.is_new_patient_window, is_helped
     )
     SELECT
-      AVG(CASE WHEN cv.is_new_patient_window = 0 THEN cv.duration_minutes END) AS minutesSpentExisting,
+      AVG(CASE WHEN pt.is_new_patient_window = 0 THEN pt.total_minutes END) AS minutesSpentExisting,
       AVG(CASE
-        WHEN cv.is_new_patient_window = 1 AND ph.patient_id IS NOT NULL
-        THEN cv.duration_minutes
+        WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 1
+        THEN pt.total_minutes
       END) AS minutesSpentNewHelped,
       AVG(CASE
-        WHEN cv.is_new_patient_window = 1 AND ph.patient_id IS NULL
-        THEN cv.duration_minutes
+        WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 0
+        THEN pt.total_minutes
       END) AS minutesSpentNewNotHelped
-    FROM classified_visits cv
-    LEFT JOIN patient_helped ph
-      ON ph.org_id = cv.org_id
-      AND ph.patient_id = cv.patient_id
+    FROM patient_totals pt
     `,
     [
       ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),

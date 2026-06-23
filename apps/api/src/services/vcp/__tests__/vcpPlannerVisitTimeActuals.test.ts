@@ -49,6 +49,7 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
     expect(sql).toContain('first_hearing_test')
     expect(sql).toContain('patient_helped')
     expect(sql).toContain('classified_visits')
+    expect(sql).toContain('patient_totals')
     expect(sql).toContain('visit.org_id IN (?)')
     expect(sql).not.toMatch(/FROM hearing_test_events[\s\S]*WHERE org_id IN \(\?\)/)
     expect(sql).toContain('visit.scheduled_at')

@@ -84,14 +84,16 @@ export type VcpPlannerActualsResponse = {
   patientOpportunityCountActual: number | null
   /** Monthly completed patient opportunity counts; null when no practice orgs. */
   patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
-  /** patientOpportunityCount ÷ patientOppScheduledCount (0–100); null when scheduled is 0 or no practice orgs. */
+  /** Scheduled patients who completed (arrived/ready/completed) ÷ scheduled patient opportunities (0–100); null when scheduled is 0 or no practice orgs. */
   patientOppCompletedRateActual: number | null
+  /** New-patient close rate (0–100): HAID sale within 90 days of first test ÷ new patients in window; null when no new patients. */
+  closeRateActual: number | null
   /** Underlying cohort facts for planner metrics; null series when no practice orgs. */
   facts: VcpPlannerFacts
-  /** Average minutes per existing-patient visit in the window; null when no qualifying visits. */
+  /** Average minutes per existing patient (total visit time in window); null when no qualifying patients. */
   minutesSpentExistingActual: number | null
-  /** Average minutes per new-patient helped visit in the window; null when none. */
+  /** Average minutes per new-patient helped (total visit time in 90-day window); null when none. */
   minutesSpentNewHelpedActual: number | null
-  /** Average minutes per new-patient not-helped visit in the window; null when none. */
+  /** Average minutes per new-patient not-helped (total visit time in 90-day window); null when none. */
   minutesSpentNewNotHelpedActual: number | null
 }

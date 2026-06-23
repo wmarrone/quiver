@@ -21,13 +21,13 @@ export type VcpPlannerPatientOpportunityActuals = {
 }
 
 export function computeCompletedRatePercent(
-  opportunityCount: number,
+  scheduledCompletedCount: number,
   scheduledCount: number,
 ): number | null {
   if (scheduledCount === 0) {
     return null
   }
-  return Math.round((opportunityCount / scheduledCount) * 10000) / 100
+  return Math.round((scheduledCompletedCount / scheduledCount) * 10000) / 100
 }
 
 export async function queryVcpPlannerPatientOpportunityActuals(
@@ -59,7 +59,7 @@ export async function queryVcpPlannerPatientOpportunityActuals(
     patientOpportunityCountActual: opportunityActuals.patientOpportunityCount,
     patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
     patientOppCompletedRateActual: computeCompletedRatePercent(
-      opportunityActuals.patientOpportunityCount,
+      scheduledActuals.patientOppScheduledCompletedCount,
       scheduledActuals.patientOppScheduledCount,
     ),
   }

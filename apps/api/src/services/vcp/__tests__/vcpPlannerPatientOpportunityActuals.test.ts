@@ -10,7 +10,7 @@ describe('computeCompletedRatePercent', () => {
     expect(computeCompletedRatePercent(50, 55)).toBe(90.91)
   })
 
-  it('allows rates above 100 when completed exceeds scheduled', () => {
-    expect(computeCompletedRatePercent(12, 10)).toBe(120)
+  it('does not exceed 100 when all scheduled patients completed', () => {
+    expect(computeCompletedRatePercent(10, 10)).toBe(100)
   })
 })
