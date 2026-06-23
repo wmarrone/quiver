@@ -1,5 +1,4 @@
 import {
-  isVcpPlannerUserEditableActualField,
   VCP_METRIC_DEFINITIONS,
   VCP_METRIC_FIELDS,
   type VcpMetricField,
@@ -13,18 +12,16 @@ export type VcpMetricDataHelpRow = {
 }
 
 const ACTUAL_NOT_HYDRATED = 'Not yet available from org data in v1.'
-const ACTUAL_MANUAL_EQUILIBRIUM =
-  'Manual entry for equilibrium; not org-hydrated in v1. Session-only; not saved.'
-const ACTUAL_MANUAL_AV_NEW =
-  'Manual window total for the selected T3/T12 period (not a monthly average). Session-only; not saved.'
 
 const METRIC_DEFINITION_COPY: Partial<Record<VcpMetricField, string>> = {
   revenue: 'Total billed revenue for the selected trailing period.',
-  availableNewPatientCount: 'Available new patients.',
+  availableNewPatientCount:
+    'Count of available new-patient opportunities for the window; a new patient has no prior hearing test at the practice.',
   closeRate:
     'Percentage of new patient opportunities (not repurchase) that close to a hearing-aid sale.',
   averageTransactionPrice: 'Average transaction price for HAID invoices with positive total.',
-  repurchaseRate: 'Percentage of existing patients who repurchase in the period.',
+  repurchaseRate:
+    'Percent of eligible repurchase-cohort patients who purchase hearing aids within 90 days of the test.',
   hoursAvailable: 'Provider hours available for patient care.',
   minutesSpentExisting: 'Average total minutes spent per existing patient in the window.',
   minutesSpentNewHelped:
@@ -110,6 +107,14 @@ function buildCloseRateHelp(actuals: VcpPlannerActualsResponse): string {
   return `Percent of new-patient opportunities (first-ever hearing test in the window; excludes repurchase) that convert to a hearing-aid sale within 90 days of the test, for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}). Null when there are no new patients in the window; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
+function buildAvailableNewPatientCountHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Sum of new-patient cohort members for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): patients whose first-ever hearing test at the practice falls in each month of the window; hearing tests via AUDG or mapped appointment types; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for month-by-month values.`
+}
+
+function buildRepurchaseRateHelp(actuals: VcpPlannerActualsResponse): string {
+  return `Percent of repurchase cohort opportunities that convert to a hearing-aid sale within 90 days of the test, for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}). Repurchase requires a prior hearing test and a most recent prior HAID purchase at least four years before the test. Null when there are no repurchase opportunities in the window; rolled up across ${practiceRollupLabel(actuals)}. Use the trend chart on the card for monthly opportunity counts.`
+}
+
 function buildVisitTimeActualHelp(actuals: VcpPlannerActualsResponse, bucket: string): string {
   return `Average total scheduled visit time (minutes) per patient for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): ${bucket}. Total visit time per patient is the sum of qualifying visit lengths; visit length uses scheduled slot duration (booked start/end), else appointment-type default — not actual encounter time (Arrived→Completed stamps are unreliable until close-out hygiene improves). Only completed, arrived, or ready visits with a provider assigned and a resolvable duration are included; rolled up across ${practiceRollupLabel(actuals)}.`
 }
@@ -178,19 +183,12 @@ export function buildVcpActualHelp(
       return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Org-hydrated from new-patient cohort and HAID sales within 90 days of first test.`
     }
     if (field === 'availableNewPatientCount') {
-      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_AV_NEW}`
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Window total from new-patient cohort membership; org-hydrated. Use the trend chart for month-by-month values.`
     }
-    if (isVcpPlannerUserEditableActualField(field)) {
-      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
+    if (field === 'repurchaseRate') {
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Org-hydrated from repurchase cohort and HAID sales within 90 days of test. Use the trend chart for monthly opportunity counts.`
     }
     return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
-  }
-
-  if (field === 'availableNewPatientCount') {
-    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_AV_NEW}`
-  }
-  if (isVcpPlannerUserEditableActualField(field)) {
-    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
   }
 
   if (field === 'revenue') return buildRevenueActualHelp(actuals)
@@ -206,13 +204,11 @@ export function buildVcpActualHelp(
   if (field === 'patientOpportunityCount') return buildPatientOpportunityCountHelp(actuals)
   if (field === 'patientOppCompletedRate') return buildPatientOppCompletedRateHelp(actuals)
   if (field === 'closeRate') return buildCloseRateHelp(actuals)
+  if (field === 'availableNewPatientCount') return buildAvailableNewPatientCountHelp(actuals)
+  if (field === 'repurchaseRate') return buildRepurchaseRateHelp(actuals)
   if (field === 'minutesSpentExisting') return buildMinutesSpentExistingHelp(actuals)
   if (field === 'minutesSpentNewHelped') return buildMinutesSpentNewHelpedHelp(actuals)
   if (field === 'minutesSpentNewNotHelped') return buildMinutesSpentNewNotHelpedHelp(actuals)
-
-  if (isVcpPlannerUserEditableActualField(field)) {
-    return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_MANUAL_EQUILIBRIUM}`
-  }
 
   return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} ${ACTUAL_NOT_HYDRATED}`
 }

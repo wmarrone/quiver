@@ -88,6 +88,8 @@ export type VcpPlannerActualsResponse = {
   patientOppCompletedRateActual: number | null
   /** New-patient close rate (0–100): HAID sale within 90 days of first test ÷ new patients in window; null when no new patients. */
   closeRateActual: number | null
+  /** Repurchase rate (0–100): repurchase cohort opps with HAID sale within 90 days of test ÷ repurchase opps in window; null when no repurchase opps. */
+  repurchaseRateActual: number | null
   /** Underlying cohort facts for planner metrics; null series when no practice orgs. */
   facts: VcpPlannerFacts
   /** Average minutes per existing patient (total visit time in window); null when no qualifying patients. */

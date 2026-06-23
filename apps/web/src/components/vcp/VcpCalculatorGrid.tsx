@@ -3,6 +3,8 @@ import { buildVcpActualHelp } from '@/components/vcp/vcpMetricDataHelpContent'
 import { VcpActiveDatabaseDeclineTrendButton } from '@/components/vcp/VcpActiveDatabaseDeclineTrendDialog'
 import { VcpActiveDatabaseTrendButton } from '@/components/vcp/VcpActiveDatabaseTrendDialog'
 import { VcpHoursAvailableTrendButton } from '@/components/vcp/VcpHoursAvailableTrendDialog'
+import { VcpNewPatientTrendButton } from '@/components/vcp/VcpNewPatientTrendDialog'
+import { VcpRepurchaseTrendButton } from '@/components/vcp/VcpRepurchaseTrendDialog'
 import { VcpRevenueTrendButton } from '@/components/vcp/VcpRevenueTrendDialog'
 import { VCP_CALCULATOR_ROWS, vcpMetricCardConfig } from '@/components/vcp/vcpCalculatorConfig'
 import {
@@ -38,6 +40,8 @@ type VcpCalculatorGridProps = {
   onActiveDatabaseDeclineTrendOpen?: () => void
   onHoursAvailableTrendOpen?: () => void
   onRevenueTrendOpen?: () => void
+  onNewPatientTrendOpen?: () => void
+  onRepurchaseTrendOpen?: () => void
   onMetricChange: (field: VcpMetricField, kind: 'actual' | 'goal', value: number | null) => void
 }
 
@@ -50,6 +54,8 @@ export function VcpCalculatorGrid({
   onActiveDatabaseDeclineTrendOpen,
   onHoursAvailableTrendOpen,
   onRevenueTrendOpen,
+  onNewPatientTrendOpen,
+  onRepurchaseTrendOpen,
   onMetricChange,
 }: VcpCalculatorGridProps) {
   const grid = (
@@ -112,6 +118,16 @@ export function VcpCalculatorGrid({
                       actuals?.hoursAvailableMonthlySeries != null &&
                       actuals.hoursAvailableMonthlySeries.length > 0 ? (
                       <VcpHoursAvailableTrendButton onClick={() => onHoursAvailableTrendOpen?.()} />
+                    ) : variant === 'planner' &&
+                      field === 'availableNewPatientCount' &&
+                      actuals?.facts.newPatientCohortMonthlySeries != null &&
+                      actuals.facts.newPatientCohortMonthlySeries.length > 0 ? (
+                      <VcpNewPatientTrendButton onClick={() => onNewPatientTrendOpen?.()} />
+                    ) : variant === 'planner' &&
+                      field === 'repurchaseRate' &&
+                      actuals?.facts.repurchaseCohortMonthlySeries != null &&
+                      actuals.facts.repurchaseCohortMonthlySeries.length > 0 ? (
+                      <VcpRepurchaseTrendButton onClick={() => onRepurchaseTrendOpen?.()} />
                     ) : undefined
                   }
                   onMetricChange={onMetricChange}

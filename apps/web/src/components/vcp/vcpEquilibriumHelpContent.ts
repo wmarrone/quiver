@@ -99,13 +99,12 @@ export const VCP_EQUILIBRIUM_REQUIRED_INPUTS: readonly VcpEquilibriumHelpTableRo
 
 const VCP_EQUILIBRIUM_PLANNER_INPUT_ROWS: readonly VcpEquilibriumHelpTableRow[] =
   VCP_EQUILIBRIUM_REQUIRED_INPUTS.map((row) => {
-    const manualLabels = new Set(['CLOSE', 'REPURCHASE'])
-    const source = manualLabels.has(row.label) ? 'Manual entry' : 'Org-hydrated'
+    const source = 'Org-hydrated'
     if (row.label === 'AV NEW') {
       return {
         ...row,
         description: 'Total new patient opportunities over the selected T3/T12 window.',
-        detail: 'Window total · Manual entry',
+        detail: 'Window total · Org-hydrated',
       }
     }
     if (row.label === 'AVAILABLE HOURS') {
@@ -113,6 +112,13 @@ const VCP_EQUILIBRIUM_PLANNER_INPUT_ROWS: readonly VcpEquilibriumHelpTableRow[] 
         ...row,
         description: 'Sum of provider hours over the selected T3/T12 window.',
         detail: 'Window sum · Org-hydrated',
+      }
+    }
+    if (row.label === 'REPURCHASE') {
+      return {
+        ...row,
+        description: 'Percent of repurchase cohort opportunities that convert to a HAID sale.',
+        detail: '0–100% · Org-hydrated',
       }
     }
     return {
@@ -265,9 +271,9 @@ export function getVcpEquilibriumHelpSections(
           id: 'what-you-enter',
           heading: 'What you enter',
           paragraphs: [
-            'The equilibrium model uses the same T3/T12 window as the rest of the Planner. Org-hydrated values (DECLINE, ATP, AVAILABLE HOURS, etc.) load from your selected window and stay read-only.',
-            'AV NEW is a window total (like hours and revenue), not a monthly figure. The model converts window sums to monthly rates internally. Three fields accept manual entry: AV NEW, CLOSE, and REPURCHASE.',
-            'Goals are optional targets for comparison; they do not change the equilibrium estimate.',
+            'The equilibrium model uses the same T3/T12 window as the rest of the Planner. All nine equilibrium inputs are org-hydrated from your selected window and stay read-only on the cards.',
+            'AV NEW is a window total (like hours and revenue), not a monthly figure. The model converts window sums to monthly rates internally. Repurchase is a window conversion rate (0–100%).',
+            'Goals are optional targets for comparison; they do not change the equilibrium estimate and are session-only until plan persistence ships.',
           ],
           table: [...VCP_EQUILIBRIUM_PLANNER_INPUT_ROWS],
         }
@@ -325,7 +331,7 @@ export function getVcpEquilibriumHelpSections(
         : [
             'The steady-state model runs on monthly rates; window-sum fields (AVAILABLE HOURS, AV NEW) are divided by 3 or 12 before evaluation. Equilibrium outputs are scaled back to the selected window.',
             'Switching T3/T12 changes org-hydrated data, the normalization divisor, and the equilibrium revenue scale. This is not the legacy 12-month Equilibrium simulation.',
-            'Manual planner inputs are session-only and not saved. The equilibrium estimate stays as — until all nine equilibrium inputs are present.',
+            'Goal values are session-only and not saved. The equilibrium estimate stays as — until all nine equilibrium inputs are present.',
           ],
   }
 

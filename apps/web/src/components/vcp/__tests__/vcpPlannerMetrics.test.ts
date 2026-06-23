@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest'
+import { emptyVcpCalculatorMetrics } from '@quiver/types'
+import { mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
+import type { VcpPlannerActualsResponse } from '@quiver/types'
+
+function mockActuals(
+  overrides: Partial<VcpPlannerActualsResponse> = {},
+): VcpPlannerActualsResponse {
+  return {
+    horizon: 'T12',
+    computedAt: '2026-06-04T00:00:00.000Z',
+    periodStart: '2025-06-01',
+    periodEnd: '2026-05-31',
+    practiceOrgCount: 1,
+    practiceOrgSlugs: ['practice-a'],
+    revenueCents: 0,
+    revenueActual: null,
+    revenueMonthlySeries: null,
+    totalUnitCountActual: null,
+    tpaUnitCountActual: null,
+    tpaUnitPercentActual: null,
+    averageTransactionPriceActual: null,
+    activeDatabaseCountActual: null,
+    activeDatabaseMonthlySeries: null,
+    activeDatabaseDeclineRateActual: null,
+    activeDatabaseDeclineMonthlySeries: null,
+    hoursAvailableActual: null,
+    hoursAvailableMonthlySeries: null,
+    revenuePerHourActual: null,
+    patientOppScheduledCountActual: null,
+    patientOppScheduledMonthlySeries: null,
+    patientOpportunityCountActual: null,
+    patientOpportunityMonthlySeries: null,
+    patientOppCompletedRateActual: null,
+    closeRateActual: null,
+    repurchaseRateActual: null,
+    facts: {
+      newPatientCount: 42,
+      newPatientCohortMonthlySeries: [],
+      repurchaseOppCount: 8,
+      repurchaseCohortMonthlySeries: [],
+    },
+    minutesSpentExistingActual: null,
+    minutesSpentNewHelpedActual: null,
+    minutesSpentNewNotHelpedActual: null,
+    ...overrides,
+  }
+}
+
+describe('mergePlannerActualsIntoMetrics', () => {
+  it('hydrates AV NEW from facts.newPatientCount', () => {
+    const metrics = emptyVcpCalculatorMetrics()
+    const actuals = mockActuals()
+
+    const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
+
+    expect(merged.availableNewPatientCount.actual).toBe(42)
+  })
+
+  it('hydrates repurchase rate from repurchaseRateActual', () => {
+    const metrics = emptyVcpCalculatorMetrics()
+    const actuals = mockActuals({ repurchaseRateActual: 25 })
+
+    const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
+
+    expect(merged.repurchaseRate.actual).toBe(25)
+  })
+
+  it('does not merge when practiceOrgCount is zero', () => {
+    const metrics = emptyVcpCalculatorMetrics()
+    const actuals = mockActuals({ practiceOrgCount: 0 })
+
+    const merged = mergePlannerActualsIntoMetrics(metrics, actuals)
+
+    expect(merged.availableNewPatientCount.actual).toBeNull()
+    expect(merged.repurchaseRate.actual).toBeNull()
+  })
+})

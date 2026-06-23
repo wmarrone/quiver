@@ -79,6 +79,7 @@ const mockActuals: VcpPlannerActualsResponse = {
   ],
   patientOppCompletedRateActual: 90.91,
   closeRateActual: 42.5,
+  repurchaseRateActual: 37.5,
   facts: {
     newPatientCount: 42,
     newPatientCohortMonthlySeries: [
@@ -196,9 +197,15 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('TIME ON EXISTING')).toHaveTextContent('50')
       expect(screen.getByLabelText('TIME NEW HELPED')).toHaveTextContent('105')
       expect(screen.getByLabelText('TIME NEW NOT HELPED')).toHaveTextContent('45')
+      expect(screen.getByLabelText('AV NEW')).toHaveTextContent('42')
+      expect(screen.getByLabelText('REPURCHASE')).toHaveTextContent('37.5%')
       expect(screen.getByText('AV NEW')).toBeInTheDocument()
       expect(screen.getByText('REPURCHASE')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /View new patient trend/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /View repurchase opportunity trend/i }),
+      ).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /View active database trend/i }),
       ).toBeInTheDocument()
@@ -233,6 +240,18 @@ describe('vcp planner routes smoke', () => {
 
     await user.click(screen.getByRole('button', { name: /View available hours trend/i }))
     expect(screen.getByRole('dialog', { name: /Available hours trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View new patient trend/i }))
+    expect(screen.getByRole('dialog', { name: /New patient trend/i })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /View repurchase opportunity trend/i }))
+    expect(
+      screen.getByRole('dialog', { name: /Repurchase opportunity trend/i }),
+    ).toBeInTheDocument()
     expect(document.querySelector('[data-slot="chart"]')).toBeInTheDocument()
     await user.keyboard('{Escape}')
 

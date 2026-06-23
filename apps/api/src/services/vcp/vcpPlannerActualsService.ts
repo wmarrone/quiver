@@ -12,6 +12,7 @@ import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
+import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
@@ -50,6 +51,7 @@ function emptyActualsResponse(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    repurchaseRateActual: null,
     facts: emptyVcpPlannerFacts(),
     minutesSpentExistingActual: null,
     minutesSpentNewHelpedActual: null,
@@ -89,6 +91,7 @@ export class VcpPlannerActualsService {
       opportunityActuals,
       visitTimeActuals,
       closeRateActuals,
+      repurchaseRateActuals,
     ] = await Promise.all([
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
@@ -99,6 +102,7 @@ export class VcpPlannerActualsService {
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
       queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
+      queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
     ])
 
     const { revenueCents, revenueActual } = revenueActuals
@@ -133,6 +137,7 @@ export class VcpPlannerActualsService {
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
       closeRateActual: closeRateActuals.closeRateActual,
+      repurchaseRateActual: repurchaseRateActuals.repurchaseRateActual,
       facts: cohortFacts,
       minutesSpentExistingActual: visitTimeActuals.minutesSpentExistingActual,
       minutesSpentNewHelpedActual: visitTimeActuals.minutesSpentNewHelpedActual,

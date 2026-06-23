@@ -7,11 +7,10 @@ import {
 } from '../plannerFields.js'
 
 describe('isVcpPlannerUserEditableActualField', () => {
-  it('returns true for the two manual planner actual fields', () => {
-    for (const field of VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS) {
-      expect(isVcpPlannerUserEditableActualField(field)).toBe(true)
-    }
-    expect(VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS).toHaveLength(2)
+  it('returns false when no planner actual fields are manually editable', () => {
+    expect(VCP_PLANNER_USER_EDITABLE_ACTUAL_FIELDS).toHaveLength(0)
+    expect(isVcpPlannerUserEditableActualField('availableNewPatientCount')).toBe(false)
+    expect(isVcpPlannerUserEditableActualField('repurchaseRate')).toBe(false)
   })
 
   it('returns false for org-hydrated fields', () => {
