@@ -1,3 +1,4 @@
+import { formatVcpMinutesAsHoursMinutes } from '@/components/vcp/vcpTimeFormat'
 import {
   VCP_METRIC_DEFINITION_BY_FIELD,
   type VcpMetricField,
@@ -17,6 +18,9 @@ export type VcpCalculatorRowConfig = {
   columns: number
   cards: readonly VcpMetricField[]
 }
+
+/** Hover delay before VCP tooltips open (ms). */
+export const VCP_TOOLTIP_DELAY_MS = 500
 
 export function vcpMetricCardConfig(
   field: VcpMetricField,
@@ -55,7 +59,7 @@ export function formatVcpValue(format: VcpMetricFormat, value: number | null = n
       case 'percentage':
         return '0%'
       case 'time':
-        return '0m'
+        return formatVcpMinutesAsHoursMinutes(0)
       case 'number':
         return '0'
     }
@@ -67,7 +71,7 @@ export function formatVcpValue(format: VcpMetricFormat, value: number | null = n
     case 'percentage':
       return `${value}%`
     case 'time':
-      return `${value}m`
+      return formatVcpMinutesAsHoursMinutes(value)
     case 'number':
       return value.toLocaleString('en-US')
   }

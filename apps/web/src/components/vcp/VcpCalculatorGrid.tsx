@@ -14,7 +14,6 @@ import {
   type VcpMetricField,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
-import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -214,10 +213,6 @@ export function VcpCalculatorGrid({
       })}
     </div>
   )
-
-  if (variant === 'planner') {
-    return <TooltipProvider>{grid}</TooltipProvider>
-  }
 
   return grid
 }

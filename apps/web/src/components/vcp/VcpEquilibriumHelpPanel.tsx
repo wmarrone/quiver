@@ -7,6 +7,7 @@ import {
 } from '@/components/vcp/vcpEquilibriumHelpContent'
 import { VcpEquilibriumLiveCalculationSection } from '@/components/vcp/vcpEquilibriumDisplay'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import {
   Sheet,
   SheetContent,
@@ -158,17 +159,21 @@ export function VcpEquilibriumHelpPanel({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon-sm"
-        className={cn('text-muted-foreground shrink-0', className)}
-        onClick={() => setOpen(true)}
-        aria-label="Help: equilibrium estimate"
-        title="Equilibrium estimate help"
-      >
-        <CircleHelp className="size-4" aria-hidden />
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            className={cn('text-muted-foreground shrink-0', className)}
+            onClick={() => setOpen(true)}
+            aria-label="Help: equilibrium estimate"
+          >
+            <CircleHelp className="size-4" aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Equilibrium estimate help</TooltipContent>
+      </Tooltip>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side="right"

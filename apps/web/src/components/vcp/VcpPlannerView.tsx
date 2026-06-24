@@ -9,9 +9,11 @@ import { VcpEquilibriumHelpPanel } from '@/components/vcp/VcpEquilibriumHelpPane
 import { VcpEquilibriumSummaryCard } from '@/components/vcp/VcpEquilibriumSummaryCard'
 import { VcpMetricDataHelpDialog } from '@/components/vcp/VcpMetricDataHelpDialog'
 import { horizonLabel, mergePlannerActualsIntoMetrics } from '@/components/vcp/vcpPlannerMetrics'
+import { VCP_TOOLTIP_DELAY_MS } from '@/components/vcp/vcpCalculatorConfig'
 import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import {
   emptyVcpCalculatorMetrics,
@@ -57,149 +59,159 @@ export function VcpPlannerView() {
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
-            <VcpMetricDataHelpDialog actuals={actuals ?? null} />
-            <VcpEquilibriumHelpPanel metrics={mergedMetrics} variant="planner" horizon={horizon} />
+    <TooltipProvider delayDuration={VCP_TOOLTIP_DELAY_MS}>
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
+              <VcpMetricDataHelpDialog actuals={actuals ?? null} />
+              <VcpEquilibriumHelpPanel
+                metrics={mergedMetrics}
+                variant="planner"
+                horizon={horizon}
+              />
+            </div>
+            <p className="text-muted-foreground mt-1 text-sm">
+              The equilibrium model estimates best-case revenue for the selected T3/T12 window from
+              org-hydrated levers. When org data is unavailable for an equilibrium input, you can
+              type a planning assumption on that card. Goals are optional session-only targets until
+              plan persistence ships.
+            </p>
+            <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {isLoading ? (
+                <span>Loading actuals…</span>
+              ) : actuals != null ? (
+                <>
+                  <span>
+                    Period: {actuals.periodStart} – {actuals.periodEnd}
+                  </span>
+                  {actuals.practiceOrgCount > 1 ? (
+                    <span>Rolled up across {actuals.practiceOrgCount} practices</span>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
           </div>
-          <p className="text-muted-foreground mt-1 text-sm">
-            The equilibrium model estimates best-case revenue for the selected T3/T12 window from
-            org-hydrated levers. When org data is unavailable for an equilibrium input, you can type
-            a planning assumption on that card. Goals are optional session-only targets until plan
-            persistence ships.
-          </p>
-          <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {isLoading ? (
-              <span>Loading actuals…</span>
-            ) : actuals != null ? (
-              <>
-                <span>
-                  Period: {actuals.periodStart} – {actuals.periodEnd}
-                </span>
-                {actuals.practiceOrgCount > 1 ? (
-                  <span>Rolled up across {actuals.practiceOrgCount} practices</span>
-                ) : null}
-              </>
-            ) : null}
+          <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+            <VcpEquilibriumSummaryCard
+              metrics={mergedMetrics}
+              variant="planner"
+              horizon={horizon}
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {VCP_ACTUALS_HORIZONS.map((h) => (
+                <Button
+                  key={h}
+                  type="button"
+                  size="sm"
+                  variant={horizon === h ? 'default' : 'outline'}
+                  onClick={() => setHorizon(h)}
+                >
+                  {horizonLabel(h)}
+                </Button>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-          <VcpEquilibriumSummaryCard metrics={mergedMetrics} variant="planner" horizon={horizon} />
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {VCP_ACTUALS_HORIZONS.map((h) => (
-              <Button
-                key={h}
-                type="button"
-                size="sm"
-                variant={horizon === h ? 'default' : 'outline'}
-                onClick={() => setHorizon(h)}
-              >
-                {horizonLabel(h)}
-              </Button>
-            ))}
-          </div>
+
+        {isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Unable to load planner actuals</AlertTitle>
+            <AlertDescription>
+              {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className={cn(isLoading && 'opacity-70')}>
+          <VcpCalculatorGrid
+            metrics={displayMetrics}
+            labelOverrides={REVENUE_LABEL_OVERRIDES}
+            variant="planner"
+            actuals={actuals ?? null}
+            onActiveDatabaseTrendOpen={() => setActiveDatabaseTrendOpen(true)}
+            onActiveDatabaseDeclineTrendOpen={() => setActiveDatabaseDeclineTrendOpen(true)}
+            onHoursAvailableTrendOpen={() => setHoursAvailableTrendOpen(true)}
+            onRevenueTrendOpen={() => setRevenueTrendOpen(true)}
+            onNewPatientTrendOpen={() => setNewPatientTrendOpen(true)}
+            onRepurchaseTrendOpen={() => setRepurchaseTrendOpen(true)}
+            onMetricChange={onMetricChange}
+          />
         </div>
+
+        {actuals?.revenueMonthlySeries != null ? (
+          <VcpRevenueTrendDialog
+            open={revenueTrendOpen}
+            onOpenChange={setRevenueTrendOpen}
+            horizon={actuals.horizon}
+            periodStart={actuals.periodStart}
+            periodEnd={actuals.periodEnd}
+            series={actuals.revenueMonthlySeries}
+            practiceOrgCount={actuals.practiceOrgCount}
+          />
+        ) : null}
+
+        {actuals?.activeDatabaseMonthlySeries != null ? (
+          <VcpActiveDatabaseTrendDialog
+            open={activeDatabaseTrendOpen}
+            onOpenChange={setActiveDatabaseTrendOpen}
+            horizon={actuals.horizon}
+            periodStart={actuals.periodStart}
+            periodEnd={actuals.periodEnd}
+            series={actuals.activeDatabaseMonthlySeries}
+            practiceOrgCount={actuals.practiceOrgCount}
+          />
+        ) : null}
+
+        {actuals?.activeDatabaseDeclineMonthlySeries != null ? (
+          <VcpActiveDatabaseDeclineTrendDialog
+            open={activeDatabaseDeclineTrendOpen}
+            onOpenChange={setActiveDatabaseDeclineTrendOpen}
+            horizon={actuals.horizon}
+            periodStart={actuals.periodStart}
+            periodEnd={actuals.periodEnd}
+            series={actuals.activeDatabaseDeclineMonthlySeries}
+            practiceOrgCount={actuals.practiceOrgCount}
+          />
+        ) : null}
+
+        {actuals?.hoursAvailableMonthlySeries != null ? (
+          <VcpHoursAvailableTrendDialog
+            open={hoursAvailableTrendOpen}
+            onOpenChange={setHoursAvailableTrendOpen}
+            horizon={actuals.horizon}
+            periodStart={actuals.periodStart}
+            periodEnd={actuals.periodEnd}
+            series={actuals.hoursAvailableMonthlySeries}
+            practiceOrgCount={actuals.practiceOrgCount}
+          />
+        ) : null}
+
+        {actuals?.facts.newPatientCohortMonthlySeries != null ? (
+          <VcpNewPatientTrendDialog
+            open={newPatientTrendOpen}
+            onOpenChange={setNewPatientTrendOpen}
+            horizon={actuals.horizon}
+            periodStart={actuals.periodStart}
+            periodEnd={actuals.periodEnd}
+            series={actuals.facts.newPatientCohortMonthlySeries}
+            practiceOrgCount={actuals.practiceOrgCount}
+          />
+        ) : null}
+
+        {actuals?.facts.repurchaseCohortMonthlySeries != null ? (
+          <VcpRepurchaseTrendDialog
+            open={repurchaseTrendOpen}
+            onOpenChange={setRepurchaseTrendOpen}
+            horizon={actuals.horizon}
+            periodStart={actuals.periodStart}
+            periodEnd={actuals.periodEnd}
+            series={actuals.facts.repurchaseCohortMonthlySeries}
+            practiceOrgCount={actuals.practiceOrgCount}
+          />
+        ) : null}
       </div>
-
-      {isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Unable to load planner actuals</AlertTitle>
-          <AlertDescription>
-            {error instanceof Error ? error.message : 'An unexpected error occurred.'}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      <div className={cn(isLoading && 'opacity-70')}>
-        <VcpCalculatorGrid
-          metrics={displayMetrics}
-          labelOverrides={REVENUE_LABEL_OVERRIDES}
-          variant="planner"
-          actuals={actuals ?? null}
-          onActiveDatabaseTrendOpen={() => setActiveDatabaseTrendOpen(true)}
-          onActiveDatabaseDeclineTrendOpen={() => setActiveDatabaseDeclineTrendOpen(true)}
-          onHoursAvailableTrendOpen={() => setHoursAvailableTrendOpen(true)}
-          onRevenueTrendOpen={() => setRevenueTrendOpen(true)}
-          onNewPatientTrendOpen={() => setNewPatientTrendOpen(true)}
-          onRepurchaseTrendOpen={() => setRepurchaseTrendOpen(true)}
-          onMetricChange={onMetricChange}
-        />
-      </div>
-
-      {actuals?.revenueMonthlySeries != null ? (
-        <VcpRevenueTrendDialog
-          open={revenueTrendOpen}
-          onOpenChange={setRevenueTrendOpen}
-          horizon={actuals.horizon}
-          periodStart={actuals.periodStart}
-          periodEnd={actuals.periodEnd}
-          series={actuals.revenueMonthlySeries}
-          practiceOrgCount={actuals.practiceOrgCount}
-        />
-      ) : null}
-
-      {actuals?.activeDatabaseMonthlySeries != null ? (
-        <VcpActiveDatabaseTrendDialog
-          open={activeDatabaseTrendOpen}
-          onOpenChange={setActiveDatabaseTrendOpen}
-          horizon={actuals.horizon}
-          periodStart={actuals.periodStart}
-          periodEnd={actuals.periodEnd}
-          series={actuals.activeDatabaseMonthlySeries}
-          practiceOrgCount={actuals.practiceOrgCount}
-        />
-      ) : null}
-
-      {actuals?.activeDatabaseDeclineMonthlySeries != null ? (
-        <VcpActiveDatabaseDeclineTrendDialog
-          open={activeDatabaseDeclineTrendOpen}
-          onOpenChange={setActiveDatabaseDeclineTrendOpen}
-          horizon={actuals.horizon}
-          periodStart={actuals.periodStart}
-          periodEnd={actuals.periodEnd}
-          series={actuals.activeDatabaseDeclineMonthlySeries}
-          practiceOrgCount={actuals.practiceOrgCount}
-        />
-      ) : null}
-
-      {actuals?.hoursAvailableMonthlySeries != null ? (
-        <VcpHoursAvailableTrendDialog
-          open={hoursAvailableTrendOpen}
-          onOpenChange={setHoursAvailableTrendOpen}
-          horizon={actuals.horizon}
-          periodStart={actuals.periodStart}
-          periodEnd={actuals.periodEnd}
-          series={actuals.hoursAvailableMonthlySeries}
-          practiceOrgCount={actuals.practiceOrgCount}
-        />
-      ) : null}
-
-      {actuals?.facts.newPatientCohortMonthlySeries != null ? (
-        <VcpNewPatientTrendDialog
-          open={newPatientTrendOpen}
-          onOpenChange={setNewPatientTrendOpen}
-          horizon={actuals.horizon}
-          periodStart={actuals.periodStart}
-          periodEnd={actuals.periodEnd}
-          series={actuals.facts.newPatientCohortMonthlySeries}
-          practiceOrgCount={actuals.practiceOrgCount}
-        />
-      ) : null}
-
-      {actuals?.facts.repurchaseCohortMonthlySeries != null ? (
-        <VcpRepurchaseTrendDialog
-          open={repurchaseTrendOpen}
-          onOpenChange={setRepurchaseTrendOpen}
-          horizon={actuals.horizon}
-          periodStart={actuals.periodStart}
-          periodEnd={actuals.periodEnd}
-          series={actuals.facts.repurchaseCohortMonthlySeries}
-          practiceOrgCount={actuals.practiceOrgCount}
-        />
-      ) : null}
-    </div>
+    </TooltipProvider>
   )
 }

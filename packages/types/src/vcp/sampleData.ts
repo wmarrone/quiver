@@ -7,7 +7,7 @@ export const VCP_EQUILIBRIUM_SAMPLE_ACTUALS = {
   hoursAvailable: 140,
   minutesSpentNewHelped: 105,
   minutesSpentNewNotHelped: 45,
-  minutesSpentExisting: 50,
+  minutesSpentExisting: 45,
   closeRate: 38,
   activeDatabaseDeclineRate: 3,
   averageTransactionPrice: 4200,

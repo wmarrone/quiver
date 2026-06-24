@@ -63,17 +63,17 @@ export const VCP_EQUILIBRIUM_REQUIRED_INPUTS: readonly VcpEquilibriumHelpTableRo
   {
     label: 'TIME NEW HELPED',
     description: 'Average minutes spent with new patients who received help.',
-    detail: 'Minutes per visit',
+    detail: 'Hours and minutes (15-min increments on Calculator)',
   },
   {
     label: 'TIME NEW NOT HELPED',
     description: 'Average minutes spent with new patients who did not receive help.',
-    detail: 'Minutes per visit',
+    detail: 'Hours and minutes (15-min increments on Calculator)',
   },
   {
     label: 'TIME ON EXISTING',
     description: 'Average minutes spent with existing patients per visit.',
-    detail: 'Minutes per visit',
+    detail: 'Hours and minutes (15-min increments on Calculator)',
   },
   {
     label: 'CLOSE',
