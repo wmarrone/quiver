@@ -4,6 +4,10 @@ by Arrow Audiology
 
 TypeScript monorepo — Express API, React web app, and shared component library.
 
+## Codebase valuation
+
+Estimated replacement cost and refresh process: [CODEBASE_VALUATION.md](CODEBASE_VALUATION.md) · [CODEBASE_VALUATION_MAINTENANCE.md](CODEBASE_VALUATION_MAINTENANCE.md)
+
 ## Requirements
 
 - **Node 24** — use `nvm use` (`.nvmrc` is pinned to 24)
