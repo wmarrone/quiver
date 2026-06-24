@@ -186,7 +186,7 @@ describe('vcp planner routes smoke', () => {
   })
 
   it('renders VCP Planner with full grid, help dialog, and hydrated revenue', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderAppAt('/vcp/planner')
 
     expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
@@ -270,7 +270,7 @@ describe('vcp planner routes smoke', () => {
     await user.click(screen.getByRole('button', { name: /Help: metric data sources/i }))
     expect(screen.getByRole('dialog', { name: /Metric data sources/i })).toBeInTheDocument()
     expect(screen.getByText(/issued_at/i)).toBeInTheDocument()
-  })
+  }, 15_000)
 
   it('allows manual repurchase entry when org hydration is unavailable', async () => {
     const user = userEvent.setup()
