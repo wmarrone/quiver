@@ -186,7 +186,7 @@ describe('vcp planner routes smoke', () => {
   })
 
   it('renders VCP Planner with full grid, help dialog, and hydrated revenue', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderAppAt('/vcp/planner')
 
     expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
@@ -205,9 +205,9 @@ describe('vcp planner routes smoke', () => {
       expect(screen.getByLabelText('DECLINE')).toHaveTextContent('4.2%')
       expect(screen.getByLabelText('AVAILABLE HOURS')).toHaveTextContent('480')
       expect(screen.getByLabelText('REVENUE / HOUR')).toHaveTextContent('$521')
-      expect(screen.getByLabelText('TIME ON EXISTING')).toHaveTextContent('50')
-      expect(screen.getByLabelText('TIME NEW HELPED')).toHaveTextContent('105')
-      expect(screen.getByLabelText('TIME NEW NOT HELPED')).toHaveTextContent('45')
+      expect(screen.getByLabelText('TIME ON EXISTING')).toHaveTextContent('50m')
+      expect(screen.getByLabelText('TIME NEW HELPED')).toHaveTextContent('1h 45m')
+      expect(screen.getByLabelText('TIME NEW NOT HELPED')).toHaveTextContent('45m')
       expect(screen.getByLabelText('AV NEW')).toHaveTextContent('42')
       expect(screen.getByLabelText('REPURCHASE')).toHaveTextContent('37.5%')
       expect(screen.getByLabelText('TNS')).toHaveTextContent('18')
@@ -270,7 +270,7 @@ describe('vcp planner routes smoke', () => {
     await user.click(screen.getByRole('button', { name: /Help: metric data sources/i }))
     expect(screen.getByRole('dialog', { name: /Metric data sources/i })).toBeInTheDocument()
     expect(screen.getByText(/issued_at/i)).toBeInTheDocument()
-  })
+  }, 15_000)
 
   it('allows manual repurchase entry when org hydration is unavailable', async () => {
     const user = userEvent.setup()

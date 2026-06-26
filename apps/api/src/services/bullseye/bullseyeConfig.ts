@@ -5,15 +5,15 @@ export const BULLSEYE_FREQUENCIES = [250, 500, 1000, 1500, 2000, 3000, 4000, 600
 export type BullseyeFrequency = (typeof BULLSEYE_FREQUENCIES)[number]
 
 export const BULLSEYE_DEFAULT_WEIGHTS: Record<BullseyeFrequency, number> = {
-  250: 1.0,
-  500: 1.0,
-  1000: 1.5,
-  1500: 1.7,
-  2000: 2.0,
-  3000: 2.0,
-  4000: 2.0,
-  6000: 1.5,
-  8000: 1.0,
+  250: 0.0328,
+  500: 0.16335,
+  1000: 0.18555,
+  1500: 0.1726,
+  2000: 0.0898,
+  3000: 0.1712,
+  4000: 0.0771,
+  6000: 0.0891,
+  8000: 0.0185,
 }
 
 export const BULLSEYE_BANDS: ReadonlyArray<{

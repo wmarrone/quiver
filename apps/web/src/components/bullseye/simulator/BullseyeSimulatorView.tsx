@@ -5,6 +5,7 @@ import {
   DEFAULT_BULLSEYE_CONFIG,
   type BullseyeConfig,
 } from '@/components/bullseye/BullseyeConfigControls'
+import { toApiWeights } from '@/components/bullseye/bullseyeWeightUtils'
 import { BULLSEYE_STANDARD_FREQUENCIES } from '@/components/bullseye/bullseyeTableUtils'
 import { BullseyeEditableMeasurementsTable } from '@/components/bullseye/simulator/BullseyeEditableMeasurementsTable'
 import {
@@ -48,7 +49,7 @@ export function BullseyeSimulatorView() {
         config: {
           rings: config.rings,
           breakpoints: config.breakpoints,
-          weights: config.weights,
+          weights: toApiWeights(config.weights),
         },
       })
     }, 300)

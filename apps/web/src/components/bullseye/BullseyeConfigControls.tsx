@@ -1,9 +1,15 @@
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 
+import {
+  BULLSEYE_DEFAULT_UI_WEIGHTS,
+  parseUiWeight,
+} from '@/components/bullseye/bullseyeWeightUtils'
+
 export type BullseyeConfig = {
   rings: number
   breakpoints: number[]
+  /** Frequency weights in UI scale (×100; e.g. 3.28 = 0.0328 API). */
   weights: Record<string, number>
 }
 
@@ -72,9 +78,9 @@ export function BullseyeConfigControls({
               <Label className="text-muted-foreground text-xs">{freq} Hz</Label>
               <Input
                 type="number"
-                step={0.1}
+                step={0.01}
                 value={config.weights[String(freq)] ?? 1}
-                onChange={(e) => updateWeight(freq, parseFloat(e.target.value) || 0)}
+                onChange={(e) => updateWeight(freq, parseUiWeight(e.target.value))}
               />
             </div>
           ))}
@@ -87,17 +93,7 @@ export function BullseyeConfigControls({
 export const DEFAULT_BULLSEYE_CONFIG: BullseyeConfig = {
   rings: 3,
   breakpoints: [5, 10, 15],
-  weights: {
-    '250': 1,
-    '500': 1,
-    '1000': 1.5,
-    '1500': 1.7,
-    '2000': 2,
-    '3000': 2,
-    '4000': 2,
-    '6000': 1.5,
-    '8000': 1,
-  },
+  weights: { ...BULLSEYE_DEFAULT_UI_WEIGHTS },
 }
 
 /** @deprecated Use BullseyeConfig */

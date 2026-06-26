@@ -144,7 +144,7 @@ function buildRepurchaseRateHelp(actuals: VcpPlannerActualsResponse): string {
 }
 
 function buildVisitTimeActualHelp(actuals: VcpPlannerActualsResponse, bucket: string): string {
-  return `Average total scheduled visit time (minutes) per patient for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): ${bucket}. Total visit time per patient is the sum of qualifying visit lengths; visit length uses scheduled slot duration (booked start/end), else appointment-type default — not actual encounter time (Arrived→Completed stamps are unreliable until close-out hygiene improves). Only completed, arrived, or ready visits with a provider assigned and a resolvable duration are included; rolled up across ${practiceRollupLabel(actuals)}.`
+  return `Average total scheduled visit time per patient for ${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon}): ${bucket}. Values are stored as minutes and displayed as hours and minutes (e.g. 1h 45m). Total visit time per patient is the sum of qualifying visit lengths; visit length uses scheduled slot duration (booked start/end), else appointment-type default — not actual encounter time (Arrived→Completed stamps are unreliable until close-out hygiene improves). Only completed, arrived, or ready visits with a provider assigned and a resolvable duration are included; rolled up across ${practiceRollupLabel(actuals)}.`
 }
 
 function buildMinutesSpentExistingHelp(actuals: VcpPlannerActualsResponse): string {
@@ -205,7 +205,7 @@ export function buildVcpActualHelp(
       field === 'minutesSpentNewHelped' ||
       field === 'minutesSpentNewNotHelped'
     ) {
-      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Average total scheduled visit time (minutes) per patient from org visit data for the selected window.`
+      return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Average total scheduled visit time per patient from org visit data for the selected window; displayed as hours and minutes.`
     }
     if (field === 'closeRate') {
       return `${METRIC_DEFINITION_COPY[field] ?? 'VCP metric.'} Org-hydrated from new-patient cohort and HAID sales within 90 days of first test.`

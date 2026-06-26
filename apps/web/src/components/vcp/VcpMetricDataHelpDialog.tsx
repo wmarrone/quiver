@@ -7,6 +7,7 @@ import {
   type VcpFactDataHelpRow,
 } from '@/components/vcp/vcpFactDataHelpContent'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -115,17 +116,21 @@ export function VcpMetricDataHelpDialog({ actuals, className }: VcpMetricDataHel
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon-sm"
-        className={cn('text-muted-foreground shrink-0', className)}
-        onClick={() => setOpen(true)}
-        aria-label="Help: metric data sources"
-        title="Metric data sources"
-      >
-        <CircleHelp className="size-4" aria-hidden />
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            className={cn('text-muted-foreground shrink-0', className)}
+            onClick={() => setOpen(true)}
+            aria-label="Help: metric data sources"
+          >
+            <CircleHelp className="size-4" aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Metric data sources</TooltipContent>
+      </Tooltip>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="flex max-h-[min(90vh,800px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
           <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
