@@ -1,6 +1,8 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
 import { VcpEquilibriumHelpPanel } from '@/components/vcp/VcpEquilibriumHelpPanel'
 import { VcpEquilibriumSummaryCard } from '@/components/vcp/VcpEquilibriumSummaryCard'
+import { VcpFullModelSummaryCard } from '@/components/vcp/VcpFullModelSummaryCard'
+import { VcpTrajectorySummaryCard } from '@/components/vcp/VcpTrajectorySummaryCard'
 import { VCP_TOOLTIP_DELAY_MS } from '@/components/vcp/vcpCalculatorConfig'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -69,7 +71,11 @@ export function VcpCalculatorView() {
               Enter your operating inputs; the equilibrium model estimates your best-case revenue.
             </p>
           </div>
-          <VcpEquilibriumSummaryCard metrics={metrics} />
+          <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
+            <VcpEquilibriumSummaryCard metrics={metrics} />
+            <VcpFullModelSummaryCard metrics={metrics} />
+            <VcpTrajectorySummaryCard metrics={metrics} />
+          </div>
         </div>
         <VcpCalculatorGrid metrics={displayMetrics} onMetricChange={onMetricChange} />
       </div>

@@ -30,13 +30,33 @@ export {
 export {
   applyVcpEquilibriumActuals,
   computeVcpEquilibriumProjection,
+  computeVcpFullModelProjection,
   computeVcpPlannerEquilibriumProjection,
+  computeVcpTrajectoryProjection,
+  computeActiveDatabaseTrend,
   metricsForPlannerEquilibrium,
   plannerWindowMonths,
   vcpEquilibriumParamsFromMetrics,
+  vcpFullModelParamsFromMetrics,
+  type VcpActiveDatabaseTrend,
   type VcpEquilibriumProjectionResult,
+  type VcpFullModelProjectionResult,
   type VcpPlannerEquilibriumProjectionResult,
+  type VcpTrajectoryProjectionResult,
 } from './projections.js'
+export { computeFullModel, type FullModelParams, type FullModelResult } from './fullModel.js'
+export {
+  computeTrajectory,
+  type TrajectoryParams,
+  type TrajectoryPoint,
+  type TrajectoryResult,
+} from './trajectory.js'
+export {
+  VCP_CALCULATION_PATHS,
+  type VcpCalculationPathDefinition,
+  type VcpCalculationPathId,
+  type VcpCalculationPathStatus,
+} from './calculationPaths.js'
 export {
   getVcpPlannerHydratedActual,
   isVcpPlannerUserEditableActualField,
