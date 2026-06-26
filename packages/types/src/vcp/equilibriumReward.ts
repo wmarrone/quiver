@@ -44,10 +44,29 @@ export interface EquilibriumResult {
   regime: EquilibriumRegime
 }
 
+export type EquilibriumTraceStep = {
+  label: string
+  expression: string
+  value: number | string | null
+}
+
+export type EquilibriumTraceResult = {
+  result: EquilibriumResult
+  steps: EquilibriumTraceStep[]
+}
+
 type CriticalParams = Pick<
   EquilibriumParams,
   'capacity' | 'timeNew' | 'timeExisting' | 'conversionRate' | 'lossRate'
 >
+
+function fmt(n: number): string {
+  if (Number.isInteger(n)) {
+    return String(n)
+  }
+  const rounded = Math.round(n * 1_000_000) / 1_000_000
+  return String(rounded)
+}
 
 /**
  * ν̃ = (ρ_E · κ) / (ρ_E · τ_N + ρ_N · τ_E)
@@ -71,7 +90,7 @@ export function criticalAvailableNew(params: CriticalParams): number {
  *   R* = (ρ_N · κ · (r_N · ρ_E + r_E)) / (ρ_E · τ_N + ρ_N · τ_E)   if ν ≥ ν̃
  *   R* = ρ_N · ν · (r_N + r_E / ρ_E)                                 if ν < ν̃
  */
-export function equilibriumReward(params: EquilibriumParams): EquilibriumResult {
+export function traceEquilibriumReward(params: EquilibriumParams): EquilibriumTraceResult {
   const {
     availableNew: nu,
     capacity: kappa,
@@ -83,20 +102,53 @@ export function equilibriumReward(params: EquilibriumParams): EquilibriumResult 
     rewardExisting: rE,
   } = params
 
-  const nuTilde = criticalAvailableNew(params)
+  const steps: EquilibriumTraceStep[] = []
+  const denominator = rhoE * tauN + rhoN * tauE
+
+  steps.push({
+    label: 'Shared denominator',
+    expression: `ρ_E·τ_N + ρ_N·τ_E = ${fmt(rhoE)}·${fmt(tauN)} + ${fmt(rhoN)}·${fmt(tauE)}`,
+    value: denominator,
+  })
+
+  if (denominator === 0) {
+    throw new Error(
+      'Cannot compute critical available new: lossRate * timeNew + conversionRate * timeExisting is zero',
+    )
+  }
+
+  const nuTilde = (rhoE * kappa) / denominator
+
+  steps.push({
+    label: 'Critical threshold (ν̃)',
+    expression: `(ρ_E·κ) / (ρ_E·τ_N + ρ_N·τ_E) = (${fmt(rhoE)}·${fmt(kappa)}) / ${fmt(denominator)}`,
+    value: nuTilde,
+  })
+
+  steps.push({
+    label: 'Regime branch',
+    expression: `ν (${fmt(nu)}) ${nu >= nuTilde ? '≥' : '<'} ν̃ (${fmt(nuTilde)})`,
+    value:
+      nu >= nuTilde ? 'capacity-bound (at-or-above-critical)' : 'demand-bound (below-critical)',
+  })
 
   if (nu >= nuTilde) {
-    const denominator = rhoE * tauN + rhoN * tauE
-    if (denominator === 0) {
-      throw new Error(
-        'Cannot compute equilibrium reward: lossRate * timeNew + conversionRate * timeExisting is zero',
-      )
-    }
+    const rewardNumerator = rhoN * kappa * (rN * rhoE + rE)
+    const reward = rewardNumerator / denominator
+
+    steps.push({
+      label: 'Monthly equilibrium (R*)',
+      expression: `(ρ_N·κ·(r_N·ρ_E + r_E)) / (ρ_E·τ_N + ρ_N·τ_E) = (${fmt(rhoN)}·${fmt(kappa)}·(${fmt(rN)}·${fmt(rhoE)} + ${fmt(rE)})) / ${fmt(denominator)}`,
+      value: reward,
+    })
 
     return {
-      reward: (rhoN * kappa * (rN * rhoE + rE)) / denominator,
-      criticalAvailableNew: nuTilde,
-      regime: 'at-or-above-critical',
+      result: {
+        reward,
+        criticalAvailableNew: nuTilde,
+        regime: 'at-or-above-critical',
+      },
+      steps,
     }
   }
 
@@ -104,9 +156,24 @@ export function equilibriumReward(params: EquilibriumParams): EquilibriumResult 
     throw new Error('Cannot compute equilibrium reward below critical threshold: lossRate is zero')
   }
 
+  const reward = rhoN * nu * (rN + rE / rhoE)
+
+  steps.push({
+    label: 'Monthly equilibrium (R*)',
+    expression: `ρ_N·ν·(r_N + r_E/ρ_E) = ${fmt(rhoN)}·${fmt(nu)}·(${fmt(rN)} + ${fmt(rE)}/${fmt(rhoE)})`,
+    value: reward,
+  })
+
   return {
-    reward: rhoN * nu * (rN + rE / rhoE),
-    criticalAvailableNew: nuTilde,
-    regime: 'below-critical',
+    result: {
+      reward,
+      criticalAvailableNew: nuTilde,
+      regime: 'below-critical',
+    },
+    steps,
   }
+}
+
+export function equilibriumReward(params: EquilibriumParams): EquilibriumResult {
+  return traceEquilibriumReward(params).result
 }
