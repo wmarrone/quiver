@@ -1,5 +1,6 @@
 import type { User as QuiverUser } from '../entities/User'
 import type { Principal } from './principal'
+import type { GuestPrincipal } from './guestPrincipal'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 
 /** Passport `deserializeUser` loads our ORM user onto `req.user`. */
@@ -12,6 +13,7 @@ declare global {
     interface Request {
       principal?: Principal
       audit?: AuditLogWriter
+      guestPrincipal?: GuestPrincipal
     }
   }
 }

@@ -2,6 +2,7 @@ import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
   Building2,
   Calendar,
+  ClipboardList,
   Calculator,
   FlaskConical,
   Fingerprint,
@@ -101,6 +102,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Equipment management',
     url: '/operational/equipment',
     icon: <Wrench className="size-4" />,
+  },
+  'guest-workflow-access': {
+    title: 'Guest workflows',
+    url: '/workflows',
+    icon: <ClipboardList className="size-4" />,
   },
 }
 

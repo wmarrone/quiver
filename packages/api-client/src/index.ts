@@ -39,3 +39,5 @@ export type {
 export type { BullseyeApi } from './bullseye.js'
 export type { VcpApi } from './vcp.js'
 export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'
+export type { WorkflowsApi } from './workflows.js'
+export { createGuestApi, type GuestApi, type GuestApiClientConfig } from './guest.js'

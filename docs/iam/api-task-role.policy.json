@@ -43,6 +43,11 @@
   },
   {
     "Effect": "Allow",
+    "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+    "Resource": "arn:aws:ses:us-east-2:<hipaa-prod-account-id>:identity/*"
+  },
+  {
+    "Effect": "Allow",
     "Action": ["kms:Decrypt", "kms:GenerateDataKey"],
     "Resource": "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
   }

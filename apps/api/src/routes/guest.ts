@@ -1,0 +1,395 @@
+import { Router } from 'express'
+import type { RequestHandler } from 'express'
+import type { DataSource } from 'typeorm'
+import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { withMinDuration } from '../middleware/withMinDuration'
+import { guestClaimRateLimitByIp, guestVerifyRateLimitByIp } from '../middleware/guestRateLimit'
+import { createGuestPrincipalMiddleware, requireGuestPrincipal } from '../middleware/guestPrincipal'
+import { getGuestSessionCookieName } from '../config/env'
+import { sessionCookieConfig } from '../app'
+import { recordGuestAuditEvent, WORKFLOW_AUDIT_RESOURCE_TYPES } from '../services/audit/guestAudit'
+import {
+  buildPacketResponse,
+  loadGuestItemDetail,
+  saveItemDraft,
+  submitItem,
+} from '../services/guest/guestPacketService'
+import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
+import {
+  findGrantByRawToken,
+  checkPacketCompletion,
+  expireGrant,
+  markAssignmentCompleted,
+} from '../services/guest/workflowGrantService'
+import {
+  isFullyVerifiedForPolicy,
+  startEmailOtpAttempt,
+  verificationPolicyNeedsEmailOtp,
+  verificationPolicyNeedsKnowledge,
+  verifyEmailOtp,
+  verifyKnowledgeForGrant,
+} from '../services/guest/guestVerificationService'
+import { workflowEmailService } from '../services/email/WorkflowEmailService'
+import { WorkflowAccessGrant } from '../entities/WorkflowAccessGrant'
+import { WorkflowAssignment } from '../entities/WorkflowAssignment'
+import { clientIpFromRequest } from '../util/request'
+
+function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
+  sendProblem(
+    res,
+    400,
+    PROBLEM_TYPES.guestLinkInvalid,
+    'Link unavailable',
+    'This link is invalid, expired, or no longer available.',
+  )
+}
+
+export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
+  const r = Router()
+  const requireGuest = createGuestPrincipalMiddleware(dataSource)
+
+  // withMinDuration adds a minimum response floor (not constant-time): valid and
+  // invalid claim paths both wait at least ~250ms before responding.
+  r.post('/claim', withMinDuration(), guestClaimRateLimitByIp, (async (req, res) => {
+    const body = req.body as { token?: unknown }
+    const rawToken = typeof body.token === 'string' ? body.token.trim() : ''
+    if (rawToken.length === 0) {
+      sendGuestLinkInvalid(res)
+      return
+    }
+
+    const lookup = await findGrantByRawToken(dataSource, rawToken)
+    if (!lookup.ok) {
+      sendGuestLinkInvalid(res)
+      return
+    }
+
+    const { grant, assignment } = lookup
+    if (assignment.status === 'completed') {
+      sendGuestLinkInvalid(res)
+      return
+    }
+
+    grant.useCount += 1
+    grant.lastUsedAt = new Date()
+    grant.lastUsedIp = clientIpFromRequest(req)
+    await dataSource.getRepository(WorkflowAccessGrant).save(grant)
+
+    if (assignment.status === 'draft') {
+      assignment.status = 'issued'
+    }
+    if (assignment.status === 'issued') {
+      assignment.status = 'claimed'
+    }
+    await dataSource.getRepository(WorkflowAssignment).save(assignment)
+
+    writeGuestSession(req.session, {
+      grantId: grant.id,
+      assignmentId: assignment.id,
+      ownerOrgId: assignment.ownerOrgId,
+      verifiedAt: grant.grantType === 'kiosk' ? new Date() : null,
+      kiosk: grant.grantType === 'kiosk',
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((err) => (err != null ? reject(err) : resolve()))
+    })
+
+    await recordGuestAuditEvent(dataSource, req, {
+      action: WORKFLOW_AUDIT_ACTIONS.GRANT_CLAIMED,
+      actorGrantId: grant.id,
+      ownerOrgId: assignment.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.grant,
+      resourceId: grant.id,
+      details: { assignmentSlug: assignment.slug, grantType: grant.grantType },
+    })
+
+    res.status(200).json({
+      assignmentSlug: assignment.slug,
+      verificationPolicy: assignment.verificationPolicy,
+      kiosk: grant.grantType === 'kiosk',
+    })
+  }) as RequestHandler)
+
+  r.post('/verify/email/start', requireGuest, guestVerifyRateLimitByIp, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    const assignment = await dataSource.getRepository(WorkflowAssignment).findOne({
+      where: { id: principal.assignmentId },
+    })
+    if (assignment == null || !verificationPolicyNeedsEmailOtp(assignment.verificationPolicy)) {
+      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Email verification not required')
+      return
+    }
+    if (assignment.recipientEmail == null || assignment.recipientEmail.length === 0) {
+      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'No recipient email on assignment')
+      return
+    }
+    const { attemptId, code } = await startEmailOtpAttempt(
+      dataSource,
+      principal.grantId,
+      principal.assignmentId,
+    )
+    try {
+      await workflowEmailService.sendVerificationOtp({
+        to: assignment.recipientEmail,
+        recipientName: assignment.recipientName,
+        code,
+      })
+    } catch {
+      // Local dev without SES — code still returned in test env only via header? No — never expose OTP in prod response
+      if (process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test') {
+        res.status(200).json({ attemptId, devCode: code })
+        return
+      }
+      sendProblem(res, 503, PROBLEM_TYPES.upstreamError, 'Unable to send verification email')
+      return
+    }
+    res.status(200).json({ attemptId })
+  }) as RequestHandler)
+
+  r.post('/verify', requireGuest, guestVerifyRateLimitByIp, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    const body = req.body as {
+      emailOtpAttemptId?: unknown
+      emailOtpCode?: unknown
+      dateOfBirth?: unknown
+      phoneLastFour?: unknown
+    }
+    const assignment = await dataSource.getRepository(WorkflowAssignment).findOne({
+      where: { id: principal.assignmentId },
+    })
+    if (assignment == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+
+    let emailOtpPassed = !verificationPolicyNeedsEmailOtp(assignment.verificationPolicy)
+    let knowledgePassed = !verificationPolicyNeedsKnowledge(assignment.verificationPolicy)
+
+    if (verificationPolicyNeedsEmailOtp(assignment.verificationPolicy)) {
+      const attemptId = typeof body.emailOtpAttemptId === 'string' ? body.emailOtpAttemptId : ''
+      const code = typeof body.emailOtpCode === 'string' ? body.emailOtpCode : ''
+      if (attemptId.length === 0 || code.length === 0) {
+        sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
+        return
+      }
+      emailOtpPassed = await verifyEmailOtp(dataSource, attemptId, principal.grantId, code)
+    }
+
+    if (verificationPolicyNeedsKnowledge(assignment.verificationPolicy)) {
+      const dob = typeof body.dateOfBirth === 'string' ? body.dateOfBirth : ''
+      const phoneLastFour = typeof body.phoneLastFour === 'string' ? body.phoneLastFour : ''
+      if (dob.length === 0 || phoneLastFour.length === 0) {
+        sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
+        return
+      }
+      knowledgePassed = await verifyKnowledgeForGrant(dataSource, assignment, {
+        dateOfBirth: dob,
+        phoneLastFour,
+      })
+    }
+
+    if (
+      !isFullyVerifiedForPolicy(assignment.verificationPolicy, {
+        emailOtpPassed,
+        knowledgePassed,
+      })
+    ) {
+      sendProblem(
+        res,
+        403,
+        PROBLEM_TYPES.guestVerificationFailed,
+        'Verification failed',
+        'The information provided could not be verified.',
+      )
+      return
+    }
+
+    principal.verifiedAt = new Date()
+    writeGuestSession(req.session, principal)
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((err) => (err != null ? reject(err) : resolve()))
+    })
+
+    await recordGuestAuditEvent(dataSource, req, {
+      action: WORKFLOW_AUDIT_ACTIONS.GUEST_VERIFIED,
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignment,
+      resourceId: principal.assignmentId,
+    })
+
+    res.status(200).json({ verified: true })
+  }) as RequestHandler)
+
+  r.get('/packet', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    const packet = await buildPacketResponse(dataSource, principal.assignmentId, principal)
+    res.json(packet)
+  }) as RequestHandler)
+
+  r.get('/items/:itemId', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    const itemId = parseInt(String(req.params.itemId), 10)
+    if (Number.isNaN(itemId)) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const detail = await loadGuestItemDetail(dataSource, itemId, principal)
+    if (detail == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    if (detail.gated) {
+      sendProblem(
+        res,
+        403,
+        PROBLEM_TYPES.guestVerificationRequired,
+        'Verification required',
+        'Complete identity verification before accessing this form.',
+      )
+      return
+    }
+    res.json({
+      itemId: detail.item.id,
+      status: detail.item.status,
+      definition: {
+        slug: detail.definition.slug,
+        version: detail.definition.version,
+        title: detail.definition.title,
+        schema: detail.definition.schema,
+        isPhi: detail.definition.isPhi,
+      },
+      answers: detail.response?.answers ?? {},
+      responseStatus: detail.response?.status ?? 'in_progress',
+    })
+  }) as RequestHandler)
+
+  r.put('/items/:itemId/response', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    const itemId = parseInt(String(req.params.itemId), 10)
+    if (Number.isNaN(itemId)) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const body = req.body as { answers?: unknown }
+    const answers =
+      body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
+        ? (body.answers as Record<string, unknown>)
+        : {}
+    const result = await saveItemDraft(dataSource, itemId, principal, answers)
+    if (!result.ok) {
+      if (result.reason === 'verification_required') {
+        sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
+        return
+      }
+      if (result.reason === 'already_submitted') {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Item already submitted')
+        return
+      }
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    await recordGuestAuditEvent(dataSource, req, {
+      action: WORKFLOW_AUDIT_ACTIONS.ITEM_DRAFT_SAVED,
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignmentItem,
+      resourceId: itemId,
+    })
+    res.status(200).json({ saved: true })
+  }) as RequestHandler)
+
+  r.post('/items/:itemId/submit', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    const itemId = parseInt(String(req.params.itemId), 10)
+    if (Number.isNaN(itemId)) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const result = await submitItem(dataSource, itemId, principal)
+    if (!result.ok) {
+      if (result.reason === 'verification_required') {
+        sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
+        return
+      }
+      if (result.reason === 'already_submitted') {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Item already submitted')
+        return
+      }
+      if (result.reason === 'prerequisite_incomplete') {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Prerequisite incomplete',
+          'Submit the prerequisite form before this one.',
+        )
+        return
+      }
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    await recordGuestAuditEvent(dataSource, req, {
+      action: WORKFLOW_AUDIT_ACTIONS.ITEM_SUBMITTED,
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignmentItem,
+      resourceId: itemId,
+    })
+
+    const complete = await checkPacketCompletion(dataSource, principal.assignmentId)
+    if (complete) {
+      await markAssignmentCompleted(dataSource, principal.assignmentId)
+      await expireGrant(dataSource, principal.grantId)
+      await recordGuestAuditEvent(dataSource, req, {
+        action: WORKFLOW_AUDIT_ACTIONS.GRANT_EXPIRED,
+        actorGrantId: principal.grantId,
+        ownerOrgId: principal.ownerOrgId,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.grant,
+        resourceId: principal.grantId,
+        details: { reason: 'packet_completed' },
+      })
+      await recordGuestAuditEvent(dataSource, req, {
+        action: WORKFLOW_AUDIT_ACTIONS.PACKET_COMPLETED,
+        actorGrantId: principal.grantId,
+        ownerOrgId: principal.ownerOrgId,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignment,
+        resourceId: principal.assignmentId,
+      })
+      if (principal.kiosk) {
+        await recordGuestAuditEvent(dataSource, req, {
+          action: WORKFLOW_AUDIT_ACTIONS.KIOSK_SESSION_ENDED,
+          actorGrantId: principal.grantId,
+          ownerOrgId: principal.ownerOrgId,
+          resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.grant,
+          resourceId: principal.grantId,
+        })
+      }
+    }
+
+    res.status(200).json({ submitted: true, packetComplete: complete })
+  }) as RequestHandler)
+
+  r.post('/logout', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    if (principal.kiosk) {
+      await recordGuestAuditEvent(dataSource, req, {
+        action: WORKFLOW_AUDIT_ACTIONS.KIOSK_SESSION_ENDED,
+        actorGrantId: principal.grantId,
+        ownerOrgId: principal.ownerOrgId,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.grant,
+        resourceId: principal.grantId,
+      })
+    }
+    clearGuestSession(req.session)
+    await new Promise<void>((resolve, reject) => {
+      req.session.destroy((err) => (err != null ? reject(err) : resolve()))
+    })
+    res.clearCookie(getGuestSessionCookieName(), { ...sessionCookieConfig, path: '/' })
+    res.status(204).end()
+  }) as RequestHandler)
+
+  return r
+}

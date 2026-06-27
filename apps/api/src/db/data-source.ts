@@ -7,6 +7,12 @@ import {
   AuthDomain,
   AuthDomainOrgMembership,
   AuthOtpAttempt,
+  GuestVerificationAttempt,
+  WorkflowDefinition,
+  WorkflowAssignment,
+  WorkflowAssignmentItem,
+  WorkflowResponse,
+  WorkflowAccessGrant,
   CdrAppointmentType,
   CdrEhrUser,
   CdrIngestionRun,
@@ -78,6 +84,8 @@ import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-Locat
 import { CdrEhrCreatedUpdatedAt1745645100028 } from '../migrations/1745645100028-CdrEhrCreatedUpdatedAt'
 import { RptOrgMonthlyPatientCohorts1745645100029 } from '../migrations/1745645100029-RptOrgMonthlyPatientCohorts'
 import { CdrEhrUserProviderOverride1745645100030 } from '../migrations/1745645100030-CdrEhrUserProviderOverride'
+import { GuestWorkflowPlatform1745645100031 } from '../migrations/1745645100031-GuestWorkflowPlatform'
+import { GuestWorkflowAccessFeature1745645100032 } from '../migrations/1745645100032-GuestWorkflowAccessFeature'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -110,6 +118,12 @@ export const AppDataSource = new DataSource({
     AuthDomain,
     AuthDomainOrgMembership,
     AuthOtpAttempt,
+    GuestVerificationAttempt,
+    WorkflowDefinition,
+    WorkflowAssignment,
+    WorkflowAssignmentItem,
+    WorkflowResponse,
+    WorkflowAccessGrant,
     User,
     UserLocation,
     UserOrgMembership,
@@ -179,6 +193,8 @@ export const AppDataSource = new DataSource({
     CdrEhrCreatedUpdatedAt1745645100028,
     RptOrgMonthlyPatientCohorts1745645100029,
     CdrEhrUserProviderOverride1745645100030,
+    GuestWorkflowPlatform1745645100031,
+    GuestWorkflowAccessFeature1745645100032,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

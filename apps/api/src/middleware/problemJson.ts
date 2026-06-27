@@ -13,6 +13,9 @@ export const PROBLEM_TYPES = {
   invalidRole: '/problems/invalid-role',
   cdrOrgNotEligible: '/problems/cdr-org-not-eligible',
   holdingCycle: '/problems/holding-cycle',
+  guestLinkInvalid: '/problems/guest-link-invalid',
+  guestVerificationRequired: '/problems/guest-verification-required',
+  guestVerificationFailed: '/problems/guest-verification-failed',
 } as const
 
 /**

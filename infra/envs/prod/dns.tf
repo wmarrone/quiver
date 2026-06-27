@@ -28,3 +28,31 @@ resource "aws_route53_record" "app" {
     evaluate_target_health = false
   }
 }
+
+resource "aws_route53_record" "care" {
+  provider = aws.management
+
+  zone_id = data.aws_route53_zone.mgmt.zone_id
+  name    = local.care_domain
+  type    = "A"
+
+  alias {
+    name                   = module.cloudfront_care.distribution_domain_name
+    zone_id                = module.cloudfront_care.distribution_hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "apex" {
+  provider = aws.management
+
+  zone_id = data.aws_route53_zone.mgmt.zone_id
+  name    = local.apex_domain
+  type    = "A"
+
+  alias {
+    name                   = module.cloudfront_apex.distribution_domain_name
+    zone_id                = module.cloudfront_apex.distribution_hosted_zone_id
+    evaluate_target_health = false
+  }
+}

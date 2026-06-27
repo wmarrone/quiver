@@ -1,0 +1,55 @@
+import type { NextFunction, Request, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { WorkflowAccessGrant } from '../entities/WorkflowAccessGrant'
+import { guestPrincipalFromSession } from '../services/guest/guestSession'
+
+export function createGuestPrincipalMiddleware(dataSource: DataSource) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const sessionPrincipal = guestPrincipalFromSession(req.session)
+    if (sessionPrincipal == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+
+    const grantRepo = dataSource.getRepository(WorkflowAccessGrant)
+    const grant = await grantRepo.findOne({
+      where: { id: sessionPrincipal.grantId },
+      relations: { workflowAssignment: true },
+    })
+    if (grant == null || grant.revokedAt != null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+    const now = new Date()
+    if (grant.expiresAt <= now) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+
+    const assignment = grant.workflowAssignment
+    if (
+      assignment == null ||
+      assignment.id !== sessionPrincipal.assignmentId ||
+      assignment.ownerOrgId !== sessionPrincipal.ownerOrgId ||
+      assignment.deactivatedAt != null ||
+      (assignment.status === 'completed' && !sessionPrincipal.kiosk) ||
+      assignment.status === 'revoked' ||
+      (assignment.expiresAt <= now && assignment.status !== 'completed')
+    ) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+
+    req.guestPrincipal = sessionPrincipal
+    next()
+  }
+}
+
+export function requireGuestPrincipal(req: Request): NonNullable<Request['guestPrincipal']> {
+  const p = req.guestPrincipal
+  if (p == null) {
+    throw new Error('Guest principal required')
+  }
+  return p
+}

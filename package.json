@@ -8,7 +8,7 @@
   "packageManager": "pnpm@11.1.1+sha512.d1fdf5f73c617b64fa1a56a81c3c8dfe0e966e33a6010aa256b517ae77be21d93e05affc0de1a83b0e4f29d569f68b446ae8f068cd7247c0bb3df0fb4d7bdf9a",
   "scripts": {
     "build": "turbo run build",
-    "dev": "concurrently -c auto -n api,web,ztheme \"pnpm --filter @quiver/api dev\" \"pnpm --filter @quiver/web dev\" \"pnpm --filter @quiver/ztheme dev\"",
+    "dev": "concurrently -c auto -n api,web,care,apex,ztheme \"pnpm --filter @quiver/api dev\" \"pnpm --filter @quiver/web dev\" \"pnpm --filter @quiver/care dev\" \"pnpm --filter @quiver/apex dev\" \"pnpm --filter @quiver/ztheme dev\"",
     "dev:turbo": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

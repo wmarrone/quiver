@@ -19,6 +19,7 @@ export const FEATURE_KEYS = [
   'financial.dashboard.portfolio',
   'operational.facilities.manage',
   'operational.equipment.manage',
+  'guest-workflow-access',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
@@ -30,6 +31,7 @@ export type FeatureSetKey =
   | 'bullseye'
   | 'financial-dashboard'
   | 'operational'
+  | 'workflows'
 
 /** Web shell keys — used to limit which nav sections appear per shell. */
 export type NavShellKey = 'operator' | 'practice' | 'portfolio'
@@ -63,6 +65,7 @@ export type NavSectionKey =
   | 'facilities'
   | 'equipment'
   | 'bullseye'
+  | 'workflows'
 
 export type NavSectionDefinition = {
   readonly key: NavSectionKey
@@ -98,6 +101,7 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'equipment', category: 'operational', label: 'Equipment', sortOrder: 20 },
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
+  { key: 'workflows', category: 'clinical', label: 'Workflows', sortOrder: 30 },
 ] as const
 
 export type FeatureSetDefinition = {
@@ -150,6 +154,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'Operational',
     description: 'Facilities and equipment tracking for practice locations.',
     features: ['operational.facilities.manage', 'operational.equipment.manage'],
+  },
+  {
+    key: 'workflows',
+    label: 'Guest workflows',
+    description: 'Assign and manage guest questionnaire / intake packets.',
+    features: ['guest-workflow-access'],
   },
 ]
 
@@ -255,6 +265,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Track audiology and related equipment, including financial history, calibration, and certification.',
     navSection: 'equipment',
+  },
+  {
+    key: 'guest-workflow-access',
+    label: 'Guest workflow access',
+    description: 'Create assignments, issue magic links, and manage guest questionnaire packets.',
+    navSection: 'workflows',
   },
 ]
 

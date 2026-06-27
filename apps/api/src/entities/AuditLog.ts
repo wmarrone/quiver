@@ -9,6 +9,7 @@ import {
 } from 'typeorm'
 import { Org } from './Org'
 import { User } from './User'
+import { WorkflowAccessGrant } from './WorkflowAccessGrant'
 
 @Entity('audit_log')
 @Index('IX_audit_actor_user_created', ['actorUserId', 'createdAt'])
@@ -33,6 +34,10 @@ export class AuditLog {
   /** When set, `actor_user_id` is the operator; this is the impersonated user. */
   @Column({ type: 'int', nullable: true, name: 'acting_as_user_id' })
   actingAsUserId!: number | null
+
+  /** Guest actor reference for accountless workflow access (INFRA-40). */
+  @Column({ type: 'int', nullable: true, name: 'actor_grant_id' })
+  actorGrantId!: number | null
 
   @Column({ type: 'varchar', length: 50 })
   action!: string
@@ -72,4 +77,8 @@ export class AuditLog {
   @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'actor_org_id' })
   actorOrg!: Org
+
+  @ManyToOne(() => WorkflowAccessGrant, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'actor_grant_id' })
+  actorGrant!: WorkflowAccessGrant | null
 }

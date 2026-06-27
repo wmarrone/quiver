@@ -52,6 +52,8 @@ import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesManagementRoute from '@/routes/operational/facilities'
 import EquipmentManagementRoute from '@/routes/operational/equipment'
+import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
+import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -138,6 +140,10 @@ export default function App() {
                     />
                     <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
                   </Route>
+                </Route>
+                <Route element={<RequireFeatureLayout feature="guest-workflow-access" />}>
+                  <Route path="/workflows" element={<WorkflowsAssignmentsRoute />} />
+                  <Route path="/workflows/:slug" element={<WorkflowAssignmentDetailRoute />} />
                 </Route>
                 <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />

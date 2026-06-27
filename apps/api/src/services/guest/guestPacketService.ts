@@ -1,0 +1,147 @@
+import type { DataSource } from 'typeorm'
+import type { GuestPrincipal } from '../../types/guestPrincipal'
+import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
+import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
+import { WorkflowResponse } from '../../entities/WorkflowResponse'
+import { isGuestVerified } from './guestSession'
+import { loadAssignmentItemsWithDefinitions } from './workflowGrantService'
+
+export async function buildPacketResponse(
+  dataSource: DataSource,
+  assignmentId: number,
+  principal: GuestPrincipal,
+) {
+  const assignment = await dataSource.getRepository(WorkflowAssignment).findOne({
+    where: { id: assignmentId },
+  })
+  if (assignment == null) {
+    throw new Error('Assignment not found')
+  }
+  const rows = await loadAssignmentItemsWithDefinitions(dataSource, assignmentId)
+  const verified = isGuestVerified(principal)
+  return {
+    assignmentSlug: assignment.slug,
+    recipientName: assignment.recipientName,
+    status: assignment.status,
+    expiresAt: assignment.expiresAt.toISOString(),
+    verified,
+    items: rows.map(({ item, definition, response }) => ({
+      id: item.id,
+      sequence: item.sequence,
+      isRequired: item.isRequired,
+      status: item.status,
+      title: definition.title,
+      isPhi: definition.isPhi,
+      gated: definition.isPhi && !verified,
+      hasDraft: response != null && response.status === 'in_progress',
+    })),
+  }
+}
+
+export async function loadGuestItemDetail(
+  dataSource: DataSource,
+  itemId: number,
+  principal: GuestPrincipal,
+) {
+  const item = await dataSource.getRepository(WorkflowAssignmentItem).findOne({
+    where: { id: itemId, workflowAssignmentId: principal.assignmentId },
+    relations: { workflowDefinition: true },
+  })
+  if (item == null) return null
+  const definition = item.workflowDefinition
+  const verified = isGuestVerified(principal)
+  if (definition.isPhi && !verified) {
+    return { gated: true as const, item, definition, response: null }
+  }
+  const response = await dataSource.getRepository(WorkflowResponse).findOne({
+    where: { workflowAssignmentItemId: item.id },
+  })
+  return {
+    gated: false as const,
+    item,
+    definition,
+    response,
+  }
+}
+
+async function ensureItemResponse(
+  dataSource: DataSource,
+  item: WorkflowAssignmentItem,
+): Promise<WorkflowResponse> {
+  let response = await dataSource.getRepository(WorkflowResponse).findOne({
+    where: { workflowAssignmentItemId: item.id },
+  })
+  if (response == null) {
+    response = dataSource.getRepository(WorkflowResponse).create({
+      workflowAssignmentItemId: item.id,
+      answers: {},
+      status: 'in_progress',
+      submittedAt: null,
+    })
+    await dataSource.getRepository(WorkflowResponse).save(response)
+  }
+  if (item.status === 'pending') {
+    item.status = 'in_progress'
+    await dataSource.getRepository(WorkflowAssignmentItem).save(item)
+  }
+  return response
+}
+
+export async function saveItemDraft(
+  dataSource: DataSource,
+  itemId: number,
+  principal: GuestPrincipal,
+  answers: Record<string, unknown>,
+) {
+  const detail = await loadGuestItemDetail(dataSource, itemId, principal)
+  if (detail == null) return { ok: false as const, reason: 'not_found' as const }
+  if (detail.gated) return { ok: false as const, reason: 'verification_required' as const }
+  const response = await ensureItemResponse(dataSource, detail.item)
+  if (response.status === 'submitted') {
+    return { ok: false as const, reason: 'already_submitted' as const }
+  }
+  response.answers = answers
+  await dataSource.getRepository(WorkflowResponse).save(response)
+  const assignmentRepo = dataSource.getRepository(WorkflowAssignment)
+  const assignment = await assignmentRepo.findOne({ where: { id: principal.assignmentId } })
+  if (assignment != null && assignment.status === 'issued') {
+    assignment.status = 'in_progress'
+    await assignmentRepo.save(assignment)
+  }
+  return { ok: true as const, item: detail.item, response }
+}
+
+export async function submitItem(
+  dataSource: DataSource,
+  itemId: number,
+  principal: GuestPrincipal,
+) {
+  const detail = await loadGuestItemDetail(dataSource, itemId, principal)
+  if (detail == null) return { ok: false as const, reason: 'not_found' as const }
+  if (detail.gated) return { ok: false as const, reason: 'verification_required' as const }
+
+  if (detail.item.prerequisiteItemId != null) {
+    const prereq = await dataSource.getRepository(WorkflowAssignmentItem).findOne({
+      where: {
+        id: detail.item.prerequisiteItemId,
+        workflowAssignmentId: principal.assignmentId,
+      },
+    })
+    if (prereq == null || prereq.status !== 'submitted') {
+      return { ok: false as const, reason: 'prerequisite_incomplete' as const }
+    }
+  }
+
+  const response = await ensureItemResponse(dataSource, detail.item)
+  if (response.status === 'submitted') {
+    return { ok: false as const, reason: 'already_submitted' as const }
+  }
+  const now = new Date()
+  response.status = 'submitted'
+  response.submittedAt = now
+  await dataSource.getRepository(WorkflowResponse).save(response)
+  detail.item.status = 'submitted'
+  detail.item.completedAt = now
+  await dataSource.getRepository(WorkflowAssignmentItem).save(detail.item)
+  return { ok: true as const, item: detail.item }
+}

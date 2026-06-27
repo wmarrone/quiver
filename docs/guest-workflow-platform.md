@@ -1,0 +1,64 @@
+# Guest Workflow Platform — Operator Constants
+
+> Provisional defaults for INFRA-40 build-session decisions (see INFRA-40 §9).
+> Last updated: 2026-06-26
+
+## Time-to-live defaults
+
+| Constant                          | Default                                 | Env override                       |
+| --------------------------------- | --------------------------------------- | ---------------------------------- |
+| Assignment completion deadline    | 14 days from issue                      | Set per assignment at create/issue |
+| Guest session idle TTL            | 30 minutes (rolling touch)              | `GUEST_SESSION_MAX_AGE_MS`         |
+| Kiosk grant TTL                   | 4 hours                                 | `GUEST_KIOSK_GRANT_TTL_MS`         |
+| Magic-link claim cap (`max_uses`) | 50 claims (abuse bound, not single-use) | Per grant at issue                 |
+| Guest email OTP TTL               | 15 minutes                              | Matches auth OTP pattern           |
+| Guest verification attempt TTL    | 15 minutes                              | Same as email OTP                  |
+
+## Verification policy
+
+| Policy              | Meaning                                  |
+| ------------------- | ---------------------------------------- |
+| `none`              | Link possession only                     |
+| `email_otp`         | Email OTP to recipient                   |
+| `knowledge`         | Knowledge factor vs `cdr_patient`        |
+| `knowledge_and_otp` | Both factors (PHI remote intake default) |
+
+**Knowledge factors (PHI slice):** date of birth + last 4 digits of primary phone, matched against `cdr_patient` for the assignment's `subject_patient_id`. Source-agnostic (Suno or NOAH via CDR).
+
+**Lockout:** 5 failed verification attempts per grant per hour → uniform generic failure.
+
+## Item & session policy
+
+- **Submitted items:** locked after submit; not re-openable by recipient before packet completion.
+- **Concurrent sessions:** last-writer-wins on autosave; no soft lock in v1.
+- **Magic-link grants:** reusable until assignment completes, expires, or is revoked.
+
+## Audit
+
+- Guest actor reference: nullable `audit_log.actor_grant_id` → `workflow_access_grant.id`.
+- Owner org recorded as `actor_org_id` / `effective_org_id`.
+- Item-level events use `resource_id` = `workflow_assignment_item.id`.
+
+## Stub workflow definitions
+
+Until the parent Workflows feature ships, platform definitions use placeholder schema:
+
+```json
+{ "version": 1, "fields": [] }
+```
+
+Seeded slugs: `stub-consulting` (non-PHI), `stub-patient-intake` (PHI).
+
+## Feature flag
+
+- Key: `guest-workflow-access`
+- Default: disabled; enable via `org_feature_override` for pilot orgs.
+
+## Guest origins (CORS)
+
+Configure via `GUEST_APP_ORIGINS` (comma-separated):
+
+- Test: `https://care.arwaud.com`, `https://apex.arwaud.com`
+- Prod: `https://care.arrowaud.io`, `https://apex.arrowaud.io`
+
+Guest session cookie (`quiver.guest.sid`) is **host-only** — no shared parent `SESSION_COOKIE_DOMAIN`.
