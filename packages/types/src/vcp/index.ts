@@ -23,10 +23,19 @@ export {
 export {
   criticalAvailableNew,
   equilibriumReward,
+  traceEquilibriumReward,
   type EquilibriumParams,
   type EquilibriumRegime,
   type EquilibriumResult,
+  type EquilibriumTraceResult,
+  type EquilibriumTraceStep,
 } from './equilibriumReward.js'
+export {
+  computeVcpEquilibriumTrace,
+  type VcpEquilibriumTrace,
+  type VcpEquilibriumTraceRawInput,
+  type VcpEquilibriumTraceStep,
+} from './equilibriumTrace.js'
 export {
   applyVcpEquilibriumActuals,
   computeVcpEquilibriumProjection,

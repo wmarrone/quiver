@@ -3,7 +3,11 @@ import type {
   PatchRptProviderAssignmentRequest,
   PutRptLocationMonthlyHoursRequest,
   RecomputeRptLocationMonthlyHoursRequest,
+  RecomputeRptPatientCohortsRequest,
   RptLocationMonthlyHoursGridResponse,
+  RptPatientCohortStatusQuery,
+  RptPatientCohortStatusResponse,
+  RptPatientCohortRebuildRangeResponse,
   RptProviderLocationAssignmentResponse,
   RptProviderSummary,
 } from '@quiver/types'
@@ -44,6 +48,15 @@ export type RptApi = {
   ): Promise<RptLocationMonthlyHoursGridResponse['cells'][number]>
   recomputeLocationMonthlyHours(
     body: RecomputeRptLocationMonthlyHoursRequest,
+    xOrgContext?: string,
+  ): Promise<void>
+  listPatientCohortStatus(
+    query: RptPatientCohortStatusQuery,
+    xOrgContext?: string,
+  ): Promise<RptPatientCohortStatusResponse>
+  getPatientCohortRebuildRange(xOrgContext?: string): Promise<RptPatientCohortRebuildRangeResponse>
+  recomputePatientCohorts(
+    body: RecomputeRptPatientCohortsRequest,
     xOrgContext?: string,
   ): Promise<void>
 }
@@ -107,6 +120,28 @@ export function createRptApi(client: ApiRequester): RptApi {
 
     recomputeLocationMonthlyHours(body, xOrgContext) {
       return client.request<void>('POST', '/api/rpt/location-monthly-hours/recompute', {
+        ...ctx(xOrgContext),
+        body,
+      })
+    },
+
+    listPatientCohortStatus(query, xOrgContext) {
+      return client.request<RptPatientCohortStatusResponse>('GET', '/api/rpt/patient-cohorts', {
+        ...ctx(xOrgContext),
+        query: { from: query.from, to: query.to },
+      })
+    },
+
+    getPatientCohortRebuildRange(xOrgContext) {
+      return client.request<RptPatientCohortRebuildRangeResponse>(
+        'GET',
+        '/api/rpt/patient-cohorts/rebuild-range',
+        ctx(xOrgContext),
+      )
+    },
+
+    recomputePatientCohorts(body, xOrgContext) {
+      return client.request<void>('POST', '/api/rpt/patient-cohorts/recompute', {
         ...ctx(xOrgContext),
         body,
       })

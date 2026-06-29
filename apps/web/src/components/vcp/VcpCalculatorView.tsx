@@ -1,4 +1,5 @@
 import { VcpCalculatorGrid } from '@/components/vcp/VcpCalculatorGrid'
+import { VcpEquilibriumDebugPanel } from '@/components/vcp/VcpEquilibriumDebugPanel'
 import { VcpEquilibriumHelpPanel } from '@/components/vcp/VcpEquilibriumHelpPanel'
 import { VcpEquilibriumSummaryCard } from '@/components/vcp/VcpEquilibriumSummaryCard'
 import { VcpFullModelSummaryCard } from '@/components/vcp/VcpFullModelSummaryCard'
@@ -77,6 +78,7 @@ export function VcpCalculatorView() {
             <VcpTrajectorySummaryCard metrics={metrics} />
           </div>
         </div>
+        <VcpEquilibriumDebugPanel metrics={metrics} />
         <VcpCalculatorGrid metrics={displayMetrics} onMetricChange={onMetricChange} />
       </div>
     </TooltipProvider>
