@@ -7,6 +7,7 @@ import {
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { FieldGroup, FieldLegend, FieldSet } from '@quiver/core-ui/components/ui/field'
 import { QuestionField } from './QuestionField.js'
+import { QuestionnaireAttribution } from './QuestionnaireAttribution.js'
 import type { QuestionnaireRunnerProps } from './types.js'
 
 export function QuestionnaireRunner({
@@ -107,6 +108,7 @@ export function QuestionnaireRunner({
         <p className="text-muted-foreground text-sm">
           This questionnaire has no questions yet (placeholder or empty definition).
         </p>
+        <QuestionnaireAttribution attribution={safeSchema.attribution} />
       </div>
     )
   }
@@ -176,6 +178,8 @@ export function QuestionnaireRunner({
           )}
         </div>
       </div>
+
+      <QuestionnaireAttribution attribution={safeSchema.attribution} />
     </div>
   )
 }

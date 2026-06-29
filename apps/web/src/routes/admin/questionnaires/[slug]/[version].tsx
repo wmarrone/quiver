@@ -132,6 +132,19 @@ export default function AdminQuestionnaireDetailRoute() {
 
       {showSchema && <JsonCodeBlock value={data.schema} />}
 
+      {data.schema.attribution != null && (
+        <section className="bg-muted/40 rounded-lg p-4">
+          <h2 className="mb-2 text-sm font-medium">Attribution & licensing</h2>
+          <p className="text-muted-foreground text-sm">{data.schema.attribution.shortText}</p>
+          {data.schema.attribution.fullText != null && (
+            <p className="text-muted-foreground mt-2 text-xs">
+              Full text is available to respondents via &quot;Full attribution & licensing&quot; in
+              the questionnaire footer.
+            </p>
+          )}
+        </section>
+      )}
+
       {data.status === 'published' && (
         <section className="border-t pt-8">
           <h2 className="mb-4 text-lg font-medium">Test runner</h2>

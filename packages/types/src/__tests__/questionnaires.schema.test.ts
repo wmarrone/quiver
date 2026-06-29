@@ -53,6 +53,34 @@ describe('questionnaireSchema', () => {
     expect(TEST_ALL_TYPES_QUESTIONNAIRE_SLUG).toBe('test-all-types')
   })
 
+  it('accepts attribution with short text only', () => {
+    const withShort = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      attribution: { shortText: '© Example Instrument. Used with permission.' },
+    }
+    expect(questionnaireSchema.safeParse(withShort).success).toBe(true)
+  })
+
+  it('accepts attribution with short and full text', () => {
+    const withFull = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      attribution: {
+        shortText: '© Example Instrument. Used with permission.',
+        fullText: 'Full licensing terms and attribution details…',
+        modalTitle: 'Instrument licensing',
+      },
+    }
+    expect(questionnaireSchema.safeParse(withFull).success).toBe(true)
+  })
+
+  it('rejects empty attribution shortText', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      attribution: { shortText: '' },
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
   it('rejects overlapping score cutoffs', () => {
     const bad = {
       ...TEST_ALL_TYPES_QUESTIONNAIRE,

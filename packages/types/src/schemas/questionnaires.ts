@@ -206,6 +206,17 @@ export const questionnaireMetadataSchema = z
 
 export type QuestionnaireMetadata = z.infer<typeof questionnaireMetadataSchema>
 
+/** Respondent-facing attribution / licensing notice (versioned with the definition). */
+export const questionnaireAttributionSchema = z
+  .object({
+    shortText: z.string().min(1).max(500),
+    fullText: z.string().min(1).max(8000).optional(),
+    modalTitle: z.string().min(1).max(200).optional(),
+  })
+  .strict()
+
+export type QuestionnaireAttribution = z.infer<typeof questionnaireAttributionSchema>
+
 /** Full questionnaire definition schema stored in workflow_definition.schema. */
 export const questionnaireSchema = z
   .object({
@@ -214,6 +225,7 @@ export const questionnaireSchema = z
     questions: z.array(questionSchema).min(1),
     scoring: z.array(scoringDefinitionSchema).optional(),
     metadata: questionnaireMetadataSchema.optional(),
+    attribution: questionnaireAttributionSchema.optional(),
   })
   .strict()
   .superRefine((data, ctx) => {

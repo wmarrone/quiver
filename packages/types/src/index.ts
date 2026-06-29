@@ -632,6 +632,8 @@ export {
   type QuestionnaireSection,
   type QuestionnaireSchema,
   type QuestionnaireMetadata,
+  type QuestionnaireAttribution,
+  questionnaireAttributionSchema,
   type ScoringDefinition,
   type DeclarativeScoringDefinition,
   type ModuleScoringDefinition,

@@ -5,6 +5,7 @@ import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
 import { Progress } from '@quiver/core-ui/components/ui/progress'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { QuestionnaireRunnerProps, QuestionnaireResult } from '../../types.js'
+import { QuestionnaireAttribution } from '../../QuestionnaireAttribution.js'
 import { LIKERT_LABELS } from './personaContent.js'
 import { PersonaResultsView } from './PersonaResultsView.js'
 
@@ -195,6 +196,7 @@ export function ClinicPersonaRenderer({
             )}
           </CardContent>
         </Card>
+        <QuestionnaireAttribution attribution={schema.attribution} />
       </div>
     )
   }
@@ -285,6 +287,8 @@ export function ClinicPersonaRenderer({
           )}
         </div>
       </div>
+
+      <QuestionnaireAttribution attribution={schema.attribution} />
     </div>
   )
 }

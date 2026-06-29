@@ -9,6 +9,12 @@ export { TEST_ALL_TYPES_QUESTIONNAIRE_SLUG }
  */
 export const TEST_ALL_TYPES_QUESTIONNAIRE: QuestionnaireSchema = {
   schemaVersion: 1,
+  attribution: {
+    shortText: '© Example Instrument. Used for platform testing only.',
+    fullText:
+      'This is sample attribution text for QA.\n\nLicensed instruments (THI, DHI, SWEMWBS, COSI, Mini-Cog, etc.) will carry real copyright and licensing language here once compliance clears them for catalog publication.',
+    modalTitle: 'Attribution & licensing (sample)',
+  },
   metadata: {
     description:
       'Platform test questionnaire covering all seven question types, conditional logic, and scoring.',

@@ -49,6 +49,7 @@ The questionnaire platform provides **one schema standard** for defining questio
 | **Question**              | Typed field with id, prompt, validation, section, order                          | Inside `schema.questions[]`                   |
 | **Section**               | Grouping for pagination / multi-step UX                                          | `schema.sections[]`                           |
 | **Scoring definition**    | Named algorithm (declarative config or pluggable module)                         | `schema.scoring[]`                            |
+| **Attribution**           | Optional copyright/licensing notice (short + optional full text)                 | `schema.attribution`                          |
 | **Response**              | Answers + derived scores, pinned to definition version                           | `workflow_response` via assignment item       |
 | **Assignment item**       | Pins `definition_version` at assign time                                         | `workflow_assignment_item`                    |
 
@@ -171,6 +172,19 @@ Contract (`QuestionnaireRunnerProps`):
 - **Inputs:** `schema`, `answers`, optional `title`, `mode` (`fill` | `test` | `preview`)
 - **Callbacks:** `onChange`, optional `onSave`, `onSubmit`
 - **Behavior:** section pagination, conditional visibility, client-side pre-validation before submit
+- **Attribution:** when `schema.attribution` is set, **`QuestionnaireAttribution`** renders a persistent footer on every section (and on welcome/empty states in custom renderers). `shortText` is always visible; `fullText` opens in a dialog via **Full attribution & licensing**. Custom renderers should compose the same component.
+
+Optional `schema.attribution` shape:
+
+```typescript
+{
+  shortText: string       // max 500 chars — shown in footer
+  fullText?: string       // max 8000 chars — dialog body
+  modalTitle?: string     // defaults to "Attribution & licensing"
+}
+```
+
+Licensed clinical instruments (THI, DHI, SWEMWBS, COSI, Mini-Cog, etc.) populate this at content-authoring time once compliance clears them. The `test-all-types` fixture includes sample attribution for QA.
 
 Custom screens may replace or wrap the runner while using the same schema and API — the schema/storage layer is presentation-agnostic (FR-9/FR-10).
 
@@ -184,6 +198,7 @@ Custom screens may replace or wrap the runner while using the same schema and AP
 - **PHI response reads** require `canAccessPhi` on the staff principal.
 - **Audit actions:** definition lifecycle, test response save/delete, response scored — see `workflowAuditActions.ts` (`QUESTIONNAIRE_*` actions).
 - **Immutability + version pinning** provide traceability for HITRUST evidence.
+- **Attribution/licensing** for standardized instruments is declared in `schema.attribution` and displayed to respondents via the shared footer component; licensing clearance remains a pre-publish compliance gate.
 
 ---
 
@@ -222,6 +237,7 @@ Stub definitions (`stub-consulting`, `stub-patient-intake`) retain placeholder e
 | Scoring service                | `apps/api/src/services/questionnaires/`                                          |
 | Catalog API                    | `apps/api/src/routes/questionnaires.ts`                                          |
 | Generic renderer               | `packages/core-ui/src/components/questionnaire/`                                 |
+| Attribution footer component   | `packages/core-ui/src/components/questionnaire/QuestionnaireAttribution.tsx`     |
 | Admin UI                       | `apps/web/src/routes/admin/questionnaires/`                                      |
 | Arrow Care / Apex              | `apps/care`, `apps/apex`                                                         |
 | Migration + seed               | `apps/api/src/migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire.ts` |
