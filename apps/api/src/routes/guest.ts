@@ -263,6 +263,10 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       },
       answers: detail.response?.answers ?? {},
       responseStatus: detail.response?.status ?? 'in_progress',
+      scores:
+        detail.response?.status === 'submitted' && detail.response.scores != null
+          ? detail.response.scores
+          : undefined,
     })
   }) as RequestHandler)
 
@@ -399,7 +403,11 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       }
     }
 
-    res.status(200).json({ submitted: true, packetComplete: complete })
+    res.status(200).json({
+      submitted: true,
+      packetComplete: complete,
+      scores: result.scores ?? [],
+    })
   }) as RequestHandler)
 
   r.post('/logout', requireGuest, (async (req, res) => {

@@ -5,6 +5,7 @@ import type {
   GuestPacketResponse,
   GuestSaveResponseRequest,
   GuestStartEmailOtpResponse,
+  GuestSubmitItemResponse,
   GuestVerifyRequest,
 } from '@quiver/types'
 import { parseProblemBody } from './errors.js'
@@ -31,10 +32,7 @@ export type GuestApi = {
   getPacket(): Promise<GuestPacketResponse>
   getItem(itemId: number): Promise<GuestItemDetailResponse>
   saveResponse(itemId: number, body: GuestSaveResponseRequest): Promise<{ saved: boolean }>
-  submitItem(
-    itemId: number,
-    body?: GuestSaveResponseRequest,
-  ): Promise<{ submitted: boolean; packetComplete: boolean }>
+  submitItem(itemId: number, body?: GuestSaveResponseRequest): Promise<GuestSubmitItemResponse>
   logout(): Promise<void>
 }
 

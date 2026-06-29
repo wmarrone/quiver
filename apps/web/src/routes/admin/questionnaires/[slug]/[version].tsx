@@ -9,7 +9,8 @@ import {
   useQuestionnaireDetail,
   useSubmitTestQuestionnaire,
 } from '@/hooks/useQuestionnaires'
-import { QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
+import { QuestionnaireRunner, getCustomRenderer } from '@quiver/core-ui/components/questionnaire'
+import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
@@ -29,11 +30,15 @@ export default function AdminQuestionnaireDetailRoute() {
     value: number
     band?: string
   }> | null>(null)
+  const [result, setResult] = useState<QuestionnaireResult | null>(null)
   const [guestTestSurface, setGuestTestSurface] = useState<WorkflowDeliveryApp>('apex')
 
   if (isLoading || data == null) {
     return <p className="text-muted-foreground text-sm">Loading questionnaire…</p>
   }
+
+  const CustomRenderer = getCustomRenderer(slug)
+  const Renderer = CustomRenderer ?? QuestionnaireRunner
 
   return (
     <div className="flex w-full flex-col gap-8">
@@ -130,24 +135,34 @@ export default function AdminQuestionnaireDetailRoute() {
       {data.status === 'published' && (
         <section className="border-t pt-8">
           <h2 className="mb-4 text-lg font-medium">Test runner</h2>
-          <QuestionnaireRunner
+          <Renderer
             schema={data.schema}
             title={data.title}
             answers={answers}
+            result={result}
             onChange={setAnswers}
             mode="test"
             submitting={submitTest.isPending}
-            onSubmit={() =>
-              submitTest.mutate(answers, {
-                onSuccess: (res) => {
-                  setLastScores(res.scores)
-                  toast.success(`Test response saved (#${res.responseId})`)
-                },
-                onError: () => toast.error('Submit failed — check validation'),
+            onSubmit={async () =>
+              new Promise((resolve, reject) => {
+                submitTest.mutate(answers, {
+                  onSuccess: (res) => {
+                    setLastScores(res.scores)
+                    if (res.scores.length > 0) {
+                      setResult({ scores: res.scores })
+                    }
+                    toast.success(`Test response saved (#${res.responseId})`)
+                    resolve({ scores: res.scores })
+                  },
+                  onError: () => {
+                    toast.error('Submit failed — check validation')
+                    reject(new Error('Submit failed'))
+                  },
+                })
               })
             }
           />
-          {lastScores != null && lastScores.length > 0 && (
+          {CustomRenderer == null && lastScores != null && lastScores.length > 0 && (
             <div className="bg-muted/40 mt-4 rounded-lg p-4">
               <h3 className="mb-2 text-sm font-medium">Computed scores</h3>
               <ul className="space-y-1 text-sm">

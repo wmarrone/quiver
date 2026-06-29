@@ -640,6 +640,11 @@ export {
   TEST_ALL_TYPES_QUESTIONNAIRE,
   TEST_ALL_TYPES_QUESTIONNAIRE_TITLE,
 } from './fixtures/testAllTypesQuestionnaire.js'
+export {
+  CLINIC_PERSONA_QUESTIONNAIRE,
+  CLINIC_PERSONA_QUESTIONNAIRE_SLUG,
+  CLINIC_PERSONA_QUESTIONNAIRE_TITLE,
+} from './fixtures/clinicPersonaQuestionnaire.js'
 export type {
   GuestClaimRequest,
   GuestClaimResponse,
@@ -648,6 +653,7 @@ export type {
   GuestPacketResponse,
   GuestItemDetailResponse,
   GuestSaveResponseRequest,
+  GuestSubmitItemResponse,
 } from './api/guest.js'
 export type {
   WorkflowDefinitionSummary,

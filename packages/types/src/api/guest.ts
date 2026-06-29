@@ -3,6 +3,7 @@ import type {
   WorkflowVerificationPolicy,
   WorkflowDefinitionSchema,
 } from '../workflows.js'
+import type { StoredScore } from '../schemas/questionnaires.js'
 
 export type GuestClaimRequest = {
   token: string
@@ -60,8 +61,15 @@ export type GuestItemDetailResponse = {
   }
   answers: Record<string, unknown>
   responseStatus: string
+  scores?: StoredScore[]
 }
 
 export type GuestSaveResponseRequest = {
   answers: Record<string, unknown>
+}
+
+export type GuestSubmitItemResponse = {
+  submitted: boolean
+  packetComplete: boolean
+  scores: StoredScore[]
 }

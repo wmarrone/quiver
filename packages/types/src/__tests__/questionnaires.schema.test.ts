@@ -12,11 +12,29 @@ import {
   TEST_ALL_TYPES_QUESTIONNAIRE,
   TEST_ALL_TYPES_QUESTIONNAIRE_SLUG,
 } from '../fixtures/testAllTypesQuestionnaire.js'
+import {
+  CLINIC_PERSONA_QUESTIONNAIRE,
+  CLINIC_PERSONA_QUESTIONNAIRE_SLUG,
+} from '../fixtures/clinicPersonaQuestionnaire.js'
 
 describe('questionnaireSchema', () => {
   it('accepts the all-types test questionnaire fixture', () => {
     const r = questionnaireSchema.safeParse(TEST_ALL_TYPES_QUESTIONNAIRE)
     expect(r.success).toBe(true)
+  })
+
+  it('accepts the clinic persona assessment fixture', () => {
+    const r = questionnaireSchema.safeParse(CLINIC_PERSONA_QUESTIONNAIRE)
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.questions).toHaveLength(32)
+      expect(r.data.sections).toHaveLength(7)
+      expect(r.data.scoring?.[0]?.kind).toBe('module')
+    }
+  })
+
+  it('exports stable clinic persona slug', () => {
+    expect(CLINIC_PERSONA_QUESTIONNAIRE_SLUG).toBe('clinic-persona-assess')
   })
 
   it('rejects duplicate question ids', () => {

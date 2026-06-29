@@ -1,3 +1,5 @@
+import './scorers/index.js'
+
 export {
   validateResponseForSubmit,
   computeScores,

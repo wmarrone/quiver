@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { GuestApiError } from '@quiver/api-client'
 import type { GuestPacketResponse, QuestionnaireSchema } from '@quiver/types'
-import { QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
+import { getCustomRenderer, QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
+import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { guestApi } from './guestApi'
 
@@ -147,7 +148,10 @@ function ItemPage() {
   const id = parseInt(itemId, 10)
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
   const [title, setTitle] = useState('')
+  const [slug, setSlug] = useState('')
   const [schema, setSchema] = useState<QuestionnaireSchema | null>(null)
+  const [result, setResult] = useState<QuestionnaireResult | null>(null)
+  const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -162,8 +166,13 @@ function ItemPage() {
       .getItem(id)
       .then((detail) => {
         setTitle(detail.definition.title)
+        setSlug(detail.definition.slug)
         setSchema(detail.definition.schema)
         setAnswers(detail.answers ?? {})
+        setSubmitted(detail.responseStatus === 'submitted')
+        if (detail.scores != null && detail.scores.length > 0) {
+          setResult({ scores: detail.scores })
+        }
       })
       .catch(() => setError('Unable to load form'))
       .finally(() => setLoading(false))
@@ -187,6 +196,10 @@ function ItemPage() {
     setFormError('Unable to save your answers. Please try again.')
   }
 
+  const CustomRenderer = getCustomRenderer(slug)
+  const Renderer = CustomRenderer ?? QuestionnaireRunner
+  const readOnly = submitted && CustomRenderer == null
+
   return (
     <main className="p-6">
       <Button variant="ghost" size="sm" className="mb-4" asChild>
@@ -202,47 +215,64 @@ function ItemPage() {
           {saveNotice}
         </p>
       )}
-      <QuestionnaireRunner
+      <Renderer
         schema={schema}
         title={title}
         answers={answers}
+        result={result}
         onChange={(next) => {
           setAnswers(next)
           setFormError(null)
           setSaveNotice(null)
           setFieldErrors({})
         }}
-        readOnly={false}
+        readOnly={readOnly}
         saving={saving}
         submitting={submitting}
         errors={fieldErrors}
-        onSave={async () => {
-          setSaving(true)
-          setFormError(null)
-          setSaveNotice(null)
-          try {
-            await guestApi.saveResponse(id, { answers })
-            setSaveNotice('Draft saved.')
-          } catch (err) {
-            applyGuestError(err)
-          } finally {
-            setSaving(false)
-          }
-        }}
-        onSubmit={async () => {
-          setSubmitting(true)
-          setFormError(null)
-          setSaveNotice(null)
-          setFieldErrors({})
-          try {
-            await guestApi.submitItem(id, { answers })
-            navigate(`/g/${assignmentSlug}/packet`, { replace: true })
-          } catch (err) {
-            applyGuestError(err)
-          } finally {
-            setSubmitting(false)
-          }
-        }}
+        onSave={
+          readOnly
+            ? undefined
+            : async () => {
+                setSaving(true)
+                setFormError(null)
+                setSaveNotice(null)
+                try {
+                  await guestApi.saveResponse(id, { answers })
+                  setSaveNotice('Draft saved.')
+                } catch (err) {
+                  applyGuestError(err)
+                } finally {
+                  setSaving(false)
+                }
+              }
+        }
+        onSubmit={
+          readOnly
+            ? undefined
+            : async () => {
+                setSubmitting(true)
+                setFormError(null)
+                setSaveNotice(null)
+                setFieldErrors({})
+                try {
+                  const res = await guestApi.submitItem(id, { answers })
+                  if (res.scores.length > 0) {
+                    setResult({ scores: res.scores })
+                    setSubmitted(true)
+                    if (CustomRenderer == null) {
+                      navigate(`/g/${assignmentSlug}/packet`, { replace: true })
+                    }
+                    return { scores: res.scores }
+                  }
+                  navigate(`/g/${assignmentSlug}/packet`, { replace: true })
+                } catch (err) {
+                  applyGuestError(err)
+                } finally {
+                  setSubmitting(false)
+                }
+              }
+        }
       />
     </main>
   )

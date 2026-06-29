@@ -1,6 +1,15 @@
-import type { Question, QuestionnaireAnswers, QuestionnaireSchema } from '@quiver/types'
+import type {
+  Question,
+  QuestionnaireAnswers,
+  QuestionnaireSchema,
+  StoredScore,
+} from '@quiver/types'
 
 export type QuestionnaireRunnerMode = 'fill' | 'test' | 'preview'
+
+export type QuestionnaireResult = {
+  scores: StoredScore[]
+}
 
 /** Contract for generic or custom questionnaire renderers (FEAT-26 FR-10). */
 export type QuestionnaireRunnerProps = {
@@ -9,7 +18,8 @@ export type QuestionnaireRunnerProps = {
   answers: QuestionnaireAnswers
   onChange: (answers: QuestionnaireAnswers) => void
   onSave?: () => void | Promise<void>
-  onSubmit?: () => void | Promise<void>
+  onSubmit?: () => void | Promise<void | QuestionnaireResult>
+  result?: QuestionnaireResult | null
   mode?: QuestionnaireRunnerMode
   saving?: boolean
   submitting?: boolean
