@@ -5,6 +5,7 @@ import {
   patchRptProviderAssignmentRequestSchema,
   putRptLocationMonthlyHoursRequestSchema,
   recomputeRptLocationMonthlyHoursRequestSchema,
+  recomputeRptPatientCohortsRequestSchema,
   type RptLocationMonthlyHoursCell,
   type RptLocationMonthlyHoursGridResponse,
   type RptProviderLocationAssignmentResponse,
@@ -17,9 +18,14 @@ import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAs
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   createRptProviderHoursService,
+  calendarMonthToIsoMonth,
   enumerateCalendarMonths,
   parseCalendarMonth,
 } from '../services/rpt/rptProviderHoursService'
+import {
+  compareCalendarMonths,
+  createRptPatientCohortsService,
+} from '../services/rpt/rptPatientCohortsService'
 import { buildLocationOpeningContext } from '../services/locations/locationOpeningDateService'
 import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
@@ -63,8 +69,12 @@ export function createRptController(dataSource: DataSource): {
   listLocationMonthlyHours: RequestHandler
   putLocationMonthlyHours: RequestHandler
   recomputeLocationMonthlyHours: RequestHandler
+  listPatientCohortStatus: RequestHandler
+  getPatientCohortRebuildRange: RequestHandler
+  recomputePatientCohorts: RequestHandler
 } {
   const hoursService = createRptProviderHoursService(dataSource)
+  const cohortsService = createRptPatientCohortsService(dataSource)
 
   return {
     listProviders: async (req: Request, res: Response) => {
@@ -427,6 +437,115 @@ export function createRptController(dataSource: DataSource): {
             month,
           )
         }
+      }
+
+      res.status(204).send()
+    },
+
+    listPatientCohortStatus: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const fromRaw = typeof req.query.from === 'string' ? req.query.from : ''
+      const toRaw = typeof req.query.to === 'string' ? req.query.to : ''
+      const from = parseCalendarMonth(fromRaw)
+      const to = parseCalendarMonth(toRaw)
+      if (from == null || to == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid query',
+          'from and to must be YYYY-MM',
+        )
+        return
+      }
+      if (compareCalendarMonths(from, to) > 0) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid query',
+          'from must be on or before to',
+        )
+        return
+      }
+
+      const response = await cohortsService.listOrgMonthStatus(p.effectiveOrgId, from, to)
+      res.json(response)
+    },
+
+    getPatientCohortRebuildRange: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const response = await cohortsService.resolveOrgCohortRebuildRange(p.effectiveOrgId)
+      res.json(response)
+    },
+
+    recomputePatientCohorts: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const parsed = parseBody(req.body, recomputeRptPatientCohortsRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const fromOverride =
+        parsed.value.from != null ? (parseCalendarMonth(parsed.value.from) ?? undefined) : undefined
+      const toOverride =
+        parsed.value.to != null ? (parseCalendarMonth(parsed.value.to) ?? undefined) : undefined
+      if (
+        (parsed.value.from != null && fromOverride == null) ||
+        (parsed.value.to != null && toOverride == null)
+      ) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'from/to must be YYYY-MM',
+        )
+        return
+      }
+
+      const { from, to } = await cohortsService.resolveRecomputeMonths(p.effectiveOrgId, {
+        from: fromOverride,
+        to: toOverride,
+      })
+      if (compareCalendarMonths(from, to) > 0) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'from must be on or before to',
+        )
+        return
+      }
+
+      const months = enumerateCalendarMonths(from, to)
+      await cohortsService.recomputeOrgMonths(p.effectiveOrgId, from, to)
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_PATIENT_COHORTS_RECOMPUTED',
+            resourceType: 'rpt_org_monthly_cohort_materialized',
+            resourceId: p.effectiveOrgId,
+            details: {
+              from: calendarMonthToIsoMonth(from),
+              to: calendarMonthToIsoMonth(to),
+              monthCount: months.length,
+            },
+          },
+          p,
+        )
       }
 
       res.status(204).send()
