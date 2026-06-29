@@ -110,7 +110,7 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   },
 }
 
-export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control'
+export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control' | 'workflows'
 
 export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkDefinition[]> = {
   organizations: [
@@ -139,12 +139,20 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
       icon: <Settings2 className="size-4" />,
     },
   ],
+  workflows: [
+    {
+      title: 'Questionnaires',
+      url: '/admin/questionnaires',
+      icon: <FlaskConical className="size-4" />,
+    },
+  ],
 }
 
 const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
   'organizations',
   'identity',
   'access-control',
+  'workflows',
 ])
 
 export function isOperatorNavSection(section: NavSectionKey): section is OperatorNavSectionKey {

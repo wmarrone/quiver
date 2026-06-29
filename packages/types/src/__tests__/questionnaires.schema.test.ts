@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest'
+import {
+  questionnaireSchema,
+  validateQuestionnaireAnswers,
+  visibleQuestions,
+  evaluateShowIf,
+  parseQuestionnaireSchema,
+  pruneToVisibleAnswers,
+  normalizeQuestionnaireSchemaForRender,
+} from '../schemas/questionnaires.js'
+import {
+  TEST_ALL_TYPES_QUESTIONNAIRE,
+  TEST_ALL_TYPES_QUESTIONNAIRE_SLUG,
+} from '../fixtures/testAllTypesQuestionnaire.js'
+
+describe('questionnaireSchema', () => {
+  it('accepts the all-types test questionnaire fixture', () => {
+    const r = questionnaireSchema.safeParse(TEST_ALL_TYPES_QUESTIONNAIRE)
+    expect(r.success).toBe(true)
+  })
+
+  it('rejects duplicate question ids', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      questions: [
+        TEST_ALL_TYPES_QUESTIONNAIRE.questions[0],
+        { ...TEST_ALL_TYPES_QUESTIONNAIRE.questions[0] },
+      ],
+    }
+    const r = questionnaireSchema.safeParse(bad)
+    expect(r.success).toBe(false)
+  })
+
+  it('exports stable test slug', () => {
+    expect(TEST_ALL_TYPES_QUESTIONNAIRE_SLUG).toBe('test-all-types')
+  })
+
+  it('rejects overlapping score cutoffs', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'bad_score',
+          terms: [{ questionId: 'satisfaction', weight: 1 }],
+          cutoffs: [
+            { max: 10, label: 'Low' },
+            { min: 10, max: 20, label: 'Medium' },
+          ],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('requires optionWeights for select scoring terms', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'bad_score',
+          terms: [{ questionId: 'preferred_contact', weight: 1 }],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('rejects invalid showIf option code', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      questions: TEST_ALL_TYPES_QUESTIONNAIRE.questions.map((q) =>
+        q.id === 'phone_number'
+          ? {
+              ...q,
+              showIf: {
+                operator: 'equals' as const,
+                questionId: 'preferred_contact',
+                value: 'fax',
+              },
+            }
+          : q,
+      ),
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
+describe('evaluateShowIf', () => {
+  it('equals operator matches', () => {
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', questionId: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'phone' },
+      ),
+    ).toBe(true)
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', questionId: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'email' },
+      ),
+    ).toBe(false)
+  })
+
+  it('in operator matches array membership on multi-select answer', () => {
+    expect(
+      evaluateShowIf(
+        { operator: 'in', questionId: 'interests', values: ['hearing'] },
+        { interests: ['hearing', 'balance'] },
+      ),
+    ).toBe(true)
+  })
+
+  it('answered operator checks presence', () => {
+    expect(
+      evaluateShowIf({ operator: 'answered', questionId: 'comments' }, { comments: 'hi' }),
+    ).toBe(true)
+    expect(evaluateShowIf({ operator: 'answered', questionId: 'comments' }, {})).toBe(false)
+  })
+})
+
+describe('visibleQuestions', () => {
+  it('hides conditional questions when rule fails', () => {
+    const visible = visibleQuestions(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      preferred_contact: 'email',
+      interests: ['balance'],
+    })
+    const ids = visible.map((q) => q.id)
+    expect(ids).not.toContain('phone_number')
+    expect(ids).not.toContain('followup_detail')
+  })
+
+  it('shows conditional questions when rule passes', () => {
+    const visible = visibleQuestions(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      preferred_contact: 'phone',
+      interests: ['hearing'],
+    })
+    const ids = visible.map((q) => q.id)
+    expect(ids).toContain('phone_number')
+    expect(ids).toContain('followup_detail')
+  })
+})
+
+describe('validateQuestionnaireAnswers', () => {
+  const validAnswers = {
+    preferred_contact: 'email',
+    interests: ['hearing'],
+    years_experience: 5,
+    satisfaction: 4,
+    start_date: '2024-06-01',
+    newsletter: true,
+  }
+
+  it('accepts valid complete answers', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, validAnswers)
+    expect(r.ok).toBe(true)
+  })
+
+  it('rejects missing required fields', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      preferred_contact: 'email',
+    })
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.errors.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('requires phone_number when preferred_contact is phone', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      preferred_contact: 'phone',
+    })
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.errors.some((e) => e.questionId === 'phone_number')).toBe(true)
+    }
+  })
+
+  it('parseQuestionnaireSchema round-trips fixture', () => {
+    const parsed = parseQuestionnaireSchema(TEST_ALL_TYPES_QUESTIONNAIRE)
+    expect(parsed.schemaVersion).toBe(1)
+    expect(parsed.questions).toHaveLength(9)
+  })
+
+  it('prunes hidden answers on successful validation', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      preferred_contact: 'email',
+      phone_number: '555-0100',
+    })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.answers.phone_number).toBeUndefined()
+    }
+  })
+})
+
+describe('pruneToVisibleAnswers', () => {
+  it('drops answers for questions hidden by showIf', () => {
+    const pruned = pruneToVisibleAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      preferred_contact: 'email',
+      interests: ['balance'],
+      phone_number: '555-0100',
+      followup_detail: 'hidden',
+    })
+    expect(pruned.phone_number).toBeUndefined()
+    expect(pruned.followup_detail).toBeUndefined()
+    expect(pruned.preferred_contact).toBe('email')
+  })
+})
+
+describe('normalizeQuestionnaireSchemaForRender', () => {
+  it('coerces legacy stub schema to empty render shell', () => {
+    const normalized = normalizeQuestionnaireSchemaForRender({ version: 1, fields: [] })
+    expect(normalized.schemaVersion).toBe(1)
+    expect(normalized.sections).toHaveLength(1)
+    expect(normalized.questions).toHaveLength(0)
+  })
+
+  it('passes through valid questionnaire schema', () => {
+    const normalized = normalizeQuestionnaireSchemaForRender(TEST_ALL_TYPES_QUESTIONNAIRE)
+    expect(normalized.questions).toHaveLength(9)
+  })
+})

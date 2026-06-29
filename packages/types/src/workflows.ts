@@ -29,6 +29,10 @@ export type WorkflowGrantType = (typeof WORKFLOW_GRANT_TYPES)[number]
 export const WORKFLOW_DELIVERY_METHODS = ['email', 'kiosk', 'link_only'] as const
 export type WorkflowDeliveryMethod = (typeof WORKFLOW_DELIVERY_METHODS)[number]
 
+/** Guest delivery app (Arrow Care vs Arrow Apex). */
+export const WORKFLOW_DELIVERY_APPS = ['care', 'apex'] as const
+export type WorkflowDeliveryApp = (typeof WORKFLOW_DELIVERY_APPS)[number]
+
 export const WORKFLOW_VERIFICATION_POLICIES = [
   'none',
   'email_otp',
@@ -40,16 +44,18 @@ export type WorkflowVerificationPolicy = (typeof WORKFLOW_VERIFICATION_POLICIES)
 export const GUEST_VERIFICATION_MODES = ['email_otp', 'knowledge'] as const
 export type GuestVerificationMode = (typeof GUEST_VERIFICATION_MODES)[number]
 
-/** Placeholder until parent Workflows feature ships. */
-export type WorkflowDefinitionSchema = {
-  version: number
-  fields: unknown[]
-}
+import type { QuestionnaireSchema } from './schemas/questionnaires.js'
+
+/** Questionnaire definition schema stored in workflow_definition.schema (FEAT-26). */
+export type WorkflowDefinitionSchema = QuestionnaireSchema
 
 export const STUB_WORKFLOW_DEFINITION_SLUGS = {
   consulting: 'stub-consulting',
   intake: 'stub-patient-intake',
 } as const
+
+/** FEAT-26 all-types test questionnaire slug. */
+export { TEST_ALL_TYPES_QUESTIONNAIRE_SLUG } from './schemas/questionnaires.js'
 
 /** Default assignment deadline: 14 days from issue. */
 export const DEFAULT_ASSIGNMENT_DEADLINE_DAYS = 14

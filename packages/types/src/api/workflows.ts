@@ -1,4 +1,8 @@
-import type { WorkflowDeliveryMethod, WorkflowVerificationPolicy } from '../workflows.js'
+import type {
+  WorkflowDeliveryApp,
+  WorkflowDeliveryMethod,
+  WorkflowVerificationPolicy,
+} from '../workflows.js'
 
 export type WorkflowDefinitionSummary = {
   slug: string
@@ -12,6 +16,7 @@ export type CreateWorkflowAssignmentRequest = {
   recipientEmail?: string | null
   recipientPhone?: string | null
   subjectPatientId?: number | null
+  deliveryApp?: WorkflowDeliveryApp
   deliveryMethod?: WorkflowDeliveryMethod
   verificationPolicy?: WorkflowVerificationPolicy
   expiresAt?: string
@@ -41,6 +46,7 @@ export type WorkflowAssignmentDetail = {
   recipientEmail: string | null
   recipientPhone: string | null
   subjectPatientId: number | null
+  deliveryApp: WorkflowDeliveryApp
   deliveryMethod: WorkflowDeliveryMethod
   verificationPolicy: WorkflowVerificationPolicy
   verificationRequired: boolean

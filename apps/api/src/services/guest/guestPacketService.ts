@@ -5,6 +5,7 @@ import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { isGuestVerified } from './guestSession'
 import { loadAssignmentItemsWithDefinitions } from './workflowGrantService'
+import { computeScores, validateResponseForSubmit } from '../questionnaires'
 
 export async function buildPacketResponse(
   dataSource: DataSource,
@@ -24,6 +25,7 @@ export async function buildPacketResponse(
     recipientName: assignment.recipientName,
     status: assignment.status,
     expiresAt: assignment.expiresAt.toISOString(),
+    completedAt: assignment.completedAt?.toISOString() ?? null,
     verified,
     items: rows.map(({ item, definition, response }) => ({
       id: item.id,
@@ -67,18 +69,28 @@ export async function loadGuestItemDetail(
 async function ensureItemResponse(
   dataSource: DataSource,
   item: WorkflowAssignmentItem,
+  isTest = false,
 ): Promise<WorkflowResponse> {
-  let response = await dataSource.getRepository(WorkflowResponse).findOne({
+  const repo = dataSource.getRepository(WorkflowResponse)
+  let response = await repo.findOne({
     where: { workflowAssignmentItemId: item.id },
   })
   if (response == null) {
-    response = dataSource.getRepository(WorkflowResponse).create({
+    response = repo.create({
       workflowAssignmentItemId: item.id,
       answers: {},
+      scores: null,
+      scoringProvenance: null,
       status: 'in_progress',
       submittedAt: null,
+      isTest,
     })
-    await dataSource.getRepository(WorkflowResponse).save(response)
+    try {
+      await repo.save(response)
+    } catch {
+      response = await repo.findOne({ where: { workflowAssignmentItemId: item.id } })
+      if (response == null) throw new Error('Unable to create response')
+    }
   }
   if (item.status === 'pending') {
     item.status = 'in_progress'
@@ -96,14 +108,14 @@ export async function saveItemDraft(
   const detail = await loadGuestItemDetail(dataSource, itemId, principal)
   if (detail == null) return { ok: false as const, reason: 'not_found' as const }
   if (detail.gated) return { ok: false as const, reason: 'verification_required' as const }
-  const response = await ensureItemResponse(dataSource, detail.item)
+  const assignmentRepo = dataSource.getRepository(WorkflowAssignment)
+  const assignment = await assignmentRepo.findOne({ where: { id: principal.assignmentId } })
+  const response = await ensureItemResponse(dataSource, detail.item, assignment?.isTest ?? false)
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
   response.answers = answers
   await dataSource.getRepository(WorkflowResponse).save(response)
-  const assignmentRepo = dataSource.getRepository(WorkflowAssignment)
-  const assignment = await assignmentRepo.findOne({ where: { id: principal.assignmentId } })
   if (assignment != null && assignment.status === 'issued') {
     assignment.status = 'in_progress'
     await assignmentRepo.save(assignment)
@@ -115,6 +127,7 @@ export async function submitItem(
   dataSource: DataSource,
   itemId: number,
   principal: GuestPrincipal,
+  answers?: Record<string, unknown>,
 ) {
   const detail = await loadGuestItemDetail(dataSource, itemId, principal)
   if (detail == null) return { ok: false as const, reason: 'not_found' as const }
@@ -132,16 +145,48 @@ export async function submitItem(
     }
   }
 
-  const response = await ensureItemResponse(dataSource, detail.item)
+  const assignment = await dataSource.getRepository(WorkflowAssignment).findOne({
+    where: { id: principal.assignmentId },
+  })
+
+  const response = await ensureItemResponse(dataSource, detail.item, assignment?.isTest ?? false)
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
+
+  if (answers != null) {
+    response.answers = answers
+    await dataSource.getRepository(WorkflowResponse).save(response)
+  }
+
+  const validation = validateResponseForSubmit(detail.definition.schema, response.answers)
+  if (!validation.ok) {
+    return {
+      ok: false as const,
+      reason: 'validation_failed' as const,
+      errors: validation.errors,
+    }
+  }
+
+  let scores = null
+  let scoringProvenance = null
+  try {
+    const computed = computeScores(detail.definition.schema, validation.answers)
+    scores = computed.scores
+    scoringProvenance = computed.provenance
+  } catch {
+    return { ok: false as const, reason: 'scoring_failed' as const }
+  }
+
   const now = new Date()
   response.status = 'submitted'
   response.submittedAt = now
+  response.answers = validation.answers
+  response.scores = scores
+  response.scoringProvenance = scoringProvenance
   await dataSource.getRepository(WorkflowResponse).save(response)
   detail.item.status = 'submitted'
   detail.item.completedAt = now
   await dataSource.getRepository(WorkflowAssignmentItem).save(detail.item)
-  return { ok: true as const, item: detail.item }
+  return { ok: true as const, item: detail.item, response, scores }
 }

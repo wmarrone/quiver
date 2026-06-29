@@ -12,6 +12,7 @@ import {
 import { generateSlug } from '@quiver/types'
 import type {
   WorkflowAssignmentStatus,
+  WorkflowDeliveryApp,
   WorkflowDeliveryMethod,
   WorkflowVerificationPolicy,
 } from '@quiver/types'
@@ -54,6 +55,9 @@ export class WorkflowAssignment {
   @Column({ type: 'varchar', length: 20, name: 'delivery_method', default: 'email' })
   deliveryMethod!: WorkflowDeliveryMethod
 
+  @Column({ type: 'varchar', length: 16, name: 'delivery_app', default: 'apex' })
+  deliveryApp!: WorkflowDeliveryApp
+
   @Column({ type: 'varchar', length: 30, name: 'verification_policy', default: 'none' })
   verificationPolicy!: WorkflowVerificationPolicy
 
@@ -65,6 +69,9 @@ export class WorkflowAssignment {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'completed_at' })
   completedAt!: Date | null
+
+  @Column({ type: 'boolean', name: 'is_test', default: false })
+  isTest!: boolean
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

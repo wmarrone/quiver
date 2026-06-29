@@ -16,6 +16,8 @@ export const PROBLEM_TYPES = {
   guestLinkInvalid: '/problems/guest-link-invalid',
   guestVerificationRequired: '/problems/guest-verification-required',
   guestVerificationFailed: '/problems/guest-verification-failed',
+  validationFailed: '/problems/validation-failed',
+  internalError: '/problems/internal-error',
 } as const
 
 /**
@@ -28,6 +30,7 @@ export function sendProblem(
   type: string,
   title: string,
   detail?: string,
+  extensions?: Record<string, unknown>,
 ): void {
   res
     .status(status)
@@ -37,5 +40,6 @@ export function sendProblem(
       title,
       status,
       ...(detail != null ? { detail } : {}),
+      ...(extensions ?? {}),
     })
 }

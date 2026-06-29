@@ -159,30 +159,41 @@ export function getGuestAppOrigins(): string[] {
     .filter((s) => s.length > 0)
 }
 
+const GUEST_CARE_LOCAL_BASE_URL = 'http://localhost:3002'
+const GUEST_APEX_LOCAL_BASE_URL = 'http://localhost:3003'
+
 export function getGuestCareBaseUrl(): string {
   const u = process.env.GUEST_CARE_BASE_URL
   if (u != null && u.length > 0) return u.replace(/\/$/, '')
+  const env = getEnvName()
+  if (env === 'dev') {
+    return GUEST_CARE_LOCAL_BASE_URL
+  }
   const origins = getGuestAppOrigins()
   const care = origins.find((o) => o.includes('care.'))
-  return care ?? 'http://localhost:3002'
+  return care ?? GUEST_CARE_LOCAL_BASE_URL
 }
 
 export function getGuestApexBaseUrl(): string {
   const u = process.env.GUEST_APEX_BASE_URL
   if (u != null && u.length > 0) return u.replace(/\/$/, '')
+  const env = getEnvName()
+  if (env === 'dev') {
+    return GUEST_APEX_LOCAL_BASE_URL
+  }
   const origins = getGuestAppOrigins()
   const apex = origins.find((o) => o.includes('apex.'))
-  return apex ?? 'http://localhost:3003'
+  return apex ?? GUEST_APEX_LOCAL_BASE_URL
 }
 
 export function getGuestDeliveryOriginForAssignment(assignment: {
-  subjectPatientId: number | null
+  deliveryApp: 'care' | 'apex'
 }): string {
-  return assignment.subjectPatientId != null ? getGuestCareBaseUrl() : getGuestApexBaseUrl()
+  return assignment.deliveryApp === 'care' ? getGuestCareBaseUrl() : getGuestApexBaseUrl()
 }
 
 export function buildGuestMagicLinkUrl(
-  assignment: { slug: string; subjectPatientId: number | null },
+  assignment: { slug: string; deliveryApp: 'care' | 'apex' },
   rawToken: string,
 ): string {
   const base = getGuestDeliveryOriginForAssignment(assignment)

@@ -1,7 +1,11 @@
 import type { DataSource } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type { Principal } from '../../types/principal'
-import type { WorkflowDeliveryMethod, WorkflowVerificationPolicy } from '@quiver/types'
+import type {
+  WorkflowDeliveryApp,
+  WorkflowDeliveryMethod,
+  WorkflowVerificationPolicy,
+} from '@quiver/types'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
@@ -16,6 +20,7 @@ export type CreateAssignmentInput = {
   recipientEmail?: string | null
   recipientPhone?: string | null
   subjectPatientId?: number | null
+  deliveryApp?: WorkflowDeliveryApp
   deliveryMethod?: WorkflowDeliveryMethod
   verificationPolicy?: WorkflowVerificationPolicy
   expiresAt?: Date
@@ -46,6 +51,7 @@ export async function createAssignment(
     recipientEmail: input.recipientEmail ?? null,
     recipientPhone: input.recipientPhone ?? null,
     subjectPatientId: input.subjectPatientId ?? null,
+    deliveryApp: input.deliveryApp ?? 'apex',
     deliveryMethod: input.deliveryMethod ?? 'email',
     verificationPolicy: input.verificationPolicy ?? 'none',
     status: 'draft',
@@ -59,7 +65,7 @@ export async function createAssignment(
   for (const row of input.items) {
     const version = row.definitionVersion ?? 1
     const def = await defRepo.findOne({
-      where: { slug: row.definitionSlug, version },
+      where: { slug: row.definitionSlug, version, status: 'published' },
     })
     if (def == null) {
       throw new Error(`Workflow definition not found: ${row.definitionSlug} v${version}`)
@@ -111,6 +117,7 @@ export async function buildStaffAssignmentDetail(
     recipientEmail: assignment.recipientEmail,
     recipientPhone: assignment.recipientPhone,
     subjectPatientId: assignment.subjectPatientId,
+    deliveryApp: assignment.deliveryApp,
     deliveryMethod: assignment.deliveryMethod,
     verificationPolicy: assignment.verificationPolicy,
     verificationRequired: verificationRequiredForPolicy(assignment.verificationPolicy),

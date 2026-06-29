@@ -41,13 +41,11 @@
 
 ## Stub workflow definitions
 
-Until the parent Workflows feature ships, platform definitions use placeholder schema:
+Legacy stub slugs (`stub-consulting`, `stub-patient-intake`) still use a minimal placeholder schema until replaced by real content.
 
-```json
-{ "version": 1, "fields": [] }
-```
+**Questionnaire core (FEAT-26)** defines the real schema language, validation, scoring, and renderer. See [questionnaire-platform.md](./questionnaire-platform.md).
 
-Seeded slugs: `stub-consulting` (non-PHI), `stub-patient-intake` (PHI).
+The **`test-all-types`** questionnaire (`test-all-types` v1) is seeded with a full schema exercising all seven launch question types.
 
 ## Feature flag
 

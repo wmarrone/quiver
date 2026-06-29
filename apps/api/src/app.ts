@@ -24,6 +24,7 @@ import {
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createGuestRouter } from './routes/guest'
 import { createWorkflowsRouter } from './routes/workflows'
+import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createRptRouter } from './routes/rpt'
@@ -228,6 +229,7 @@ export async function createApp(
   app.use('/api/vcp', createVcpRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
+  app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

@@ -87,6 +87,7 @@ export function createWorkflowsController(dataSource: DataSource) {
       recipientEmail?: unknown
       recipientPhone?: unknown
       subjectPatientId?: unknown
+      deliveryApp?: unknown
       deliveryMethod?: unknown
       verificationPolicy?: unknown
       expiresAt?: unknown
@@ -121,6 +122,8 @@ export function createWorkflowsController(dataSource: DataSource) {
         recipientEmail: typeof body.recipientEmail === 'string' ? body.recipientEmail : null,
         recipientPhone: typeof body.recipientPhone === 'string' ? body.recipientPhone : null,
         subjectPatientId: typeof body.subjectPatientId === 'number' ? body.subjectPatientId : null,
+        deliveryApp:
+          body.deliveryApp === 'care' || body.deliveryApp === 'apex' ? body.deliveryApp : undefined,
         deliveryMethod:
           typeof body.deliveryMethod === 'string'
             ? (body.deliveryMethod as WorkflowAssignment['deliveryMethod'])

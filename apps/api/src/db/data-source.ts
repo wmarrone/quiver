@@ -86,6 +86,7 @@ import { RptOrgMonthlyPatientCohorts1745645100029 } from '../migrations/17456451
 import { CdrEhrUserProviderOverride1745645100030 } from '../migrations/1745645100030-CdrEhrUserProviderOverride'
 import { GuestWorkflowPlatform1745645100031 } from '../migrations/1745645100031-GuestWorkflowPlatform'
 import { GuestWorkflowAccessFeature1745645100032 } from '../migrations/1745645100032-GuestWorkflowAccessFeature'
+import { QuestionnaireCoreAndTestQuestionnaire1745645100033 } from '../migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -195,6 +196,7 @@ export const AppDataSource = new DataSource({
     CdrEhrUserProviderOverride1745645100030,
     GuestWorkflowPlatform1745645100031,
     GuestWorkflowAccessFeature1745645100032,
+    QuestionnaireCoreAndTestQuestionnaire1745645100033,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

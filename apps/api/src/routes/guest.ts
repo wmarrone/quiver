@@ -308,7 +308,12 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
-    const result = await submitItem(dataSource, itemId, principal)
+    const body = req.body as { answers?: unknown }
+    const answers =
+      body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
+        ? (body.answers as Record<string, unknown>)
+        : undefined
+    const result = await submitItem(dataSource, itemId, principal, answers)
     if (!result.ok) {
       if (result.reason === 'verification_required') {
         sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
@@ -328,6 +333,21 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         )
         return
       }
+      if (result.reason === 'validation_failed') {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Validation failed',
+          'One or more answers failed validation.',
+          { errors: result.errors },
+        )
+        return
+      }
+      if (result.reason === 'scoring_failed') {
+        sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Unable to compute scores')
+        return
+      }
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
@@ -338,6 +358,16 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignmentItem,
       resourceId: itemId,
     })
+    if (result.scores != null && result.scores.length > 0) {
+      await recordGuestAuditEvent(dataSource, req, {
+        action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_SCORED,
+        actorGrantId: principal.grantId,
+        ownerOrgId: principal.ownerOrgId,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+        resourceId: result.response.id,
+        details: { scoreNames: result.scores.map((s) => s.name) },
+      })
+    }
 
     const complete = await checkPacketCompletion(dataSource, principal.assignmentId)
     if (complete) {

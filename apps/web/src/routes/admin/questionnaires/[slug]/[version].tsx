@@ -1,0 +1,167 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
+import type { WorkflowDeliveryApp } from '@quiver/types'
+import {
+  useCreateTestAssignment,
+  useDeprecateQuestionnaire,
+  usePublishQuestionnaire,
+  useQuestionnaireDetail,
+  useSubmitTestQuestionnaire,
+} from '@/hooks/useQuestionnaires'
+import { QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
+
+export default function AdminQuestionnaireDetailRoute() {
+  const { slug = '', version: versionParam = '1' } = useParams()
+  const version = parseInt(versionParam, 10)
+  const { data, isLoading } = useQuestionnaireDetail(slug, version)
+  const publish = usePublishQuestionnaire()
+  const deprecate = useDeprecateQuestionnaire()
+  const submitTest = useSubmitTestQuestionnaire(slug, version)
+  const createTestAssignment = useCreateTestAssignment()
+  const [answers, setAnswers] = useState<Record<string, unknown>>({})
+  const [showSchema, setShowSchema] = useState(false)
+  const [lastScores, setLastScores] = useState<Array<{
+    name: string
+    value: number
+    band?: string
+  }> | null>(null)
+  const [guestTestSurface, setGuestTestSurface] = useState<WorkflowDeliveryApp>('apex')
+
+  if (isLoading || data == null) {
+    return <p className="text-muted-foreground text-sm">Loading questionnaire…</p>
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <Link to="/admin/questionnaires" className="text-muted-foreground text-sm hover:underline">
+          ← Catalog
+        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">{data.title}</h1>
+          <Badge>{data.status}</Badge>
+          <Badge variant="outline">v{data.version}</Badge>
+          {data.isPhi && <Badge variant="destructive">PHI</Badge>}
+        </div>
+        <p className="text-muted-foreground font-mono text-xs">{data.slug}</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {data.status === 'draft' && (
+          <Button
+            disabled={publish.isPending}
+            onClick={() =>
+              publish.mutate(slug, {
+                onSuccess: () => toast.success('Published'),
+                onError: () => toast.error('Publish failed'),
+              })
+            }
+          >
+            Publish
+          </Button>
+        )}
+        {data.status === 'published' && (
+          <Button
+            variant="outline"
+            disabled={deprecate.isPending}
+            onClick={() =>
+              deprecate.mutate(
+                { slug, version },
+                {
+                  onSuccess: () => toast.success('Deprecated'),
+                  onError: () => toast.error('Deprecate failed'),
+                },
+              )
+            }
+          >
+            Deprecate
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => setShowSchema((v) => !v)}>
+          {showSchema ? 'Hide schema' : 'View schema JSON'}
+        </Button>
+        {data.status === 'published' && (
+          <>
+            <label className="text-muted-foreground flex items-center gap-2 text-sm">
+              Guest app
+              <select
+                className="border-input bg-background rounded-md border px-2 py-1 text-sm"
+                value={guestTestSurface}
+                onChange={(e) => setGuestTestSurface(e.target.value as WorkflowDeliveryApp)}
+              >
+                <option value="apex">Arrow Apex</option>
+                <option value="care">Arrow Care</option>
+              </select>
+            </label>
+            <Button
+              variant="secondary"
+              disabled={createTestAssignment.isPending}
+              onClick={() =>
+                createTestAssignment.mutate(
+                  { definitionSlug: slug, definitionVersion: version, surface: guestTestSurface },
+                  {
+                    onSuccess: (res) => {
+                      if (res.devLinkUrl != null) {
+                        toast.success('Test assignment created', {
+                          description: res.devLinkUrl,
+                          duration: 10000,
+                        })
+                      } else {
+                        toast.success(`Test assignment ${res.assignmentSlug} created`)
+                      }
+                    },
+                    onError: () => toast.error('Failed to create test assignment'),
+                  },
+                )
+              }
+            >
+              Create guest test link
+            </Button>
+          </>
+        )}
+      </div>
+
+      {showSchema && <JsonCodeBlock value={data.schema} />}
+
+      {data.status === 'published' && (
+        <section className="border-t pt-8">
+          <h2 className="mb-4 text-lg font-medium">Test runner</h2>
+          <QuestionnaireRunner
+            schema={data.schema}
+            title={data.title}
+            answers={answers}
+            onChange={setAnswers}
+            mode="test"
+            submitting={submitTest.isPending}
+            onSubmit={() =>
+              submitTest.mutate(answers, {
+                onSuccess: (res) => {
+                  setLastScores(res.scores)
+                  toast.success(`Test response saved (#${res.responseId})`)
+                },
+                onError: () => toast.error('Submit failed — check validation'),
+              })
+            }
+          />
+          {lastScores != null && lastScores.length > 0 && (
+            <div className="bg-muted/40 mt-4 rounded-lg p-4">
+              <h3 className="mb-2 text-sm font-medium">Computed scores</h3>
+              <ul className="space-y-1 text-sm">
+                {lastScores.map((s) => (
+                  <li key={s.name}>
+                    <span className="font-mono">{s.name}</span>: {s.value}
+                    {s.band != null ? ` (${s.band})` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}

@@ -7,6 +7,21 @@ import type {
   GuestStartEmailOtpResponse,
   GuestVerifyRequest,
 } from '@quiver/types'
+import { parseProblemBody } from './errors.js'
+
+export type GuestFieldError = { questionId: string; message: string }
+
+export class GuestApiError extends Error {
+  readonly status: number
+  readonly fieldErrors?: GuestFieldError[]
+
+  constructor(message: string, status: number, fieldErrors?: GuestFieldError[]) {
+    super(message)
+    this.name = 'GuestApiError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+  }
+}
 
 /** Guest API client interface — implemented by delivery apps (FEAT-41/42). */
 export type GuestApi = {
@@ -16,7 +31,10 @@ export type GuestApi = {
   getPacket(): Promise<GuestPacketResponse>
   getItem(itemId: number): Promise<GuestItemDetailResponse>
   saveResponse(itemId: number, body: GuestSaveResponseRequest): Promise<{ saved: boolean }>
-  submitItem(itemId: number): Promise<{ submitted: boolean; packetComplete: boolean }>
+  submitItem(
+    itemId: number,
+    body?: GuestSaveResponseRequest,
+  ): Promise<{ submitted: boolean; packetComplete: boolean }>
   logout(): Promise<void>
 }
 
@@ -42,7 +60,30 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
     if (res.status === 204) return undefined as T
     const text = await res.text()
     if (!res.ok) {
-      throw new Error(text.slice(0, 200) || res.statusText)
+      let parsed: unknown = null
+      try {
+        parsed = text.length > 0 ? JSON.parse(text) : null
+      } catch {
+        parsed = null
+      }
+      const problem = parseProblemBody(parsed)
+      if (problem != null) {
+        const ext = parsed as Record<string, unknown>
+        const rawErrors = ext.errors
+        const fieldErrors =
+          Array.isArray(rawErrors) &&
+          rawErrors.every(
+            (e) =>
+              e != null &&
+              typeof e === 'object' &&
+              typeof (e as GuestFieldError).questionId === 'string' &&
+              typeof (e as GuestFieldError).message === 'string',
+          )
+            ? (rawErrors as GuestFieldError[])
+            : undefined
+        throw new GuestApiError(problem.detail ?? problem.title, problem.status, fieldErrors)
+      }
+      throw new GuestApiError(text.slice(0, 200) || res.statusText, res.status)
     }
     return text.length > 0 ? (JSON.parse(text) as T) : (undefined as T)
   }
@@ -54,7 +95,7 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
     getPacket: () => request('GET', '/guest/packet'),
     getItem: (itemId) => request('GET', `/guest/items/${itemId}`),
     saveResponse: (itemId, body) => request('PUT', `/guest/items/${itemId}/response`, body),
-    submitItem: (itemId) => request('POST', `/guest/items/${itemId}/submit`),
+    submitItem: (itemId, body) => request('POST', `/guest/items/${itemId}/submit`, body),
     logout: () => request('POST', '/guest/logout'),
   }
 }

@@ -8,7 +8,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm'
-import type { WorkflowResponseStatus } from '@quiver/types'
+import type { ScoringProvenance, StoredScore, WorkflowResponseStatus } from '@quiver/types'
 import { WorkflowAssignmentItem } from './WorkflowAssignmentItem'
 
 @Entity('workflow_response')
@@ -23,11 +23,20 @@ export class WorkflowResponse {
   @Column({ type: 'json' })
   answers!: Record<string, unknown>
 
+  @Column({ type: 'json', nullable: true })
+  scores!: StoredScore[] | null
+
+  @Column({ type: 'json', name: 'scoring_provenance', nullable: true })
+  scoringProvenance!: ScoringProvenance[] | null
+
   @Column({ type: 'varchar', length: 20, default: 'in_progress' })
   status!: WorkflowResponseStatus
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'submitted_at' })
   submittedAt!: Date | null
+
+  @Column({ type: 'boolean', name: 'is_test', default: false })
+  isTest!: boolean
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

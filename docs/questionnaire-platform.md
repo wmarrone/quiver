@@ -1,0 +1,227 @@
+# Questionnaire Platform — Technical Reference
+
+> Last reviewed against code: 2026-06-28
+>
+> Audience: business analysts, product owners, engineers, and compliance reviewers who need a faithful description of the questionnaire core platform (FEAT-26).
+>
+> Related: [Guest Workflow Platform — Operator Constants](guest-workflow-platform.md), [INFRA-40 Requirements](../Quiver%20Platform%20Dev%20-%20Requirements/INFRA-40/INFRA-40%20Requirements.md), [FEAT-26 Quiver-Questionnaires](../Quiver%20Platform%20Dev%20-%20Requirements/FEAT-26/Quiver-Questionnaires.md)
+
+This document describes the **questionnaire catalog, schema, versioning, scoring, response storage, and generic renderer** as implemented in the Quiver monorepo. If the code disagrees with the prose, the code wins.
+
+---
+
+## Table of contents
+
+1. [Overview](#1-overview)
+2. [Core concepts](#2-core-concepts)
+3. [Question types & validation](#3-question-types--validation)
+4. [Conditional display](#4-conditional-display)
+5. [Versioning & lifecycle](#5-versioning--lifecycle)
+6. [Scoring](#6-scoring)
+7. [Responses & test mode](#7-responses--test-mode)
+8. [API surfaces](#8-api-surfaces)
+9. [Renderer contract](#9-renderer-contract)
+10. [Security & compliance](#10-security--compliance)
+11. [Relationship to guest workflows (INFRA-40)](#11-relationship-to-guest-workflows-infra-40)
+
+---
+
+## 1. Overview
+
+The questionnaire platform provides **one schema standard** for defining questions and answers, independent of delivery surface. It is consumed by:
+
+- **Platform catalog / QA** (`apps/web` admin — platform operators only in v1)
+- **Guest delivery** via INFRA-40 (`/guest/*`) and delivery apps **Arrow Care** (`apps/care`) and **Arrow Apex** (`apps/apex`)
+- Future clinical/operator surfaces (out of first slice)
+
+**Access control:** Platform operators only (`requireOperator()` on catalog routes). Questionnaire core is **not feature-flagged** — it is core platform infrastructure (like auth). Future product features that consume questionnaires may carry their own feature flags.
+
+**Proof questionnaire:** `test-all-types` — exercises all seven launch question types, conditional logic, and declarative scoring.
+
+---
+
+## 2. Core concepts
+
+| Concept                   | Description                                                                      | Storage                                       |
+| ------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------- |
+| **Questionnaire**         | Catalog entry with stable `slug`, title, PHI classification (`is_phi`), metadata | `workflow_definition` row(s)                  |
+| **Questionnaire version** | Immutable published snapshot of schema + scoring                                 | `workflow_definition.version` + `schema` JSON |
+| **Question**              | Typed field with id, prompt, validation, section, order                          | Inside `schema.questions[]`                   |
+| **Section**               | Grouping for pagination / multi-step UX                                          | `schema.sections[]`                           |
+| **Scoring definition**    | Named algorithm (declarative config or pluggable module)                         | `schema.scoring[]`                            |
+| **Response**              | Answers + derived scores, pinned to definition version                           | `workflow_response` via assignment item       |
+| **Assignment item**       | Pins `definition_version` at assign time                                         | `workflow_assignment_item`                    |
+
+Definitions and responses reuse INFRA-40 **workflow** tables — FEAT-26 replaces the placeholder schema `{ version, fields: [] }` with the real **QuestionnaireSchema** (Zod-validated in `@quiver/types`).
+
+---
+
+## 3. Question types & validation
+
+Launch types (FR-2):
+
+| Type            | Answer shape         | Key constraints                          |
+| --------------- | -------------------- | ---------------------------------------- |
+| `single_select` | string (option code) | `options[]` with stable `code`           |
+| `multi_select`  | string[]             | min/max selections                       |
+| `free_text`     | string               | optional `maxLength`, `multiline`        |
+| `numeric`       | number               | min, max, step, `integerOnly`            |
+| `scale`         | integer              | min, max, step, optional endpoint labels |
+| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                |
+| `boolean`       | boolean              | customizable true/false labels           |
+
+Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are pruned** from stored responses and excluded from scoring.
+
+Schema source: [`packages/types/src/schemas/questionnaires.ts`](../packages/types/src/schemas/questionnaires.ts)
+
+---
+
+## 4. Conditional display
+
+v1 supports **simple `showIf` rules** on each question:
+
+- `equals` — prior answer equals a value
+- `in` — prior answer (or any value in a multi-select array) matches one of listed values
+- `answered` — prior question has a non-empty answer
+
+Full branching trees are deferred (open question in FEAT-26 §9).
+
+---
+
+## 5. Versioning & lifecycle
+
+```
+draft → published → retired (deprecated)
+```
+
+- **Published versions are immutable.** Changes require a new draft → publish cycle (new `version` number).
+- **Retired versions remain readable** in the catalog for historical reference; they cannot be assigned to new packets.
+- **Responses are pinned** to the `definition_version` on the assignment item. Re-publishing or retiring a questionnaire never alters prior responses or scores.
+- **Responses are immutable after submit.**
+
+Catalog admin API (platform operators): `GET/POST /api/questionnaires`, publish, deprecate.
+
+---
+
+## 6. Scoring
+
+Hybrid model (FR-7):
+
+1. **Declarative (default):** weighted sums, subscale rollups, cutoff banding — config in `schema.scoring[]`, SME-tunable without deploy.
+   - **Select/multi-select terms** require `optionWeights` mapping option codes to numeric weights (supports negative values).
+   - **Multi-select** scores sum the weights of all selected option codes.
+   - **Cutoff bands** use inclusive `[min, max]` bounds; overlapping ranges are rejected at schema validation time.
+2. **Pluggable modules:** complex instruments reference `moduleName` + `moduleVersion`; registered in API via `registerScorerModule()`.
+
+On submit, the platform computes each named score and stores:
+
+- `workflow_response.scores` — labeled values (+ optional band, subscales)
+- `workflow_response.scoring_provenance` — `{ kind, algorithmName/configHash }` or `{ kind, moduleName, moduleVersion }` for audit/reproducibility
+
+Implementation: [`apps/api/src/services/questionnaires/scoring.ts`](../apps/api/src/services/questionnaires/scoring.ts)
+
+---
+
+## 7. Responses & test mode
+
+| Flag            | Column                        | Meaning                                           |
+| --------------- | ----------------------------- | ------------------------------------------------- |
+| Test assignment | `workflow_assignment.is_test` | Whole packet is synthetic QA                      |
+| Test response   | `workflow_response.is_test`   | Response excluded from default real-data listings |
+
+**Test paths:**
+
+- **Admin test runner** — `POST /api/questionnaires/:slug/:version/test-response` (inline in `apps/web`, no guest session)
+- **Guest test assignment** — `POST /api/questionnaires/test-assignment` with optional `surface: 'care' | 'apex'` → magic link routed to the chosen delivery app
+
+Each assignment stores **`delivery_app`** (`care` | `apex`) determining which guest origin receives magic links — independent of whether a patient subject is attached.
+
+Test responses use the same validation and scoring as production responses.
+
+---
+
+## 8. API surfaces
+
+### Platform catalog (operators only)
+
+| Method | Path                                               | Purpose                                                                     |
+| ------ | -------------------------------------------------- | --------------------------------------------------------------------------- |
+| GET    | `/api/questionnaires`                              | List all versions                                                           |
+| GET    | `/api/questionnaires/:slug/:version`               | Detail + schema                                                             |
+| POST   | `/api/questionnaires`                              | Create draft                                                                |
+| POST   | `/api/questionnaires/:slug/publish`                | Publish draft                                                               |
+| POST   | `/api/questionnaires/:slug/:version/deprecate`     | Retire version                                                              |
+| GET    | `/api/questionnaires/:slug/responses`              | List responses across all versions of a questionnaire (`?includeTest=true`) |
+| GET    | `/api/questionnaires/responses/:id`                | Response detail (answers + scores)                                          |
+| POST   | `/api/questionnaires/:slug/:version/test-response` | Submit test response                                                        |
+| POST   | `/api/questionnaires/test-assignment`              | Create guest test packet + token (`surface` optional)                       |
+
+### Guest delivery (INFRA-40, unchanged routes)
+
+Guest apps load `definition.schema` from `GET /guest/items/:itemId` and save/submit via existing endpoints. Submit validates answers, optionally accepts `answers` in the submit body (atomic save+submit), and stores scores.
+
+---
+
+## 9. Renderer contract
+
+Generic renderer: **`QuestionnaireRunner`** in `@quiver/core-ui/components/questionnaire`.
+
+Contract (`QuestionnaireRunnerProps`):
+
+- **Inputs:** `schema`, `answers`, optional `title`, `mode` (`fill` | `test` | `preview`)
+- **Callbacks:** `onChange`, optional `onSave`, `onSubmit`
+- **Behavior:** section pagination, conditional visibility, client-side pre-validation before submit
+
+Custom screens may replace or wrap the runner while using the same schema and API — the schema/storage layer is presentation-agnostic (FR-9/FR-10).
+
+---
+
+## 10. Security & compliance
+
+- **PHI classification** is declared per questionnaire on `workflow_definition.is_phi`. Derived scores inherit input classification.
+- **Definitions are not PHI**; responses may be PHI.
+- **Platform catalog access** is restricted to platform operators (`requireOperator()`).
+- **PHI response reads** require `canAccessPhi` on the staff principal.
+- **Audit actions:** definition lifecycle, test response save/delete, response scored — see `workflowAuditActions.ts` (`QUESTIONNAIRE_*` actions).
+- **Immutability + version pinning** provide traceability for HITRUST evidence.
+
+---
+
+## 11. Relationship to guest workflows (INFRA-40)
+
+```mermaid
+flowchart LR
+  subgraph feat26 [FEAT-26 Questionnaire Core]
+    Schema[QuestionnaireSchema]
+    Score[Validation + Scoring]
+    Render[QuestionnaireRunner]
+  end
+  subgraph infra40 [INFRA-40 Guest Platform]
+    Assign[workflow_assignment]
+    Grant[workflow_access_grant]
+    GuestAPI["/guest/*"]
+  end
+  Schema --> Assign
+  GuestAPI --> Score
+  Render --> GuestAPI
+  Assign --> Grant
+```
+
+INFRA-40 owns **assignment, grants, guest sessions, verification, and audit**. FEAT-26 owns **what the form is** (schema), **how answers are validated/scored**, and **how any surface renders it**.
+
+Stub definitions (`stub-consulting`, `stub-patient-intake`) retain placeholder empty schemas until replaced by real clinical/consulting content in a later slice.
+
+---
+
+## Key files
+
+| Area                           | Path                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| Zod schema + answer validation | `packages/types/src/schemas/questionnaires.ts`                                   |
+| All-types fixture              | `packages/types/src/fixtures/testAllTypesQuestionnaire.ts`                       |
+| Scoring service                | `apps/api/src/services/questionnaires/`                                          |
+| Catalog API                    | `apps/api/src/routes/questionnaires.ts`                                          |
+| Generic renderer               | `packages/core-ui/src/components/questionnaire/`                                 |
+| Admin UI                       | `apps/web/src/routes/admin/questionnaires/`                                      |
+| Arrow Care / Apex              | `apps/care`, `apps/apex`                                                         |
+| Migration + seed               | `apps/api/src/migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire.ts` |

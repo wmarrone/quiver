@@ -17,23 +17,44 @@ export function createGuestPrincipalMiddleware(dataSource: DataSource) {
       where: { id: sessionPrincipal.grantId },
       relations: { workflowAssignment: true },
     })
-    if (grant == null || grant.revokedAt != null) {
+    if (grant == null) {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
       return
     }
     const now = new Date()
-    if (grant.expiresAt <= now) {
-      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
-      return
+    const assignment = grant.workflowAssignment
+
+    // When a packet completes, its grant is revoked to kill the emailed magic
+    // link (a bearer token over a weak channel). We still let the *already-
+    // authenticated* session read (GET only) the completed packet so the
+    // recipient sees a friendly confirmation instead of a raw 401. Writes and
+    // fresh claims of the link stay blocked; this window is bounded by the
+    // guest session idle TTL.
+    const completedReadOnly =
+      req.method === 'GET' &&
+      assignment != null &&
+      assignment.status === 'completed' &&
+      assignment.id === sessionPrincipal.assignmentId &&
+      assignment.ownerOrgId === sessionPrincipal.ownerOrgId &&
+      assignment.deactivatedAt == null
+
+    if (!completedReadOnly) {
+      if (grant.revokedAt != null) {
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+        return
+      }
+      if (grant.expiresAt <= now) {
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+        return
+      }
     }
 
-    const assignment = grant.workflowAssignment
     if (
       assignment == null ||
       assignment.id !== sessionPrincipal.assignmentId ||
       assignment.ownerOrgId !== sessionPrincipal.ownerOrgId ||
       assignment.deactivatedAt != null ||
-      (assignment.status === 'completed' && !sessionPrincipal.kiosk) ||
+      (assignment.status === 'completed' && !sessionPrincipal.kiosk && !completedReadOnly) ||
       assignment.status === 'revoked' ||
       (assignment.expiresAt <= now && assignment.status !== 'completed')
     ) {

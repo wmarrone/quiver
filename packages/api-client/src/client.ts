@@ -16,6 +16,7 @@ import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
+import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -98,6 +99,7 @@ export class ApiClient implements ApiRequester {
   readonly vcp: VcpApi
   readonly rpt: RptApi
   readonly workflows: WorkflowsApi
+  readonly questionnaires: QuestionnairesApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -117,6 +119,7 @@ export class ApiClient implements ApiRequester {
     this.vcp = createVcpApi(this)
     this.rpt = createRptApi(this)
     this.workflows = createWorkflowsApi(this)
+    this.questionnaires = createQuestionnairesApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

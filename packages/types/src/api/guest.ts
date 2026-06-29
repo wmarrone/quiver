@@ -43,6 +43,7 @@ export type GuestPacketResponse = {
   recipientName: string
   status: string
   expiresAt: string
+  completedAt: string | null
   verified: boolean
   items: GuestPacketItemSummary[]
 }

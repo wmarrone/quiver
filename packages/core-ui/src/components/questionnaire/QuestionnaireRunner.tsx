@@ -1,0 +1,183 @@
+import { useMemo, useState } from 'react'
+import {
+  normalizeQuestionnaireSchemaForRender,
+  visibleQuestions,
+  validateQuestionnaireAnswers,
+} from '@quiver/types'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { FieldGroup, FieldLegend, FieldSet } from '@quiver/core-ui/components/ui/field'
+import { QuestionField } from './QuestionField.js'
+import type { QuestionnaireRunnerProps } from './types.js'
+
+export function QuestionnaireRunner({
+  schema,
+  title,
+  answers,
+  onChange,
+  onSave,
+  onSubmit,
+  mode = 'fill',
+  saving = false,
+  submitting = false,
+  errors: externalErrors,
+  readOnly = false,
+}: QuestionnaireRunnerProps) {
+  const [sectionIndex, setSectionIndex] = useState(0)
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
+
+  const safeSchema = useMemo(() => normalizeQuestionnaireSchemaForRender(schema), [schema])
+
+  const sections = useMemo(
+    () => [...safeSchema.sections].sort((a, b) => a.order - b.order),
+    [safeSchema.sections],
+  )
+  const currentSection = sections[sectionIndex]
+  const visible = useMemo(() => visibleQuestions(safeSchema, answers), [safeSchema, answers])
+  const sectionQuestions = useMemo(
+    () =>
+      visible.filter((q) => q.sectionId === currentSection?.id).sort((a, b) => a.order - b.order),
+    [visible, currentSection?.id],
+  )
+
+  const errors = externalErrors ?? localErrors
+  const isLastSection = sectionIndex >= sections.length - 1
+
+  function jumpToFirstError(errorMap: Record<string, string>) {
+    const firstErrorId = Object.keys(errorMap)[0]
+    if (firstErrorId == null) return
+    const question = safeSchema.questions.find((q) => q.id === firstErrorId)
+    if (question == null) return
+    const idx = sections.findIndex((s) => s.id === question.sectionId)
+    if (idx >= 0) setSectionIndex(idx)
+  }
+
+  function validateSection(sectionId: string): Record<string, string> {
+    const result = validateQuestionnaireAnswers(safeSchema, answers)
+    if (result.ok) return {}
+    const map: Record<string, string> = {}
+    const sectionIds = new Set(visible.filter((q) => q.sectionId === sectionId).map((q) => q.id))
+    for (const e of result.errors) {
+      if (sectionIds.has(e.questionId)) map[e.questionId] = e.message
+    }
+    return map
+  }
+
+  function updateAnswer(questionId: string, value: unknown) {
+    onChange({ ...answers, [questionId]: value })
+    if (localErrors[questionId] != null) {
+      setLocalErrors((prev) => {
+        const next = { ...prev }
+        delete next[questionId]
+        return next
+      })
+    }
+  }
+
+  async function handleSubmit() {
+    const result = validateQuestionnaireAnswers(safeSchema, answers)
+    if (!result.ok) {
+      const map: Record<string, string> = {}
+      for (const e of result.errors) map[e.questionId] = e.message
+      setLocalErrors(map)
+      jumpToFirstError(map)
+      return
+    }
+    setLocalErrors({})
+    await onSubmit?.()
+  }
+
+  function handleNextSection() {
+    if (currentSection == null) return
+    const sectionErrors = validateSection(currentSection.id)
+    if (Object.keys(sectionErrors).length > 0) {
+      setLocalErrors((prev) => ({ ...prev, ...sectionErrors }))
+      return
+    }
+    setSectionIndex((i) => i + 1)
+  }
+
+  if (currentSection == null) {
+    return <p className="text-muted-foreground text-sm">No sections in questionnaire.</p>
+  }
+
+  if (safeSchema.questions.length === 0) {
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+        {title != null && <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>}
+        <p className="text-muted-foreground text-sm">
+          This questionnaire has no questions yet (placeholder or empty definition).
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+      <header>
+        {title != null && <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>}
+        {mode === 'test' && (
+          <p className="text-muted-foreground mt-1 text-sm">
+            Test mode — responses are flagged and segregated from real data.
+          </p>
+        )}
+      </header>
+
+      {Object.keys(errors).length > 0 && (
+        <p className="text-destructive text-sm" role="alert">
+          Please fix the highlighted questions before continuing.
+        </p>
+      )}
+
+      <FieldSet>
+        <FieldLegend>{currentSection.title}</FieldLegend>
+        {currentSection.description != null && (
+          <p className="text-muted-foreground text-sm">{currentSection.description}</p>
+        )}
+        <FieldGroup>
+          {sectionQuestions.map((q) => (
+            <QuestionField
+              key={q.id}
+              question={q}
+              value={answers[q.id]}
+              onChange={(v) => updateAnswer(q.id, v)}
+              error={errors[q.id]}
+              readOnly={readOnly}
+            />
+          ))}
+        </FieldGroup>
+      </FieldSet>
+
+      <div className="flex items-center justify-between gap-3 border-t pt-4">
+        <div className="text-muted-foreground text-sm">
+          Section {sectionIndex + 1} of {sections.length}
+        </div>
+        <div className="flex gap-2">
+          {sectionIndex > 0 && (
+            <Button type="button" variant="outline" onClick={() => setSectionIndex((i) => i - 1)}>
+              Previous
+            </Button>
+          )}
+          {onSave != null && !readOnly && (
+            <Button type="button" variant="outline" disabled={saving} onClick={() => void onSave()}>
+              {saving ? 'Saving…' : 'Save draft'}
+            </Button>
+          )}
+          {!isLastSection ? (
+            <Button type="button" onClick={handleNextSection}>
+              Next
+            </Button>
+          ) : (
+            onSubmit != null &&
+            !readOnly && (
+              <Button type="button" disabled={submitting} onClick={() => void handleSubmit()}>
+                {submitting ? 'Submitting…' : 'Submit'}
+              </Button>
+            )
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export type { QuestionnaireRunnerProps, QuestionnaireRunnerMode } from './types.js'

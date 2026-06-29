@@ -1,8 +1,260 @@
+import { useEffect, useState } from 'react'
+import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { GuestApiError } from '@quiver/api-client'
+import type { GuestPacketResponse, QuestionnaireSchema } from '@quiver/types'
+import { QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { guestApi } from './guestApi'
+
+function HomePage() {
+  return (
+    <main className="mx-auto max-w-lg p-8">
+      <h1 className="text-2xl font-semibold">Arrow Care</h1>
+      <p className="text-muted-foreground mt-2 text-sm">
+        Patient guest intake. Open a magic link from your assignment email, or use a test handoff
+        URL from the platform catalog.
+      </p>
+    </main>
+  )
+}
+
+function ClaimPage() {
+  const { assignmentSlug = '' } = useParams()
+  const [params] = useSearchParams()
+  const token = params.get('t') ?? ''
+  const navigate = useNavigate()
+  const [error, setError] = useState<string | null>(null)
+
+  async function claim() {
+    if (token.length === 0) {
+      setError('Missing access token (?t=…) in URL')
+      return
+    }
+    try {
+      await guestApi.claim({ token })
+      navigate(`/g/${assignmentSlug}/packet`, { replace: true })
+    } catch {
+      setError('This link is invalid, expired, or no longer available.')
+    }
+  }
+
+  return (
+    <main className="mx-auto max-w-lg space-y-4 p-8">
+      <h1 className="text-xl font-semibold">Start your intake</h1>
+      <p className="text-muted-foreground text-sm">Assignment: {assignmentSlug}</p>
+      {error != null && <p className="text-destructive text-sm">{error}</p>}
+      <Button onClick={() => void claim()}>Continue</Button>
+    </main>
+  )
+}
+
+function CompletedPacket({ packet }: { packet: GuestPacketResponse }) {
+  return (
+    <main className="mx-auto max-w-lg space-y-6 p-8">
+      <div className="space-y-2 text-center">
+        <div
+          className="bg-primary/10 text-primary mx-auto flex h-12 w-12 items-center justify-center rounded-full text-2xl"
+          aria-hidden
+        >
+          ✓
+        </div>
+        <h1 className="text-2xl font-semibold tracking-tight">All done — thank you</h1>
+        <p className="text-muted-foreground text-sm">
+          {packet.recipientName}, your forms have been submitted. There is nothing more for you to
+          do. You may close this page.
+        </p>
+      </div>
+      <ul className="space-y-2">
+        {packet.items.map((item) => (
+          <li key={item.id} className="rounded-lg border p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-medium">{item.title}</p>
+              <span className="text-primary text-sm font-medium capitalize">{item.status}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  )
+}
+
+function PacketPage() {
+  const { assignmentSlug = '' } = useParams()
+  const [packet, setPacket] = useState<GuestPacketResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [sessionEnded, setSessionEnded] = useState(false)
+
+  useEffect(() => {
+    void guestApi
+      .getPacket()
+      .then(setPacket)
+      .catch((err: unknown) => {
+        if (err instanceof GuestApiError && err.status === 401) {
+          setSessionEnded(true)
+          return
+        }
+        setError('Unable to load packet')
+      })
+  }, [])
+
+  if (sessionEnded) {
+    return (
+      <main className="mx-auto max-w-lg space-y-4 p-8 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight">You're all set</h1>
+        <p className="text-muted-foreground text-sm">
+          This link is no longer active. If you already submitted your forms, they have been
+          received — there is nothing more for you to do.
+        </p>
+      </main>
+    )
+  }
+
+  if (error != null) return <p className="text-destructive p-8">{error}</p>
+  if (packet == null) return <p className="text-muted-foreground p-8 text-sm">Loading…</p>
+
+  if (packet.status === 'completed') {
+    return <CompletedPacket packet={packet} />
+  }
+
+  return (
+    <main className="mx-auto max-w-lg space-y-4 p-8">
+      <h1 className="text-xl font-semibold">Your forms</h1>
+      <p className="text-muted-foreground text-sm">Hello, {packet.recipientName}</p>
+      <ul className="space-y-2">
+        {packet.items.map((item) => (
+          <li key={item.id} className="rounded-lg border p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="font-medium">{item.title}</p>
+                <p className="text-muted-foreground text-xs capitalize">{item.status}</p>
+              </div>
+              <Button variant="outline" size="sm" asChild disabled={item.gated}>
+                <Link to={`/g/${assignmentSlug}/items/${item.id}`}>
+                  {item.gated ? 'Verify first' : item.status === 'submitted' ? 'View' : 'Open'}
+                </Link>
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  )
+}
+
+function ItemPage() {
+  const { assignmentSlug = '', itemId = '' } = useParams()
+  const navigate = useNavigate()
+  const id = parseInt(itemId, 10)
+  const [answers, setAnswers] = useState<Record<string, unknown>>({})
+  const [title, setTitle] = useState('')
+  const [schema, setSchema] = useState<QuestionnaireSchema | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (Number.isNaN(id)) return
+    void guestApi
+      .getItem(id)
+      .then((detail) => {
+        setTitle(detail.definition.title)
+        setSchema(detail.definition.schema)
+        setAnswers(detail.answers ?? {})
+      })
+      .catch(() => setError('Unable to load form'))
+      .finally(() => setLoading(false))
+  }, [id])
+
+  if (loading) return <p className="text-muted-foreground p-8 text-sm">Loading…</p>
+  if (error != null || schema == null) {
+    return <p className="text-destructive p-8">{error ?? 'Form unavailable'}</p>
+  }
+
+  function applyGuestError(err: unknown) {
+    if (err instanceof GuestApiError) {
+      setFormError(err.message)
+      if (err.fieldErrors != null && err.fieldErrors.length > 0) {
+        const map: Record<string, string> = {}
+        for (const e of err.fieldErrors) map[e.questionId] = e.message
+        setFieldErrors(map)
+      }
+      return
+    }
+    setFormError('Unable to save your answers. Please try again.')
+  }
+
+  return (
+    <main className="p-6">
+      <Button variant="ghost" size="sm" className="mb-4" asChild>
+        <Link to={`/g/${assignmentSlug}/packet`}>← Back to checklist</Link>
+      </Button>
+      {formError != null && (
+        <p className="text-destructive mb-4 text-sm" role="alert">
+          {formError}
+        </p>
+      )}
+      {saveNotice != null && (
+        <p className="text-muted-foreground mb-4 text-sm" role="status">
+          {saveNotice}
+        </p>
+      )}
+      <QuestionnaireRunner
+        schema={schema}
+        title={title}
+        answers={answers}
+        onChange={(next) => {
+          setAnswers(next)
+          setFormError(null)
+          setSaveNotice(null)
+          setFieldErrors({})
+        }}
+        readOnly={false}
+        saving={saving}
+        submitting={submitting}
+        errors={fieldErrors}
+        onSave={async () => {
+          setSaving(true)
+          setFormError(null)
+          setSaveNotice(null)
+          try {
+            await guestApi.saveResponse(id, { answers })
+            setSaveNotice('Draft saved.')
+          } catch (err) {
+            applyGuestError(err)
+          } finally {
+            setSaving(false)
+          }
+        }}
+        onSubmit={async () => {
+          setSubmitting(true)
+          setFormError(null)
+          setSaveNotice(null)
+          setFieldErrors({})
+          try {
+            await guestApi.submitItem(id, { answers })
+            navigate(`/g/${assignmentSlug}/packet`, { replace: true })
+          } catch (err) {
+            applyGuestError(err)
+          } finally {
+            setSubmitting(false)
+          }
+        }}
+      />
+    </main>
+  )
+}
+
 export default function App() {
   return (
-    <main style={{ fontFamily: 'system-ui', padding: '2rem', maxWidth: 480, margin: '0 auto' }}>
-      <h1>Arrow Care</h1>
-      <p>Guest intake delivery app — platform ready. Product UI ships in FEAT-41.</p>
-    </main>
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/g/:assignmentSlug" element={<ClaimPage />} />
+      <Route path="/g/:assignmentSlug/packet" element={<PacketPage />} />
+      <Route path="/g/:assignmentSlug/items/:itemId" element={<ItemPage />} />
+    </Routes>
   )
 }
