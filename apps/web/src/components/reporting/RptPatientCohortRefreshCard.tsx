@@ -1,0 +1,238 @@
+import {
+  useRecomputeRptPatientCohortsMutation,
+  useRptPatientCohortRebuildRangeQuery,
+  useRptPatientCohortStatusQuery,
+} from '@/hooks/useRptPatientCohorts'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { Loader2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+
+const MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const
+
+function formatMonthLabel(year: number, month: number): string {
+  return `${MONTH_LABELS[month - 1] ?? month} ${year}`
+}
+
+function formatComputedAt(value: string | null): string {
+  if (value == null) {
+    return 'Not computed'
+  }
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) {
+    return 'Not computed'
+  }
+  return date.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
+export function RptPatientCohortRefreshCard() {
+  const rebuildRangeQuery = useRptPatientCohortRebuildRangeQuery()
+  const defaultRange = rebuildRangeQuery.data
+
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [appliedRange, setAppliedRange] = useState<{ from: string; to: string } | null>(null)
+
+  useEffect(() => {
+    if (defaultRange == null) {
+      return
+    }
+    setFrom(defaultRange.from)
+    setTo(defaultRange.to)
+    setAppliedRange({ from: defaultRange.from, to: defaultRange.to })
+  }, [defaultRange?.from, defaultRange?.to])
+
+  const statusQuery = useRptPatientCohortStatusQuery(appliedRange ?? { from: '', to: '' }, {
+    enabled: appliedRange != null,
+  })
+  const recompute = useRecomputeRptPatientCohortsMutation()
+
+  const summary = useMemo(() => {
+    const months = statusQuery.data?.months ?? []
+    const materializedCount = months.filter((month) => month.computedAt != null).length
+    const newPatientTotal = months.reduce((sum, month) => sum + month.newPatientCount, 0)
+    const repurchaseTotal = months.reduce((sum, month) => sum + month.repurchaseCount, 0)
+    return { materializedCount, newPatientTotal, repurchaseTotal, monthCount: months.length }
+  }, [statusQuery.data?.months])
+
+  async function handleRefresh(range: { from: string; to: string }) {
+    setAppliedRange(range)
+    try {
+      await recompute.mutateAsync({ from: range.from, to: range.to })
+      toast.success('Patient cohort data refreshed')
+    } catch {
+      toast.error('Failed to refresh patient cohort data')
+    }
+  }
+
+  const rangeDescription =
+    defaultRange?.earliestDataMonth != null
+      ? `Rebuilds from ${defaultRange.earliestDataMonth} (earliest hearing-test data) through ${defaultRange.to}.`
+      : 'No hearing-test data found yet; refresh will only materialize the current month once data exists.'
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Patient cohort cache</CardTitle>
+        <CardDescription>
+          VCP metrics such as new patient count, repurchase opportunities, and tested-not-sold use
+          cached monthly cohort membership. Refresh after changing appointment type mappings so
+          historical months reflect the updated test and test-and-fit types. {rangeDescription}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {rebuildRangeQuery.isLoading ? (
+          <Skeleton className="h-10 w-full max-w-xl" />
+        ) : (
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="cohort-from">From</Label>
+              <Input
+                id="cohort-from"
+                type="month"
+                value={from}
+                onChange={(event) => setFrom(event.target.value)}
+                className="w-44"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="cohort-to">To</Label>
+              <Input
+                id="cohort-to"
+                type="month"
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+                className="w-44"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={statusQuery.isFetching || from.length === 0 || to.length === 0}
+              onClick={() => setAppliedRange({ from, to })}
+            >
+              Load status
+            </Button>
+            <Button
+              type="button"
+              disabled={recompute.isPending || from.length === 0 || to.length === 0}
+              onClick={() => void handleRefresh({ from, to })}
+            >
+              {recompute.isPending ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  Refreshing…
+                </>
+              ) : (
+                'Refresh cohort data'
+              )}
+            </Button>
+          </div>
+        )}
+
+        {statusQuery.isLoading ? (
+          <Skeleton className="h-48 w-full" />
+        ) : statusQuery.isError ? (
+          <p className="text-destructive text-sm" role="alert">
+            Failed to load cohort status.
+          </p>
+        ) : appliedRange == null ? (
+          <p className="text-muted-foreground text-sm">Loading rebuild range…</p>
+        ) : (
+          <>
+            <p className="text-muted-foreground text-sm">
+              {summary.materializedCount} of {summary.monthCount} months materialized in range;{' '}
+              {summary.newPatientTotal} new patient and {summary.repurchaseTotal} repurchase members
+              total.
+            </p>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Month</TableHead>
+                    <TableHead>Last computed</TableHead>
+                    <TableHead className="text-right">New patient</TableHead>
+                    <TableHead className="text-right">Repurchase</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(statusQuery.data?.months ?? []).map((month) => (
+                    <TableRow key={`${month.year}-${month.month}`}>
+                      <TableCell>{formatMonthLabel(month.year, month.month)}</TableCell>
+                      <TableCell className="text-muted-foreground text-sm">
+                        {formatComputedAt(month.computedAt)}
+                      </TableCell>
+                      <TableCell className="text-right">{month.newPatientCount}</TableCell>
+                      <TableCell className="text-right">{month.repurchaseCount}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+export function usePatientCohortFullRefresh() {
+  const recompute = useRecomputeRptPatientCohortsMutation()
+  const rebuildRangeQuery = useRptPatientCohortRebuildRangeQuery()
+
+  async function refreshFromEarliestData(): Promise<boolean> {
+    try {
+      await recompute.mutateAsync({})
+      const range = rebuildRangeQuery.data
+      toast.success(
+        range?.earliestDataMonth != null
+          ? `Patient cohort data refreshed from ${range.earliestDataMonth} through ${range.to}`
+          : 'Patient cohort data refreshed',
+      )
+      return true
+    } catch {
+      toast.error('Failed to refresh patient cohort data')
+      return false
+    }
+  }
+
+  return {
+    refreshFromEarliestData,
+    isPending: recompute.isPending,
+    rebuildRange: rebuildRangeQuery.data,
+  }
+}

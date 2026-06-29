@@ -63,6 +63,34 @@ export function hearingTestEventsUnionParams(
   return [orgIds, hearingTestKeys, orgIds]
 }
 
+/** Earliest hearing-test visit anchor across org history, or null when none exist. */
+export async function queryEarliestHearingTestAt(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+): Promise<Date | null> {
+  if (orgIds.length === 0) {
+    return null
+  }
+
+  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
+  const raw = await dataSource.query<Array<{ testAt: Date | string | null }>>(
+    `
+    SELECT MIN(test_at) AS testAt
+    FROM (
+      ${sqlHearingTestEventsUnion()}
+    ) hearing_tests
+    `,
+    hearingTestEventsUnionParams(orgIds, hearingTestKeys),
+  )
+
+  const testAtRaw = raw[0]?.testAt
+  if (testAtRaw == null) {
+    return null
+  }
+  const testAt = testAtRaw instanceof Date ? testAtRaw : new Date(testAtRaw)
+  return Number.isFinite(testAt.getTime()) ? testAt : null
+}
+
 export type HearingTestEventParams = {
   orgIds: readonly number[]
   monthStart: Date

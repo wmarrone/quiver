@@ -359,6 +359,14 @@ export {
   putRptLocationMonthlyHoursRequestSchema,
   recomputeRptLocationMonthlyHoursRequestSchema,
 } from './api/rptProviderHours.js'
+export type {
+  RptPatientCohortMonthStatus,
+  RptPatientCohortStatusQuery,
+  RptPatientCohortStatusResponse,
+  RptPatientCohortRebuildRangeResponse,
+  RecomputeRptPatientCohortsRequest,
+} from './api/rptPatientCohorts.js'
+export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export type {
