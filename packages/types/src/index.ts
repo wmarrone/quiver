@@ -359,6 +359,14 @@ export {
   putRptLocationMonthlyHoursRequestSchema,
   recomputeRptLocationMonthlyHoursRequestSchema,
 } from './api/rptProviderHours.js'
+export type {
+  RptPatientCohortMonthStatus,
+  RptPatientCohortStatusQuery,
+  RptPatientCohortStatusResponse,
+  RptPatientCohortRebuildRangeResponse,
+  RecomputeRptPatientCohortsRequest,
+} from './api/rptPatientCohorts.js'
+export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export type {
@@ -472,8 +480,10 @@ export {
   emptyVcpMetricTriple,
   criticalAvailableNew,
   equilibriumReward,
+  traceEquilibriumReward,
   applyVcpEquilibriumActuals,
   computeVcpEquilibriumProjection,
+  computeVcpEquilibriumTrace,
   computeVcpPlannerEquilibriumProjection,
   metricsForPlannerEquilibrium,
   plannerWindowMonths,
@@ -490,7 +500,12 @@ export {
   type EquilibriumParams,
   type EquilibriumRegime,
   type EquilibriumResult,
+  type EquilibriumTraceResult,
+  type EquilibriumTraceStep,
   type VcpEquilibriumProjectionResult,
+  type VcpEquilibriumTrace,
+  type VcpEquilibriumTraceRawInput,
+  type VcpEquilibriumTraceStep,
   type VcpPlannerEquilibriumProjectionResult,
   type VcpActualsHorizon,
   type VcpCalculatorHorizonSet,

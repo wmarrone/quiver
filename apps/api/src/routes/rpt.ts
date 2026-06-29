@@ -17,6 +17,9 @@ export function createRptRouter(dataSource: DataSource): ReturnType<typeof Route
   r.get('/location-monthly-hours', c.listLocationMonthlyHours)
   r.put('/location-monthly-hours/:locationSlug/:year/:month', c.putLocationMonthlyHours)
   r.post('/location-monthly-hours/recompute', c.recomputeLocationMonthlyHours)
+  r.get('/patient-cohorts', c.listPatientCohortStatus)
+  r.get('/patient-cohorts/rebuild-range', c.getPatientCohortRebuildRange)
+  r.post('/patient-cohorts/recompute', c.recomputePatientCohorts)
 
   return r
 }
