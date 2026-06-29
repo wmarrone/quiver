@@ -1,0 +1,160 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import type { DataSource } from 'typeorm'
+import { compareCalendarMonths, createRptPatientCohortsService } from '../rptPatientCohortsService'
+
+vi.mock('../../vcp/vcpPlannerPatientCohortFacts', () => ({
+  materializeOrgMonth: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../vcp/vcpHearingTestEvents', () => ({
+  queryEarliestHearingTestAt: vi.fn(),
+}))
+
+import { materializeOrgMonth } from '../../vcp/vcpPlannerPatientCohortFacts'
+import { queryEarliestHearingTestAt } from '../../vcp/vcpHearingTestEvents'
+
+function createMockDataSource(queryImpl: (...args: unknown[]) => Promise<unknown>): DataSource {
+  return {
+    query: vi.fn(queryImpl),
+  } as unknown as DataSource
+}
+
+describe('compareCalendarMonths', () => {
+  it('orders months chronologically', () => {
+    expect(compareCalendarMonths({ year: 2025, month: 1 }, { year: 2025, month: 2 })).toBeLessThan(
+      0,
+    )
+    expect(
+      compareCalendarMonths({ year: 2026, month: 1 }, { year: 2025, month: 12 }),
+    ).toBeGreaterThan(0)
+    expect(compareCalendarMonths({ year: 2025, month: 6 }, { year: 2025, month: 6 })).toBe(0)
+  })
+})
+
+describe('RptPatientCohortsService.resolveOrgCohortRebuildRange', () => {
+  beforeEach(() => {
+    vi.mocked(queryEarliestHearingTestAt).mockReset()
+  })
+
+  it('returns earliest hearing-test month through current UTC month', async () => {
+    vi.mocked(queryEarliestHearingTestAt).mockResolvedValue(new Date('2019-03-15T12:00:00.000Z'))
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+
+    const response = await service.resolveOrgCohortRebuildRange(
+      7,
+      new Date('2026-06-29T00:00:00.000Z'),
+    )
+
+    expect(response).toEqual({
+      from: '2019-03',
+      to: '2026-06',
+      earliestDataMonth: '2019-03',
+    })
+  })
+
+  it('falls back to current month when no hearing-test data exists', async () => {
+    vi.mocked(queryEarliestHearingTestAt).mockResolvedValue(null)
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+
+    const response = await service.resolveOrgCohortRebuildRange(
+      7,
+      new Date('2026-06-29T00:00:00.000Z'),
+    )
+
+    expect(response).toEqual({
+      from: '2026-06',
+      to: '2026-06',
+      earliestDataMonth: null,
+    })
+  })
+})
+
+describe('RptPatientCohortsService.resolveRecomputeMonths', () => {
+  beforeEach(() => {
+    vi.mocked(queryEarliestHearingTestAt).mockReset()
+  })
+
+  it('defaults missing bounds to earliest data and current month', async () => {
+    vi.mocked(queryEarliestHearingTestAt).mockResolvedValue(new Date('2020-01-10T00:00:00.000Z'))
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+
+    const resolved = await service.resolveRecomputeMonths(
+      7,
+      {},
+      new Date('2026-06-29T00:00:00.000Z'),
+    )
+
+    expect(resolved).toEqual({ from: { year: 2020, month: 1 }, to: { year: 2026, month: 6 } })
+  })
+})
+
+describe('RptPatientCohortsService.recomputeOrgMonths', () => {
+  beforeEach(() => {
+    vi.mocked(materializeOrgMonth).mockClear()
+  })
+
+  it('materializes each month in the inclusive range', async () => {
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+
+    await service.recomputeOrgMonths(42, { year: 2025, month: 11 }, { year: 2026, month: 2 })
+
+    expect(materializeOrgMonth).toHaveBeenCalledTimes(4)
+    expect(materializeOrgMonth).toHaveBeenNthCalledWith(1, expect.anything(), 42, 2025, 11)
+    expect(materializeOrgMonth).toHaveBeenLastCalledWith(expect.anything(), 42, 2026, 2)
+  })
+})
+
+describe('RptPatientCohortsService.listOrgMonthStatus', () => {
+  it('merges watermarks, counts, and fills unmaterialized months with zeros', async () => {
+    const dataSource = createMockDataSource(async (sql: unknown) => {
+      const query = String(sql)
+      if (query.includes('rpt_org_monthly_cohort_materialized')) {
+        return [{ year: 2026, month: 1, computedAt: new Date('2026-02-01T12:00:00.000Z') }]
+      }
+      if (query.includes('rpt_org_monthly_cohort_member')) {
+        return [
+          { year: 2026, month: 1, cohortType: 'new_patient', count: 3 },
+          { year: 2026, month: 1, cohortType: 'repurchase', count: 1 },
+        ]
+      }
+      return []
+    })
+
+    const service = createRptPatientCohortsService(dataSource)
+    const response = await service.listOrgMonthStatus(
+      7,
+      { year: 2026, month: 1 },
+      { year: 2026, month: 2 },
+    )
+
+    expect(response.from).toBe('2026-01')
+    expect(response.to).toBe('2026-02')
+    expect(response.months).toEqual([
+      {
+        year: 2026,
+        month: 1,
+        computedAt: '2026-02-01T12:00:00.000Z',
+        newPatientCount: 3,
+        repurchaseCount: 1,
+      },
+      {
+        year: 2026,
+        month: 2,
+        computedAt: null,
+        newPatientCount: 0,
+        repurchaseCount: 0,
+      },
+    ])
+  })
+
+  it('returns empty months when range is invalid for enumeration', async () => {
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+    const response = await service.listOrgMonthStatus(
+      7,
+      { year: 2026, month: 3 },
+      { year: 2026, month: 2 },
+    )
+
+    expect(response.months).toEqual([])
+  })
+})

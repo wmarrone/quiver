@@ -2,9 +2,23 @@ import {
   useCdrAppointmentTypeMappingsQuery,
   usePatchCdrAppointmentTypeMappingMutation,
 } from '@/hooks/useCdrAppointmentTypeMappings'
+import {
+  RptPatientCohortRefreshCard,
+  usePatientCohortFullRefresh,
+} from '@/components/reporting/RptPatientCohortRefreshCard'
 import type { QuiverAppointmentTypeKey } from '@quiver/types'
 import { QUIVER_APPOINTMENT_TYPES } from '@quiver/types'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@quiver/core-ui/components/ui/alert-dialog'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
   CardContent,
@@ -28,6 +42,8 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import { Loader2 } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 const UNMAPPED = '__unmapped__'
@@ -42,6 +58,13 @@ function quiverTypeLabel(key: QuiverAppointmentTypeKey | null): string {
 export function AppointmentTypeMappingAdmin() {
   const listQuery = useCdrAppointmentTypeMappingsQuery()
   const patchMutation = usePatchCdrAppointmentTypeMappingMutation()
+  const {
+    refreshFromEarliestData,
+    isPending: refreshPending,
+    rebuildRange,
+  } = usePatientCohortFullRefresh()
+  const [refreshPromptOpen, setRefreshPromptOpen] = useState(false)
+  const [lastMappedTypeName, setLastMappedTypeName] = useState<string | null>(null)
 
   if (listQuery.isLoading) {
     return (
@@ -63,77 +86,140 @@ export function AppointmentTypeMappingAdmin() {
   const { types, mappedCount, totalCount } = listQuery.data
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Appointment type mapping</CardTitle>
-        <CardDescription>
-          Map clinic EHR appointment types to standardized Quiver categories. Used for VCP patient
-          cohort calculations and future reporting.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">
-            {mappedCount} of {totalCount} mapped
-          </Badge>
-        </div>
-        {types.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            No appointment types harvested yet. Run an EHR sync to import clinic appointment types.
-          </p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Clinic type</TableHead>
-                <TableHead>Duration</TableHead>
-                <TableHead>Quiver type</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {types.map((type) => (
-                <TableRow key={type.slug}>
-                  <TableCell className="font-medium">{type.name}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {type.defaultDurationSeconds != null
-                      ? `${Math.round(type.defaultDurationSeconds / 60)} min`
-                      : '—'}
-                  </TableCell>
-                  <TableCell>
-                    <Select
-                      value={type.quiverAppointmentTypeKey ?? UNMAPPED}
-                      disabled={patchMutation.isPending}
-                      onValueChange={(value) => {
-                        const quiverAppointmentTypeKey =
-                          value === UNMAPPED ? null : (value as QuiverAppointmentTypeKey)
-                        patchMutation.mutate(
-                          { slug: type.slug, quiverAppointmentTypeKey },
-                          {
-                            onSuccess: () => toast.success(`Mapped ${type.name}`),
-                            onError: () => toast.error(`Failed to map ${type.name}`),
-                          },
-                        )
-                      }}
-                    >
-                      <SelectTrigger className="w-[180px]">
-                        <SelectValue>{quiverTypeLabel(type.quiverAppointmentTypeKey)}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNMAPPED}>Unmapped</SelectItem>
-                        {QUIVER_APPOINTMENT_TYPES.map((option) => (
-                          <SelectItem key={option.key} value={option.key}>
-                            {option.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </TableCell>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Appointment type mapping</CardTitle>
+          <CardDescription>
+            Map clinic EHR appointment types to standardized Quiver categories. Used for VCP patient
+            cohort calculations and future reporting.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">
+              {mappedCount} of {totalCount} mapped
+            </Badge>
+          </div>
+          {types.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              No appointment types harvested yet. Run an EHR sync to import clinic appointment
+              types.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Clinic type</TableHead>
+                  <TableHead>Duration</TableHead>
+                  <TableHead>Quiver type</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
+              </TableHeader>
+              <TableBody>
+                {types.map((type) => (
+                  <TableRow key={type.slug}>
+                    <TableCell className="font-medium">{type.name}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {type.defaultDurationSeconds != null
+                        ? `${Math.round(type.defaultDurationSeconds / 60)} min`
+                        : '—'}
+                    </TableCell>
+                    <TableCell>
+                      <Select
+                        value={type.quiverAppointmentTypeKey ?? UNMAPPED}
+                        disabled={patchMutation.isPending}
+                        onValueChange={(value) => {
+                          const quiverAppointmentTypeKey =
+                            value === UNMAPPED ? null : (value as QuiverAppointmentTypeKey)
+                          patchMutation.mutate(
+                            { slug: type.slug, quiverAppointmentTypeKey },
+                            {
+                              onSuccess: () => {
+                                toast.success(`Mapped ${type.name}`)
+                                setLastMappedTypeName(type.name)
+                                setRefreshPromptOpen(true)
+                              },
+                              onError: () => toast.error(`Failed to map ${type.name}`),
+                            },
+                          )
+                        }}
+                      >
+                        <SelectTrigger className="w-[180px]">
+                          <SelectValue>
+                            {quiverTypeLabel(type.quiverAppointmentTypeKey)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={UNMAPPED}>Unmapped</SelectItem>
+                          {QUIVER_APPOINTMENT_TYPES.map((option) => (
+                            <SelectItem key={option.key} value={option.key}>
+                              {option.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <RptPatientCohortRefreshCard />
+
+      <AlertDialog open={refreshPromptOpen} onOpenChange={setRefreshPromptOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Refresh patient cohort data?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {lastMappedTypeName != null ? (
+                <>
+                  You updated the mapping for <strong>{lastMappedTypeName}</strong>. VCP cohort
+                  metrics may be stale until cached monthly membership is recomputed.
+                </>
+              ) : (
+                <>
+                  Appointment mapping changed. VCP cohort metrics may be stale until cached monthly
+                  membership is recomputed.
+                </>
+              )}{' '}
+              {rebuildRange?.earliestDataMonth != null ? (
+                <>
+                  Refresh cohort data from {rebuildRange.earliestDataMonth} (earliest hearing-test
+                  data) through {rebuildRange.to} now?
+                </>
+              ) : (
+                <>Refresh cohort data from earliest available data through the current month now?</>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={refreshPending}>Not now</AlertDialogCancel>
+            <Button
+              type="button"
+              disabled={refreshPending}
+              onClick={() => {
+                void refreshFromEarliestData().then((ok) => {
+                  if (ok) {
+                    setRefreshPromptOpen(false)
+                  }
+                })
+              }}
+            >
+              {refreshPending ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  Refreshing…
+                </>
+              ) : (
+                'Refresh from earliest data'
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   )
 }
