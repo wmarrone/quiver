@@ -16,8 +16,10 @@ name: deploy-test
 #      touching the live service (plan §2: never on container boot). The
 #      migration-lint job in ci-pr.yml has already enforced the N-1 contract.
 #   6. terraform apply with the new digest pin → ECS rolling update.
-#   7. Wait for ECS service stability (services-stable acks healthy targets).
-#   8. Smoke pnpm test:smoke against https://api.arwaud.com.
+#   7. Sync Care/Apex guest apps to S3 + invalidate CloudFront (after apply so
+#      first-deploy creates buckets/distributions before bundle sync).
+#   8. Wait for ECS service stability (services-stable acks healthy targets).
+#   9. Smoke pnpm test:smoke against https://api.arwaud.com.
 #
 # The only repo-level var the workflow needs is AWS_DEPLOY_TEST_ROLE_ARN —
 # everything else (bucket, distribution id, ECR url, cluster/service names,
@@ -46,7 +48,7 @@ jobs:
     name: deploy to test
     runs-on: ubuntu-latest
     environment: test
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       AWS_REGION: us-east-2
       TF_INPUT: 'false'
@@ -129,8 +131,9 @@ jobs:
         working-directory: infra/envs/test
         run: terraform init -backend-config=backend.hcl -input=false -no-color
 
-      # 4. Pull every per-env id we need from state. Avoids drift between
-      #    repo vars and the actual infra.
+      # 4. Pull core per-env ids from state. Care/Apex bucket + distribution
+      #    outputs are read after apply (step 10) — they don't exist until the
+      #    first apply that creates module.cloudfront_care / _apex.
       - name: Capture infra outputs
         working-directory: infra/envs/test
         run: |
@@ -146,10 +149,6 @@ jobs:
           TASK_SG_ID="$(out task_security_group_id)"
           WEB_BUCKET="$(out web_bucket_name)"
           CLOUDFRONT_ID="$(out cloudfront_distribution_id)"
-          CARE_BUCKET="$(out care_web_bucket_name)"
-          CARE_CLOUDFRONT_ID="$(out care_cloudfront_distribution_id)"
-          APEX_BUCKET="$(out apex_web_bucket_name)"
-          APEX_CLOUDFRONT_ID="$(out apex_cloudfront_distribution_id)"
           API_URL="$(out api_url)"
           SUBNET_IDS="$(terraform output -json private_subnet_ids | jq -r 'join(",")')"
 
@@ -174,10 +173,6 @@ jobs:
             echo "TASK_SG_ID=${TASK_SG_ID}"
             echo "WEB_BUCKET=${WEB_BUCKET}"
             echo "CLOUDFRONT_ID=${CLOUDFRONT_ID}"
-            echo "CARE_BUCKET=${CARE_BUCKET}"
-            echo "CARE_CLOUDFRONT_ID=${CARE_CLOUDFRONT_ID}"
-            echo "APEX_BUCKET=${APEX_BUCKET}"
-            echo "APEX_CLOUDFRONT_ID=${APEX_CLOUDFRONT_ID}"
             echo "API_URL=${API_URL}"
             echo "DB_CREDENTIALS_SECRET_ARN=${DB_CREDENTIALS_SECRET_ARN}"
             echo "SUBNET_IDS=${SUBNET_IDS}"
@@ -245,28 +240,6 @@ jobs:
             --paths '/*' \
             >/dev/null
 
-      - name: Deploy care bundle
-        run: |
-          set -euo pipefail
-          aws s3 sync apps/care/dist/ "s3://${CARE_BUCKET}/" \
-            --delete \
-            --cache-control "public, max-age=300, s-maxage=86400"
-          aws cloudfront create-invalidation \
-            --distribution-id "${CARE_CLOUDFRONT_ID}" \
-            --paths '/*' \
-            >/dev/null
-
-      - name: Deploy apex bundle
-        run: |
-          set -euo pipefail
-          aws s3 sync apps/apex/dist/ "s3://${APEX_BUCKET}/" \
-            --delete \
-            --cache-control "public, max-age=300, s-maxage=86400"
-          aws cloudfront create-invalidation \
-            --distribution-id "${APEX_CLOUDFRONT_ID}" \
-            --paths '/*' \
-            >/dev/null
-
       # 8. Migrations on a one-off Fargate task. Gates the rolling deploy:
       #    if exit code != 0, the workflow halts here.
       - name: Run migrations (one-off Fargate task)
@@ -295,7 +268,12 @@ jobs:
             -var "api_version=${QUIVER_VERSION}" \
             -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
-      # 10. Wait for ECS to converge on the new task definition and pass
+      # 10. Guest delivery apps (Care/Apex). Outputs are read inside the script
+      #     from the apply above so first deploy creates hosting infra first.
+      - name: Deploy guest delivery app bundles
+        run: scripts/cd/deploy-guest-bundles.sh test
+
+      # 11. Wait for ECS to converge on the new task definition and pass
       #     target-group health checks.
       - name: Wait for ECS service stability
         run: |
@@ -303,7 +281,7 @@ jobs:
             --cluster "${ECS_CLUSTER}" \
             --services "${ECS_SERVICE}"
 
-      # 11. Smoke. SMOKE_BASE_URL comes from terraform output (api_url).
+      # 12. Smoke. SMOKE_BASE_URL comes from terraform output (api_url).
       - name: Smoke
         env:
           SMOKE_BASE_URL: ${{ env.API_URL }}

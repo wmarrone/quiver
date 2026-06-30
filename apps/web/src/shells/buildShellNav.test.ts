@@ -182,7 +182,7 @@ describe('buildShellNav', () => {
     expect(financial?.items.map((i) => i.title)).toEqual(['Acquisition summary'])
 
     const clinical = categoryGroup(groups, 'Clinical')
-    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator'])
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
   })
 
   it('uses Organization admin under Admin and gates Locations to practice shell', () => {
