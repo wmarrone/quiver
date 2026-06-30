@@ -88,6 +88,7 @@ import { GuestWorkflowPlatform1745645100031 } from '../migrations/1745645100031-
 import { GuestWorkflowAccessFeature1745645100032 } from '../migrations/1745645100032-GuestWorkflowAccessFeature'
 import { QuestionnaireCoreAndTestQuestionnaire1745645100033 } from '../migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire'
 import { ClinicPersonaAssessment1745645100034 } from '../migrations/1745645100034-ClinicPersonaAssessment'
+import { LaunchDrillDownQuestionnaires1745645100035 } from '../migrations/1745645100035-LaunchDrillDownQuestionnaires'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -199,6 +200,7 @@ export const AppDataSource = new DataSource({
     GuestWorkflowAccessFeature1745645100032,
     QuestionnaireCoreAndTestQuestionnaire1745645100033,
     ClinicPersonaAssessment1745645100034,
+    LaunchDrillDownQuestionnaires1745645100035,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

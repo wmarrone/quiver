@@ -189,6 +189,12 @@ function resolveDeliveryApp(surface?: 'care' | 'apex' | 'web'): WorkflowDelivery
   return 'apex'
 }
 
+function assertDefinitionTestable(def: WorkflowDefinition): void {
+  if (def.deactivatedAt != null) throw new Error('Questionnaire is deactivated')
+  if (def.status === 'draft' || def.status === 'published') return
+  throw new Error('Only draft or published questionnaires can be tested')
+}
+
 /** Admin test runner: validate, score, and store a standalone test response. */
 export async function submitTestResponse(
   dataSource: DataSource,
@@ -199,7 +205,7 @@ export async function submitTestResponse(
 ): Promise<SubmitTestResponseResult> {
   const def = await getQuestionnaireBySlugVersion(dataSource, slug, version)
   if (def == null) throw new Error('Questionnaire not found')
-  if (def.status !== 'published') throw new Error('Only published questionnaires can be tested')
+  assertDefinitionTestable(def)
 
   const validation = validateResponseForSubmit(def.schema, answers)
   if (!validation.ok) {
@@ -271,7 +277,7 @@ export async function createTestAssignmentWithGrant(
   const version = input.definitionVersion ?? 1
   const def = await getQuestionnaireBySlugVersion(dataSource, input.definitionSlug, version)
   if (def == null) throw new Error('Questionnaire not found')
-  if (def.status !== 'published') throw new Error('Only published questionnaires can be tested')
+  assertDefinitionTestable(def)
 
   const ownerOrgId = resolveOwnerOrgId(principal)
   const deliveryApp = resolveDeliveryApp(input.surface)

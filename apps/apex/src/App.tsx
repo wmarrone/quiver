@@ -129,11 +129,17 @@ function PacketPage() {
                 <p className="font-medium">{item.title}</p>
                 <p className="text-muted-foreground text-xs capitalize">{item.status}</p>
               </div>
-              <Button variant="outline" size="sm" asChild disabled={item.gated}>
-                <Link to={`/g/${assignmentSlug}/items/${item.id}`}>
-                  {item.gated ? 'Verify first' : item.status === 'submitted' ? 'View' : 'Open'}
-                </Link>
-              </Button>
+              {item.gated ? (
+                <Button variant="outline" size="sm" disabled>
+                  Verify first
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to={`/g/${assignmentSlug}/items/${item.id}`}>
+                    {item.status === 'submitted' ? 'View' : 'Open'}
+                  </Link>
+                </Button>
+              )}
             </div>
           </li>
         ))}
@@ -174,7 +180,13 @@ function ItemPage() {
           setResult({ scores: detail.scores })
         }
       })
-      .catch(() => setError('Unable to load form'))
+      .catch((err: unknown) => {
+        if (err instanceof GuestApiError && err.status === 403) {
+          setError('Identity verification is required before opening this form.')
+          return
+        }
+        setError('Unable to load form')
+      })
       .finally(() => setLoading(false))
   }, [id])
 

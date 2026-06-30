@@ -96,7 +96,8 @@ draft → published → retired (deprecated)
 ```
 
 - **Published versions are immutable.** Changes require a new draft → publish cycle (new `version` number).
-- **Retired versions remain readable** in the catalog for historical reference; they cannot be assigned to new packets.
+- **Draft versions** are operator-only: platform users can exercise them via the admin test runner and guest test links (responses flagged `is_test` and segregated). Drafts are **not** listed in the clinic definition picker and **cannot** be attached to real patient workflow packets.
+- **Retired versions remain readable** in the catalog for historical reference; they cannot be assigned to new packets or exercised in test mode.
 - **Responses are pinned** to the `definition_version` on the assignment item. Re-publishing or retiring a questionnaire never alters prior responses or scores.
 - **Responses are immutable after submit.**
 
@@ -130,14 +131,16 @@ Implementation: [`apps/api/src/services/questionnaires/scoring.ts`](../apps/api/
 | Test assignment | `workflow_assignment.is_test` | Whole packet is synthetic QA                      |
 | Test response   | `workflow_response.is_test`   | Response excluded from default real-data listings |
 
-**Test paths:**
+**Test paths** (platform operators only via `requireOperator()`):
 
-- **Admin test runner** — `POST /api/questionnaires/:slug/:version/test-response` (inline in `apps/web`, no guest session)
-- **Guest test assignment** — `POST /api/questionnaires/test-assignment` with optional `surface: 'care' | 'apex'` → magic link routed to the chosen delivery app
+- **Admin test runner** — `POST /api/questionnaires/:slug/:version/test-response` (inline in `apps/web`, no guest session). Works for **draft** and **published** definitions; retired definitions are rejected.
+- **Guest test assignment** — `POST /api/questionnaires/test-assignment` with optional `surface: 'care' | 'apex'` → magic link routed to the chosen delivery app. Same draft/published eligibility as the test runner.
+
+Real workflow assignments (`POST /api/workflows/assignments`) require **published** definitions only.
 
 Each assignment stores **`delivery_app`** (`care` | `apex`) determining which guest origin receives magic links — independent of whether a patient subject is attached.
 
-Test responses use the same validation and scoring as production responses.
+Test responses use the same validation and scoring as production responses. Guest test assignments (`is_test`) are auto-verified on claim so platform operators can open PHI questionnaires (e.g. DHI) without running the production identity-verification flow.
 
 ---
 
@@ -186,6 +189,18 @@ Optional `schema.attribution` shape:
 
 Licensed clinical instruments (THI, DHI, SWEMWBS, COSI, Mini-Cog, etc.) populate this at content-authoring time once compliance clears them. The `test-all-types` fixture includes sample attribution for QA.
 
+### Launch drill-down questionnaires (FEAT-26)
+
+Three Care Report drill-down instruments are seeded as **draft + PHI** via migration `1745645100035-LaunchDrillDownQuestionnaires.ts`:
+
+| Slug       | Fixture                                               | Renderer                      | Publish gate                                                                                  |
+| ---------- | ----------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------- |
+| `thi`      | `packages/types/src/fixtures/thiQuestionnaire.ts`     | Generic `QuestionnaireRunner` | Starkey / Newman et al. licensing clearance                                                   |
+| `dhi`      | `packages/types/src/fixtures/dhiQuestionnaire.ts`     | Generic `QuestionnaireRunner` | Jacobson & Newman (1990) licensing clearance                                                  |
+| `mini-cog` | `packages/types/src/fixtures/miniCogQuestionnaire.ts` | Custom `MiniCogRenderer`      | Borson commercial SaaS embedding permission; SME to confirm positive-screen cutoff (≤2 vs ≤3) |
+
+**Do not publish** these catalog versions to production until compliance confirms licensing. While draft, platform operators can test rendering, validation, and scoring via the admin test runner and guest test assignments (`is_test` segregated); publish is required before real patient workflow assignment.
+
 Custom screens may replace or wrap the runner while using the same schema and API — the schema/storage layer is presentation-agnostic (FR-9/FR-10).
 
 ---
@@ -230,14 +245,17 @@ Stub definitions (`stub-consulting`, `stub-patient-intake`) retain placeholder e
 
 ## Key files
 
-| Area                           | Path                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------- |
-| Zod schema + answer validation | `packages/types/src/schemas/questionnaires.ts`                                   |
-| All-types fixture              | `packages/types/src/fixtures/testAllTypesQuestionnaire.ts`                       |
-| Scoring service                | `apps/api/src/services/questionnaires/`                                          |
-| Catalog API                    | `apps/api/src/routes/questionnaires.ts`                                          |
-| Generic renderer               | `packages/core-ui/src/components/questionnaire/`                                 |
-| Attribution footer component   | `packages/core-ui/src/components/questionnaire/QuestionnaireAttribution.tsx`     |
-| Admin UI                       | `apps/web/src/routes/admin/questionnaires/`                                      |
-| Arrow Care / Apex              | `apps/care`, `apps/apex`                                                         |
-| Migration + seed               | `apps/api/src/migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire.ts` |
+| Area                           | Path                                                                                                |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Zod schema + answer validation | `packages/types/src/schemas/questionnaires.ts`                                                      |
+| All-types fixture              | `packages/types/src/fixtures/testAllTypesQuestionnaire.ts`                                          |
+| THI / DHI / Mini-Cog fixtures  | `packages/types/src/fixtures/thiQuestionnaire.ts`, `dhiQuestionnaire.ts`, `miniCogQuestionnaire.ts` |
+| Mini-Cog custom renderer       | `packages/core-ui/src/components/questionnaire/custom/miniCog/`                                     |
+| Scoring service                | `apps/api/src/services/questionnaires/`                                                             |
+| Catalog API                    | `apps/api/src/routes/questionnaires.ts`                                                             |
+| Generic renderer               | `packages/core-ui/src/components/questionnaire/`                                                    |
+| Attribution footer component   | `packages/core-ui/src/components/questionnaire/QuestionnaireAttribution.tsx`                        |
+| Admin UI                       | `apps/web/src/routes/admin/questionnaires/`                                                         |
+| Arrow Care / Apex              | `apps/care`, `apps/apex`                                                                            |
+| Migration + seed               | `apps/api/src/migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire.ts`                    |
+| Launch drill-down seed         | `apps/api/src/migrations/1745645100035-LaunchDrillDownQuestionnaires.ts`                            |

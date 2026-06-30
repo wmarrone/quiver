@@ -16,6 +16,12 @@ import {
   CLINIC_PERSONA_QUESTIONNAIRE,
   CLINIC_PERSONA_QUESTIONNAIRE_SLUG,
 } from '../fixtures/clinicPersonaQuestionnaire.js'
+import { THI_QUESTIONNAIRE, THI_QUESTIONNAIRE_SLUG } from '../fixtures/thiQuestionnaire.js'
+import { DHI_QUESTIONNAIRE, DHI_QUESTIONNAIRE_SLUG } from '../fixtures/dhiQuestionnaire.js'
+import {
+  MINI_COG_QUESTIONNAIRE,
+  MINI_COG_QUESTIONNAIRE_SLUG,
+} from '../fixtures/miniCogQuestionnaire.js'
 
 describe('questionnaireSchema', () => {
   it('accepts the all-types test questionnaire fixture', () => {
@@ -31,6 +37,43 @@ describe('questionnaireSchema', () => {
       expect(r.data.sections).toHaveLength(7)
       expect(r.data.scoring?.[0]?.kind).toBe('module')
     }
+  })
+
+  it('accepts the THI fixture', () => {
+    const r = questionnaireSchema.safeParse(THI_QUESTIONNAIRE)
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.questions).toHaveLength(25)
+      expect(r.data.scoring?.[0]?.kind).toBe('declarative')
+    }
+  })
+
+  it('accepts the DHI fixture', () => {
+    const r = questionnaireSchema.safeParse(DHI_QUESTIONNAIRE)
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.questions).toHaveLength(25)
+      const scoring = r.data.scoring?.[0]
+      expect(scoring?.kind).toBe('declarative')
+      if (scoring?.kind === 'declarative') {
+        expect(scoring.subscales).toHaveLength(3)
+      }
+    }
+  })
+
+  it('accepts the Mini-Cog fixture', () => {
+    const r = questionnaireSchema.safeParse(MINI_COG_QUESTIONNAIRE)
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.questions).toHaveLength(6)
+      expect(r.data.scoring?.[0]?.kind).toBe('declarative')
+    }
+  })
+
+  it('exports stable launch drill-down slugs', () => {
+    expect(THI_QUESTIONNAIRE_SLUG).toBe('thi')
+    expect(DHI_QUESTIONNAIRE_SLUG).toBe('dhi')
+    expect(MINI_COG_QUESTIONNAIRE_SLUG).toBe('mini-cog')
   })
 
   it('exports stable clinic persona slug', () => {

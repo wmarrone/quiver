@@ -184,7 +184,7 @@ export async function addAssignmentItem(
   }
   const version = input.definitionVersion ?? 1
   const def = await dataSource.getRepository(WorkflowDefinition).findOne({
-    where: { slug: input.definitionSlug, version },
+    where: { slug: input.definitionSlug, version, status: 'published' },
   })
   if (def == null) {
     throw new Error(`Workflow definition not found: ${input.definitionSlug} v${version}`)

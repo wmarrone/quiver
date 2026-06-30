@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { TEST_ALL_TYPES_QUESTIONNAIRE } from '@quiver/types'
+import {
+  TEST_ALL_TYPES_QUESTIONNAIRE,
+  THI_QUESTIONNAIRE,
+  DHI_QUESTIONNAIRE,
+  MINI_COG_QUESTIONNAIRE,
+} from '@quiver/types'
 import { computeDeclarativeScore, computeScores, validateResponseForSubmit } from '../scoring.js'
+
+function thiAnswers(value: 'yes' | 'sometimes' | 'no'): Record<string, string> {
+  return Object.fromEntries(THI_QUESTIONNAIRE.questions.map((q) => [q.id, value]))
+}
+
+function dhiAnswers(value: 'yes' | 'sometimes' | 'no'): Record<string, string> {
+  return Object.fromEntries(DHI_QUESTIONNAIRE.questions.map((q) => [q.id, value]))
+}
 
 describe('validateResponseForSubmit', () => {
   const validAnswers = {
@@ -102,5 +115,67 @@ describe('computeDeclarativeScore', () => {
       const { scores } = computeScores(r.schema, r.answers)
       expect(scores[0]?.value).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('launch drill-down questionnaires (THI, DHI, Mini-Cog)', () => {
+  it('THI all-yes scores 100 with Catastrophic band', () => {
+    const { scores } = computeScores(THI_QUESTIONNAIRE, thiAnswers('yes'))
+    expect(scores[0]?.name).toBe('thi_total')
+    expect(scores[0]?.value).toBe(100)
+    expect(scores[0]?.band).toBe('Catastrophic')
+  })
+
+  it('THI all-no scores 0 with Slight band', () => {
+    const { scores } = computeScores(THI_QUESTIONNAIRE, thiAnswers('no'))
+    expect(scores[0]?.value).toBe(0)
+    expect(scores[0]?.band).toBe('Slight')
+  })
+
+  it('DHI computes total and P/E/F subscales', () => {
+    const { scores } = computeScores(DHI_QUESTIONNAIRE, dhiAnswers('yes'))
+    const total = scores[0]
+    expect(total?.name).toBe('dhi_total')
+    expect(total?.value).toBe(100)
+    expect(total?.subscales?.physical).toBe(28)
+    expect(total?.subscales?.emotional).toBe(36)
+    expect(total?.subscales?.functional).toBe(36)
+  })
+
+  it('Mini-Cog positive screen when total <= 2', () => {
+    const { scores } = computeScores(MINI_COG_QUESTIONNAIRE, {
+      word_list_version: '1',
+      recall_word_1: false,
+      recall_word_2: false,
+      recall_word_3: false,
+      clock_draw: 'abnormal',
+    })
+    expect(scores[0]?.name).toBe('mini_cog_total')
+    expect(scores[0]?.value).toBe(0)
+    expect(scores[0]?.band).toBe('Positive screen')
+  })
+
+  it('Mini-Cog negative screen when total >= 3', () => {
+    const { scores } = computeScores(MINI_COG_QUESTIONNAIRE, {
+      word_list_version: '2',
+      recall_word_1: true,
+      recall_word_2: true,
+      recall_word_3: true,
+      clock_draw: 'abnormal',
+    })
+    expect(scores[0]?.value).toBe(3)
+    expect(scores[0]?.band).toBe('Negative screen')
+  })
+
+  it('Mini-Cog max score is 5 with normal clock and full recall', () => {
+    const { scores } = computeScores(MINI_COG_QUESTIONNAIRE, {
+      word_list_version: '3',
+      recall_word_1: true,
+      recall_word_2: true,
+      recall_word_3: true,
+      clock_draw: 'normal',
+    })
+    expect(scores[0]?.value).toBe(5)
+    expect(scores[0]?.band).toBe('Negative screen')
   })
 })

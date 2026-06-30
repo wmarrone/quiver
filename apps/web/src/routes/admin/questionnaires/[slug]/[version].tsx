@@ -14,6 +14,8 @@ import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnai
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
+import { GuestTestLinkDialog } from '@/components/admin/questionnaires/GuestTestLinkDialog'
+import type { CreateTestAssignmentResponse } from '@quiver/types'
 
 export default function AdminQuestionnaireDetailRoute() {
   const { slug = '', version: versionParam = '1' } = useParams()
@@ -32,6 +34,10 @@ export default function AdminQuestionnaireDetailRoute() {
   }> | null>(null)
   const [result, setResult] = useState<QuestionnaireResult | null>(null)
   const [guestTestSurface, setGuestTestSurface] = useState<WorkflowDeliveryApp>('apex')
+  const [guestTestLinkDialog, setGuestTestLinkDialog] = useState<{
+    open: boolean
+    result: CreateTestAssignmentResponse | null
+  }>({ open: false, result: null })
 
   if (isLoading || data == null) {
     return <p className="text-muted-foreground text-sm">Loading questionnaire…</p>
@@ -39,6 +45,7 @@ export default function AdminQuestionnaireDetailRoute() {
 
   const CustomRenderer = getCustomRenderer(slug)
   const Renderer = CustomRenderer ?? QuestionnaireRunner
+  const isTestable = data.status === 'draft' || data.status === 'published'
 
   return (
     <div className="flex w-full flex-col gap-8">
@@ -89,7 +96,7 @@ export default function AdminQuestionnaireDetailRoute() {
         <Button variant="ghost" onClick={() => setShowSchema((v) => !v)}>
           {showSchema ? 'Hide schema' : 'View schema JSON'}
         </Button>
-        {data.status === 'published' && (
+        {isTestable && (
           <>
             <label className="text-muted-foreground flex items-center gap-2 text-sm">
               Guest app
@@ -110,14 +117,7 @@ export default function AdminQuestionnaireDetailRoute() {
                   { definitionSlug: slug, definitionVersion: version, surface: guestTestSurface },
                   {
                     onSuccess: (res) => {
-                      if (res.devLinkUrl != null) {
-                        toast.success('Test assignment created', {
-                          description: res.devLinkUrl,
-                          duration: 10000,
-                        })
-                      } else {
-                        toast.success(`Test assignment ${res.assignmentSlug} created`)
-                      }
+                      setGuestTestLinkDialog({ open: true, result: res })
                     },
                     onError: () => toast.error('Failed to create test assignment'),
                   },
@@ -145,8 +145,13 @@ export default function AdminQuestionnaireDetailRoute() {
         </section>
       )}
 
-      {data.status === 'published' && (
+      {isTestable && (
         <section className="border-t pt-8">
+          {data.status === 'draft' && (
+            <p className="text-muted-foreground mb-4 rounded-lg border border-dashed px-4 py-3 text-sm">
+              Draft — test mode only. Publish before assigning to real patient packets.
+            </p>
+          )}
           <h2 className="mb-4 text-lg font-medium">Test runner</h2>
           <Renderer
             schema={data.schema}
@@ -189,6 +194,18 @@ export default function AdminQuestionnaireDetailRoute() {
             </div>
           )}
         </section>
+      )}
+
+      {guestTestLinkDialog.result != null && (
+        <GuestTestLinkDialog
+          open={guestTestLinkDialog.open}
+          guestApp={guestTestSurface}
+          assignmentSlug={guestTestLinkDialog.result.assignmentSlug}
+          devLinkUrl={guestTestLinkDialog.result.devLinkUrl}
+          onOpenChange={(open) =>
+            setGuestTestLinkDialog((prev) => ({ ...prev, open, result: open ? prev.result : null }))
+          }
+        />
       )}
     </div>
   )

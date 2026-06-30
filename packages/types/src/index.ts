@@ -655,6 +655,22 @@ export {
   CLINIC_PERSONA_QUESTIONNAIRE_SLUG,
   CLINIC_PERSONA_QUESTIONNAIRE_TITLE,
 } from './fixtures/clinicPersonaQuestionnaire.js'
+export {
+  THI_QUESTIONNAIRE,
+  THI_QUESTIONNAIRE_SLUG,
+  THI_QUESTIONNAIRE_TITLE,
+} from './fixtures/thiQuestionnaire.js'
+export {
+  DHI_QUESTIONNAIRE,
+  DHI_QUESTIONNAIRE_SLUG,
+  DHI_QUESTIONNAIRE_TITLE,
+} from './fixtures/dhiQuestionnaire.js'
+export {
+  MINI_COG_QUESTIONNAIRE,
+  MINI_COG_QUESTIONNAIRE_SLUG,
+  MINI_COG_QUESTIONNAIRE_TITLE,
+  MINI_COG_WORD_LISTS,
+} from './fixtures/miniCogQuestionnaire.js'
 export type {
   GuestClaimRequest,
   GuestClaimResponse,

@@ -88,7 +88,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       grantId: grant.id,
       assignmentId: assignment.id,
       ownerOrgId: assignment.ownerOrgId,
-      verifiedAt: grant.grantType === 'kiosk' ? new Date() : null,
+      verifiedAt: grant.grantType === 'kiosk' || assignment.isTest ? new Date() : null,
       kiosk: grant.grantType === 'kiosk',
     })
 

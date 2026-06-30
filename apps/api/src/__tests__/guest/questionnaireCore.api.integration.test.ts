@@ -19,6 +19,7 @@ import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createGuestRouter } from '../../routes/guest'
 import { createQuestionnairesRouter } from '../../routes/questionnaires'
+import { createWorkflowsRouter } from '../../routes/workflows'
 import { createTypeOrmSessionStore } from '../../session/typeOrmSessionStore'
 import {
   getGuestApexBaseUrl,
@@ -40,6 +41,37 @@ const validAnswers = {
   satisfaction: 4,
   start_date: '2024-06-01',
   newsletter: true,
+}
+
+const minimalDraftSchema = {
+  schemaVersion: 1,
+  sections: [{ id: 'main', title: 'Main', order: 0 }],
+  questions: [
+    {
+      id: 'q1',
+      type: 'boolean',
+      prompt: 'Yes?',
+      required: true,
+      sectionId: 'main',
+      order: 0,
+    },
+  ],
+} as const
+
+async function createDraftQuestionnaire(
+  agent: ReturnType<typeof request.agent>,
+  slug?: string,
+): Promise<{ slug: string; version: number }> {
+  const draftSlug = slug ?? `draft-qa-${generateSlug()}`
+  const draftRes = await agent
+    .post('/api/questionnaires')
+    .send({
+      slug: draftSlug,
+      title: 'Draft QA test',
+      schema: minimalDraftSchema,
+    })
+    .expect(201)
+  return { slug: draftSlug, version: draftRes.body.version as number }
 }
 
 function operatorPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
@@ -100,6 +132,7 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
   })
   app.use(createOrgContextMiddleware(AppDataSource))
   app.use('/api/questionnaires', createQuestionnairesRouter(AppDataSource))
+  app.use('/api/workflows', createWorkflowsRouter(AppDataSource))
   app.use('/guest', guestSession, createGuestRouter(AppDataSource))
   return app
 }
@@ -346,5 +379,82 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     })
     expect(readEvents.some((e) => e.resourceId === responseId)).toBe(true)
     expect(listEvents.length).toBeGreaterThan(0)
+  })
+
+  it('submits test response for a draft questionnaire', async () => {
+    const { slug, version } = await createDraftQuestionnaire(agent)
+    const res = await agent
+      .post(`/api/questionnaires/${slug}/${version}/test-response`)
+      .send({ answers: { q1: true } })
+      .expect(201)
+
+    expect(res.body.responseId).toBeGreaterThan(0)
+    const row = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { id: res.body.responseId as number },
+    })
+    expect(row?.isTest).toBe(true)
+    expect(row?.status).toBe('submitted')
+  })
+
+  it('creates guest test assignment for a draft questionnaire', async () => {
+    const { slug } = await createDraftQuestionnaire(agent)
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+    const itemId = (await guestAgent.get('/guest/packet').expect(200)).body.items[0].id as number
+
+    await guestAgent
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: { q1: true } })
+      .expect(200)
+
+    const responseRow = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { workflowAssignmentItemId: itemId },
+    })
+    expect(responseRow?.isTest).toBe(true)
+    expect(responseRow?.status).toBe('submitted')
+  })
+
+  it('guest test assignment skips PHI verification gate', async () => {
+    const slug = `phi-draft-${generateSlug()}`
+    await agent
+      .post('/api/questionnaires')
+      .send({
+        slug,
+        title: 'PHI draft test',
+        isPhi: true,
+        schema: minimalDraftSchema,
+      })
+      .expect(201)
+
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+
+    const packet = await guestAgent.get('/guest/packet').expect(200)
+    expect(packet.body.verified).toBe(true)
+    expect(packet.body.items[0].gated).toBe(false)
+
+    const itemId = packet.body.items[0].id as number
+    await guestAgent.get(`/guest/items/${itemId}`).expect(200)
+  })
+
+  it('rejects real workflow assignment with a draft definition', async () => {
+    const { slug, version } = await createDraftQuestionnaire(agent)
+    await agent
+      .post('/api/workflows/assignments')
+      .send({
+        recipientName: 'Test Recipient',
+        items: [{ definitionSlug: slug, definitionVersion: version }],
+      })
+      .expect(400)
   })
 })
