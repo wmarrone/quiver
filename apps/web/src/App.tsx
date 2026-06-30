@@ -30,6 +30,10 @@ import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
+import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
+import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
+import AdminQuestionnaireResponsesRoute from '@/routes/admin/questionnaires/[slug]/responses'
+import AdminQuestionnaireResponseDetailRoute from '@/routes/admin/questionnaires/[slug]/responses/[responseId]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
@@ -52,6 +56,8 @@ import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesManagementRoute from '@/routes/operational/facilities'
 import EquipmentManagementRoute from '@/routes/operational/equipment'
+import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
+import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from 'sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -139,6 +145,10 @@ export default function App() {
                     <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
                   </Route>
                 </Route>
+                <Route element={<RequireFeatureLayout feature="guest-workflow-access" />}>
+                  <Route path="/workflows" element={<WorkflowsAssignmentsRoute />} />
+                  <Route path="/workflows/:slug" element={<WorkflowAssignmentDetailRoute />} />
+                </Route>
                 <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />
                   <Route path="orgs" element={<AdminOrgsListRoute />} />
@@ -179,6 +189,19 @@ export default function App() {
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
+                  <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
+                  <Route
+                    path="questionnaires/:slug/responses/:responseId"
+                    element={<AdminQuestionnaireResponseDetailRoute />}
+                  />
+                  <Route
+                    path="questionnaires/:slug/responses"
+                    element={<AdminQuestionnaireResponsesRoute />}
+                  />
+                  <Route
+                    path="questionnaires/:slug/:version"
+                    element={<AdminQuestionnaireDetailRoute />}
+                  />
                 </Route>
                 <Route path="*" element={<HomeRedirect />} />
               </Route>

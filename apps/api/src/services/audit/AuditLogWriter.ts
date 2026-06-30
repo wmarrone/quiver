@@ -18,6 +18,8 @@ export type AuditLogEvent = {
   /** Override when the actor is not the session user (e.g. system / login failure). */
   actorUserId?: number | null
   actorOrgId?: number
+  /** Guest workflow grant actor (INFRA-40). */
+  actorGrantId?: number | null
   /**
    * Override the impersonation target for this row. Used by `IMPERSONATION_STARTED`
    * where the principal has not yet been swapped to the target.
@@ -108,6 +110,7 @@ export function buildAuditLogRowFromHttpRequest(
   return {
     actorUserId,
     actorOrgId,
+    actorGrantId: event.actorGrantId ?? null,
     effectiveOrgId: effectiveOrgCol,
     actingAsUserId,
     action: event.action,

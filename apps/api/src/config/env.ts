@@ -148,6 +148,96 @@ export function getSpaBaseUrl(): string {
   return u.replace(/\/$/, '')
 }
 
+/** Guest delivery app origins allowed for `/guest/*` CORS (comma-separated). */
+export function getGuestAppOrigins(): string[] {
+  const raw =
+    process.env.GUEST_APP_ORIGINS ??
+    'http://localhost:3002,http://localhost:3003,https://care.arwaud.com,https://apex.arwaud.com,https://care.arrowaud.io,https://apex.arrowaud.io'
+  return raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/$/, ''))
+    .filter((s) => s.length > 0)
+}
+
+const GUEST_CARE_LOCAL_BASE_URL = 'http://localhost:3002'
+const GUEST_APEX_LOCAL_BASE_URL = 'http://localhost:3003'
+
+export function getGuestCareBaseUrl(): string {
+  const u = process.env.GUEST_CARE_BASE_URL
+  if (u != null && u.length > 0) return u.replace(/\/$/, '')
+  const env = getEnvName()
+  if (env === 'dev') {
+    return GUEST_CARE_LOCAL_BASE_URL
+  }
+  const origins = getGuestAppOrigins()
+  const care = origins.find((o) => o.includes('care.'))
+  return care ?? GUEST_CARE_LOCAL_BASE_URL
+}
+
+export function getGuestApexBaseUrl(): string {
+  const u = process.env.GUEST_APEX_BASE_URL
+  if (u != null && u.length > 0) return u.replace(/\/$/, '')
+  const env = getEnvName()
+  if (env === 'dev') {
+    return GUEST_APEX_LOCAL_BASE_URL
+  }
+  const origins = getGuestAppOrigins()
+  const apex = origins.find((o) => o.includes('apex.'))
+  return apex ?? GUEST_APEX_LOCAL_BASE_URL
+}
+
+export function getGuestDeliveryOriginForAssignment(assignment: {
+  deliveryApp: 'care' | 'apex'
+}): string {
+  return assignment.deliveryApp === 'care' ? getGuestCareBaseUrl() : getGuestApexBaseUrl()
+}
+
+export function buildGuestMagicLinkUrl(
+  assignment: { slug: string; deliveryApp: 'care' | 'apex' },
+  rawToken: string,
+): string {
+  const base = getGuestDeliveryOriginForAssignment(assignment)
+  return `${base}/g/${assignment.slug}?t=${encodeURIComponent(rawToken)}`
+}
+
+export function getGuestSessionCookieName(): string {
+  return process.env.GUEST_SESSION_COOKIE_NAME ?? 'quiver.guest.sid'
+}
+
+export function getGuestSessionMaxAgeMs(): number {
+  const n = parseInt(process.env.GUEST_SESSION_MAX_AGE_MS ?? String(30 * 60 * 1000), 10)
+  return Number.isFinite(n) && n > 0 ? n : 30 * 60 * 1000
+}
+
+/** SES from address for workflow emails. Falls back to noreply@domain from API base. */
+export function getSesFromAddress(): string {
+  const from = process.env.SES_FROM_ADDRESS
+  if (from != null && from.length > 0) return from
+  return 'noreply@arrowaud.io'
+}
+
+/** Optional SES identity ARN for SendEmail SourceArn scoping. */
+export function getSesIdentityArn(): string | null {
+  const arn = process.env.SES_IDENTITY_ARN
+  if (arn == null || arn.length === 0) return null
+  return arn
+}
+
+/**
+ * Returns true if the request origin is allowed for the given path prefix.
+ */
+export function isCorsOriginAllowed(origin: string | undefined, path: string): boolean {
+  if (origin == null || origin.length === 0) return false
+  const normalized = origin.replace(/\/$/, '')
+  if (path.startsWith('/guest')) {
+    return getGuestAppOrigins().includes(normalized)
+  }
+  if (path.startsWith('/api') || path.startsWith('/auth')) {
+    return normalized === getSpaBaseUrl()
+  }
+  return normalized === getSpaBaseUrl()
+}
+
 /**
  * `audit_log.actor_org_id` is required. Use for pre-login audit rows (e.g. unknown user).
  * Point at a system org in production; dev defaults to 1.
