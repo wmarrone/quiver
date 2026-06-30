@@ -1,0 +1,460 @@
+import cookieParser from 'cookie-parser'
+import express from 'express'
+import session from 'express-session'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import request from 'supertest'
+import {
+  PLATFORM_ORG_TYPE_CODE,
+  TEST_ALL_TYPES_QUESTIONNAIRE_SLUG,
+  generateSlug,
+  roleKeysForUser,
+} from '@quiver/types'
+import { AppDataSource } from '../../db/data-source'
+import { Org } from '../../entities/Org'
+import { User } from '../../entities/User'
+import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
+import { WorkflowResponse } from '../../entities/WorkflowResponse'
+import { AuditLog } from '../../entities/AuditLog'
+import { createAuditContextMiddleware } from '../../middleware/auditContext'
+import { createOrgContextMiddleware } from '../../middleware/orgContext'
+import { createGuestRouter } from '../../routes/guest'
+import { createQuestionnairesRouter } from '../../routes/questionnaires'
+import { createWorkflowsRouter } from '../../routes/workflows'
+import { createTypeOrmSessionStore } from '../../session/typeOrmSessionStore'
+import {
+  getGuestApexBaseUrl,
+  getGuestCareBaseUrl,
+  getGuestSessionCookieName,
+} from '../../config/env'
+import { WORKFLOW_AUDIT_ACTIONS } from '../../audit/workflowAuditActions'
+import { sessionCookieConfig } from '../../app'
+import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
+
+const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const describeOrSkip = run ? describe : describe.skip
+
+const validAnswers = {
+  preferred_contact: 'email',
+  interests: ['hearing'],
+  years_experience: 5,
+  satisfaction: 4,
+  start_date: '2024-06-01',
+  newsletter: true,
+}
+
+const minimalDraftSchema = {
+  schemaVersion: 1,
+  sections: [{ id: 'main', title: 'Main', order: 0 }],
+  questions: [
+    {
+      id: 'q1',
+      type: 'boolean',
+      prompt: 'Yes?',
+      required: true,
+      sectionId: 'main',
+      order: 0,
+    },
+  ],
+} as const
+
+async function createDraftQuestionnaire(
+  agent: ReturnType<typeof request.agent>,
+  slug?: string,
+): Promise<{ slug: string; version: number }> {
+  const draftSlug = slug ?? `draft-qa-${generateSlug()}`
+  const draftRes = await agent
+    .post('/api/questionnaires')
+    .send({
+      slug: draftSlug,
+      title: 'Draft QA test',
+      schema: minimalDraftSchema,
+    })
+    .expect(201)
+  return { slug: draftSlug, version: draftRes.body.version as number }
+}
+
+function operatorPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
+  return testPrincipal({
+    userId,
+    orgId,
+    orgSlug,
+    isAdmin: true,
+    isProvider: false,
+    roleKeys: roleKeysForUser(PLATFORM_ORG_TYPE_CODE, true, false),
+    orgType: PLATFORM_ORG_TYPE_CODE,
+    homeOrgType: PLATFORM_ORG_TYPE_CODE,
+    homeIsAdmin: true,
+    canAccessPhi: true,
+  })
+}
+
+async function makePlatformOrg(): Promise<Org> {
+  const o = new Org()
+  o.name = `Platform Test ${generateSlug()}`
+  o.type = PLATFORM_ORG_TYPE_CODE
+  o.isHipaaCe = false
+  o.deactivatedAt = null
+  return AppDataSource.getRepository(Org).save(o)
+}
+
+async function makeUser(orgId: number): Promise<User> {
+  const u = new User()
+  u.email = `q-test-${generateSlug()}@ex.com`
+  u.firstName = 'Q'
+  u.lastName = 'T'
+  u.orgId = orgId
+  u.isAdmin = true
+  u.isProvider = false
+  u.cognitoSub = null
+  u.deactivatedAt = null
+  return AppDataSource.getRepository(User).save(u)
+}
+
+function makeTestApp(getPrincipal: () => Principal | undefined) {
+  const app = express()
+  app.use(express.json())
+  app.use(cookieParser())
+  const store = createTypeOrmSessionStore(AppDataSource)
+  const guestSession = session({
+    name: getGuestSessionCookieName(),
+    store,
+    secret: 'integration-test-guest-secret-32chars!!',
+    resave: false,
+    saveUninitialized: false,
+    cookie: { ...sessionCookieConfig, maxAge: 60_000 },
+  })
+  app.use(createAuditContextMiddleware(AppDataSource))
+  app.use((req, _res, next) => {
+    const p = getPrincipal()
+    if (p != null) req.principal = p
+    next()
+  })
+  app.use(createOrgContextMiddleware(AppDataSource))
+  app.use('/api/questionnaires', createQuestionnairesRouter(AppDataSource))
+  app.use('/api/workflows', createWorkflowsRouter(AppDataSource))
+  app.use('/guest', guestSession, createGuestRouter(AppDataSource))
+  return app
+}
+
+describeOrSkip('questionnaire core (FEAT-26)', () => {
+  let org: Org
+  let user: User
+  let principal: Principal
+  let agent: ReturnType<typeof request.agent>
+
+  beforeAll(async () => {
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize()
+    }
+    org = await makePlatformOrg()
+    user = await makeUser(org.id)
+    principal = operatorPrincipal(user.id, org.id, org.slug)
+    agent = request.agent(makeTestApp(() => principal))
+  })
+
+  afterAll(async () => {
+    if (AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
+  })
+
+  it('lists test-all-types questionnaire in catalog', async () => {
+    const res = await agent.get('/api/questionnaires').expect(200)
+    const items = res.body.items as Array<{ slug: string; version: number; status: string }>
+    expect(items.some((i) => i.slug === TEST_ALL_TYPES_QUESTIONNAIRE_SLUG && i.version === 1)).toBe(
+      true,
+    )
+  })
+
+  it('submits test response with validation and scoring', async () => {
+    const res = await agent
+      .post(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/1/test-response`)
+      .send({ answers: validAnswers })
+      .expect(201)
+
+    expect(res.body.scores).toBeDefined()
+    expect(res.body.scores.length).toBeGreaterThan(0)
+    expect(res.body.responseId).toBeGreaterThan(0)
+
+    const row = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { id: res.body.responseId as number },
+    })
+    expect(row?.isTest).toBe(true)
+    expect(row?.scores).not.toBeNull()
+  })
+
+  it('segregates test responses from default listing', async () => {
+    const withoutTest = await agent
+      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses`)
+      .expect(200)
+    const withTest = await agent
+      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?includeTest=true`)
+      .expect(200)
+    expect(withTest.body.items.length).toBeGreaterThanOrEqual(withoutTest.body.items.length)
+  })
+
+  it('guest test assignment validates and scores on submit', async () => {
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: TEST_ALL_TYPES_QUESTIONNAIRE_SLUG })
+      .expect(201)
+
+    const rawToken = createRes.body.grantToken as string
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: rawToken }).expect(200)
+
+    const packet = await guestAgent.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+
+    const item = await guestAgent.get(`/guest/items/${itemId}`).expect(200)
+    expect(item.body.definition.slug).toBe(TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    expect(item.body.definition.schema.schemaVersion).toBe(1)
+
+    await guestAgent
+      .put(`/guest/items/${itemId}/response`)
+      .send({ answers: validAnswers })
+      .expect(200)
+
+    await guestAgent.post(`/guest/items/${itemId}/submit`).expect(200)
+
+    const responseRow = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { workflowAssignmentItemId: itemId },
+    })
+    expect(responseRow?.isTest).toBe(true)
+    expect(responseRow?.status).toBe('submitted')
+    expect(responseRow?.scores?.length).toBeGreaterThan(0)
+  })
+
+  it('keeps the live session able to read the completed packet read-only', async () => {
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: TEST_ALL_TYPES_QUESTIONNAIRE_SLUG })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+    const itemId = (await guestAgent.get('/guest/packet').expect(200)).body.items[0].id as number
+
+    await guestAgent
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: validAnswers })
+      .expect(200)
+
+    // Grant is revoked on completion, but the already-authenticated session may
+    // still GET the completed packet so the recipient sees a confirmation.
+    const packet = await guestAgent.get('/guest/packet').expect(200)
+    expect(packet.body.status).toBe('completed')
+    expect(packet.body.completedAt).not.toBeNull()
+    expect(packet.body.items[0].status).toBe('submitted')
+
+    // Reading an item is allowed; writing is not.
+    await guestAgent.get(`/guest/items/${itemId}`).expect(200)
+    await guestAgent
+      .put(`/guest/items/${itemId}/response`)
+      .send({ answers: validAnswers })
+      .expect(401)
+  })
+
+  it('rejects invalid submit with validation errors', async () => {
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: TEST_ALL_TYPES_QUESTIONNAIRE_SLUG })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+    const itemId = (await guestAgent.get('/guest/packet').expect(200)).body.items[0].id as number
+
+    await guestAgent.put(`/guest/items/${itemId}/response`).send({ answers: {} }).expect(200)
+    const submit = await guestAgent.post(`/guest/items/${itemId}/submit`).expect(422)
+    expect(submit.body.type).toBe('/problems/validation-failed')
+  })
+
+  it('submits atomically with answers in submit body (no prior save)', async () => {
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: TEST_ALL_TYPES_QUESTIONNAIRE_SLUG })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+    const itemId = (await guestAgent.get('/guest/packet').expect(200)).body.items[0].id as number
+
+    await guestAgent
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: validAnswers })
+      .expect(200)
+
+    const responseRow = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { workflowAssignmentItemId: itemId },
+    })
+    expect(responseRow?.status).toBe('submitted')
+    expect(responseRow?.scores?.length).toBeGreaterThan(0)
+  })
+
+  it('routes guest test link to Care when surface=care', async () => {
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: TEST_ALL_TYPES_QUESTIONNAIRE_SLUG, surface: 'care' })
+      .expect(201)
+
+    expect(createRes.body.devLinkUrl).toContain(getGuestCareBaseUrl())
+    expect(createRes.body.devLinkUrl).not.toContain(getGuestApexBaseUrl())
+  })
+
+  it('routes guest test link to Apex by default', async () => {
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: TEST_ALL_TYPES_QUESTIONNAIRE_SLUG })
+      .expect(201)
+
+    expect(createRes.body.devLinkUrl).toContain(getGuestApexBaseUrl())
+  })
+
+  it('keeps retired questionnaire version readable in catalog', async () => {
+    const slug = `retire-test-${generateSlug()}`
+    const draftRes = await agent
+      .post('/api/questionnaires')
+      .send({
+        slug,
+        title: 'Retire test',
+        schema: {
+          schemaVersion: 1,
+          sections: [{ id: 'main', title: 'Main', order: 0 }],
+          questions: [
+            {
+              id: 'q1',
+              type: 'boolean',
+              prompt: 'Yes?',
+              required: true,
+              sectionId: 'main',
+              order: 0,
+            },
+          ],
+        },
+      })
+      .expect(201)
+
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draftRes.body.version })
+      .expect(200)
+    await agent.post(`/api/questionnaires/${slug}/${draftRes.body.version}/deprecate`).expect(200)
+
+    const getRes = await agent
+      .get(`/api/questionnaires/${slug}/${draftRes.body.version}`)
+      .expect(200)
+    expect(getRes.body.status).toBe('retired')
+
+    const def = await AppDataSource.getRepository(WorkflowDefinition).findOne({
+      where: { slug, version: draftRes.body.version },
+    })
+    expect(def?.deactivatedAt).toBeNull()
+  })
+
+  it('writes audit events for response read and list', async () => {
+    const submitRes = await agent
+      .post(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/1/test-response`)
+      .send({ answers: validAnswers })
+      .expect(201)
+
+    const responseId = submitRes.body.responseId as number
+    await agent.get(`/api/questionnaires/responses/${responseId}`).expect(200)
+    await agent
+      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?includeTest=true`)
+      .expect(200)
+
+    const auditRepo = AppDataSource.getRepository(AuditLog)
+    const readEvents = await auditRepo.find({
+      where: { action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_READ },
+      order: { id: 'DESC' },
+      take: 5,
+    })
+    const listEvents = await auditRepo.find({
+      where: { action: WORKFLOW_AUDIT_ACTIONS.RESPONSES_LISTED },
+      order: { id: 'DESC' },
+      take: 5,
+    })
+    expect(readEvents.some((e) => e.resourceId === responseId)).toBe(true)
+    expect(listEvents.length).toBeGreaterThan(0)
+  })
+
+  it('submits test response for a draft questionnaire', async () => {
+    const { slug, version } = await createDraftQuestionnaire(agent)
+    const res = await agent
+      .post(`/api/questionnaires/${slug}/${version}/test-response`)
+      .send({ answers: { q1: true } })
+      .expect(201)
+
+    expect(res.body.responseId).toBeGreaterThan(0)
+    const row = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { id: res.body.responseId as number },
+    })
+    expect(row?.isTest).toBe(true)
+    expect(row?.status).toBe('submitted')
+  })
+
+  it('creates guest test assignment for a draft questionnaire', async () => {
+    const { slug } = await createDraftQuestionnaire(agent)
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+    const itemId = (await guestAgent.get('/guest/packet').expect(200)).body.items[0].id as number
+
+    await guestAgent
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: { q1: true } })
+      .expect(200)
+
+    const responseRow = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { workflowAssignmentItemId: itemId },
+    })
+    expect(responseRow?.isTest).toBe(true)
+    expect(responseRow?.status).toBe('submitted')
+  })
+
+  it('guest test assignment skips PHI verification gate', async () => {
+    const slug = `phi-draft-${generateSlug()}`
+    await agent
+      .post('/api/questionnaires')
+      .send({
+        slug,
+        title: 'PHI draft test',
+        isPhi: true,
+        schema: minimalDraftSchema,
+      })
+      .expect(201)
+
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+
+    const packet = await guestAgent.get('/guest/packet').expect(200)
+    expect(packet.body.verified).toBe(true)
+    expect(packet.body.items[0].gated).toBe(false)
+
+    const itemId = packet.body.items[0].id as number
+    await guestAgent.get(`/guest/items/${itemId}`).expect(200)
+  })
+
+  it('rejects real workflow assignment with a draft definition', async () => {
+    const { slug, version } = await createDraftQuestionnaire(agent)
+    await agent
+      .post('/api/workflows/assignments')
+      .send({
+        recipientName: 'Test Recipient',
+        items: [{ definitionSlug: slug, definitionVersion: version }],
+      })
+      .expect(400)
+  })
+})

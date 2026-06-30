@@ -60,6 +60,26 @@ output "cloudfront_distribution_id" {
   value       = module.cloudfront_web.distribution_id
 }
 
+output "care_web_bucket_name" {
+  description = "S3 bucket for Arrow Care (apps/care/dist/)."
+  value       = module.cloudfront_care.web_bucket_name
+}
+
+output "care_cloudfront_distribution_id" {
+  description = "CloudFront distribution id for care.arrowaud.io."
+  value       = module.cloudfront_care.distribution_id
+}
+
+output "apex_web_bucket_name" {
+  description = "S3 bucket for Arrow Apex (apps/apex/dist/)."
+  value       = module.cloudfront_apex.web_bucket_name
+}
+
+output "apex_cloudfront_distribution_id" {
+  description = "CloudFront distribution id for apex.arrowaud.io."
+  value       = module.cloudfront_apex.distribution_id
+}
+
 # ---- GitHub Actions OIDC roles -------------------------------------------
 
 output "deploy_prod_role_arn" {

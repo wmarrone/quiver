@@ -142,6 +142,10 @@ jobs:
           TASK_SG_ID="$(out task_security_group_id)"
           WEB_BUCKET="$(out web_bucket_name)"
           CLOUDFRONT_ID="$(out cloudfront_distribution_id)"
+          CARE_BUCKET="$(out care_web_bucket_name)"
+          CARE_CLOUDFRONT_ID="$(out care_cloudfront_distribution_id)"
+          APEX_BUCKET="$(out apex_web_bucket_name)"
+          APEX_CLOUDFRONT_ID="$(out apex_cloudfront_distribution_id)"
           API_URL="$(out api_url)"
           SUBNET_IDS="$(terraform output -json private_subnet_ids | jq -r 'join(",")')"
 
@@ -163,6 +167,10 @@ jobs:
             echo "TASK_SG_ID=${TASK_SG_ID}"
             echo "WEB_BUCKET=${WEB_BUCKET}"
             echo "CLOUDFRONT_ID=${CLOUDFRONT_ID}"
+            echo "CARE_BUCKET=${CARE_BUCKET}"
+            echo "CARE_CLOUDFRONT_ID=${CARE_CLOUDFRONT_ID}"
+            echo "APEX_BUCKET=${APEX_BUCKET}"
+            echo "APEX_CLOUDFRONT_ID=${APEX_CLOUDFRONT_ID}"
             echo "API_URL=${API_URL}"
             echo "DB_CREDENTIALS_SECRET_ARN=${DB_CREDENTIALS_SECRET_ARN}"
             echo "SUBNET_IDS=${SUBNET_IDS}"
@@ -248,6 +256,15 @@ jobs:
           VITE_APP_ENV: prod
         run: pnpm --filter @quiver/web build
 
+      - name: Build guest delivery apps
+        env:
+          VITE_API_BASE_URL: https://api.arrowaud.io
+          VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
+          VITE_APP_ENV: prod
+        run: |
+          pnpm --filter @quiver/care build
+          pnpm --filter @quiver/apex build
+
       # 7. Sync SPA bundle to the prod web bucket + invalidate CloudFront.
       - name: Deploy web bundle
         run: |
@@ -260,7 +277,29 @@ jobs:
             --paths '/*' \
             >/dev/null
 
-      # 8. Migrations on a one-off Fargate task. Gates the rolling deploy:
+      - name: Deploy care bundle
+        run: |
+          set -euo pipefail
+          aws s3 sync apps/care/dist/ "s3://${CARE_BUCKET}/" \
+            --delete \
+            --cache-control "public, max-age=300, s-maxage=86400"
+          aws cloudfront create-invalidation \
+            --distribution-id "${CARE_CLOUDFRONT_ID}" \
+            --paths '/*' \
+            >/dev/null
+
+      - name: Deploy apex bundle
+        run: |
+          set -euo pipefail
+          aws s3 sync apps/apex/dist/ "s3://${APEX_BUCKET}/" \
+            --delete \
+            --cache-control "public, max-age=300, s-maxage=86400"
+          aws cloudfront create-invalidation \
+            --distribution-id "${APEX_CLOUDFRONT_ID}" \
+            --paths '/*' \
+            >/dev/null
+
+      # 8. Migrations on a one-off Fargate task.
       #    if exit code != 0, the workflow halts here and the live service is
       #    untouched. Same script and template as deploy-test — the only
       #    difference is the env name passed positionally.

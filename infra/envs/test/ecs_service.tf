@@ -85,6 +85,12 @@ module "ecs_service" {
     TRUST_PROXY                  = "1"
     AUTH_REDIRECT_HOST_ALLOWLIST = local.app_domain
 
+    GUEST_APP_ORIGINS   = "https://${local.care_domain},https://${local.apex_domain}"
+    GUEST_CARE_BASE_URL = "https://${local.care_domain}"
+    GUEST_APEX_BASE_URL = "https://${local.apex_domain}"
+    SES_FROM_ADDRESS    = module.ses_identity.from_address
+    SES_IDENTITY_ARN    = module.ses_identity.identity_arn
+
     # Aurora MySQL has require_secure_transport=ON; the API image bakes the
     # AWS RDS global root CA bundle at this path, and data-source.ts loads
     # it when DB_SSL_CA_PATH is set. Unsetting this var would fall back to

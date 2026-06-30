@@ -17,8 +17,14 @@ import {
   getSessionCookieDomain,
   getSessionCookieName,
   getSessionCookieSecure,
+  getGuestSessionCookieName,
+  getGuestSessionMaxAgeMs,
+  isCorsOriginAllowed,
 } from './config/env'
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
+import { createGuestRouter } from './routes/guest'
+import { createWorkflowsRouter } from './routes/workflows'
+import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createRptRouter } from './routes/rpt'
@@ -152,10 +158,15 @@ export async function createApp(
   // exposedHeaders lets browser JS read the X-Quiver-* headers above via
   // `fetch(...).headers.get('x-quiver-version')`.
   app.use(
-    cors({
-      origin: getSpaBaseUrl(),
-      credentials: true,
-      exposedHeaders: ['X-Quiver-Version', 'X-Quiver-Env'],
+    cors((req, callback) => {
+      const origin = req.header('Origin')
+      // Non-browser clients (curl, server-side) omit Origin
+      const allowed = origin == null ? true : isCorsOriginAllowed(origin, req.path)
+      callback(null, {
+        origin: allowed,
+        credentials: true,
+        exposedHeaders: ['X-Quiver-Version', 'X-Quiver-Env'],
+      })
     }),
   )
   app.use(cookieParser())
@@ -174,9 +185,24 @@ export async function createApp(
       ...(cookieDomain != null ? { domain: cookieDomain } : {}),
     },
   }) as RequestHandler
-  app.use(sessionMw)
-  app.use(passport.initialize() as RequestHandler)
-  app.use(passport.session() as RequestHandler)
+  app.use(['/auth', '/api'], sessionMw)
+  app.use(['/auth', '/api'], passport.initialize() as RequestHandler)
+  app.use(['/auth', '/api'], passport.session() as RequestHandler)
+
+  const guestSessionName = getGuestSessionCookieName()
+  const guestSessionMw = session({
+    name: guestSessionName,
+    store,
+    secret: sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      ...sessionCookieConfig,
+      maxAge: getGuestSessionMaxAgeMs(),
+      // Host-only: no domain attribute for guest cookies
+    },
+  }) as RequestHandler
+
   app.use(express.json())
   app.use(createAuditContextMiddleware(dataSource))
   const apiPrincipalStack = [
@@ -202,6 +228,8 @@ export async function createApp(
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
+  app.use('/api/workflows', createWorkflowsRouter(dataSource))
+  app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
 
   const authDeps: AuthRoutesDeps = {
     dataSource,
@@ -213,6 +241,7 @@ export async function createApp(
   }
   app.use(healthRouter)
   app.use('/auth', createAuthRouter(authDeps))
+  app.use('/guest', guestSessionMw, createGuestRouter(dataSource))
 
   return { app }
 }
