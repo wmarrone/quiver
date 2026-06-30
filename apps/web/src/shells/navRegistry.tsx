@@ -2,6 +2,7 @@ import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
   Building2,
   Calendar,
+  ClipboardList,
   Calculator,
   FlaskConical,
   Fingerprint,
@@ -102,9 +103,14 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     url: '/operational/equipment',
     icon: <Wrench className="size-4" />,
   },
+  'guest-workflow-access': {
+    title: 'Guest workflows',
+    url: '/workflows',
+    icon: <ClipboardList className="size-4" />,
+  },
 }
 
-export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control'
+export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control' | 'workflows'
 
 export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkDefinition[]> = {
   organizations: [
@@ -133,12 +139,20 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
       icon: <Settings2 className="size-4" />,
     },
   ],
+  workflows: [
+    {
+      title: 'Questionnaires',
+      url: '/admin/questionnaires',
+      icon: <FlaskConical className="size-4" />,
+    },
+  ],
 }
 
 const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
   'organizations',
   'identity',
   'access-control',
+  'workflows',
 ])
 
 export function isOperatorNavSection(section: NavSectionKey): section is OperatorNavSectionKey {

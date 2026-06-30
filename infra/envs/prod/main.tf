@@ -18,7 +18,11 @@ locals {
   # Test owns arwaud.com, scoped in envs/test/main.tf.
   zone_name  = "arrowaud.io"
   api_domain = "api.${local.zone_name}"
-  app_domain = "app.${local.zone_name}"
+  app_domain  = "app.${local.zone_name}"
+  care_domain = "care.${local.zone_name}"
+  apex_domain = "apex.${local.zone_name}"
+
+  web_san_domains = [local.app_domain, local.care_domain, local.apex_domain]
 
   # Must not overlap test's 10.20.0.0/16; tested-and-prod CIDRs need to stay
   # disjoint in case we ever VPC-peer the two (e.g. for read-only data export).

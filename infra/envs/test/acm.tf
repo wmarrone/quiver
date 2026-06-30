@@ -51,8 +51,9 @@ resource "aws_acm_certificate_validation" "api" {
 resource "aws_acm_certificate" "web" {
   provider = aws.us_east_1
 
-  domain_name       = local.app_domain
-  validation_method = "DNS"
+  domain_name               = local.app_domain
+  subject_alternative_names = [local.care_domain, local.apex_domain]
+  validation_method         = "DNS"
 
   tags = {
     Name = "${local.name_prefix}-web"

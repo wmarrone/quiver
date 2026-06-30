@@ -10,5 +10,11 @@ declare module 'express-session' {
     activeOrgId?: number
     /** Platform operator impersonation target user id. */
     actingAsUserId?: number
+    /** Guest workflow session (INFRA-40). */
+    guestGrantId?: number
+    workflowAssignmentId?: number
+    ownerOrgId?: number
+    verifiedAt?: string
+    kiosk?: boolean
   }
 }
