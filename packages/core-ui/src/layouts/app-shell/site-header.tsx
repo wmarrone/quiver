@@ -34,7 +34,7 @@ export function SiteHeader({
   const isPlainText = typeof pageLabel === 'string'
 
   return (
-    <header className="bg-background border-border sticky top-0 z-50 flex w-full items-center border-b">
+    <header className="bg-background border-border sticky top-0 z-50 flex w-full items-center border-b shadow-sm">
       <div className="h-(--header-height) flex w-full items-center gap-2 px-4">
         <Button className="size-8" variant="ghost" size="icon" onClick={toggleSidebar}>
           <PanelLeftIcon />

@@ -1,4 +1,10 @@
 import {
+  MetricCard,
+  MetricCardDelta,
+  MetricCardLabel,
+  MetricCardValue,
+} from '@quiver/core-ui/components/ui/metric-card'
+import {
   Card,
   CardContent,
   CardDescription,
@@ -17,7 +23,33 @@ import { DemoGrid } from './ButtonsSection'
 export function CardsSection() {
   return (
     <div className="flex flex-col gap-6">
-      <DemoGrid label="Basic Variants">
+      <DemoGrid label="Signature metric cards">
+        <MetricCard variant="gold">
+          <MetricCardLabel>Network Revenue</MetricCardLabel>
+          <MetricCardValue>$8.6M</MetricCardValue>
+          <MetricCardDelta tone="up">↑ 12% YoY</MetricCardDelta>
+        </MetricCard>
+
+        <MetricCard variant="nightfall">
+          <MetricCardLabel>Active Clinics</MetricCardLabel>
+          <MetricCardValue>42</MetricCardValue>
+          <MetricCardDelta tone="up">↑ +5 this quarter</MetricCardDelta>
+        </MetricCard>
+
+        <MetricCard variant="forest">
+          <MetricCardLabel>Outcomes On Target</MetricCardLabel>
+          <MetricCardValue>82%</MetricCardValue>
+          <MetricCardDelta tone="up">↑ on target</MetricCardDelta>
+        </MetricCard>
+
+        <MetricCard variant="danger">
+          <MetricCardLabel>Needs Review</MetricCardLabel>
+          <MetricCardValue>4</MetricCardValue>
+          <MetricCardDelta tone="warn">⚠ flagged</MetricCardDelta>
+        </MetricCard>
+      </DemoGrid>
+
+      <DemoGrid label="Basic variants">
         {/* Plain */}
         <Card>
           <CardHeader>

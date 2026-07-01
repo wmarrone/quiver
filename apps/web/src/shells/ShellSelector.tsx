@@ -9,7 +9,7 @@ import type { AppShellConfig } from '@quiver/core-ui/layouts'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
+import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide.svg?raw'
 import { useMemo } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
@@ -85,7 +85,7 @@ export function ShellSelector() {
     <span
       role="img"
       aria-label="Arrow Audiology"
-      className="inline-block text-[#02262C] dark:text-cyan-400 [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
+      className="text-night-dark dark:text-sidebar-foreground inline-block [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
       dangerouslySetInnerHTML={{ __html: aaLogoWide }}
     />
   )

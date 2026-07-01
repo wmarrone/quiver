@@ -125,15 +125,15 @@ const chartData = [
 
 const chartConfig = {
   visitors: {
-    label: 'Visitors',
+    label: 'Revenue',
   },
   desktop: {
-    label: 'Desktop',
-    color: 'var(--primary)',
+    label: 'Network Revenue',
+    color: 'var(--chart-1)',
   },
   mobile: {
-    label: 'Mobile',
-    color: 'var(--primary)',
+    label: 'Clinic Revenue',
+    color: 'var(--chart-2)',
   },
 } satisfies ChartConfig
 
