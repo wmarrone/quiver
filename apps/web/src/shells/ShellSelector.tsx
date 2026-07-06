@@ -4,12 +4,12 @@ import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import { AppShell } from '@quiver/core-ui/layouts'
+import { AppShell, BrandWordmark } from '@quiver/core-ui/layouts'
 import type { AppShellConfig } from '@quiver/core-ui/layouts'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide.svg?raw'
+import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide-white.svg?raw'
 import { useMemo } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
@@ -81,14 +81,7 @@ export function ShellSelector() {
     await qc.invalidateQueries({ queryKey: ['featureAccess'] })
   }
 
-  const title = (
-    <span
-      role="img"
-      aria-label="Arrow Audiology"
-      className="text-night-dark dark:text-sidebar-foreground inline-block [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
-      dangerouslySetInnerHTML={{ __html: aaLogoWide }}
-    />
-  )
+  const title = <BrandWordmark markup={aaLogoWide} />
 
   return (
     <>

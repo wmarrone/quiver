@@ -23,6 +23,7 @@ import {
   LogOutIcon,
   SparklesIcon,
 } from 'lucide-react'
+import { cn } from '@quiver/core-ui/lib/utils'
 import type { UserItem } from './types'
 
 function UserDropdownContent({
@@ -139,10 +140,14 @@ export function NavUser({
 export function HeaderUser({
   user,
   onSignOut,
+  tone = 'default',
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
+  tone?: 'default' | 'header'
 }) {
+  const onDarkHeader = tone === 'header'
+
   return (
     <DropdownMenu tone="sidebar">
       <DropdownMenuTrigger asChild>
@@ -155,9 +160,16 @@ export function HeaderUser({
           </Avatar>
           <div className="hidden flex-col text-left text-xs leading-tight sm:flex">
             <span className="font-medium">{user.name}</span>
-            <span className="text-muted-foreground">{user.email}</span>
+            <span className={onDarkHeader ? 'text-sidebar-foreground/70' : 'text-muted-foreground'}>
+              {user.email}
+            </span>
           </div>
-          <ChevronsUpDownIcon className="text-muted-foreground size-3.5" />
+          <ChevronsUpDownIcon
+            className={cn(
+              'size-3.5',
+              onDarkHeader ? 'text-sidebar-foreground/70' : 'text-muted-foreground',
+            )}
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 rounded-lg" side="bottom" align="end" sideOffset={4}>
