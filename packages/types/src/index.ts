@@ -341,6 +341,21 @@ export type {
   BullseyeTargetProvenance,
 } from './api/bullseye.js'
 export type {
+  ArrowSpeechIndexBandAudibility,
+  ArrowSpeechIndexBandSource,
+  ArrowSpeechIndexComputeRequest,
+  ArrowSpeechIndexComputeResponse,
+  ArrowSpeechIndexConditionKey,
+  ArrowSpeechIndexConditionResult,
+  ArrowSpeechIndexEarScore,
+  ArrowSpeechIndexEarSide,
+  ArrowSpeechIndexIssue,
+  ArrowSpeechIndexIssueCode,
+  ArrowSpeechIndexPreviewRequest,
+  ArrowSpeechIndexPreviewResponse,
+  ArrowSpeechIndexProcedure,
+} from './api/arrowSpeechIndex.js'
+export type {
   RptLocationMonthlyHoursSnapshot,
   RptLocationMonthlyHoursSource,
   RptLocationMonthlyHoursCell,

@@ -27,6 +27,7 @@ import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
 import { createBullseyeRouter } from './routes/bullseye'
+import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
 import { createVcpRouter } from './routes/vcp'
 import { createCdrRouter } from './routes/cdr'
@@ -226,6 +227,7 @@ export async function createApp(
   app.use('/api/locations', createLocationsRouter(dataSource))
   app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
+  app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
