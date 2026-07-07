@@ -89,6 +89,19 @@ export type AudiogramChartSeries = {
   points: AudiogramChartPoint[]
 }
 
+/** Count-the-dots speech energy dot plotted in audiogram coordinates. */
+export type AudiogramSpeechDot = {
+  frequencyHz: number
+  levelDbHl: number
+  audible: boolean
+}
+
+/** Better-ear effective threshold curve for count-the-dots (dB HL). */
+export type AudiogramSpeechThresholdPoint = {
+  frequencyHz: number
+  levelDbHl: number
+}
+
 /**
  * Clinical plot aspect: 6 octaves (125–8 kHz) × 20 dB/octave vs 130 dB vertical range (−10–120).
  * width / height = (6 × 20) / 130 = 120/130.

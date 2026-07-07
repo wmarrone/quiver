@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { computeMonauralSiiFromSpectra } from '../siiEngine'
+import {
+  computeMonauralSiiFromSpectra,
+  computeMonauralSiiRenormalized,
+  computeStrictMonauralSii,
+} from '../siiEngine'
+import { SII_OCTAVE_FREQUENCIES } from '../asiConfig'
 
 /**
  * ANSI S3.5-1997 Annex C Example C.1 — octave-band procedure.
@@ -36,5 +41,54 @@ describe('siiEngine', () => {
     })
 
     expect(result.sii).toBeGreaterThan(0.9)
+  })
+
+  it('renormalizes covered bands to full 0–100 scale', () => {
+    const full = computeMonauralSiiFromSpectra({
+      speechSplDb: [34.75, 34.27, 25.01, 17.32, 9.33, 1.13],
+      noiseSplDb: [-50, -50, -50, -50, -50, -50],
+      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5],
+    })
+
+    const partialBands = full.bands.slice(0, 4)
+    const renormalized = computeMonauralSiiRenormalized(partialBands, () => true, 1)
+
+    expect(renormalized.coverage).toBeLessThan(1)
+    expect(renormalized.coverage).toBeGreaterThan(0.5)
+    expect(renormalized.renormalizedSii).toBeGreaterThan(renormalized.rawSii)
+    expect(renormalized.renormalizedSiiPercent).toBeGreaterThan(90)
+    expect(renormalized.renormalizedSiiPercent).toBeLessThanOrEqual(100)
+  })
+
+  it('returns null strict SII when any band is interpolated', () => {
+    const inputs = SII_OCTAVE_FREQUENCIES.map((frequencyHz, index) => ({
+      frequencyHz,
+      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5][index]!,
+    }))
+    const sources = Object.fromEntries(
+      SII_OCTAVE_FREQUENCIES.map((freq, index) => [
+        freq,
+        index === 4 ? ('interpolated' as const) : ('measured' as const),
+      ]),
+    )
+
+    expect(computeStrictMonauralSii(inputs, sources)).toBeNull()
+  })
+
+  it('returns strict SII when all six bands are measured', () => {
+    const result = computeMonauralSiiFromSpectra({
+      speechSplDb: [34.75, 34.27, 25.01, 17.32, 9.33, 1.13],
+      noiseSplDb: [-50, -50, -50, -50, -50, -50],
+      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5],
+    })
+    const inputs = result.bands.map((b) => ({
+      frequencyHz: b.frequencyHz,
+      thresholdSplDb: b.thresholdSplDb,
+    }))
+    const sources = Object.fromEntries(
+      SII_OCTAVE_FREQUENCIES.map((freq) => [freq, 'measured' as const]),
+    )
+    const strict = computeStrictMonauralSii(inputs, sources)
+    expect(strict?.siiPercent).toBeCloseTo(result.siiPercent, 1)
   })
 })

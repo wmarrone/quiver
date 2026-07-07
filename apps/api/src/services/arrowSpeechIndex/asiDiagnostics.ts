@@ -1,8 +1,101 @@
 import type { ArrowSpeechIndexIssue, ArrowSpeechIndexPreviewResponse } from '@quiver/types'
 
 import { SII_OCTAVE_FREQUENCIES } from './asiConfig'
+import { SII_THIRD_OCTAVE_FREQUENCIES } from './asiThirdOctaveConfig'
 import { hasAudiogramEar, hasRemEar, type AsiExtractedMeasurements } from './asiEngine'
-import { toAsiEarFreqMap } from './asiMeasureExtract'
+import { toAsiEarFreqMap, toAsiEarSourceMap } from './asiMeasureExtract'
+
+function formatFrequencyLabel(freq: number): string {
+  if (freq >= 1000) {
+    const khz = freq / 1000
+    return Number.isInteger(khz) ? `${khz} kHz` : `${khz.toFixed(1)} kHz`
+  }
+  return `${freq} Hz`
+}
+
+function describePartialPrimaryEar(
+  earLabel: string,
+  audiogramSources: AsiExtractedMeasurements['audiogramPrimary'],
+  ear: 'left' | 'right',
+): string | null {
+  const interpolated: number[] = []
+  const missing: number[] = []
+
+  for (const freq of SII_THIRD_OCTAVE_FREQUENCIES) {
+    const source = audiogramSources[ear][freq]?.source ?? 'missing'
+    if (source === 'interpolated') interpolated.push(freq)
+    if (source === 'missing') missing.push(freq)
+  }
+
+  if (interpolated.length === 0 && missing.length === 0) return null
+
+  const parts: string[] = []
+  if (interpolated.length > 0) {
+    parts.push(`${interpolated.map(formatFrequencyLabel).join(', ')} estimated`)
+  }
+  if (missing.length > 0) {
+    parts.push(`${missing.map(formatFrequencyLabel).join(', ')} missing`)
+  }
+
+  return `${earLabel} ear: audiogram incomplete at one-third-octave centers — ${parts.join('; ')}. Arrow Speech Index renormalized to available bands.`
+}
+
+function describePartialStrictEar(
+  earLabel: string,
+  audiogramSources: AsiExtractedMeasurements['audiogramStrict'],
+  ear: 'left' | 'right',
+): string | null {
+  const interpolated: number[] = []
+  const missing: number[] = []
+
+  for (const freq of SII_OCTAVE_FREQUENCIES) {
+    const source = audiogramSources[ear][freq]?.source ?? 'missing'
+    if (source === 'interpolated') interpolated.push(freq)
+    if (source === 'missing') missing.push(freq)
+  }
+
+  if (interpolated.length === 0 && missing.length === 0) return null
+
+  const parts: string[] = []
+  if (interpolated.length > 0) {
+    parts.push(`${interpolated.map(formatFrequencyLabel).join(', ')} estimated`)
+  }
+  if (missing.length > 0) {
+    parts.push(`${missing.map(formatFrequencyLabel).join(', ')} missing`)
+  }
+
+  return `${earLabel} ear: audiogram incomplete for strict ANSI SII — ${parts.join('; ')}.`
+}
+
+function describePartialRemEar(
+  earLabel: string,
+  gainSources:
+    | AsiExtractedMeasurements['targetRemPrimary']
+    | AsiExtractedMeasurements['actualRemPrimary'],
+  ear: 'left' | 'right',
+  kind: 'NAL target' | 'actual REIG',
+): string | null {
+  const interpolated: number[] = []
+  const missing: number[] = []
+
+  for (const freq of SII_THIRD_OCTAVE_FREQUENCIES) {
+    const source = gainSources[ear][freq]?.source ?? 'missing'
+    if (source === 'interpolated') interpolated.push(freq)
+    if (source === 'missing') missing.push(freq)
+  }
+
+  if (interpolated.length === 0 && missing.length === 0) return null
+
+  const parts: string[] = []
+  if (interpolated.length > 0) {
+    parts.push(`${interpolated.map(formatFrequencyLabel).join(', ')} estimated`)
+  }
+  if (missing.length > 0) {
+    parts.push(`${missing.map(formatFrequencyLabel).join(', ')} missing`)
+  }
+
+  return `${earLabel} ear: ${kind} incomplete at one-third-octave centers — ${parts.join('; ')}. Aided Arrow Speech Index renormalized to available bands.`
+}
 
 export function buildAsiIssues(
   measurements: AsiExtractedMeasurements,
@@ -11,8 +104,8 @@ export function buildAsiIssues(
   const issues: ArrowSpeechIndexIssue[] = []
 
   const hasAnyAudiogram =
-    hasAudiogramEar(measurements.audiogram, 'left') ||
-    hasAudiogramEar(measurements.audiogram, 'right')
+    hasAudiogramEar(measurements.audiogramPrimary, 'left') ||
+    hasAudiogramEar(measurements.audiogramPrimary, 'right')
 
   if (!hasAnyAudiogram) {
     issues.push({
@@ -23,11 +116,36 @@ export function buildAsiIssues(
     return issues
   }
 
+  for (const ear of ['left', 'right'] as const) {
+    const earLabel = ear === 'left' ? 'Left' : 'Right'
+    if (!hasAudiogramEar(measurements.audiogramPrimary, ear)) continue
+
+    const primaryMsg = describePartialPrimaryEar(earLabel, measurements.audiogramPrimary, ear)
+    if (primaryMsg != null) {
+      issues.push({
+        code: 'partial_frequency',
+        severity: 'warning',
+        message: primaryMsg,
+        condition: 'unaided',
+      })
+    }
+
+    const strictMsg = describePartialStrictEar(earLabel, measurements.audiogramStrict, ear)
+    if (strictMsg != null) {
+      issues.push({
+        code: 'partial_frequency',
+        severity: 'warning',
+        message: strictMsg,
+        condition: 'unaided',
+      })
+    }
+  }
+
   const hasAnyRem =
-    hasRemEar(measurements.targetRem, 'left') ||
-    hasRemEar(measurements.targetRem, 'right') ||
-    hasRemEar(measurements.actualRem, 'left') ||
-    hasRemEar(measurements.actualRem, 'right')
+    hasRemEar(measurements.targetRemPrimary, 'left') ||
+    hasRemEar(measurements.targetRemPrimary, 'right') ||
+    hasRemEar(measurements.actualRemPrimary, 'left') ||
+    hasRemEar(measurements.actualRemPrimary, 'right')
 
   if (!hasAnyRem) {
     issues.push({
@@ -60,9 +178,9 @@ export function buildAsiIssues(
     const earLabel = ear === 'left' ? 'Left' : 'Right'
     let targetCount = 0
     let actualCount = 0
-    for (const freq of SII_OCTAVE_FREQUENCIES) {
-      if (measurements.targetRem[ear][freq] != null) targetCount++
-      if (measurements.actualRem[ear][freq] != null) actualCount++
+    for (const freq of SII_THIRD_OCTAVE_FREQUENCIES) {
+      if (measurements.targetRemPrimary[ear][freq] != null) targetCount++
+      if (measurements.actualRemPrimary[ear][freq] != null) actualCount++
     }
 
     if (!stillMissingTargets && targetCount === 0 && actualCount > 0) {
@@ -81,6 +199,40 @@ export function buildAsiIssues(
         message: `${earLabel} ear: NAL targets present but no derivable actual REIG for actual-aided.`,
         condition: 'actualAided',
       })
+    }
+
+    if (targetCount > 0) {
+      const targetMsg = describePartialRemEar(
+        earLabel,
+        measurements.targetRemPrimary,
+        ear,
+        'NAL target',
+      )
+      if (targetMsg != null) {
+        issues.push({
+          code: 'partial_frequency',
+          severity: 'warning',
+          message: targetMsg,
+          condition: 'aidedToTarget',
+        })
+      }
+    }
+
+    if (actualCount > 0) {
+      const actualMsg = describePartialRemEar(
+        earLabel,
+        measurements.actualRemPrimary,
+        ear,
+        'actual REIG',
+      )
+      if (actualMsg != null) {
+        issues.push({
+          code: 'partial_frequency',
+          severity: 'warning',
+          message: actualMsg,
+          condition: 'actualAided',
+        })
+      }
     }
   }
 
@@ -108,32 +260,39 @@ export function buildAsiPreviewResponse(params: {
   const issues = buildAsiIssues(measurements, stillMissingTargets)
 
   const hasAudiogram =
-    hasAudiogramEar(measurements.audiogram, 'left') ||
-    hasAudiogramEar(measurements.audiogram, 'right')
+    hasAudiogramEar(measurements.audiogramPrimary, 'left') ||
+    hasAudiogramEar(measurements.audiogramPrimary, 'right')
 
   const hasRemData =
-    hasRemEar(measurements.targetRem, 'left') ||
-    hasRemEar(measurements.targetRem, 'right') ||
-    hasRemEar(measurements.actualRem, 'left') ||
-    hasRemEar(measurements.actualRem, 'right')
+    hasRemEar(measurements.targetRemPrimary, 'left') ||
+    hasRemEar(measurements.targetRemPrimary, 'right') ||
+    hasRemEar(measurements.actualRemPrimary, 'left') ||
+    hasRemEar(measurements.actualRemPrimary, 'right')
 
   return {
     procedure: {
       standard: 'ANSI S3.5-2007',
-      bandProcedure: 'octave',
+      bandProcedure: 'one-third-octave',
       speechLevel: 'normal',
-      frequenciesHz: [...SII_OCTAVE_FREQUENCIES],
+      frequenciesHz: [...SII_THIRD_OCTAVE_FREQUENCIES],
+      strictBandProcedure: 'octave',
+      strictFrequenciesHz: [...SII_OCTAVE_FREQUENCIES],
     },
     issues,
     canCompute: canComputeAsi(issues),
     hasAudiogram,
     hasRemData,
     inputLevelDbSpl: measurements.signalLevelDbSpl,
-    frequencies: [...SII_OCTAVE_FREQUENCIES],
+    frequencies: [...SII_THIRD_OCTAVE_FREQUENCIES],
     measurements: {
-      audiogram: toAsiEarFreqMap(measurements.audiogram),
-      targetRem: toAsiEarFreqMap(measurements.targetRem),
-      actualRem: toAsiEarFreqMap(measurements.actualRem),
+      audiogram: toAsiEarFreqMap(measurements.audiogramPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
+      targetRem: toAsiEarFreqMap(measurements.targetRemPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
+      actualRem: toAsiEarFreqMap(measurements.actualRemPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
+    },
+    measurementSources: {
+      audiogram: toAsiEarSourceMap(measurements.audiogramPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
+      targetRem: toAsiEarSourceMap(measurements.targetRemPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
+      actualRem: toAsiEarSourceMap(measurements.actualRemPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
     },
     targetProvenance,
   }

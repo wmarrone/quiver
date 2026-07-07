@@ -342,6 +342,7 @@ export type {
 } from './api/bullseye.js'
 export type {
   ArrowSpeechIndexBandAudibility,
+  ArrowSpeechIndexBandSource,
   ArrowSpeechIndexComputeRequest,
   ArrowSpeechIndexComputeResponse,
   ArrowSpeechIndexConditionKey,

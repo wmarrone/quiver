@@ -17,14 +17,28 @@ export type ArrowSpeechIndexIssue = {
   condition?: ArrowSpeechIndexConditionKey
 }
 
+export type ArrowSpeechIndexBandSource = 'measured' | 'interpolated' | 'missing'
+
 export type ArrowSpeechIndexBandAudibility = {
   frequencyHz: number
   audibility: number | null
+  /** How the threshold/gain for this band was resolved. */
+  source: ArrowSpeechIndexBandSource
+  /** Equivalent SPL threshold used in the SII engine (dB SPL). */
+  thresholdSplDb: number | null
+  /** Speech spectrum level at this band (dB SPL). */
+  speechSplDb: number | null
+  /** Effective band importance after Arrow overlay (0–1). */
+  importance: number | null
 }
 
 export type ArrowSpeechIndexEarScore = {
-  /** SII as 0–100 percentage, null when not computable for this ear. */
+  /** Primary Arrow Speech Index (renormalized to covered bands), 0–100%; null when not computable. */
   percent: number | null
+  /** Strict ANSI S3.5 SII when all six octave centers are measured; otherwise null. */
+  strictSiiPercent: number | null
+  /** Fraction of total band-importance weight covered (0–1). */
+  coverage: number
   bands: ArrowSpeechIndexBandAudibility[]
 }
 
@@ -39,15 +53,26 @@ export type ArrowSpeechIndexConditionResult = {
   }
   /** Binaural headline from better-ear glimpsing (per-band max audibility). */
   binaural: {
+    /** Primary Arrow Speech Index (renormalized). */
     percent: number | null
+    strictSiiPercent: number | null
+    coverage: number
   }
 }
 
+export type ArrowSpeechIndexBandProcedure = 'one-third-octave' | 'octave'
+
 export type ArrowSpeechIndexProcedure = {
   standard: 'ANSI S3.5-2007'
-  bandProcedure: 'octave'
+  /** Primary Arrow Speech Index band procedure. */
+  bandProcedure: ArrowSpeechIndexBandProcedure
   speechLevel: 'normal'
+  /** Primary procedure center frequencies (Hz). */
   frequenciesHz: number[]
+  /** Secondary strict ANSI SII reference procedure. */
+  strictBandProcedure: 'octave'
+  /** Strict reference octave centers (Hz). */
+  strictFrequenciesHz: number[]
 }
 
 export type ArrowSpeechIndexComputeRequest = {
@@ -71,6 +96,21 @@ export type ArrowSpeechIndexPreviewResponse = {
     audiogram: { left: Record<string, number | null>; right: Record<string, number | null> }
     targetRem: { left: Record<string, number | null>; right: Record<string, number | null> }
     actualRem: { left: Record<string, number | null>; right: Record<string, number | null> }
+  }
+  /** Per-band resolution method for preview transparency. */
+  measurementSources: {
+    audiogram: {
+      left: Record<string, ArrowSpeechIndexBandSource>
+      right: Record<string, ArrowSpeechIndexBandSource>
+    }
+    targetRem: {
+      left: Record<string, ArrowSpeechIndexBandSource>
+      right: Record<string, ArrowSpeechIndexBandSource>
+    }
+    actualRem: {
+      left: Record<string, ArrowSpeechIndexBandSource>
+      right: Record<string, ArrowSpeechIndexBandSource>
+    }
   }
   targetProvenance?: {
     source: 'session' | 'prior_session'

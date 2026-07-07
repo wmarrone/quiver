@@ -11,7 +11,10 @@ import {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT,
   CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
 } from '@quiver/types'
-import { ArrowSpeechIndexCard } from '@quiver/core-ui/components/arrowSpeechIndex'
+import {
+  ArrowSpeechIndexCard,
+  AsiAudiogramPanel,
+} from '@quiver/core-ui/components/arrowSpeechIndex'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -112,6 +115,9 @@ export function ArrowSpeechIndexView() {
   const computeResult = computeMutation.data
   const showScore = computeResult != null
 
+  const selectedAudgMeasure = measures.find((m) => m.slug === audgMeasureSlug)
+  const audgData = selectedAudgMeasure?.data
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -119,8 +125,9 @@ export function ArrowSpeechIndexView() {
           <h1 className="text-2xl font-semibold tracking-tight">Arrow Speech Index</h1>
           {showScore ? (
             <p className="text-muted-foreground text-sm">
-              ANSI S3.5-2007 SII at <strong>{computeResult.inputLevelDbSpl} dB SPL</strong> REM
-              context
+              Arrow Speech Index (one-third-octave) at{' '}
+              <strong>{computeResult.inputLevelDbSpl} dB SPL</strong> REM context — strict ANSI
+              octave SII shown as secondary reference
             </p>
           ) : preview != null ? (
             <p className="text-muted-foreground text-sm">
@@ -204,14 +211,21 @@ export function ArrowSpeechIndexView() {
         />
       ) : null}
 
-      {showScore && computeResult != null ? <ArrowSpeechIndexCard result={computeResult} /> : null}
+      {showScore && computeResult != null ? (
+        <>
+          <ArrowSpeechIndexCard result={computeResult} />
+          {audgData != null ? (
+            <AsiAudiogramPanel audgData={audgData} computeResult={computeResult} />
+          ) : null}
+        </>
+      ) : null}
 
       {preview != null && !showScore && preview.canCompute ? (
         <Alert>
           <AlertTitle>Preview loaded</AlertTitle>
           <AlertDescription>
             Audiogram and REM data are available. Click Compute scores to calculate unaided,
-            aided-to-target, and actual-aided SII percentages.
+            aided-to-target, and actual-aided SII scores.
           </AlertDescription>
         </Alert>
       ) : null}

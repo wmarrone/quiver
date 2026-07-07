@@ -1,3 +1,5 @@
+import type { SiiBandTable } from './asiBandConfig'
+
 /**
  * ANSI S3.5-2007 octave-band SII procedure constants (Table 4).
  * Coefficients transcribed from the standard; SME should verify against licensed ANSI-SII-2007.pdf.
@@ -48,6 +50,15 @@ export const SII_RETSPL_DB: Record<SiiOctaveFrequency, number> = {
   2000: 9.0,
   4000: 9.5,
   8000: 9.5,
+}
+
+export const SII_OCTAVE_BAND_TABLE: SiiBandTable = {
+  procedure: 'octave-shortcut',
+  frequenciesHz: SII_OCTAVE_FREQUENCIES,
+  importance: SII_OCTAVE_FREQUENCIES.map((f) => SII_OCTAVE_BAND_IMPORTANCE[f]),
+  speechNormalSpl: SII_OCTAVE_FREQUENCIES.map((f) => SII_OCTAVE_SPEECH_NORMAL[f]),
+  internalNoiseSpl: SII_OCTAVE_FREQUENCIES.map((f) => SII_OCTAVE_INTERNAL_NOISE[f]),
+  retsplDb: SII_OCTAVE_FREQUENCIES.map((f) => SII_RETSPL_DB[f]),
 }
 
 /** Default noise spectrum when no noise is present (ANSI S3.5 §4.2). */
