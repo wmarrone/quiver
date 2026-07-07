@@ -13,6 +13,7 @@ import { createLocationsApi, type LocationsApi } from './locations.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
+import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
@@ -96,6 +97,7 @@ export class ApiClient implements ApiRequester {
   readonly orgEhrConnections: OrgEhrConnectionsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
+  readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
   readonly rpt: RptApi
   readonly workflows: WorkflowsApi
@@ -116,6 +118,7 @@ export class ApiClient implements ApiRequester {
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
+    this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
     this.rpt = createRptApi(this)
     this.workflows = createWorkflowsApi(this)
