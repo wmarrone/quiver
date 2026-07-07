@@ -15,6 +15,8 @@ import {
   formatFrequencyHz,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
+  type AudiogramSpeechDot,
+  type AudiogramSpeechThresholdPoint,
 } from './audg-data.js'
 import {
   AudiogramHitTargetsProvider,
@@ -27,6 +29,8 @@ import { AudiogramGrid } from './audiogram-grid.js'
 import { AudiogramNearestTooltip } from './audiogram-nearest-tooltip.js'
 import { AudiogramSeverityBands } from './audiogram-severity-bands.js'
 import { AudiogramSymbol } from './audiogram-symbols.js'
+import { AUDIOGRAM_CHART_MARGIN } from './audiogram-chart-utils.js'
+import { AudiogramSpeechDotsLayer } from './audiogram-speech-dots.js'
 
 const FREQ_AXIS_ID = 'audiogram-frequency'
 const DB_AXIS_ID = 'audiogram-intensity'
@@ -37,6 +41,10 @@ export type AudiogramChartProps = {
   /** When false, clears hover tooltip (e.g. dialog closed). */
   interactionEnabled?: boolean
   showSeverityBands?: boolean
+  /** Optional count-the-dots speech energy overlay (in chart coordinates). */
+  speechDots?: AudiogramSpeechDot[]
+  /** Optional better-ear effective threshold curve (dB HL) for the dots overlay. */
+  speechThresholdCurve?: AudiogramSpeechThresholdPoint[]
 }
 
 type ChartDotProps = {
@@ -122,6 +130,8 @@ function AudiogramChartBody({
   className,
   interactionEnabled = true,
   showSeverityBands = false,
+  speechDots,
+  speechThresholdCurve,
 }: AudiogramChartProps) {
   const containerRef = React.useRef<HTMLDivElement>(null)
   const targetsRef = useAudiogramHitTargetsRef()
@@ -188,11 +198,7 @@ function AudiogramChartBody({
         style={{ aspectRatio: AUDIOGRAM_CLINICAL_ASPECT_RATIO }}
         initialDimension={{ width: 480, height: 520 }}
       >
-        <LineChart
-          key={renderKey}
-          accessibilityLayer={false}
-          margin={{ top: 28, right: 20, bottom: 24, left: 48 }}
-        >
+        <LineChart key={renderKey} accessibilityLayer={false} margin={AUDIOGRAM_CHART_MARGIN}>
           <XAxis
             xAxisId={FREQ_AXIS_ID}
             type="number"
@@ -252,6 +258,10 @@ function AudiogramChartBody({
               isAnimationActive={false}
             />
           ))}
+          <AudiogramSpeechDotsLayer
+            speechDots={speechDots}
+            speechThresholdCurve={speechThresholdCurve}
+          />
         </LineChart>
       </ChartContainer>
       {hoverHit != null && tooltipStyle != null ? (

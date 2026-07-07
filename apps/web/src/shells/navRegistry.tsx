@@ -17,6 +17,7 @@ import {
   TrendingUp,
   Users,
   Wrench,
+  AudioLines,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -82,6 +83,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Bullseye Simulator',
     url: '/bullseye/simulator',
     icon: <FlaskConical className="size-4" />,
+  },
+  'arrow-speech-index.viewer': {
+    title: 'Arrow Speech Index',
+    url: '/arrow-speech-index',
+    icon: <AudioLines className="size-4" />,
   },
   'financial.dashboard.practice': {
     title: 'Practice dashboard',

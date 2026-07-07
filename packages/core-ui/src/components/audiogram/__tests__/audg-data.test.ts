@@ -7,6 +7,7 @@ import {
   AUDIOGRAM_FREQUENCY_TICKS_HZ,
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
+  clampAudiogramDbHl,
   earDisplayLabel,
   hasPlottableAudiogram,
   isNoResponseStatus,
@@ -138,6 +139,12 @@ describe('audg-data', () => {
     expect(audiogramDbHlAxisTicks().at(-1)).toBe(120)
     expect(AUDIOGRAM_DB_HL_DOMAIN).toEqual([-10, 120])
     expect(AUDIOGRAM_CLINICAL_ASPECT_RATIO).toBe('120/130')
+  })
+
+  it('clampAudiogramDbHl keeps speech overlay within plot range', () => {
+    expect(clampAudiogramDbHl(-17)).toBe(-10)
+    expect(clampAudiogramDbHl(130)).toBe(120)
+    expect(clampAudiogramDbHl(25)).toBe(25)
   })
 
   it('earDisplayLabel maps left and right', () => {

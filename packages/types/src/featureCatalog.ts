@@ -15,6 +15,7 @@ export const FEATURE_KEYS = [
   'vcp.planner',
   'bullseye.viewer',
   'bullseye.simulator',
+  'arrow-speech-index.viewer',
   'financial.dashboard.practice',
   'financial.dashboard.portfolio',
   'operational.facilities.manage',
@@ -29,6 +30,7 @@ export type FeatureSetKey =
   | 'clinical-data'
   | 'vcp'
   | 'bullseye'
+  | 'arrow-speech-index'
   | 'financial-dashboard'
   | 'operational'
   | 'workflows'
@@ -65,6 +67,7 @@ export type NavSectionKey =
   | 'facilities'
   | 'equipment'
   | 'bullseye'
+  | 'arrow-speech-index'
   | 'workflows'
 
 export type NavSectionDefinition = {
@@ -100,6 +103,7 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
   { key: 'equipment', category: 'operational', label: 'Equipment', sortOrder: 20 },
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
+  { key: 'arrow-speech-index', category: 'clinical', label: 'Arrow Speech Index', sortOrder: 15 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
   { key: 'workflows', category: 'clinical', label: 'Workflows', sortOrder: 30 },
 ] as const
@@ -142,6 +146,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'Bullseye',
     description: 'REM fitting bullseye visualization.',
     features: ['bullseye.viewer', 'bullseye.simulator'],
+  },
+  {
+    key: 'arrow-speech-index',
+    label: 'Arrow Speech Index',
+    description: 'ANSI S3.5 Speech Intelligibility Index from audiogram and REM data.',
+    features: ['arrow-speech-index.viewer'],
   },
   {
     key: 'financial-dashboard',
@@ -240,6 +250,13 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description: 'Interactive REM fitting simulator with manual measurement inputs.',
     navSection: 'bullseye',
     platformStandalone: true,
+  },
+  {
+    key: 'arrow-speech-index.viewer',
+    label: 'Arrow Speech Index',
+    description:
+      'Speech Intelligibility Index for unaided, aided-to-target, and actual-aided conditions.',
+    navSection: 'arrow-speech-index',
   },
   {
     key: 'financial.dashboard.practice',

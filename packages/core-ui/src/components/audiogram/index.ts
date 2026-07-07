@@ -25,7 +25,13 @@ export {
   type AudgEarV1,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
+  type AudiogramSpeechDot,
+  type AudiogramSpeechThresholdPoint,
   type AudiogramSymbolKind,
 } from './audg-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
+export {
+  AudiogramSpeechDotsLayer,
+  type AudiogramSpeechDotsLayerProps,
+} from './audiogram-speech-dots.js'
 export { AudiogramDialog, type AudiogramDialogProps } from './audiogram-dialog.js'

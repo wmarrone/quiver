@@ -89,6 +89,19 @@ export type AudiogramChartSeries = {
   points: AudiogramChartPoint[]
 }
 
+/** Count-the-dots speech energy dot plotted in audiogram coordinates. */
+export type AudiogramSpeechDot = {
+  frequencyHz: number
+  levelDbHl: number
+  audible: boolean
+}
+
+/** Better-ear effective threshold curve for count-the-dots (dB HL). */
+export type AudiogramSpeechThresholdPoint = {
+  frequencyHz: number
+  levelDbHl: number
+}
+
 /**
  * Clinical plot aspect: 6 octaves (125–8 kHz) × 20 dB/octave vs 130 dB vertical range (−10–120).
  * width / height = (6 × 20) / 130 = 120/130.
@@ -110,6 +123,11 @@ export const AUDIOGRAM_DB_HL_TICKS = [
 ] as const
 
 export const AUDIOGRAM_DB_HL_DOMAIN: [number, number] = [-10, 120]
+
+/** Clamp speech-overlay dB HL to the audiogram plot range (SPL→HL can fall below −10). */
+export function clampAudiogramDbHl(levelDbHl: number): number {
+  return Math.max(AUDIOGRAM_DB_HL_DOMAIN[0], Math.min(AUDIOGRAM_DB_HL_DOMAIN[1], levelDbHl))
+}
 
 export const AUDIOGRAM_EAR_COLORS = {
   left: '#0000FF',
