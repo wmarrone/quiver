@@ -124,6 +124,11 @@ export const AUDIOGRAM_DB_HL_TICKS = [
 
 export const AUDIOGRAM_DB_HL_DOMAIN: [number, number] = [-10, 120]
 
+/** Clamp speech-overlay dB HL to the audiogram plot range (SPL→HL can fall below −10). */
+export function clampAudiogramDbHl(levelDbHl: number): number {
+  return Math.max(AUDIOGRAM_DB_HL_DOMAIN[0], Math.min(AUDIOGRAM_DB_HL_DOMAIN[1], levelDbHl))
+}
+
 export const AUDIOGRAM_EAR_COLORS = {
   left: '#0000FF',
   right: '#FF0000',

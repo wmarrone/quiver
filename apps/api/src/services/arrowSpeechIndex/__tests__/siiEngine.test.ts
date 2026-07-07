@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   computeMonauralSiiFromSpectra,
   computeMonauralSiiRenormalized,
+  computePrimaryMonauralSiiFromSpectra,
   computeStrictMonauralSii,
 } from '../siiEngine'
 import { SII_OCTAVE_FREQUENCIES } from '../asiConfig'
+import { SII_THIRD_OCTAVE_BAND_TABLE } from '../asiThirdOctaveConfig'
 
 /**
  * ANSI S3.5-1997 Annex C Example C.1 — octave-band procedure.
@@ -90,5 +92,22 @@ describe('siiEngine', () => {
     )
     const strict = computeStrictMonauralSii(inputs, sources)
     expect(strict?.siiPercent).toBeCloseTo(result.siiPercent, 1)
+  })
+
+  it('returns high third-octave SII for normal hearing in quiet', () => {
+    const speech = [...SII_THIRD_OCTAVE_BAND_TABLE.speechNormalSpl]
+    const noise = speech.map(() => -50)
+    const threshold = SII_THIRD_OCTAVE_BAND_TABLE.retsplDb.map((retspl) => retspl)
+    const result = computePrimaryMonauralSiiFromSpectra({
+      speechSplDb: speech,
+      noiseSplDb: noise,
+      thresholdSplDb: threshold,
+    })
+    expect(result.sii).toBeGreaterThan(0.9)
+  })
+
+  it('third-octave importance table sums to 1', () => {
+    const sum = SII_THIRD_OCTAVE_BAND_TABLE.importance.reduce((a, b) => a + b, 0)
+    expect(sum).toBeCloseTo(1, 6)
   })
 })

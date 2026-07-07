@@ -27,10 +27,22 @@ export function applyArrowImportanceOverlay(
     return bands
   }
 
-  return bands.map((band) => {
+  const totalBefore = bands.reduce((sum, band) => sum + band.importance, 0)
+  const weighted = bands.map((band) => {
     const sourceWeight =
       band.thresholdSource === 'measured' ? opts.measuredWeight : opts.interpolatedWeight
     const effectiveImportance = band.importance * sourceWeight
+    return {
+      ...band,
+      effectiveImportance,
+      weightedAudibility: effectiveImportance * band.audibility,
+    }
+  })
+  const totalAfter = weighted.reduce((sum, band) => sum + band.effectiveImportance, 0)
+  const scale = totalAfter > 0 ? totalBefore / totalAfter : 1
+
+  return weighted.map((band) => {
+    const effectiveImportance = band.effectiveImportance * scale
     return {
       ...band,
       effectiveImportance,

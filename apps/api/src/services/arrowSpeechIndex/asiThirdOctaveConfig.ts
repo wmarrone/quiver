@@ -1,6 +1,7 @@
 /**
  * ANSI S3.5-2007 Table 3 — one-third-octave band SII procedure constants.
- * Coefficients transcribed from the standard; SME must verify against licensed ANSI-SII-2007.pdf.
+ * Transcribed from the standard (Google/MATLAB reference implementations);
+ * SME must verify speech, internal-noise, and RETSPL against licensed ANSI-SII-2007.pdf.
  */
 
 import type { SiiBandTable } from './asiBandConfig'
@@ -13,32 +14,27 @@ export const SII_THIRD_OCTAVE_FREQUENCIES = [
 
 export type SiiThirdOctaveFrequency = (typeof SII_THIRD_OCTAVE_FREQUENCIES)[number]
 
-/** Band importance I_i (average speech), Table 3. */
+/** Band importance I_i (average speech), Table 3 — sums to 1.0. */
 const SII_THIRD_OCTAVE_IMPORTANCE = [
-  0.0103, 0.026, 0.041, 0.0575, 0.0789, 0.1011, 0.121, 0.1148, 0.0924, 0.0613, 0.0463, 0.0463,
-  0.0459, 0.0577, 0.0813, 0.0477, 0.026, 0.0178,
+  0.0083, 0.0095, 0.015, 0.0289, 0.044, 0.0578, 0.0653, 0.0711, 0.0818, 0.0844, 0.0882, 0.0898,
+  0.0868, 0.0844, 0.0771, 0.0527, 0.0364, 0.0185,
 ] as const
 
-/** Speech spectrum at normal vocal effort E_i (dB SPL), Table 3. */
+/** Speech spectrum at normal vocal effort E_i (dB SPL), Table 3. SME-verify. */
 const SII_THIRD_OCTAVE_SPEECH_NORMAL = [
-  32.45, 34.05, 34.65, 34.35, 33.05, 31.65, 29.05, 27.25, 25.65, 23.05, 20.65, 17.35, 14.25, 10.05,
-  6.05, 2.65, 0.05, -3.55,
+  32.41, 34.48, 34.75, 33.98, 34.59, 34.27, 32.06, 28.3, 25.01, 23.0, 20.15, 17.32, 13.18, 11.55,
+  9.33, 5.31, 2.59, 1.13,
 ] as const
 
-/** Reference internal noise X_i (dB SPL), Table 3. */
+/** Reference internal noise X_i (dB SPL), Table 3. SME-verify. */
 const SII_THIRD_OCTAVE_INTERNAL_NOISE = [
-  -8.9, -10.7, -12.5, -14.3, -16.1, -17.9, -19.7, -21.5, -23.3, -25.1, -26.9, -28.7, -30.5, -32.3,
-  -34.1, -35.9, -37.7, -39.5,
+  0.6, -1.7, -3.9, -6.1, -8.2, -9.7, -10.8, -11.9, -12.5, -13.5, -15.4, -17.7, -21.2, -24.2, -25.9,
+  -23.6, -15.8, -7.1,
 ] as const
 
-/** RETSPL for audiometric HL → equivalent SPL threshold (dB), Table 3 / ISO 389. */
+/** RETSPL for audiometric HL → equivalent SPL threshold (dB), ISO 389 / Table 3. SME-verify. */
 const SII_THIRD_OCTAVE_RETSPL = [
   31.5, 20.0, 13.5, 10.5, 8.5, 7.5, 6.5, 5.5, 5.5, 4.5, 4.0, 4.0, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5,
-] as const
-
-/** Self-speech masking bandwidth adjustment Delta_i (dB), Table 3. */
-const SII_THIRD_OCTAVE_DELTA = [
-  1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4,
 ] as const
 
 /** Lower / upper band limits (Hz), Table 3. */
@@ -51,8 +47,29 @@ const SII_THIRD_OCTAVE_UPPER = [
   8909,
 ] as const
 
-/** Upward spread of masking slope (dB per band step), ANSI S3.5-2007 §4.2. */
-export const SII_UPWARD_SPREAD_SLOPE_DB = 25
+const EXPECTED_BAND_COUNT = SII_THIRD_OCTAVE_FREQUENCIES.length
+
+function assertThirdOctaveTableInvariant(): void {
+  const arrays = [
+    SII_THIRD_OCTAVE_IMPORTANCE,
+    SII_THIRD_OCTAVE_SPEECH_NORMAL,
+    SII_THIRD_OCTAVE_INTERNAL_NOISE,
+    SII_THIRD_OCTAVE_RETSPL,
+    SII_THIRD_OCTAVE_LOWER,
+    SII_THIRD_OCTAVE_UPPER,
+  ]
+  for (const arr of arrays) {
+    if (arr.length !== EXPECTED_BAND_COUNT) {
+      throw new Error(`Third-octave table array length ${arr.length} !== ${EXPECTED_BAND_COUNT}`)
+    }
+  }
+  const importanceSum = SII_THIRD_OCTAVE_IMPORTANCE.reduce((sum, value) => sum + value, 0)
+  if (Math.abs(importanceSum - 1) > 1e-6) {
+    throw new Error(`Third-octave importance sum ${importanceSum} !== 1`)
+  }
+}
+
+assertThirdOctaveTableInvariant()
 
 export const SII_THIRD_OCTAVE_BAND_TABLE: SiiBandTable = {
   procedure: 'one-third-octave-full',
@@ -61,7 +78,6 @@ export const SII_THIRD_OCTAVE_BAND_TABLE: SiiBandTable = {
   speechNormalSpl: SII_THIRD_OCTAVE_SPEECH_NORMAL,
   internalNoiseSpl: SII_THIRD_OCTAVE_INTERNAL_NOISE,
   retsplDb: SII_THIRD_OCTAVE_RETSPL,
-  deltaDb: SII_THIRD_OCTAVE_DELTA,
   lowerLimitHz: SII_THIRD_OCTAVE_LOWER,
   upperLimitHz: SII_THIRD_OCTAVE_UPPER,
 }

@@ -18,12 +18,7 @@ import {
   type SiiOctaveFrequency,
 } from './asiConfig'
 import { applyArrowImportanceOverlay } from './asiArrowWeighting'
-import {
-  retsplByFrequency,
-  speechSplByFrequency,
-  tableImportanceSum,
-  importanceByFrequency,
-} from './asiBandConfig'
+import { retsplByFrequency, speechSplByFrequency, importanceByFrequency } from './asiBandConfig'
 import { SII_THIRD_OCTAVE_BAND_TABLE, SII_THIRD_OCTAVE_FREQUENCIES } from './asiThirdOctaveConfig'
 import {
   buildAllBandInputsFromSourcedThresholds,
@@ -35,6 +30,8 @@ import {
   isBandCoveredForAided,
   isBandCoveredForUnaided,
   siiToPercent,
+  totalEffectiveImportance,
+  binauralTotalEffectiveImportance,
   type GenericSiiBandResult,
   type SiiBandInput,
   type SiiBandResult,
@@ -214,7 +211,7 @@ function computeEarSii(
   const renormalized = computeMonauralSiiRenormalized(
     primaryBands,
     isCovered,
-    tableImportanceSum(SII_THIRD_OCTAVE_BAND_TABLE),
+    totalEffectiveImportance(primaryBands),
   )
 
   const thresholdStrict: Partial<Record<SiiOctaveFrequency, AsiOctaveSourcedLevel>> = {}
@@ -291,11 +288,17 @@ function computeBinauralScores(
       return leftOk || rightOk
     }
 
+    const totalImportance = binauralTotalEffectiveImportance(
+      left.bands,
+      right.bands,
+      SII_THIRD_OCTAVE_BAND_TABLE,
+    )
     const renormalized = computeBinauralSiiGlimpsingRenormalized(
       left.bands,
       right.bands,
       SII_THIRD_OCTAVE_BAND_TABLE,
       isCovered,
+      totalImportance,
     )
     const strictSii =
       left.strictBands != null && right.strictBands != null

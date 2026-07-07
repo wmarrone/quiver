@@ -24,34 +24,8 @@ const THIRD_OCTAVE_RETSPL: Record<number, number> = {
   8000: 3.5,
 }
 
-/**
- * Count-the-dots speech-banana centerline in dB HL (conversational speech presentation).
- * Fixed clinical template — keeps the dot cloud in the audiogram's speech region so a dot's
- * audibility is judged against the (better-ear, aided) threshold line, per Mueller-Killion.
- */
-const SPEECH_BANANA_CENTER_HL: Record<number, number> = {
-  160: 26,
-  200: 26,
-  250: 26,
-  315: 26,
-  400: 27,
-  500: 27,
-  630: 28,
-  800: 29,
-  1000: 29,
-  1250: 30,
-  1600: 30,
-  2000: 31,
-  2500: 31,
-  3150: 31,
-  4000: 31,
-  5000: 30,
-  6300: 29,
-  8000: 28,
-}
-
-/** Half of the ~32 dB speech dynamic range represented by the dot cloud. */
-const SPEECH_BANANA_HALF_RANGE_DB = 16
+/** Half of the ANSI SII 30 dB audibility range per band. */
+const SPEECH_BAND_HALF_RANGE_DB = 15
 
 export type CountTheDotsBandInput = Pick<
   ArrowSpeechIndexBandAudibility,
@@ -73,20 +47,33 @@ function retsplForFrequency(frequencyHz: number): number {
   return THIRD_OCTAVE_RETSPL[frequencyHz] ?? 5.5
 }
 
-function bananaCenterHl(frequencyHz: number): number {
-  return SPEECH_BANANA_CENTER_HL[frequencyHz] ?? 29
-}
-
 function isEligibleBand(band: CountTheDotsBandInput): boolean {
   return (
     band.source !== 'missing' &&
     band.importance != null &&
     band.importance > 0 &&
-    band.thresholdSplDb != null
+    band.audibility != null &&
+    band.speechSplDb != null
   )
 }
 
-/** Better ear per band = lower effective threshold (ties: higher audibility). */
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value))
+}
+
+/**
+ * Effective (masked) disturbance level in dB SPL, recovered from the engine's audibility.
+ * The engine computes audibility K = clamp((E - D + 15)/30) with level distortion L = 1 for
+ * normal-effort speech, so D = E + 15 - 30·K. A speech dot is audible when its level ≥ D,
+ * which makes each band's audible-dot fraction equal the band audibility (and the total
+ * audible fraction equal the binaural ASI headline).
+ */
+function effectiveDisturbanceSpl(band: CountTheDotsBandInput): number {
+  const audibility = clamp01(band.audibility ?? 0)
+  return band.speechSplDb! + SPEECH_BAND_HALF_RANGE_DB - 2 * SPEECH_BAND_HALF_RANGE_DB * audibility
+}
+
+/** Better ear per band = higher audibility (tie: lower effective threshold). */
 function pickBetterEarBand(
   left: CountTheDotsBandInput | undefined,
   right: CountTheDotsBandInput | undefined,
@@ -94,13 +81,13 @@ function pickBetterEarBand(
   const leftOk = left != null && isEligibleBand(left)
   const rightOk = right != null && isEligibleBand(right)
   if (leftOk && rightOk) {
-    const leftTh = left!.thresholdSplDb ?? Infinity
-    const rightTh = right!.thresholdSplDb ?? Infinity
-    if (rightTh < leftTh) return right!
-    if (leftTh < rightTh) return left!
     const leftAud = left!.audibility ?? 0
     const rightAud = right!.audibility ?? 0
-    return rightAud > leftAud ? right! : left!
+    if (rightAud > leftAud) return right!
+    if (leftAud > rightAud) return left!
+    const leftTh = left!.thresholdSplDb ?? Infinity
+    const rightTh = right!.thresholdSplDb ?? Infinity
+    return rightTh < leftTh ? right! : left!
   }
   if (leftOk) return left!
   if (rightOk) return right!
@@ -123,9 +110,10 @@ function mergeBetterEarBands(
 }
 
 /**
- * Classic count-the-dots: ~100 dots forming a fixed speech banana (dB HL), weighted by
- * band importance. A dot is audible when it sits below (louder than) the better-ear
- * effective threshold line — the same dashed line drawn on the chart.
+ * Data-driven count-the-dots: ~100 dots distributed by band importance over each
+ * band's speech range [E-15, E+15] dB SPL. A dot is audible when its level is at or above
+ * the band's effective (masked) disturbance level, so the audible fraction per band equals
+ * the engine audibility and the total tracks the binaural ASI.
  */
 export function buildCountTheDots(params: {
   leftBands: CountTheDotsBandInput[]
@@ -145,7 +133,7 @@ export function buildCountTheDots(params: {
 
   const thresholdCurve: AudiogramSpeechThresholdPoint[] = eligible.map((band) => ({
     frequencyHz: band.frequencyHz,
-    levelDbHl: band.thresholdSplDb! - retsplForFrequency(band.frequencyHz),
+    levelDbHl: effectiveDisturbanceSpl(band) - retsplForFrequency(band.frequencyHz),
   }))
 
   const dots: AudiogramSpeechDot[] = []
@@ -161,27 +149,21 @@ export function buildCountTheDots(params: {
     assigned += bandDotCount
     if (bandDotCount <= 0) continue
 
-    const thresholdHl = band.thresholdSplDb! - retsplForFrequency(band.frequencyHz)
-    const centerHl = bananaCenterHl(band.frequencyHz)
-    const topHl = centerHl - SPEECH_BANANA_HALF_RANGE_DB
-    const bottomHl = centerHl + SPEECH_BANANA_HALF_RANGE_DB
-
-    // Two sub-columns when the band is dot-dense, so the banana reads as a cloud not a line.
-    const columns = bandDotCount > 6 ? 2 : 1
+    const speechSpl = band.speechSplDb!
+    const disturbanceSpl = effectiveDisturbanceSpl(band)
+    const lowSpl = speechSpl - SPEECH_BAND_HALF_RANGE_DB
+    const highSpl = speechSpl + SPEECH_BAND_HALF_RANGE_DB
     const logCenter = Math.log10(band.frequencyHz)
 
     for (let d = 0; d < bandDotCount; d++) {
-      const column = d % columns
-      const rowIndex = Math.floor(d / columns)
-      const rowsInColumn = Math.ceil((bandDotCount - column) / columns)
-      const t = rowsInColumn <= 1 ? 0.5 : rowIndex / (rowsInColumn - 1)
-      const levelDbHl = topHl + t * (bottomHl - topHl)
-      const columnOffset = columns === 1 ? 0 : column === 0 ? -0.012 : 0.012
-      const frequencyHz = 10 ** (logCenter + columnOffset)
+      const t = bandDotCount <= 1 ? 0.5 : d / (bandDotCount - 1)
+      const levelSpl = lowSpl + t * (highSpl - lowSpl)
+      const levelDbHl = levelSpl - retsplForFrequency(band.frequencyHz)
+      const jitter = ((d % 3) - 1) * 0.006
       dots.push({
-        frequencyHz,
+        frequencyHz: 10 ** (logCenter + jitter),
         levelDbHl,
-        audible: levelDbHl >= thresholdHl,
+        audible: levelSpl >= disturbanceSpl,
       })
     }
   }

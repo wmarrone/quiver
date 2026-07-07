@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { audibleDotFraction, buildCountTheDots, COUNT_THE_DOTS_TOTAL } from '../asi-count-the-dots'
+import {
+  audibleDotFraction,
+  bandSummedAudibilityBetterEar,
+  buildCountTheDots,
+  COUNT_THE_DOTS_TOTAL,
+} from '../asi-count-the-dots'
 
 const band = (
   frequencyHz: number,
@@ -7,87 +12,80 @@ const band = (
   importance: number,
   speechSplDb: number,
   thresholdSplDb: number,
+  source: 'measured' | 'interpolated' | 'missing' = 'measured',
 ) => ({
   frequencyHz,
   audibility,
   importance,
   speechSplDb,
   thresholdSplDb,
-  source: 'measured' as const,
+  source,
 })
+
+/** Effective disturbance dB HL for a band (mirrors the count-the-dots module). */
+function disturbanceDbHl(speechSplDb: number, audibility: number, retspl: number): number {
+  return speechSplDb + 15 - 30 * Math.max(0, Math.min(1, audibility)) - retspl
+}
 
 describe('asi-count-the-dots', () => {
   it('distributes approximately 100 dots weighted by importance', () => {
     const leftBands = [
-      band(1000, 0.8, 0.0924, 25.65, 30),
-      band(2000, 0.5, 0.0463, 17.35, 40),
-      band(4000, 0.2, 0.0813, 6.05, 55),
+      band(1000, 0.8, 0.0818, 25.01, 30),
+      band(2000, 0.5, 0.0898, 17.32, 40),
+      band(4000, 0.2, 0.0771, 9.33, 55),
     ]
 
     const { dots } = buildCountTheDots({ leftBands, rightBands: [] })
     expect(dots.length).toBe(COUNT_THE_DOTS_TOTAL)
   })
 
-  it('keeps all dots within the audiogram chart domain (-10..120 dB HL)', () => {
+  it('audible-dot fraction tracks band-summed audibility for a single band', () => {
+    const audibility = 0.6
+    const leftBands = [band(1000, audibility, 1, 25.01, 28)]
+    const { dots } = buildCountTheDots({ leftBands, rightBands: [], totalDots: 100 })
+    const expected = bandSummedAudibilityBetterEar(leftBands, [])
+    const actual = audibleDotFraction(dots)
+    expect(actual).toBeCloseTo(expected, 1)
+    expect(actual).toBeCloseTo(audibility, 1)
+  })
+
+  it('audible-dot fraction tracks binaural ASI across multiple weighted bands', () => {
     const leftBands = [
-      band(250, 0.9, 0.041, 34.65, 25),
-      band(500, 0.9, 0.1011, 31.65, 20),
-      band(1000, 0.7, 0.0924, 25.65, 30),
-      band(2000, 0.4, 0.0463, 17.35, 45),
-      band(4000, 0.1, 0.0813, 6.05, 60),
-      band(8000, 0.05, 0.0178, -3.55, 65),
+      band(500, 0.85, 0.0578, 34.27, 30),
+      band(1000, 0.6, 0.0818, 25.01, 40),
+      band(2000, 0.35, 0.0898, 17.32, 48),
+      band(4000, 0.1, 0.0771, 9.33, 60),
     ]
     const { dots } = buildCountTheDots({ leftBands, rightBands: [] })
-    expect(dots.length).toBeGreaterThan(0)
-    for (const dot of dots) {
-      expect(dot.levelDbHl).toBeGreaterThanOrEqual(-10)
-      expect(dot.levelDbHl).toBeLessThanOrEqual(120)
-    }
+    const expected = bandSummedAudibilityBetterEar(leftBands, [])
+    expect(audibleDotFraction(dots)).toBeCloseTo(expected, 1)
   })
 
-  it('marks dots audible when below (louder than) the better-ear threshold line', () => {
-    // Very good threshold -> most dots audible.
-    const good = buildCountTheDots({
-      leftBands: [band(1000, 0.9, 1, 25.65, 8)],
-      rightBands: [],
-      totalDots: 20,
-    })
-    // Very poor threshold -> no dots audible.
-    const poor = buildCountTheDots({
-      leftBands: [band(1000, 0.1, 1, 25.65, 95)],
-      rightBands: [],
-      totalDots: 20,
-    })
-    expect(audibleDotFraction(good.dots)).toBeGreaterThan(0.9)
-    expect(audibleDotFraction(poor.dots)).toBe(0)
-  })
-
-  it('improves audibility as the effective threshold improves (aided vs unaided)', () => {
+  it('marks more dots audible when threshold improves (aided vs unaided)', () => {
     const unaided = buildCountTheDots({
-      leftBands: [band(1000, 0.3, 1, 25.65, 45)],
+      leftBands: [band(1000, 0.3, 1, 25.01, 45)],
       rightBands: [],
     })
     const aided = buildCountTheDots({
-      leftBands: [band(1000, 0.7, 1, 25.65, 20)],
+      leftBands: [band(1000, 0.7, 1, 25.01, 20)],
       rightBands: [],
     })
     expect(audibleDotFraction(aided.dots)).toBeGreaterThan(audibleDotFraction(unaided.dots))
   })
 
-  it('selects better ear per band by lower effective threshold', () => {
-    const leftBands = [band(1000, 0.3, 0.0924, 25.65, 35)]
-    const rightBands = [band(1000, 0.9, 0.0924, 25.65, 28)]
+  it('selects better ear per band by higher audibility', () => {
+    const leftBands = [band(1000, 0.3, 0.0818, 25.01, 35)]
+    const rightBands = [band(1000, 0.9, 0.0818, 25.01, 28)]
 
     const { thresholdCurve } = buildCountTheDots({ leftBands, rightBands })
     expect(thresholdCurve).toHaveLength(1)
-    // Better ear = right (threshold 28 SPL), HL = 28 - RETSPL(1000)=5.5
-    expect(thresholdCurve[0]?.levelDbHl).toBeCloseTo(28 - 5.5, 1)
+    expect(thresholdCurve[0]?.levelDbHl).toBeCloseTo(disturbanceDbHl(25.01, 0.9, 5.5), 1)
   })
 
   it('returns threshold curve for better-ear bands', () => {
     const { thresholdCurve } = buildCountTheDots({
-      leftBands: [band(1000, 0.5, 0.5, 25.65, 30)],
-      rightBands: [band(2000, 0.5, 0.5, 17.35, 40)],
+      leftBands: [band(1000, 0.5, 0.5, 25.01, 30)],
+      rightBands: [band(2000, 0.5, 0.5, 17.32, 40)],
     })
     expect(thresholdCurve).toHaveLength(2)
     expect(thresholdCurve.map((p) => p.frequencyHz)).toEqual([1000, 2000])
@@ -99,7 +97,7 @@ describe('asi-count-the-dots', () => {
         {
           frequencyHz: 1000,
           audibility: null,
-          importance: 0.0924,
+          importance: 0.0818,
           speechSplDb: null,
           thresholdSplDb: null,
           source: 'missing',

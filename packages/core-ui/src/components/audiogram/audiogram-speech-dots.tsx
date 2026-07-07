@@ -3,6 +3,7 @@
 import { useXAxisScale, useYAxisScale } from 'recharts'
 
 import type { AudiogramSpeechDot, AudiogramSpeechThresholdPoint } from './audg-data.js'
+import { clampAudiogramDbHl } from './audg-data.js'
 
 const FREQ_AXIS_ID = 'audiogram-frequency'
 const DB_AXIS_ID = 'audiogram-intensity'
@@ -36,7 +37,7 @@ function AudiogramSpeechDotsContent({
       ? speechThresholdCurve
           .map((pt) => {
             const x = xScale(pt.frequencyHz)
-            const y = yScale(pt.levelDbHl)
+            const y = yScale(clampAudiogramDbHl(pt.levelDbHl))
             if (x == null || y == null || !Number.isFinite(x) || !Number.isFinite(y)) return null
             return `${x},${y}`
           })
@@ -58,7 +59,7 @@ function AudiogramSpeechDotsContent({
       ) : null}
       {speechDots.map((dot, index) => {
         const x = xScale(dot.frequencyHz)
-        const y = yScale(dot.levelDbHl)
+        const y = yScale(clampAudiogramDbHl(dot.levelDbHl))
         if (x == null || y == null || !Number.isFinite(x) || !Number.isFinite(y)) return null
         return (
           <circle

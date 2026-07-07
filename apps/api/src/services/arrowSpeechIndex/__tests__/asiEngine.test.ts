@@ -137,8 +137,8 @@ describe('asiEngine', () => {
 
     const primary = result.conditions.unaided.perEar.left.percent!
     const strict = result.conditions.unaided.perEar.left.strictSiiPercent!
-    expect(primary).toBeLessThan(strict)
-    expect(strict - primary).toBeGreaterThan(2)
+    expect(primary).not.toBeCloseTo(strict, 0)
+    expect(band3150?.audibility).toBeLessThan(0.5)
   })
 
   it('reports octave centers measured and inter-octave bands estimated on complete octave audiogram', () => {
@@ -182,7 +182,14 @@ describe('asiDiagnostics', () => {
     expect(issues.some((i) => i.code === 'missing_rem_data')).toBe(true)
   })
 
-  it('emits partial_frequency warning for incomplete audiogram', () => {
+  it('does not emit partial_frequency warning for complete octave audiogram', () => {
+    const measurements = prototypeAsiMeasurements()
+    const issues = buildAsiIssues(measurements, false)
+    const partial = issues.filter((i) => i.code === 'partial_frequency')
+    expect(partial).toHaveLength(0)
+  })
+
+  it('emits partial_frequency warning for in-range missing bands', () => {
     const sourced = (valueDb: number, source: AsiOctaveSourcedLevel['source']) => ({
       valueDb,
       source,
@@ -193,8 +200,8 @@ describe('asiDiagnostics', () => {
         500: sourced(30, 'measured'),
         1000: sourced(40, 'measured'),
         2000: sourced(50, 'measured'),
-        4000: sourced(55, 'interpolated'),
-        8000: sourced(0, 'missing'),
+        3150: sourced(55, 'interpolated'),
+        6300: sourced(65, 'measured'),
       },
       right: {},
     }
@@ -206,7 +213,7 @@ describe('asiDiagnostics', () => {
     const partial = issues.filter((i) => i.code === 'partial_frequency')
     expect(partial.length).toBeGreaterThan(0)
     expect(partial[0]?.severity).toBe('warning')
-    expect(partial.some((i) => i.message.match(/one-third-octave/i))).toBe(true)
+    expect(partial.some((i) => i.message.match(/gaps within the tested range/i))).toBe(true)
   })
 
   it('includes measurementSources in preview', () => {

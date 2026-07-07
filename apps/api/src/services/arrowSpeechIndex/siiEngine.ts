@@ -10,14 +10,12 @@ import {
   type SiiOctaveFrequency,
 } from './asiConfig'
 import {
-  bandWidthHz,
   hlToEquivalentThresholdSplForBand,
-  tableImportanceSum,
   type GenericSiiBandInput,
   type GenericSiiBandResult,
   type SiiBandTable,
 } from './asiBandConfig'
-import { SII_THIRD_OCTAVE_BAND_TABLE, SII_UPWARD_SPREAD_SLOPE_DB } from './asiThirdOctaveConfig'
+import { SII_THIRD_OCTAVE_BAND_TABLE } from './asiThirdOctaveConfig'
 
 export type { GenericSiiBandInput, GenericSiiBandResult } from './asiBandConfig'
 
@@ -44,49 +42,38 @@ export type SiiRenormalizedResult = {
   bands: GenericSiiBandResult[]
 }
 
-function spreadFromLowerLevels(
-  lowerLevels: number[],
-  table: SiiBandTable,
-  targetIndex: number,
-): number {
-  let maxSpread = -Infinity
-  for (let j = 0; j < targetIndex; j++) {
-    const bwJ = bandWidthHz(table, j)
-    const bwI = bandWidthHz(table, targetIndex)
-    const spread =
-      lowerLevels[j]! - 10 * Math.log10(bwJ / bwI) - SII_UPWARD_SPREAD_SLOPE_DB * (targetIndex - j)
-    maxSpread = Math.max(maxSpread, spread)
-  }
-  return maxSpread
+/** ANSI S3.5 §4.3.2 — self-speech masking V_i = E'_i - 24 dB. */
+function computeSelfSpeechMaskingSpectrum(speechSplDb: number[]): number[] {
+  return speechSplDb.map((level) => level - 24)
 }
 
-function computeSelfSpeechMaskingSpectrum(speechSplDb: number[], table: SiiBandTable): number[] {
-  const n = speechSplDb.length
-  const v: number[] = []
-  for (let i = 0; i < n; i++) {
-    let level = speechSplDb[i]! - (table.deltaDb?.[i] ?? 0)
-    if (i > 0) {
-      level = Math.max(level, spreadFromLowerLevels(v, table, i))
-    }
-    v[i] = level
-  }
-  return v
-}
-
+/**
+ * ANSI S3.5 §4.3.2.3–4.3.2.5 — upward spread of masking and equivalent masking Z_i.
+ * Reference: Google speech_intelligibility_index / Loizou MATLAB implementation.
+ */
 function computeEquivalentMaskingSpectrum(
   noiseSplDb: number[],
   selfSpeechMasking: number[],
-  table: SiiBandTable,
+  centerFrequenciesHz: readonly number[],
 ): number[] {
   const n = noiseSplDb.length
+  const b = selfSpeechMasking.map((v, i) => Math.max(v, noiseSplDb[i]!))
+  const c = b.map(
+    (level, i) => 0.6 * (level + 10 * Math.log10(centerFrequenciesHz[i]!) - 6.353) - 80,
+  )
+
   const z: number[] = []
-  for (let i = 0; i < n; i++) {
-    let level = Math.max(noiseSplDb[i]!, selfSpeechMasking[i]!)
-    if (i > 0) {
-      level = Math.max(level, spreadFromLowerLevels(noiseSplDb, table, i))
-      level = Math.max(level, spreadFromLowerLevels(selfSpeechMasking, table, i))
+  z[0] = b[0]!
+  for (let i = 1; i < n; i++) {
+    let spreadSum = 0
+    for (let k = 0; k < i; k++) {
+      spreadSum +=
+        10 **
+        (0.1 *
+          (b[k]! +
+            3.32 * c[k]! * Math.log10((0.89 * centerFrequenciesHz[i]!) / centerFrequenciesHz[k]!)))
     }
-    z[i] = level
+    z[i] = 10 * Math.log10(10 ** (0.1 * noiseSplDb[i]!) + spreadSum)
   }
   return z
 }
@@ -167,12 +154,10 @@ export function computeMonauralSiiFromBandTable(params: {
   })
 
   const selfSpeechMasking =
-    table.procedure === 'one-third-octave-full'
-      ? computeSelfSpeechMaskingSpectrum(speechSplDb, table)
-      : []
+    table.procedure === 'one-third-octave-full' ? computeSelfSpeechMaskingSpectrum(speechSplDb) : []
   const maskingSpectrum =
     table.procedure === 'one-third-octave-full'
-      ? computeEquivalentMaskingSpectrum(noiseSplDb, selfSpeechMasking, table)
+      ? computeEquivalentMaskingSpectrum(noiseSplDb, selfSpeechMasking, table.frequenciesHz)
       : undefined
 
   const bands: GenericSiiBandResult[] = []
@@ -242,6 +227,26 @@ export function isBandCoveredForAided(
 
 export function isStrictMeasured(source: ArrowSpeechIndexBandSource): boolean {
   return source === 'measured'
+}
+
+export function totalEffectiveImportance(bands: GenericSiiBandResult[]): number {
+  return bands.reduce((sum, band) => sum + band.effectiveImportance, 0)
+}
+
+export function binauralTotalEffectiveImportance(
+  leftBands: GenericSiiBandResult[],
+  rightBands: GenericSiiBandResult[],
+  table: SiiBandTable,
+): number {
+  let sum = 0
+  for (const freq of table.frequenciesHz) {
+    const left = leftBands.find((b) => b.frequencyHz === freq)
+    const right = rightBands.find((b) => b.frequencyHz === freq)
+    const leftImp = left?.effectiveImportance ?? 0
+    const rightImp = right?.effectiveImportance ?? 0
+    sum += Math.max(leftImp, rightImp)
+  }
+  return sum
 }
 
 export function computeMonauralSiiRenormalized(
@@ -357,6 +362,23 @@ export function computeMonauralSiiFromSpectra(params: {
   return computeMonauralSii(bandInputs)
 }
 
+/** One-third-octave SII from explicit per-band spectra (for regression anchors). */
+export function computePrimaryMonauralSiiFromSpectra(params: {
+  speechSplDb: number[]
+  noiseSplDb: number[]
+  thresholdSplDb: number[]
+}): GenericSiiMonauralResult {
+  const bandInputs: GenericSiiBandInput[] = SII_THIRD_OCTAVE_BAND_TABLE.frequenciesHz.map(
+    (freq, index) => ({
+      frequencyHz: freq,
+      speechSplDb: params.speechSplDb[index]!,
+      noiseSplDb: params.noiseSplDb[index]!,
+      thresholdSplDb: params.thresholdSplDb[index]!,
+    }),
+  )
+  return computePrimaryMonauralSii(bandInputs)
+}
+
 export function computeBinauralSiiGlimpsing(
   leftBands: GenericSiiBandResult[],
   rightBands: GenericSiiBandResult[],
@@ -390,10 +412,10 @@ export function computeBinauralSiiGlimpsingRenormalized(
     left: GenericSiiBandResult | undefined,
     right: GenericSiiBandResult | undefined,
   ) => boolean,
+  totalImportanceWeight: number,
 ): BinauralRenormalizedResult {
   let rawSii = 0
   let coveredImportance = 0
-  const totalImportance = tableImportanceSum(table)
 
   for (const freq of table.frequenciesHz) {
     const left = leftBands.find((b) => b.frequencyHz === freq)
@@ -411,7 +433,7 @@ export function computeBinauralSiiGlimpsingRenormalized(
   }
 
   const renormalizedSii = coveredImportance > 0 ? rawSii / coveredImportance : 0
-  const coverage = totalImportance > 0 ? coveredImportance / totalImportance : 0
+  const coverage = totalImportanceWeight > 0 ? coveredImportance / totalImportanceWeight : 0
   return {
     renormalizedSii,
     renormalizedSiiPercent: siiToPercent(renormalizedSii),

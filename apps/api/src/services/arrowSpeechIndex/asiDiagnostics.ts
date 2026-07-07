@@ -1,4 +1,8 @@
-import type { ArrowSpeechIndexIssue, ArrowSpeechIndexPreviewResponse } from '@quiver/types'
+import type {
+  ArrowSpeechIndexBandSource,
+  ArrowSpeechIndexIssue,
+  ArrowSpeechIndexPreviewResponse,
+} from '@quiver/types'
 
 import { SII_OCTAVE_FREQUENCIES } from './asiConfig'
 import { SII_THIRD_OCTAVE_FREQUENCIES } from './asiThirdOctaveConfig'
@@ -13,31 +17,42 @@ function formatFrequencyLabel(freq: number): string {
   return `${freq} Hz`
 }
 
+function coveredFrequencyRange(
+  earSources: Record<number, { source: ArrowSpeechIndexBandSource } | undefined>,
+  frequencies: readonly number[],
+): { minHz: number; maxHz: number } | null {
+  let minHz = Infinity
+  let maxHz = -Infinity
+  for (const freq of frequencies) {
+    const source = earSources[freq]?.source
+    if (source === 'measured' || source === 'interpolated') {
+      minHz = Math.min(minHz, freq)
+      maxHz = Math.max(maxHz, freq)
+    }
+  }
+  if (!Number.isFinite(minHz) || !Number.isFinite(maxHz)) return null
+  return { minHz, maxHz }
+}
+
 function describePartialPrimaryEar(
   earLabel: string,
   audiogramSources: AsiExtractedMeasurements['audiogramPrimary'],
   ear: 'left' | 'right',
 ): string | null {
-  const interpolated: number[] = []
-  const missing: number[] = []
+  const range = coveredFrequencyRange(audiogramSources[ear], SII_THIRD_OCTAVE_FREQUENCIES)
+  if (range == null) return null
 
+  const inRangeMissing: number[] = []
   for (const freq of SII_THIRD_OCTAVE_FREQUENCIES) {
     const source = audiogramSources[ear][freq]?.source ?? 'missing'
-    if (source === 'interpolated') interpolated.push(freq)
-    if (source === 'missing') missing.push(freq)
+    if (source === 'missing' && freq > range.minHz && freq < range.maxHz) {
+      inRangeMissing.push(freq)
+    }
   }
 
-  if (interpolated.length === 0 && missing.length === 0) return null
+  if (inRangeMissing.length === 0) return null
 
-  const parts: string[] = []
-  if (interpolated.length > 0) {
-    parts.push(`${interpolated.map(formatFrequencyLabel).join(', ')} estimated`)
-  }
-  if (missing.length > 0) {
-    parts.push(`${missing.map(formatFrequencyLabel).join(', ')} missing`)
-  }
-
-  return `${earLabel} ear: audiogram incomplete at one-third-octave centers — ${parts.join('; ')}. Arrow Speech Index renormalized to available bands.`
+  return `${earLabel} ear: audiogram has gaps within the tested range — ${inRangeMissing.map(formatFrequencyLabel).join(', ')} missing. Arrow Speech Index renormalized to available bands; strict ANSI SII may be unavailable.`
 }
 
 function describePartialStrictEar(
@@ -75,26 +90,20 @@ function describePartialRemEar(
   ear: 'left' | 'right',
   kind: 'NAL target' | 'actual REIG',
 ): string | null {
-  const interpolated: number[] = []
-  const missing: number[] = []
+  const range = coveredFrequencyRange(gainSources[ear], SII_THIRD_OCTAVE_FREQUENCIES)
+  if (range == null) return null
 
+  const inRangeMissing: number[] = []
   for (const freq of SII_THIRD_OCTAVE_FREQUENCIES) {
     const source = gainSources[ear][freq]?.source ?? 'missing'
-    if (source === 'interpolated') interpolated.push(freq)
-    if (source === 'missing') missing.push(freq)
+    if (source === 'missing' && freq > range.minHz && freq < range.maxHz) {
+      inRangeMissing.push(freq)
+    }
   }
 
-  if (interpolated.length === 0 && missing.length === 0) return null
+  if (inRangeMissing.length === 0) return null
 
-  const parts: string[] = []
-  if (interpolated.length > 0) {
-    parts.push(`${interpolated.map(formatFrequencyLabel).join(', ')} estimated`)
-  }
-  if (missing.length > 0) {
-    parts.push(`${missing.map(formatFrequencyLabel).join(', ')} missing`)
-  }
-
-  return `${earLabel} ear: ${kind} incomplete at one-third-octave centers — ${parts.join('; ')}. Aided Arrow Speech Index renormalized to available bands.`
+  return `${earLabel} ear: ${kind} has gaps within the tested range — ${inRangeMissing.map(formatFrequencyLabel).join(', ')} missing. Aided Arrow Speech Index renormalized to available bands.`
 }
 
 export function buildAsiIssues(

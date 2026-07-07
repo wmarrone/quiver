@@ -24,7 +24,7 @@ describe('asiArrowWeighting', () => {
     expect(overlaid).toBe(raw)
   })
 
-  it('down-weighting interpolated bands lowers score', () => {
+  it('down-weighting interpolated bands lowers score while preserving total importance', () => {
     const thresholds = Object.fromEntries(
       SII_THIRD_OCTAVE_FREQUENCIES.map((freq, index) => [
         freq,
@@ -44,5 +44,9 @@ describe('asiArrowWeighting', () => {
     const downWeighted = applyArrowImportanceOverlay(raw, { interpolatedWeight: 0.5 })
     const tuned = downWeighted.reduce((sum, b) => sum + b.weightedAudibility, 0)
     expect(tuned).toBeLessThan(plain)
+
+    const totalBefore = raw.reduce((sum, b) => sum + b.importance, 0)
+    const totalAfter = downWeighted.reduce((sum, b) => sum + b.effectiveImportance, 0)
+    expect(totalAfter).toBeCloseTo(totalBefore, 4)
   })
 })
