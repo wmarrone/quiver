@@ -56,3 +56,17 @@ resource "aws_route53_record" "apex" {
     evaluate_target_health = false
   }
 }
+
+resource "aws_route53_record" "sftp" {
+  provider = aws.management
+
+  zone_id = data.aws_route53_zone.mgmt.zone_id
+  name    = local.sftp_domain
+  type    = "A"
+
+  alias {
+    name                   = module.sftp_relay.nlb_dns_name
+    zone_id                = module.sftp_relay.nlb_zone_id
+    evaluate_target_health = true
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "users": [
+    {
+      "username": "suno",
+      "status": 1,
+      "description": "Suno nightly push (write-only)",
+      "password": "REPLACE_WITH_SUNO_PASSWORD",
+      "home_dir": "/",
+      "filesystem": {
+        "provider": 1,
+        "s3config": {
+          "bucket": "REPLACE_RELAY_BUCKET",
+          "region": "us-east-2",
+          "key_prefix": "REPLACE_RELAY_PREFIX",
+          "storage_class": "STANDARD"
+        }
+      },
+      "permissions": {
+        "/": ["list", "upload", "create_dirs", "overwrite"]
+      }
+    },
+    {
+      "username": "sage",
+      "status": 1,
+      "description": "Sage nightly pull (read-only)",
+      "password": "REPLACE_WITH_SAGE_PASSWORD",
+      "home_dir": "/",
+      "filesystem": {
+        "provider": 1,
+        "s3config": {
+          "bucket": "REPLACE_RELAY_BUCKET",
+          "region": "us-east-2",
+          "key_prefix": "REPLACE_RELAY_PREFIX",
+          "storage_class": "STANDARD"
+        }
+      },
+      "permissions": {
+        "/": ["list", "download"]
+      }
+    }
+  ]
+}
