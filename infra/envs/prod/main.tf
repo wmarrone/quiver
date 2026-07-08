@@ -21,6 +21,7 @@ locals {
   app_domain  = "app.${local.zone_name}"
   care_domain = "care.${local.zone_name}"
   apex_domain = "apex.${local.zone_name}"
+  sftp_domain = "sftp.${local.zone_name}"
 
   web_san_domains = [local.app_domain, local.care_domain, local.apex_domain]
 

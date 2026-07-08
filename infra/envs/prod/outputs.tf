@@ -145,6 +145,36 @@ output "app_url" {
   value       = "https://${local.app_domain}"
 }
 
+output "sftp_hostname" {
+  description = "Public SFTP relay hostname (port 22)."
+  value       = local.sftp_domain
+}
+
+output "sftp_relay_bucket_name" {
+  description = "S3 bucket backing the SFTP relay."
+  value       = module.sftp_relay.bucket_name
+}
+
+output "sftp_config_secret_name" {
+  description = "Secrets Manager secret for SFTPGo loaddata JSON (users + SSH keys)."
+  value       = module.sftp_relay.config_secret_name
+}
+
+output "sftp_host_keys_secret_name" {
+  description = "Secrets Manager secret for SFTP server host private keys."
+  value       = module.sftp_relay.host_keys_secret_name
+}
+
+output "sftp_relay_ecr_repository_url" {
+  description = "ECR repository URL for the SFTP relay wrapper image."
+  value       = module.ecr_sftp.repository_url
+}
+
+output "sftp_relay_ecs_service_name" {
+  description = "ECS service name for the SFTP relay."
+  value       = module.sftp_relay.service_name
+}
+
 # ---- On-call --------------------------------------------------------------
 
 output "oncall_sns_topic_arn" {

@@ -39,6 +39,23 @@ variable "api_version" {
   default     = "unknown"
 }
 
+variable "sftp_relay_image_digest" {
+  description = "Immutable digest (sha256:<hex>) for the SFTP relay container. Set by deploy-sftp-relay-prod.yml or a manual build/push before the ECS service can run a pinned image."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.sftp_relay_image_digest == null || can(regex("^sha256:[a-f0-9]{64}$", var.sftp_relay_image_digest))
+    error_message = "sftp_relay_image_digest, when set, must look like sha256:<64 hex chars>."
+  }
+}
+
+variable "sftp_relay_image_tag" {
+  description = "Image tag fallback while sftp_relay_image_digest is null (bootstrap only)."
+  type        = string
+  default     = "bootstrap"
+}
+
 variable "oncall_email_addresses" {
   description = "Email addresses subscribed to the on-call SNS topic. Each subscriber confirms via the AWS-sent email after the first apply."
   type        = list(string)
