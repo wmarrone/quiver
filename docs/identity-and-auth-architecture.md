@@ -4,7 +4,7 @@
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
-> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Features, roles & shells (support)](features-roles-and-shells.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Features, roles & shells (support)](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design extensions), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document describes the identity and authentication subsystem **as it exists in the repository**. Everything below points at concrete files; if the code disagrees with the prose, the code wins.
 
@@ -152,7 +152,7 @@ Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` 
 | `metadata`                        | json nullable                                                  |
 | `deactivated_at`                  | datetime nullable                                              |
 
-**Hard delete vs soft delete.** Unlike all other identity entities, `OrgRelationship` is **hard-deleted** on `DELETE /api/org-relationships/:slug`. The audit row captures a snapshot of the deleted edge in `details` for reconstruction. See [apps/api/src/controllers/orgRelationshipController.ts](../apps/api/src/controllers/orgRelationshipController.ts) (`remove`).
+**Hard delete vs soft delete.** `DELETE /api/org-relationships/:slug` is **context-dependent**: **`portfolio`** edges (context `0`) are **soft-deleted** (`deactivated_at` is set, so ownership can be reassigned while preserving history and the single-active-owner constraint); **all other contexts** are **hard-deleted** (`repo.remove`). In both cases the audit row captures a snapshot of the edge in `details` for reconstruction. See [apps/api/src/controllers/orgRelationshipController.ts](../apps/api/src/controllers/orgRelationshipController.ts) (`remove`).
 
 **Source:** [apps/api/src/entities/OrgRelationship.ts](../apps/api/src/entities/OrgRelationship.ts).
 
@@ -223,13 +223,13 @@ Backing store for `express-session`. Keyed by `sid`, value is the serialized ses
 
 ### 2.8 Soft-delete vs hard-delete summary
 
-| Entity                                  | Delete model                                                                                   |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Org`, `User`, `Location`, `AuthDomain` | Soft (`deactivated_at`) — recoverable, hidden from default queries                             |
-| `OrgRelationship`                       | **Hard** (`repo.remove`) — audit row holds the snapshot                                        |
-| `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH) |
-| `AuditLog`                              | Append-only — no delete API                                                                    |
-| `ExpressSession`                        | Pruned by `express-session` TTL                                                                |
+| Entity                                  | Delete model                                                                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Org`, `User`, `Location`, `AuthDomain` | Soft (`deactivated_at`) — recoverable, hidden from default queries                                                                              |
+| `OrgRelationship`                       | **Mixed** — `portfolio` edges soft-delete (`deactivated_at`); other contexts hard-delete (`repo.remove`). Audit row holds a snapshot either way |
+| `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH)                                                  |
+| `AuditLog`                              | Append-only — no delete API                                                                                                                     |
+| `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                 |
 
 ---
 
@@ -797,18 +797,18 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 
 These routes require a **platform operator** (see §6.1). They are **not** gated by customer feature keys.
 
-| Method               | Path                                           | Purpose                               |
-| -------------------- | ---------------------------------------------- | ------------------------------------- |
-| GET / POST           | `/api/orgs`                                    | List / create orgs                    |
-| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete           |
-| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org            |
-| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org |
-| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete           |
-| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships  |
-| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant   |
-| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision              |
-| GET / POST           | `/api/org-relationships`                       | List / create relationships           |
-| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / **hard delete**       |
+| Method               | Path                                           | Purpose                                                                         |
+| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| GET / POST           | `/api/orgs`                                    | List / create orgs                                                              |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete                                                     |
+| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org                                                      |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org                                           |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete                                                     |
+| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships                                            |
+| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant                                             |
+| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision                                                        |
+| GET / POST           | `/api/org-relationships`                       | List / create relationships                                                     |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / delete (**portfolio soft-deletes; other contexts hard-delete**) |
 
 `GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
 
@@ -919,7 +919,7 @@ These are factual gaps in the current implementation, not aspirational items.
 - **Cross-org context is header-only.** `X-Org-Context` is honored by the API and audited on denial; the SPA does not yet have a UI affordance that sets it dynamically.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
 - **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
-- **Per-relationship soft delete is not modeled.** `DELETE /api/org-relationships/:slug` is a hard delete; the audit row holds the only post-delete record.
+- **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.
 - **Email-domain enforcement applies only at user creation.** A subsequent change to an org's auth domains does not retroactively invalidate existing users.
 - **Audit-log retention is not enforced by the application.** Retention is governed at the AWS layer (CloudTrail S3 lifecycle rules); the application does not delete or archive `audit_log` rows.
 - **Refresh-token reuse is detected only via Cognito's response.** If `refreshWithRefreshToken` fails, the session keeps its (now-stale) refresh token until the next attempt. Logout still clears it.

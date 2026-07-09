@@ -4,7 +4,7 @@
 >
 > Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
 >
-> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Features, roles & shells — access control for support](features-roles-and-shells.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Features, roles & shells — access control for support](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design — hats, collections, CRM/IWMS, admin UX), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document explains what Quiver's identity system does, how it is operated day-to-day, and what to do when something looks wrong. If you need byte-level detail (table columns, middleware order, exact env variable list), follow the link to the architectural reference above. Everything below describes the system as it is built today.
 
@@ -404,6 +404,8 @@ Operational rules:
 
 This walkthrough assumes you are a platform admin and the customer is a new org with no prior data.
 
+For multi-hat staff, partner vendors, investor packs, earnout/reporting collections, and guided admin UX beyond this checklist, see **[Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md)** (scenario cookbook and phased delivery).
+
 ### Step 1 — Create the organization
 
 UI route: [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx).
@@ -544,7 +546,7 @@ To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.4 Deleting a relationship
 
-`DELETE /api/org-relationships/:slug` is a **hard delete**. There is no `deactivated_at` on relationships and no recovery API — once gone, gone. The audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the deleted relationship in `details`, so an operator with database access can reconstruct the row by inserting from the audit record. Audit any deletion explicitly before performing it.
+`DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, franchise, support service, buying group, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
 
 ### 9.5 Reconciling Cognito drift
 
@@ -787,7 +789,7 @@ Five hops. All relationship types in use are hierarchical for traversal purposes
 
 ### 13.10 "How do I see who deleted a relationship?"
 
-The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. There is no other persistent record of the relationship after deletion.
+The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. For **hard-deleted** contexts that audit row is the only persistent record; **portfolio** edges are soft-deleted, so the original row also remains (with `deactivated_at` set) and is visible via `includeDeactivated`.
 
 ### 13.11 "I tried to add a Holding relationship and got a 'cycle' error."
 

@@ -1,7 +1,7 @@
 # Features, roles, shells, and operator access
 
 > Audience: business users, customer success, and platform support staff.  
-> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md).
+> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (clinical vs business feature families — design).
 
 This document explains **who can see and do what** in Quiver beyond a simple “admin vs not admin.” It covers organization types, **practice personas**, the **features-only** access model (no separate “Apps” layer), **default access** vs **per-organization overrides**, how **platform operators** use the product (operator shell + impersonation), and how the **web UI shell** (operator / practice / portfolio) is chosen from org type.
 
@@ -14,6 +14,8 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, buying group, support service, franchisor, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
 Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
+
+**Forward-looking:** regroup Feature Access around two **product families** (clinical tooling vs business tooling), aligned with `a:ClinicalSuite` / `a:BusinessSuite` (+ `a:IWMS`). The family is **derived** from each feature's existing nav category (`clinical` → clinical; `operational` / `financial` / `admin` → business) rather than stored as a new per-feature field, so it can't drift from `navSection`. See [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) §8 and §11.4.
 
 ---
 
