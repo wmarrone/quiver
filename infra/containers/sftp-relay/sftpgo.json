@@ -1,7 +1,8 @@
 {
   "common": {
     "idle_timeout": 30,
-    "upload_mode": 0
+    "upload_mode": 0,
+    "temp_path": "/var/lib/sftpgo/tmp"
   },
   "sftpd": {
     "bindings": [
@@ -18,6 +19,7 @@
   "data_provider": {
     "driver": "bolt",
     "name": "/var/lib/sftpgo/sftpgo.db",
+    "users_base_dir": "/var/lib/sftpgo/home",
     "create_default_admin": false,
     "track_quota": 0,
     "password_validation": {

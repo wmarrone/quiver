@@ -6,6 +6,8 @@ locals {
     { name = "SFTPGO_CONFIG_SECRET_ARN", value = aws_secretsmanager_secret.config.arn },
     { name = "SFTPGO_RELAY_BUCKET", value = aws_s3_bucket.relay.id },
     { name = "SFTPGO_RELAY_PREFIX", value = "partners/suno/aa/" },
+    # Cloud-backend uploads buffer via pipe files; Fargate has no writable "/".
+    { name = "SFTPGO_HOOK__MEMORY_PIPES__ENABLED", value = "1" },
   ]
 
   container_definitions = jsonencode([

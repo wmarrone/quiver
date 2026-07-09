@@ -40,7 +40,7 @@ variable "api_version" {
 }
 
 variable "sftp_relay_image_digest" {
-  description = "Immutable digest (sha256:<hex>) for the SFTP relay container. Set by deploy-sftp-relay-prod.yml or a manual build/push before the ECS service can run a pinned image."
+  description = "Immutable digest (sha256:<hex>) for the SFTP relay container. Set after a local ECR build/push (see docs/sftp-relay-operations.md); not deployed via release-prod.yml."
   type        = string
   default     = null
 

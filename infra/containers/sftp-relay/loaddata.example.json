@@ -5,7 +5,7 @@
       "status": 1,
       "description": "Suno nightly push (write-only)",
       "password": "REPLACE_WITH_SUNO_PASSWORD",
-      "home_dir": "/",
+      "home_dir": "/var/lib/sftpgo/home/suno",
       "filesystem": {
         "provider": 1,
         "s3config": {
@@ -24,7 +24,7 @@
       "status": 1,
       "description": "Sage nightly pull (read-only)",
       "password": "REPLACE_WITH_SAGE_PASSWORD",
-      "home_dir": "/",
+      "home_dir": "/var/lib/sftpgo/home/sage",
       "filesystem": {
         "provider": 1,
         "s3config": {
