@@ -69,6 +69,7 @@ web_modules/
 # dotenv environment variable files
 .env
 .env.*
+.sftp-relay-partner-credentials.txt
 !.env.example
 
 # parcel-bundler cache (https://parceljs.org/)

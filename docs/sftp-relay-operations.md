@@ -28,35 +28,55 @@ Container: [`infra/containers/sftp-relay/`](../infra/containers/sftp-relay/).
 
 ## First-time setup
 
+Prod SFTP deploys are **local operator SSO only** — not coupled to `release-prod.yml`. The GitHub `production` environment is restricted to `v*` tags for API/SPA releases; there is no CI workflow for this relay.
+
+**Profiles:** `terraform init` / state reads use your **Management** SSO profile (`aa-management`). Workload resources and ECR use **HIPAA-Prod** (`quiver-hipaa-dev` or equivalent). Set both in [`terraform.tfvars`](../infra/envs/prod/terraform.tfvars.example).
+
 ### 1. Build and push the wrapper image
 
-From repo root (requires Docker + ECR login to prod account):
+Requires Docker (Colima or Docker Desktop) and ECR login to prod. Fargate runs **linux/amd64** — on Apple Silicon use `--platform linux/amd64`. ECR tags are **immutable**; use a new tag for each push (not `:bootstrap` twice).
 
 ```bash
+docker context use colima   # if using Colima
+
 cd infra/envs/prod
+export AWS_PROFILE=aa-management
+terraform init -backend-config=backend.hcl
+
 export AWS_PROFILE=<hipaa-prod-sso>
 aws sso login --profile "$AWS_PROFILE"
 
-ECR_URL="$(terraform output -raw sftp_relay_ecr_repository_url)"
+ECR_URL="$(export AWS_PROFILE=aa-management; terraform output -raw sftp_relay_ecr_repository_url)"
+TAG="bootstrap"   # first push only; later use sftp-relay-YYYYMMDD or similar
+
 aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
 
-docker build -t "${ECR_URL}:bootstrap" infra/containers/sftp-relay
-docker push "${ECR_URL}:bootstrap"
+docker build --platform linux/amd64 -t "${ECR_URL}:${TAG}" ../../containers/sftp-relay
+docker push "${ECR_URL}:${TAG}"
 ```
-
-Or run the GitHub Actions workflow **deploy-sftp-relay-prod** (manual dispatch).
 
 ### 2. Terraform apply
 
 ```bash
+export AWS_PROFILE=aa-management
+aws sso login --profile aa-management
+aws sso login --profile <hipaa-prod-sso>
+
 cd infra/envs/prod
-terraform init -backend-config=backend.hcl
 DIGEST="$(aws ecr describe-images \
   --repository-name quiver-sftp-relay-prod \
-  --image-ids imageTag=bootstrap \
-  --query 'imageDetails[0].imageDigest' --output text)"
-terraform apply -var "sftp_relay_image_digest=${DIGEST}"
+  --image-ids "imageTag=${TAG}" \
+  --query 'imageDetails[0].imageDigest' --output text \
+  --profile <hipaa-prod-sso>)"
+
+terraform apply \
+  -target=module.ecr_sftp \
+  -target=module.sftp_relay \
+  -target=aws_route53_record.sftp \
+  -var "sftp_relay_image_digest=${DIGEST}"
 ```
+
+On **first bootstrap**, use a full apply (drop `-target`) if Route53 or other dependencies are missing. Targeted apply is fine for image-only updates after the stack exists.
 
 Staged apply may be needed on first run if the ECS service starts before the secrets exist — bucket, ECR, secret shells, and NLB can land first; populate both secrets before expecting a healthy service.
 
@@ -213,7 +233,7 @@ If a user also has `public_keys` configured:
 | Delete markers   | A separate lifecycle rule removes expired delete markers                                                                                                                         |
 | Compute          | One Fargate task runs **24/7** (~$15/mo at 512 CPU / 1024 MiB)                                                                                                                   |
 | NLB              | Fixed hourly cost plus cross-zone data processing (negligible at nightly batch volume)                                                                                           |
-| Config sync      | `loaddata --mode 2` on every task start replaces the user list — users absent from the secret are removed                                                                        |
+| Config sync      | `initprovider --loaddata-from` on every task start (mode 0) reloads users from the secret                                                                                        |
 
 ## Audit and logging
 
@@ -235,11 +255,21 @@ S3 EventBridge notifications are enabled on the relay bucket. A future worker ca
 
 ## Troubleshooting
 
-| Symptom                            | Check                                                                                                                  |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| ECS task exits immediately         | Secret empty or invalid JSON — CloudWatch logs for `SFTPGO_LOADDATA_JSON is empty`                                     |
-| Auth failures                      | Wrong password; password shorter than 24 chars; defender ban after repeated failures (30 min, keyed on real client IP) |
-| Upload OK but object missing in S3 | Task IAM / KMS; verify bucket with `aws s3 ls`                                                                         |
-| Connection timeout                 | NLB target health; security groups; Route53 alias to NLB                                                               |
+| Symptom                        | Check                                                                                                                                                                                                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ECS task exits immediately     | Secret empty or invalid JSON — CloudWatch logs for `SFTPGO_LOADDATA_JSON is empty`                                                                                                                                                                                               |
+| Auth failures                  | Wrong password; password shorter than 24 chars; defender ban after repeated failures (30 min, keyed on real client IP)                                                                                                                                                           |
+| Upload `dest open ... Failure` | CloudWatch for `pipefile` + `permission denied` — user `home_dir` must be a writable local path (not `/`); loaddata uses `/var/lib/sftpgo/home/<username>`. ECS sets `SFTPGO_HOOK__MEMORY_PIPES__ENABLED=1` as a fallback. Update secret + rebuild/redeploy after config changes |
+| Connection timeout             | NLB target health; security groups; Route53 alias to NLB                                                                                                                                                                                                                         |
 
 Force redeploy after any secret change — config is loaded at task start only.
+
+## Image updates (container changes)
+
+When [`infra/containers/sftp-relay/`](../infra/containers/sftp-relay/) changes:
+
+1. Build and push with a **new immutable tag** (see §1).
+2. `terraform apply -target=module.sftp_relay -var "sftp_relay_image_digest=${DIGEST}"` with `AWS_PROFILE=aa-management`.
+3. ECS rolls automatically when the task definition changes; confirm with `aws ecs wait services-stable`.
+
+No GitHub Actions workflow — prod image deploys stay outside the calver `release-prod.yml` path by design.

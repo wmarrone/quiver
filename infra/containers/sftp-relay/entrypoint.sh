@@ -5,7 +5,7 @@ CONFIG_DIR="/etc/sftpgo"
 DATA_DIR="/var/lib/sftpgo"
 LOADDATA_FILE="${DATA_DIR}/loaddata.json"
 
-mkdir -p "${DATA_DIR}"
+mkdir -p "${DATA_DIR}" "${DATA_DIR}/tmp" "${DATA_DIR}/home/suno" "${DATA_DIR}/home/sage"
 
 write_host_keys() {
   if [[ -z "${SFTPGO_HOST_KEYS_JSON:-}" ]]; then
@@ -56,14 +56,12 @@ if ! command -v sftpgo >/dev/null 2>&1; then
   exit 1
 fi
 
-# Initialize bolt data provider if this task volume is fresh.
-if [[ ! -f "${DATA_DIR}/sftpgo.db" ]]; then
-  sftpgo initprovider -c "${CONFIG_DIR}"
-fi
+# Initialize/update data provider and import users from secret on every task start.
+sftpgo initprovider -c "${CONFIG_DIR}" \
+  --loaddata-from "${LOADDATA_FILE}" \
+  --loaddata-mode 0 \
+  --loaddata-clean
 
-# Secret is the source of truth for users/folders on every task start.
-sftpgo loaddata --input-file "${LOADDATA_FILE}" --mode 2 --scan-quota 0
-rm -f "${LOADDATA_FILE}"
 unset SFTPGO_HOST_KEYS_JSON
 
 exec sftpgo serve -c "${CONFIG_DIR}"
