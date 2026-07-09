@@ -43,5 +43,8 @@ module "iam_deploy_prod_role" {
   state_kms_key_arn = local.central_cmk_arn
   state_read_only   = false
 
-  ecr_repo_arns = [module.ecr.repository_arn]
+  ecr_repo_arns = [
+    module.ecr.repository_arn,
+    module.ecr_sftp.repository_arn,
+  ]
 }

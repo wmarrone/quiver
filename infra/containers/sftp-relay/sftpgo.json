@@ -1,0 +1,43 @@
+{
+  "common": {
+    "idle_timeout": 30,
+    "upload_mode": 0,
+    "temp_path": "/var/lib/sftpgo/tmp"
+  },
+  "sftpd": {
+    "bindings": [
+      {
+        "port": 2022,
+        "address": "0.0.0.0",
+        "apply_proxy_config": false
+      }
+    ],
+    "max_auth_tries": 3,
+    "banner": "",
+    "host_keys": ["/var/lib/sftpgo/id_ed25519", "/var/lib/sftpgo/id_rsa"]
+  },
+  "data_provider": {
+    "driver": "bolt",
+    "name": "/var/lib/sftpgo/sftpgo.db",
+    "users_base_dir": "/var/lib/sftpgo/home",
+    "create_default_admin": false,
+    "track_quota": 0,
+    "password_validation": {
+      "users": {
+        "min_password_length": 24
+      }
+    }
+  },
+  "httpd": {
+    "bindings": [],
+    "signing_passphrase": "relay-http-disabled"
+  },
+  "telemetry": {
+    "bind_port": 0
+  },
+  "defender": {
+    "enabled": true,
+    "ban_time": 30,
+    "threshold": 8
+  }
+}
