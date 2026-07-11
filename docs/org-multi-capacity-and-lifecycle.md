@@ -157,7 +157,7 @@ This is **already implemented at the API layer** ([userOrgMembershipController.t
 4. **No duplicate active membership** (`409`); **cannot remove a user's last active membership** (`409`)—every user keeps ≥ 1 hat.
 5. Editing the **default-org** membership's flags also syncs `user.is_admin` / `user.is_provider`.
 
-**Runtime — how the active hat is chosen:** after login a single membership auto-sets `session.activeOrgId`; multiple send the user to `/auth/select-org`. They switch anytime via `POST /api/me/active-org` (audits `ACTIVE_ORG_CHANGED`) or the `OrgSwitcherBanner`. The principal's `roleKeys` / flags always come from the **active** membership.
+**Runtime — how the active hat is chosen:** after login a single membership auto-sets `session.activeOrgId`; multiple send the user to `/auth/select-org`. They switch anytime via `POST /api/me/active-org` (audits `ACTIVE_ORG_CHANGED`) or the **Working as** section in the account menu (header). The principal's `roleKeys` / flags always come from the **active** membership. Platform operators do not use a global act-as banner — they **impersonate** a user (or browse `/admin/orgs/:slug` which sets `X-Org-Context` from the URL).
 
 **Direction / gaps:**
 
@@ -428,16 +428,16 @@ Platform admins today can create orgs and relationships, but choosing the **righ
 
 Suggested cookbook rows (expand in ops when implementing UX):
 
-| Intent                       | Create                                                       | Relate                                           | Memberships                                                                                               |
-| ---------------------------- | ------------------------------------------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Own a new clinic             | Aud/ENT practice                                             | Portfolio from owning Network                    | Clinic staff in practice; regional lead on Network                                                        |
-| Multi-EHR one legal practice | N practices + Network `is_practice_group`                    | Portfolio from that Network                      | Owners on Network                                                                                         |
-| Regional structure           | Child Network                                                | Holding from parent Network                      | Regional president on child Network                                                                       |
-| RCM / HR / facilities vendor | Support service org                                          | Support service → Network or practice; BA if PHI | Vendor users in Support service org only                                                                  |
-| PE visibility                | Investor org                                                 | Stakeholder → Network                            | Investor users in Investor org only                                                                       |
-| Earnout / custom pack        | Read-only Network (preferred) or _(Collection — when built)_ | Read-only edges from the rollup Network          | Grantee membership on the rollup Network / collection; no fake ownership Network                          |
-| Same email, two hats         | —                                                            | Shared auth domain co-tenants (prereq)           | Two `user_org_membership` rows via `POST /api/users/:slug/memberships` (§4.4); set Admin/Provider per hat |
-| Consulting engagement        | Client practice/network + Arrow Consulting                   | Support service (or guest Apex pre-org)          | Analysts on Consulting org                                                                                |
+| Intent                       | Create                                                        | Relate                                           | Memberships                                                                                               |
+| ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Own a new clinic             | Aud/ENT practice                                              | Portfolio from owning Network                    | Clinic staff in practice; regional lead on Network                                                        |
+| Multi-EHR one legal practice | Network via **Practice group** scenario (`is_practice_group`) | Portfolio from that Network                      | Owners on Network                                                                                         |
+| Regional structure           | Child Network                                                 | Holding from parent Network                      | Regional president on child Network                                                                       |
+| RCM / HR / facilities vendor | Support service org                                           | Support service → Network or practice; BA if PHI | Vendor users in Support service org only                                                                  |
+| PE visibility                | Investor org                                                  | Stakeholder → Network                            | Investor users in Investor org only                                                                       |
+| Earnout / custom pack        | Read-only Network (preferred) or _(Collection — when built)_  | Read-only edges from the rollup Network          | Grantee membership on the rollup Network / collection; no fake ownership Network                          |
+| Same email, two hats         | —                                                             | Shared auth domain co-tenants (prereq)           | Two `user_org_membership` rows via `POST /api/users/:slug/memberships` (§4.4); set Admin/Provider per hat |
+| Consulting engagement        | Client practice/network + Arrow Consulting                    | Support service (or guest Apex pre-org)          | Analysts on Consulting org                                                                                |
 
 ### 12.2 In-product UX enhancements (priority order)
 
@@ -458,7 +458,7 @@ Suggested cookbook rows (expand in ops when implementing UX):
 **P1 — Multi-org / hat UX**
 
 - **User Memberships admin (the current gap).** A **Memberships tab** on the user-detail page to add/remove a user's org memberships and set per-org **Admin / Provider** flags. The API exists (`/api/users/:slug/memberships`, §4.4); only the UI is missing. Surface the guard failures inline: "org not a co-tenant of this domain" (domain-not-allowed), "Provider only on practice orgs" (invalid-role), "can't remove the last membership."
-- Persistent **“Working as {org}”** switcher for users with >1 membership (not only post-login select-org).
+- Persistent **“Working as {org}”** switcher in the account menu for users with >1 membership (not only post-login select-org). Platform operators use impersonation instead of a global act-as control.
 - Clear copy distinguishing **switch home org (membership)** vs **act in related org (X-Org-Context)**.
 - Platform operator: finish SPA affordance for org context (known limitation today).
 

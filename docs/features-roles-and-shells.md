@@ -15,7 +15,7 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 
 Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
 
-**Forward-looking:** regroup Feature Access around two **product families** (clinical tooling vs business tooling), aligned with `a:ClinicalSuite` / `a:BusinessSuite` (+ `a:IWMS`). The family is **derived** from each feature's existing nav category (`clinical` → clinical; `operational` / `financial` / `admin` → business) rather than stored as a new per-feature field, so it can't drift from `navSection`. See [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) §8 and §11.4.
+**Product families:** Feature Access is grouped by two **product families** (clinical tooling vs business tooling), aligned with `a:ClinicalSuite` / `a:BusinessSuite` (+ `a:IWMS`). The family is **derived** via `productFamilyForFeature()` from each feature's existing nav category (`clinical` → clinical; `operational` / `financial` / `admin` → business) rather than stored as a new per-feature field. See [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) §8 and §11.4.
 
 ---
 

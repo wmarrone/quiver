@@ -24,6 +24,20 @@ export interface UserItem {
   avatar: string
 }
 
+/** Membership / “Working as” options for the account menu. */
+export interface OrgSwitcherOption {
+  id: string
+  label: string
+  description?: string
+}
+
+export interface OrgSwitcherConfig {
+  activeId: string
+  options: readonly OrgSwitcherOption[]
+  onSelect: (id: string) => void
+  pending?: boolean
+}
+
 export interface AppShellConfig {
   navGroups: NavGroup[]
   user: UserItem

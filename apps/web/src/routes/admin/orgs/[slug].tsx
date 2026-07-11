@@ -39,12 +39,21 @@ import {
   deriveRelationshipCreationActions,
   type RelationshipCreationPreset,
 } from '@/components/admin/orgs/relationshipCreationActions'
-import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import { ORG_TYPE_BY_CODE, RELATIONSHIP_CONTEXT_BY_CODE } from '@quiver/types'
 import { ExternalLink, Maximize2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useOrgSubnetwork } from '@/hooks/useOrgNetwork'
 import { OrgNetworkGraph } from '@quiver/core-ui/components/org-network-graph'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+
+type GraphScenario = 'all' | 'ownership' | 'partners' | 'investors'
+
+const GRAPH_SCENARIO_CONTEXTS: Record<GraphScenario, string[] | undefined> = {
+  all: undefined,
+  ownership: ['portfolio', 'holding'],
+  partners: ['support_service', 'franchise', 'buying_group'],
+  investors: ['stakeholder'],
+}
 
 export default function AdminOrgDetailRoute() {
   const navigate = useNavigate()
@@ -60,12 +69,28 @@ export default function AdminOrgDetailRoute() {
   const [relCreationPreset, setRelCreationPreset] = useState<RelationshipCreationPreset | null>(
     null,
   )
+  const [graphScenario, setGraphScenario] = useState<GraphScenario>('all')
   const dirQuery = useQuery({
     queryKey: ['orgs', 'directory'],
     queryFn: () => client.orgs.list({ includeDeactivated: true }),
     staleTime: 30_000,
   })
   const subnetworkQuery = useOrgSubnetwork(orgQuery.data?.slug, { depth: 3 })
+
+  const relationshipCounts = useMemo(() => {
+    const rows = relQuery.data?.relationships ?? []
+    const counts = new Map<string, number>()
+    for (const r of rows) {
+      if (r.deactivatedAt != null) {
+        continue
+      }
+      const key = RELATIONSHIP_CONTEXT_BY_CODE.get(r.context)?.name ?? `Context ${r.context}`
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [relQuery.data?.relationships])
+
+  const graphContexts = GRAPH_SCENARIO_CONTEXTS[graphScenario]
 
   if (orgQuery.isLoading || slug == null) {
     return (
@@ -146,23 +171,45 @@ export default function AdminOrgDetailRoute() {
       <OrgOverviewPanel org={org} showHipaaBaBadge={showBa} orgDirectory={orgDirectory} />
 
       <Card id="org-network-graph" className="scroll-mt-4">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
-            <CardTitle>Network graph</CardTitle>
+            <CardTitle>How this org connects</CardTitle>
             <CardDescription>
-              Relationships incident to this organization (depth 3).
+              {relationshipCounts.length === 0
+                ? 'No active relationships yet.'
+                : relationshipCounts.map(([name, n]) => `${name}: ${n}`).join(' · ')}
             </CardDescription>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setNetworkGraphOpen(true)}
-            disabled={subnetworkQuery.isLoading || subnetworkQuery.isError}
-          >
-            Open full view
-            <Maximize2 className="ml-2 size-3.5" />
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                ['all', 'All'],
+                ['ownership', 'Ownership'],
+                ['partners', 'Partners'],
+                ['investors', 'Investors'],
+              ] as const
+            ).map(([id, label]) => (
+              <Button
+                key={id}
+                type="button"
+                size="sm"
+                variant={graphScenario === id ? 'default' : 'outline'}
+                onClick={() => setGraphScenario(id)}
+              >
+                {label}
+              </Button>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setNetworkGraphOpen(true)}
+              disabled={subnetworkQuery.isLoading || subnetworkQuery.isError}
+            >
+              Open full view
+              <Maximize2 className="ml-2 size-3.5" />
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {subnetworkQuery.isLoading ? (
@@ -178,6 +225,7 @@ export default function AdminOrgDetailRoute() {
               focusOrgSlug={org.slug}
               accessByOrgSlug={subnetworkQuery.data.accessByOrgSlug}
               depth={3}
+              contexts={graphContexts}
               onSelectOrg={(o) => {
                 void navigate(`/admin/orgs/${encodeURIComponent(o.slug)}`)
               }}
@@ -294,6 +342,7 @@ export default function AdminOrgDetailRoute() {
                 focusOrgSlug={org.slug}
                 accessByOrgSlug={subnetworkQuery.data.accessByOrgSlug}
                 depth={3}
+                contexts={graphContexts}
                 onSelectOrg={(o) => {
                   setNetworkGraphOpen(false)
                   void navigate(`/admin/orgs/${encodeURIComponent(o.slug)}`)

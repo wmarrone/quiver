@@ -26,6 +26,9 @@ This document explains what Quiver's identity system does, how it is operated da
 12. [Local development & smoke testing](#12-local-development--smoke-testing)
 13. [FAQ / troubleshooting](#13-faq--troubleshooting)
 14. [Glossary](#14-glossary)
+15. [Scenario cookbook](#15-scenario-cookbook)
+16. [Org-type decision tree](#16-org-type-decision-tree)
+17. [Arrow graph configuration checklist](#17-arrow-graph-configuration-checklist)
 
 ---
 
@@ -404,16 +407,16 @@ Operational rules:
 
 This walkthrough assumes you are a platform admin and the customer is a new org with no prior data.
 
-For multi-hat staff, partner vendors, investor packs, earnout/reporting collections, and guided admin UX beyond this checklist, see **[Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md)** (scenario cookbook and phased delivery).
+For multi-hat staff, partner vendors, investor packs, earnout/reporting collections, and guided admin UX beyond this checklist, see **[Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md)**. Intent → create → relate → memberships tables live in **§15 Scenario cookbook**; org-type picker guidance in **§16**; Arrow live-config checklist in **§17**.
 
 ### Step 1 — Create the organization
 
-UI route: [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx).
+UI route: [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx) (scenario-first wizard; Advanced still allows a manual type pick).
 
 Provide:
 
 - **Name** — what shows up in the admin UI.
-- **Type** — pick the closest fit from §2 (Audiology Practice, ENT Practice, Network, etc.).
+- **Type** — pick via scenario or the closest fit from §2 / §16 (Audiology Practice, ENT Practice, Network, etc.).
 - **Slug** (optional) — leave empty to let Quiver generate a URL-safe identifier.
 - **HIPAA Covered Entity** — set when the org is itself a Covered Entity.
 
@@ -822,6 +825,73 @@ A **Holding** relationship between two Networks is rejected at write time if it 
 - **Provider type** — Which kind of identity provider an auth domain points at: `cognito_native`, `oidc_generic`, `google_workspace`, `microsoft_entra`, or `saml_generic`.
 - **Sync status** — The current lifecycle state of an auth domain row, one of: `unverified`, `verifying`, `verified`, `provisioning`, `active`, `deprovisioning`, `inactive`.
 - **`X-Org-Context`** — HTTP header used by an admin to act in an org other than their home org. The API resolves access via the organization network and audits every denial.
+
+---
+
+## 15. Scenario cookbook
+
+Use this table when you know the **business intent** but not which org types and edges to create. For design rationale (multi-hat, collections, clinical vs business families), see [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md).
+
+| Intent                          | Create                                                                    | Relate                                                                                        | Memberships                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Own a new clinic                | Aud/ENT practice                                                          | **Portfolio** from owning Network → practice                                                  | Clinic staff in the practice; regional lead on the Network                                                                          |
+| Multi-EHR one legal practice    | Network via **Practice group (multi-EHR)** scenario (`is_practice_group`) | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network                                                                                                    |
+| Regional structure              | Child Network                                                             | **Holding** from parent Network → child                                                       | Regional president on the child Network                                                                                             |
+| RCM / HR / facilities vendor    | Support service org                                                       | **Support service** → Network or practice; set **HIPAA BA** only when the partner handles PHI | Vendor users in the Support service org only — not practice memberships                                                             |
+| PE / investor visibility        | Investor org                                                              | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only                                                                                             |
+| Earnout / custom reporting pack | Read-only Network (preferred) holding the set                             | Read-only structural edges from the rollup Network                                            | Grantee membership on the rollup Network; do **not** create a fake ownership Network                                                |
+| Same email, two hats            | — (shared auth domain co-tenants first)                                   | Auth domain: every Arrow org that shares the email domain as owner or co-tenant               | Two+ `user_org_membership` rows via admin **Memberships** UI or `POST /api/users/:slug/memberships`; set Admin/Provider **per hat** |
+| Consulting engagement           | Client practice/network + Arrow Consulting (internal Network)             | **Support service** from Consulting → client (BA only if PHI)                                 | Analysts on the Consulting org; work in the client via **X-Org-Context**                                                            |
+
+**Admin UI entry points**
+
+| Step                         | Route                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| Create org (scenario wizard) | [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx)                    |
+| Relationships                | Org detail → Relationships                                                        |
+| Multi-hat memberships        | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`) |
+| Auth domain co-tenants       | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)               |
+
+---
+
+## 16. Org-type decision tree
+
+Answer in order; stop at the first match.
+
+1. **Is this Quiver itself (platform operators)?** → **Platform** (seeded; not creatable in admin).
+2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**.
+3. **Is this a group of clinics (MSO, region, brand, multi-EHR wrapper, or read-only rollup)?** → **Network**. Use Holding for parent→child Network tiers; Portfolio for Network→practice ownership.
+4. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide.
+5. **Is this a PE/VC fund that needs read-only visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
+6. **Is this a franchise brand / program?** → **Franchisor**. Franchise edges always target a **Network**, not a lone practice.
+7. **Is this a group purchasing organization?** → **Buying Group**. Edges always target a **Network**.
+
+**Use when / don’t use when (short)**
+
+| Type                      | Use when                                                              | Don’t use when                                           |
+| ------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
+| Practice                  | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org           |
+| Network                   | Ownership, region, multi-EHR group, or temporary **read-only** rollup | Encoding earnout math or deal stage on the org           |
+| Support Service           | External partner access                                               | Giving partners practice memberships “for convenience”   |
+| Investor                  | Fund visibility                                                       | Expecting clinical / PHI tools via Stakeholder           |
+| Franchisor / Buying Group | Brand or GPO over a **Network**                                       | Pointing Franchise/Buying Group at a single practice row |
+
+---
+
+## 17. Arrow graph configuration checklist
+
+Operator / config work (no product code). Complete before relying on multi-hat staff or partner edges in production.
+
+- [ ] **Holding / Division tree** — parent Networks + Holding edges for regional / brand structure.
+- [ ] **Owned clinics** — each Aud/ENT practice under its owning Network via **Portfolio**.
+- [ ] **Internal Networks** — Arrow Consulting, Arrow Corporate Ops (and other function Networks as needed); prefer separate Networks per function rather than one mega-org with toggles.
+- [ ] **Entra auth domain** — one shared `@arrow…` domain; every Arrow org that should accept those emails is owner or **co-tenant**.
+- [ ] **Multi-hat memberships** — staff who need multiple capacities get one membership per org (Admin/Provider per hat); default org = day-to-day hat.
+- [ ] **Partners** — Support Service orgs + Support Service edges (BA only with a real BAA); no practice memberships for vendors.
+- [ ] **Investors** — Investor orgs + Stakeholder to Network; no practice memberships.
+- [ ] **Smoke** — one employee can switch hats (Working as); a clinic sits under Portfolio; a Support Service partner reaches the Network without practice membership.
+
+Success gate matches [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) Phase 0.
 
 ---
 

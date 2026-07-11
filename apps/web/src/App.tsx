@@ -26,6 +26,7 @@ import ClinicalReviewPaymentDetailRoute from '@/routes/clinical-review/payments/
 import AdminClinicalReviewPaymentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/payments'
 import AdminClinicalReviewPaymentDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/payments/[paymentSlug]'
 import AdminOrgUsersRoute from '@/routes/admin/orgs/[slug]/users'
+import AdminOrgUserDetailRoute from '@/routes/admin/orgs/[slug]/users/[userSlug]'
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
@@ -40,6 +41,7 @@ import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
+import OrgUserDetailRoute from '@/routes/users/[userSlug]'
 import { AuthInitiatePage } from '@/routes/auth/AuthInitiatePage'
 import { SelectOrgPage } from '@/routes/auth/SelectOrgPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
@@ -112,6 +114,7 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />
+                  <Route path="/users/:userSlug" element={<OrgUserDetailRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.locations.manage" />}>
                   <Route path="/locations" element={<OrgLocationsRoute />} />
@@ -159,6 +162,7 @@ export default function App() {
                   <Route path="orgs/new" element={<AdminOrgNewRoute />} />
                   <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
                   <Route path="orgs/:slug/users" element={<AdminOrgUsersRoute />} />
+                  <Route path="orgs/:slug/users/:userSlug" element={<AdminOrgUserDetailRoute />} />
                   <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
                   <Route
                     path="orgs/:slug/reporting-hours"
