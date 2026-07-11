@@ -108,11 +108,15 @@ describe('RelationshipsPanel', () => {
     expect(screen.getAllByText('Stakeholder').length).toBeGreaterThan(0)
     expect(screen.getByText('Practice in portfolio')).toBeInTheDocument()
     expect(screen.getByText('Portfolio company')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Set portfolio network (ownership)' }),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Link support service provider' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Grant investor visibility' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Link investor for portfolio visibility' }),
+    ).toBeInTheDocument()
   })
 
   it('portfolio remove dialog explains soft end of portfolio link', async () => {
