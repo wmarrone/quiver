@@ -381,6 +381,65 @@ export function navSectionsForFeatureAccess(
     .sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
+/** Product family for Feature Access admin grouping (derived from nav category). */
+export type ProductFamilyKey = 'clinical' | 'business'
+
+export type ProductFamilyDefinition = {
+  readonly key: ProductFamilyKey
+  readonly label: string
+  readonly sortOrder: number
+  /** Registry shortcodes for help text (docs/registry/apps.md). */
+  readonly registryShortcodes: readonly string[]
+}
+
+export const PRODUCT_FAMILIES: readonly ProductFamilyDefinition[] = [
+  {
+    key: 'clinical',
+    label: 'Clinical tooling',
+    sortOrder: 10,
+    registryShortcodes: ['a:ClinicalSuite'],
+  },
+  {
+    key: 'business',
+    label: 'Business tooling',
+    sortOrder: 20,
+    registryShortcodes: ['a:BusinessSuite', 'a:IWMS'],
+  },
+] as const
+
+const PRODUCT_FAMILY_BY_KEY = new Map(PRODUCT_FAMILIES.map((f) => [f.key, f]))
+
+/**
+ * Derive clinical vs business family from the feature's nav category.
+ * Do not store a parallel `productFamily` field — it would drift from `navSection`.
+ */
+export function productFamilyForFeature(featureKey: FeatureKey): ProductFamilyKey {
+  const section = navSectionForFeature(featureKey)
+  const category = navSectionDefinition(section).category
+  return category === 'clinical' ? 'clinical' : 'business'
+}
+
+export function productFamilyDefinition(family: ProductFamilyKey): ProductFamilyDefinition {
+  const def = PRODUCT_FAMILY_BY_KEY.get(family)
+  if (def == null) {
+    throw new Error(`Unknown product family: ${family}`)
+  }
+  return def
+}
+
+export function productFamiliesOrdered(): readonly ProductFamilyDefinition[] {
+  return [...PRODUCT_FAMILIES].sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
+/** Nav categories that belong to a product family (Feature Access grouping). */
+export function navCategoriesForProductFamily(
+  family: ProductFamilyKey,
+): readonly NavCategoryDefinition[] {
+  return navCategoriesForFeatureAccess().filter((cat) =>
+    family === 'clinical' ? cat.key === 'clinical' : cat.key !== 'clinical',
+  )
+}
+
 /** Categories that have at least one feature-bearing section (omits empty Operational). */
 export function navCategoriesForFeatureAccess(): readonly NavCategoryDefinition[] {
   return navCategoriesOrdered().filter((cat) =>

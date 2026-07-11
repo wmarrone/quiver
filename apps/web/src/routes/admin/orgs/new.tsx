@@ -1,4 +1,4 @@
-import { OrgForm } from '@/components/admin/orgs/OrgForm'
+import { OrgCreateWizard } from '@/components/admin/orgs/OrgCreateWizard'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { useNavigate } from 'react-router-dom'
 
@@ -13,8 +13,7 @@ export default function AdminOrgNewRoute() {
           Back to list
         </Button>
       </div>
-      <OrgForm
-        mode="create"
+      <OrgCreateWizard
         onSuccess={() => navigate('/admin/orgs')}
         onCancel={() => navigate('/admin/orgs')}
       />

@@ -11,6 +11,7 @@ import { EditUserDialog } from '@/components/users/EditUserDialog'
 import { useCdrEhrUsersList } from '@/hooks/useCdrEhrUsers'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
+import { useUserMembershipsNavVisibility } from '@/hooks/useUserMemberships'
 import { useUsersList } from '@/hooks/useUsers'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
@@ -41,6 +42,7 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import { useQueryClient } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 const ALL = 'all'
@@ -119,11 +121,26 @@ function rowStatus(row: UnifiedRosterRow): 'active' | 'deactivated' {
   return quiverDeactivated || ehrDeactivated ? 'deactivated' : 'active'
 }
 
+function UserMembershipsNavButton({ user, href }: { user: UserResponse; href: string }) {
+  const { visible } = useUserMembershipsNavVisibility(user.slug, user.email)
+  if (!visible) {
+    return null
+  }
+  return (
+    <Button type="button" variant="outline" size="sm" asChild>
+      <Link to={href}>Memberships</Link>
+    </Button>
+  )
+}
+
 export function UserList({
   contextLabel,
   effectiveOrgTypeForUsers,
   showOperatorImpersonate = false,
 }: UserListProps) {
+  const { slug: orgSlugParam } = useParams<{ slug?: string }>()
+  const orgSlugFromRoute =
+    orgSlugParam != null && orgSlugParam.length > 0 ? decodeURIComponent(orgSlugParam) : null
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [roleFilter, setRoleFilter] = useState<string>(ALL)
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
@@ -397,6 +414,16 @@ export function UserList({
                           >
                             {impersonatePendingId === u.id ? 'Starting…' : 'Impersonate'}
                           </Button>
+                        ) : null}
+                        {u != null ? (
+                          <UserMembershipsNavButton
+                            user={u}
+                            href={
+                              orgSlugFromRoute != null
+                                ? `/admin/orgs/${encodeURIComponent(orgSlugFromRoute)}/users/${encodeURIComponent(u.slug)}`
+                                : `/users/${encodeURIComponent(u.slug)}`
+                            }
+                          />
                         ) : null}
                         <Button
                           type="button"

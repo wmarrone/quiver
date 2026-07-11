@@ -12,7 +12,7 @@ import { ThemeToggle } from './theme-toggle'
 import { HeaderUser } from './nav-user'
 import { PanelLeftIcon } from 'lucide-react'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type { UserItem } from './types'
+import type { OrgSwitcherConfig, UserItem } from './types'
 
 interface SiteHeaderProps {
   title?: ReactNode
@@ -20,6 +20,7 @@ interface SiteHeaderProps {
   onThemeToggle?: () => void
   user?: UserItem
   onSignOut?: () => void | Promise<void>
+  orgSwitcher?: OrgSwitcherConfig
 }
 
 export function SiteHeader({
@@ -28,6 +29,7 @@ export function SiteHeader({
   onThemeToggle,
   user,
   onSignOut,
+  orgSwitcher,
 }: SiteHeaderProps) {
   const { toggleSidebar } = useSidebar()
   const pageLabel = title ?? 'Dashboard'
@@ -65,7 +67,9 @@ export function SiteHeader({
         </Breadcrumb>
         <div className="[&_[data-slot=button]]:text-sidebar-foreground [&_[data-slot=button]:hover]:bg-sidebar-accent [&_[data-slot=button]:hover]:text-sidebar-accent-foreground ml-auto flex items-center gap-2">
           {onThemeToggle && <ThemeToggle theme={theme} onToggle={onThemeToggle} />}
-          {user && <HeaderUser user={user} onSignOut={onSignOut} tone="header" />}
+          {user && (
+            <HeaderUser user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} tone="header" />
+          )}
         </div>
       </div>
     </header>

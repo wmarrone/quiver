@@ -1,4 +1,5 @@
 import { FEATURE_KEYS, type FeatureKey } from './featureCatalog.js'
+import { productFamilyForFeature } from './featureCatalog.js'
 import { ORG_TYPES } from './orgTypes.js'
 import { PLATFORM_ORG_TYPE_CODE } from './orgTypes.js'
 import { type RoleKey } from './userRoles.js'
@@ -21,13 +22,54 @@ export function roleKeysForOrgType(orgType: number): readonly RoleKey[] {
   return ['org_admin', 'org_user']
 }
 
-function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey): boolean {
+/** Investor org type code (`key: 'investor'`). */
+const INVESTOR_ORG_TYPE = 7
+/** Support service org type code (`key: 'support_service'`). */
+const SUPPORT_SERVICE_ORG_TYPE = 5
+
+function isClinicalFeature(feature: FeatureKey): boolean {
+  return productFamilyForFeature(feature) === 'clinical'
+}
+
+function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgType: number): boolean {
   if (feature === 'bullseye.simulator') {
     return role === 'platform_admin' || role === 'platform_user'
   }
   if (role === 'platform_admin' || role === 'platform_user') {
     return false
   }
+
+  // Investors: business-read only — no clinical tooling by default.
+  if (orgType === INVESTOR_ORG_TYPE) {
+    if (isClinicalFeature(feature)) {
+      return false
+    }
+    if (feature === 'financial.dashboard.portfolio') {
+      return role === 'org_admin' || role === 'org_user'
+    }
+    if (feature.startsWith('acquisitions.') || feature.startsWith('vcp.')) {
+      return role === 'org_admin' || role === 'org_user'
+    }
+    return false
+  }
+
+  // Support service partners: business subset (ops / org-admin), no clinical by default.
+  if (orgType === SUPPORT_SERVICE_ORG_TYPE) {
+    if (isClinicalFeature(feature)) {
+      return false
+    }
+    if (feature === 'org-admin.users.manage') {
+      return role === 'org_admin'
+    }
+    if (feature === 'operational.facilities.manage' || feature === 'operational.equipment.manage') {
+      return role === 'org_admin' || role === 'org_user'
+    }
+    if (feature === 'financial.dashboard.portfolio') {
+      return role === 'org_admin' || role === 'org_user'
+    }
+    return false
+  }
+
   if (feature.startsWith('acquisitions.') || feature.startsWith('vcp.')) {
     return true
   }
@@ -69,7 +111,7 @@ export function buildFeatureDefaultRows(): readonly FeatureDefaultRow[] {
   for (const ot of ORG_TYPES) {
     for (const role of roleKeysForOrgType(ot.code)) {
       for (const feature of FEATURE_KEYS) {
-        if (defaultFeatureEnabled(role, feature)) {
+        if (defaultFeatureEnabled(role, feature, ot.code)) {
           out.push({ orgType: ot.code, roleKey: role, featureKey: feature, enabled: true })
         }
       }

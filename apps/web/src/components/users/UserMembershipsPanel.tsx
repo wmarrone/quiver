@@ -1,0 +1,256 @@
+import { AddUserMembershipDialog } from '@/components/users/AddUserMembershipDialog'
+import {
+  useCanAddUserMembership,
+  useDeleteUserMembershipMutation,
+  usePatchUserMembershipMutation,
+  useUserMemberships,
+} from '@/hooks/useUserMemberships'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import { ApiError } from '@quiver/api-client'
+import type { OrgResponse, UserOrgMembershipResponse } from '@quiver/types'
+import { isPracticeOrgTypeCode, ORG_TYPE_BY_CODE } from '@quiver/types'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@quiver/core-ui/components/ui/alert-dialog'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { toast } from 'sonner'
+
+function removeErrorMessage(err: unknown): string {
+  if (!(err instanceof ApiError)) {
+    return 'Could not remove membership.'
+  }
+  if (err.status === 409) {
+    return 'Cannot remove the user’s last active membership.'
+  }
+  return err.detail ?? 'Could not remove membership.'
+}
+
+function MembershipRoleFlags({
+  userSlug,
+  membership,
+}: {
+  userSlug: string
+  membership: UserOrgMembershipResponse
+}) {
+  const patchMut = usePatchUserMembershipMutation(userSlug)
+  const practiceOrg = isPracticeOrgTypeCode(membership.orgType)
+  const inactive = membership.deactivatedAt != null
+
+  async function toggle(field: 'isAdmin' | 'isProvider', next: boolean) {
+    try {
+      await patchMut.mutateAsync({
+        orgSlug: membership.orgSlug,
+        body: { [field]: next },
+      })
+    } catch (err) {
+      if (err instanceof ApiError && err.type.includes('invalid-role')) {
+        toast.error('Provider is only allowed on practice organizations.')
+      } else {
+        toast.error('Could not update membership.')
+      }
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={membership.isAdmin}
+          disabled={inactive || patchMut.isPending}
+          onCheckedChange={(v) => void toggle('isAdmin', v === true)}
+        />
+        Admin
+      </label>
+      {practiceOrg ? (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={membership.isProvider}
+            disabled={inactive || patchMut.isPending}
+            onCheckedChange={(v) => void toggle('isProvider', v === true)}
+          />
+          Provider
+        </label>
+      ) : null}
+    </div>
+  )
+}
+
+type UserMembershipsPanelProps = {
+  userSlug: string
+  userEmail: string
+}
+
+export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPanelProps) {
+  const client = useApiClient()
+  const query = useUserMemberships(userSlug)
+  const deleteMut = useDeleteUserMembershipMutation(userSlug)
+  const [addOpen, setAddOpen] = useState(false)
+  const [removeTarget, setRemoveTarget] = useState<UserOrgMembershipResponse | null>(null)
+
+  const orgDirectoryQuery = useQuery({
+    queryKey: ['orgs', { includeDeactivated: false }],
+    queryFn: () => client.orgs.list(),
+  })
+
+  const memberships = query.data?.memberships ?? []
+  const activeMemberships = memberships.filter((m) => m.deactivatedAt == null)
+  const existingOrgIds = activeMemberships.map((m) => m.orgId)
+  const orgDirectory: OrgResponse[] = orgDirectoryQuery.data ?? []
+  const { canAdd, isLoading: eligibleLoading } = useCanAddUserMembership(userEmail, existingOrgIds)
+  const showAddMembership = query.isSuccess && !eligibleLoading && canAdd
+
+  async function confirmRemove() {
+    if (removeTarget == null) {
+      return
+    }
+    try {
+      await deleteMut.mutateAsync(removeTarget.orgSlug)
+      toast.success('Membership removed.')
+      setRemoveTarget(null)
+    } catch (err) {
+      toast.error(removeErrorMessage(err))
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div className="space-y-1">
+          <CardTitle>Memberships (hats)</CardTitle>
+          <p className="text-muted-foreground text-sm">
+            Each row is a capacity in a different organization. Multi-hat users switch via{' '}
+            <span className="text-foreground font-medium">Working as</span> in the account menu.
+            Platform operators reach other orgs by impersonating a user (or opening an org under
+            Admin → Organizations).
+          </p>
+        </div>
+        {showAddMembership ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+            Add membership
+          </Button>
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        {query.isLoading ? (
+          <p className="text-muted-foreground text-sm">Loading memberships…</p>
+        ) : memberships.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No memberships found.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Organization</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Roles</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-[100px]" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {memberships.map((m) => (
+                <TableRow key={`${m.orgId}-${m.deactivatedAt ?? 'active'}`}>
+                  <TableCell>
+                    <Link
+                      to={`/admin/orgs/${encodeURIComponent(m.orgSlug)}`}
+                      className="text-primary font-medium underline-offset-4 hover:underline"
+                    >
+                      {m.orgName}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {ORG_TYPE_BY_CODE.get(m.orgType)?.name ?? `Type ${m.orgType}`}
+                  </TableCell>
+                  <TableCell>
+                    <MembershipRoleFlags userSlug={userSlug} membership={m} />
+                  </TableCell>
+                  <TableCell>
+                    {m.deactivatedAt != null ? (
+                      <Badge variant="outline">Inactive</Badge>
+                    ) : (
+                      <Badge variant="default">Active</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {m.deactivatedAt == null ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive"
+                        disabled={activeMemberships.length <= 1}
+                        onClick={() => setRemoveTarget(m)}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+
+      {showAddMembership ? (
+        <AddUserMembershipDialog
+          userSlug={userSlug}
+          userEmail={userEmail}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          orgDirectory={orgDirectory}
+          existingOrgIds={existingOrgIds}
+        />
+      ) : null}
+
+      <AlertDialog
+        open={removeTarget != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRemoveTarget(null)
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove membership?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removeTarget != null
+                ? `${removeTarget.orgName} will no longer be a capacity for this user. They must keep at least one active membership.`
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => void confirmRemove()}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  )
+}

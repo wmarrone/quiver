@@ -6,6 +6,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
@@ -18,22 +20,26 @@ import {
 import {
   BadgeCheckIcon,
   BellIcon,
+  Building2Icon,
   ChevronsUpDownIcon,
   CreditCardIcon,
   LogOutIcon,
   SparklesIcon,
 } from 'lucide-react'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type { UserItem } from './types'
+import type { OrgSwitcherConfig, UserItem } from './types'
 
 function UserDropdownContent({
   user,
   onSignOut,
+  orgSwitcher,
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
+  orgSwitcher?: OrgSwitcherConfig
 }) {
   const minimal = onSignOut != null
+  const showOrgSwitcher = orgSwitcher != null && orgSwitcher.options.length > 1
 
   return (
     <>
@@ -51,6 +57,41 @@ function UserDropdownContent({
           </div>
         </div>
       </DropdownMenuLabel>
+      {showOrgSwitcher ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-muted-foreground flex items-center gap-1.5 text-xs font-normal">
+            <Building2Icon className="size-3.5" aria-hidden />
+            Working as
+          </DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={orgSwitcher.activeId}
+            onValueChange={(id) => {
+              if (id.length > 0 && id !== orgSwitcher.activeId && !orgSwitcher.pending) {
+                orgSwitcher.onSelect(id)
+              }
+            }}
+          >
+            {orgSwitcher.options.map((org) => (
+              <DropdownMenuRadioItem
+                key={org.id}
+                value={org.id}
+                disabled={orgSwitcher.pending}
+                className="items-start py-2"
+              >
+                <div className="grid gap-0.5 leading-tight">
+                  <span className="font-medium">{org.label}</span>
+                  {org.description != null && org.description.length > 0 ? (
+                    <span className="text-muted-foreground text-xs font-normal">
+                      {org.description}
+                    </span>
+                  ) : null}
+                </div>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </>
+      ) : null}
       {!minimal ? (
         <>
           <DropdownMenuSeparator />
@@ -95,9 +136,11 @@ function UserDropdownContent({
 export function NavUser({
   user,
   onSignOut,
+  orgSwitcher,
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
+  orgSwitcher?: OrgSwitcherConfig
 }) {
   const { isMobile } = useSidebar()
 
@@ -129,7 +172,7 @@ export function NavUser({
             align="end"
             sideOffset={4}
           >
-            <UserDropdownContent user={user} onSignOut={onSignOut} />
+            <UserDropdownContent user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} />
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -140,13 +183,19 @@ export function NavUser({
 export function HeaderUser({
   user,
   onSignOut,
+  orgSwitcher,
   tone = 'default',
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
+  orgSwitcher?: OrgSwitcherConfig
   tone?: 'default' | 'header'
 }) {
   const onDarkHeader = tone === 'header'
+  const activeOrgLabel =
+    orgSwitcher != null && orgSwitcher.options.length > 1
+      ? orgSwitcher.options.find((o) => o.id === orgSwitcher.activeId)?.label
+      : undefined
 
   return (
     <DropdownMenu tone="sidebar">
@@ -160,8 +209,13 @@ export function HeaderUser({
           </Avatar>
           <div className="hidden flex-col text-left text-xs leading-tight sm:flex">
             <span className="font-medium">{user.name}</span>
-            <span className={onDarkHeader ? 'text-sidebar-foreground/70' : 'text-muted-foreground'}>
-              {user.email}
+            <span
+              className={cn(
+                'truncate',
+                onDarkHeader ? 'text-sidebar-foreground/70' : 'text-muted-foreground',
+              )}
+            >
+              {activeOrgLabel != null ? activeOrgLabel : user.email}
             </span>
           </div>
           <ChevronsUpDownIcon
@@ -173,7 +227,7 @@ export function HeaderUser({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 rounded-lg" side="bottom" align="end" sideOffset={4}>
-        <UserDropdownContent user={user} onSignOut={onSignOut} />
+        <UserDropdownContent user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
