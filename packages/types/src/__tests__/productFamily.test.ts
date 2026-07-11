@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { FEATURE_KEYS, productFamilyForFeature, productFamiliesOrdered } from '../featureCatalog.js'
+import { buildFeatureDefaultRows } from '../featureAccessDefaults.js'
+import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
+
+describe('productFamilyForFeature', () => {
+  it('maps clinical nav features to clinical family', () => {
+    expect(productFamilyForFeature('cdr.clinical-review.read')).toBe('clinical')
+    expect(productFamilyForFeature('bullseye.viewer')).toBe('clinical')
+    expect(productFamilyForFeature('arrow-speech-index.viewer')).toBe('clinical')
+  })
+
+  it('maps operational / financial / admin features to business family', () => {
+    expect(productFamilyForFeature('acquisitions.summary')).toBe('business')
+    expect(productFamilyForFeature('financial.dashboard.portfolio')).toBe('business')
+    expect(productFamilyForFeature('org-admin.users.manage')).toBe('business')
+    expect(productFamilyForFeature('operational.facilities.manage')).toBe('business')
+  })
+
+  it('covers every catalog feature', () => {
+    for (const key of FEATURE_KEYS) {
+      expect(['clinical', 'business']).toContain(productFamilyForFeature(key))
+    }
+  })
+
+  it('orders families clinical then business', () => {
+    expect(productFamiliesOrdered().map((f) => f.key)).toEqual(['clinical', 'business'])
+  })
+})
+
+describe('buildFeatureDefaultRows family posture', () => {
+  const investor = ORG_TYPE_BY_KEY.get('investor')!.code
+  const support = ORG_TYPE_BY_KEY.get('support_service')!.code
+  const aud = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+
+  const enabled = (orgType: number, role: string, feature: string) =>
+    buildFeatureDefaultRows().some(
+      (r) => r.orgType === orgType && r.roleKey === role && r.featureKey === feature && r.enabled,
+    )
+
+  it('investors get no clinical defaults', () => {
+    expect(enabled(investor, 'org_admin', 'cdr.clinical-review.read')).toBe(false)
+    expect(enabled(investor, 'org_admin', 'bullseye.viewer')).toBe(false)
+    expect(enabled(investor, 'org_admin', 'financial.dashboard.portfolio')).toBe(true)
+  })
+
+  it('support_service gets business subset, no clinical', () => {
+    expect(enabled(support, 'org_admin', 'cdr.clinical-review.read')).toBe(false)
+    expect(enabled(support, 'org_admin', 'operational.facilities.manage')).toBe(true)
+    expect(enabled(support, 'org_admin', 'org-admin.users.manage')).toBe(true)
+  })
+
+  it('practices still get clinical defaults for managers', () => {
+    expect(enabled(aud, 'practice_manager', 'cdr.clinical-review.read')).toBe(true)
+    expect(enabled(aud, 'practice_manager', 'org-admin.users.manage')).toBe(true)
+  })
+})

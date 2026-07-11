@@ -28,7 +28,20 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: 'http://127.0.0.1:3000', changeOrigin: true },
-      '/auth': { target: 'http://127.0.0.1:3000', changeOrigin: true },
+      // API owns most /auth/* (callback, session, initiate POST, OTP, …).
+      // SPA owns GET /auth/initiate and GET /auth/select-org — bypass so full-page
+      // redirects after multi-org login are not swallowed by Express ("Cannot GET").
+      '/auth': {
+        target: 'http://127.0.0.1:3000',
+        changeOrigin: true,
+        bypass(req) {
+          const pathOnly = (req.url ?? '').split('?')[0] ?? ''
+          const spaAuthPages = pathOnly === '/auth/initiate' || pathOnly === '/auth/select-org'
+          if (spaAuthPages && (req.method === 'GET' || req.method === 'HEAD')) {
+            return req.url
+          }
+        },
+      },
     },
   },
 })

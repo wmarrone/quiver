@@ -1,19 +1,28 @@
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
-import { OrgSwitcherBanner } from '@/components/org/OrgSwitcherBanner'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
+import { isOperatorSession } from '@/lib/platformAdmin'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AppShell } from '@quiver/core-ui/layouts'
-import type { AppShellConfig } from '@quiver/core-ui/layouts'
+import type { AppShellConfig, OrgSwitcherConfig } from '@quiver/core-ui/layouts'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
+import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
-import { useMemo } from 'react'
+import { useMemo, useCallback } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
 import { pickShell } from './pickShell'
+
+function membershipRoleDescription(orgType: number, isAdmin: boolean, isProvider: boolean): string {
+  const roles = roleKeysForUser(orgType, isAdmin, isProvider)
+  const rolePart = roles.map((r) => roleKeyDisplayLabel(r)).join(' · ')
+  const typeName = ORG_TYPE_BY_CODE.get(orgType)?.name
+  return typeName != null ? `${typeName} · ${rolePart}` : rolePart
+}
 
 function buildShellConfig(
   shell: NonNullable<ReturnType<typeof pickShell>>,
@@ -39,6 +48,10 @@ export function ShellSelector() {
 
   const principal: SessionPrincipal | undefined = session?.principal
   const impersonation: SessionImpersonation | null = session?.impersonation ?? null
+  const isOperator = isOperatorSession(principal, impersonation)
+
+  const { data: myOrgs } = useMyOrgsQuery(!isOperator && impersonation == null)
+  const setActiveOrg = useSetActiveOrgMutation()
 
   const shell = principal != null ? pickShell(principal, impersonation) : null
 
@@ -48,6 +61,40 @@ export function ShellSelector() {
     if (principal == null || shell == null) return null
     return buildShellConfig(shell, principal, featureList)
   }, [principal, shell, featureList])
+
+  const onSelectOrg = useCallback(
+    (slug: string) => {
+      void setActiveOrg.mutateAsync(slug)
+    },
+    [setActiveOrg],
+  )
+
+  const orgSwitcher: OrgSwitcherConfig | undefined = useMemo(() => {
+    if (isOperator || impersonation != null) {
+      return undefined
+    }
+    const orgs = myOrgs?.orgs ?? []
+    if (orgs.length <= 1) {
+      return undefined
+    }
+    return {
+      activeId: principal?.orgSlug ?? '',
+      options: orgs.map((o) => ({
+        id: o.orgSlug,
+        label: o.orgName,
+        description: membershipRoleDescription(o.orgType, o.isAdmin, o.isProvider),
+      })),
+      pending: setActiveOrg.isPending,
+      onSelect: onSelectOrg,
+    }
+  }, [
+    isOperator,
+    impersonation,
+    myOrgs?.orgs,
+    principal?.orgSlug,
+    setActiveOrg.isPending,
+    onSelectOrg,
+  ])
 
   if (sessionLoading || principal == null) {
     return (
@@ -93,13 +140,13 @@ export function ShellSelector() {
   return (
     <>
       <ImpersonationBanner impersonation={impersonation} />
-      <OrgSwitcherBanner />
       <AppShell
         config={shellConfig}
         title={title}
         theme={theme}
         onThemeToggle={toggleTheme}
         onSignOut={onSignOut}
+        orgSwitcher={orgSwitcher}
       />
     </>
   )

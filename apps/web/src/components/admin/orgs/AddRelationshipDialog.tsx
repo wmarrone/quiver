@@ -24,12 +24,15 @@ import {
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import type { RelationshipCreationPreset } from './relationshipCreationActions'
 
 const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
+const FRANCHISE_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
+const BUYING_GROUP_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('buying_group')!.code
 const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -134,6 +137,16 @@ export function AddRelationshipDialog({
   }, [counterpartId, pairingEligible])
 
   const showHipaaBaCheckbox = !isStakeholder && counterpartOrg != null
+
+  const needsNetworkWrapperWarning = useMemo(() => {
+    if (preset == null) {
+      return false
+    }
+    return (
+      preset.contextCode === FRANCHISE_CONTEXT_CODE ||
+      preset.contextCode === BUYING_GROUP_CONTEXT_CODE
+    )
+  }, [preset])
 
   const hipaaBaLabel = useMemo(() => {
     if (counterpartOrg == null || preset == null) {
@@ -338,16 +351,37 @@ export function AddRelationshipDialog({
               </div>
             </div>
             {showHipaaBaCheckbox ? (
-              <div className="flex items-start gap-2">
-                <Checkbox
-                  id="rel-ba"
-                  checked={isHipaaBa}
-                  onCheckedChange={(c) => setIsHipaaBa(c === true)}
-                  className="mt-0.5"
-                />
-                <Label htmlFor="rel-ba" className="text-sm font-normal leading-snug">
-                  {hipaaBaLabel}
-                </Label>
+              <div className="space-y-2 rounded-md border px-3 py-2">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="rel-ba"
+                    checked={isHipaaBa}
+                    onCheckedChange={(c) => setIsHipaaBa(c === true)}
+                    className="mt-0.5"
+                  />
+                  <Label htmlFor="rel-ba" className="text-sm font-normal leading-snug">
+                    {hipaaBaLabel}
+                  </Label>
+                </div>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  Enable only when a signed Business Associate Agreement covers PHI. Facilities and
+                  many HR partners are usually non-BA. Stakeholder (investor) relationships cannot
+                  be HIPAA BA.
+                </p>
+              </div>
+            ) : null}
+            {needsNetworkWrapperWarning ? (
+              <div className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-100">
+                <p className="font-medium">Network wrapper required</p>
+                <p className="mt-1 text-xs leading-relaxed opacity-90">
+                  Franchise and Buying Group relationships always target a{' '}
+                  <span className="font-medium">Network</span>, not a lone practice. Create (or
+                  reuse) a Network whose portfolio includes the practices, then attach the
+                  franchisor or buying group to that Network.
+                </p>
+                <Button type="button" variant="outline" size="sm" className="mt-2" asChild>
+                  <Link to="/admin/orgs/new">Create wrapper Network</Link>
+                </Button>
               </div>
             ) : null}
             {clientSideCycle || cycleError ? (
