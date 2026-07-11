@@ -30,6 +30,12 @@ const server = setupServer(
   http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json([org])),
   http.get(`${testApiBase}/api/users`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/rpt/patient-cohorts/rebuild-range`, () =>
+    HttpResponse.json({ from: '2024-01', to: '2025-01', earliestDataMonth: null }),
+  ),
+  http.get(`${testApiBase}/api/rpt/patient-cohorts`, () =>
+    HttpResponse.json({ from: '2024-01', to: '2025-01', months: [] }),
+  ),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -47,11 +53,13 @@ describe('AdminOrgDetailRoute', () => {
     )
     expect(screen.getByText('HIPAA covered entity')).toBeInTheDocument()
     expect(document.querySelector('#org-relationships')).not.toBeNull()
-    expect(screen.getByText('Network graph')).toBeInTheDocument()
+    expect(screen.getByText('How this org connects')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /open full view/i })).toBeInTheDocument()
     expect(screen.getByText('Relationships')).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Set portfolio network' })).toBeInTheDocument(),
+      expect(
+        screen.getByRole('button', { name: 'Set portfolio network (ownership)' }),
+      ).toBeInTheDocument(),
     )
     expect(screen.getByRole('button', { name: 'Add auth domain' })).toBeInTheDocument()
     expect(screen.getByText(/dedicated auth domain page/i)).toBeInTheDocument()
