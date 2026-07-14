@@ -59,21 +59,47 @@ type OrgFormProps = {
   org?: OrgResponse
   onSuccess: () => void
   onCancel?: () => void
+  /** Prefill create-mode type (e.g. from scenario wizard). */
+  initialType?: number
+  /**
+   * Create-mode type options. When omitted, all creatable types.
+   * A single option is shown as fixed type (not a free-text field).
+   */
+  allowedTypes?: readonly (typeof ORG_TYPES_CREATABLE)[number][]
+  /** Create as a practice-group Network (from scenario; not a create-form checkbox). */
+  initialIsPracticeGroup?: boolean
+  /** Optional follow-up checklist shown above the form after a scenario pick. */
+  followUps?: readonly string[]
 }
 
-export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
+export function OrgForm({
+  mode,
+  org,
+  onSuccess,
+  onCancel,
+  initialType,
+  allowedTypes,
+  initialIsPracticeGroup = false,
+  followUps,
+}: OrgFormProps) {
   const client = useApiClient()
   const qc = useQueryClient()
+  const typeOptions = allowedTypes ?? ORG_TYPES_CREATABLE
+  const defaultType =
+    initialType ??
+    typeOptions.find((t) => t.key === 'aud_practice')?.code ??
+    typeOptions[0]?.code ??
+    2
 
   const createForm = useForm<CreateOrgFormValues>({
     resolver: zodResolver(createOrgFormSchema),
     defaultValues: {
       name: '',
-      type: ORG_TYPES.find((t) => t.key === 'aud_practice')?.code ?? 2,
+      type: defaultType,
       slug: '',
       isHipaaCe: false,
       ehrPracticeId: '',
-      isPracticeGroup: false,
+      isPracticeGroup: initialIsPracticeGroup,
     },
   })
 
@@ -137,6 +163,15 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
   }, [createIsPractice, createForm])
 
   useEffect(() => {
+    // Practice-group flag only applies to Networks; clear if type changes away.
+    if (!createIsNetwork) {
+      createForm.setValue('isPracticeGroup', false)
+    } else if (initialIsPracticeGroup) {
+      createForm.setValue('isPracticeGroup', true)
+    }
+  }, [createIsNetwork, initialIsPracticeGroup, createForm])
+
+  useEffect(() => {
     if (editIsPractice) {
       editForm.setValue('isHipaaCe', true)
     }
@@ -176,6 +211,16 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
         })}
       >
         <FieldGroup>
+          {followUps != null && followUps.length > 0 ? (
+            <div className="bg-muted/40 rounded-md border px-3 py-2 text-sm">
+              <p className="font-medium">After create</p>
+              <ul className="text-muted-foreground mt-1 list-disc space-y-1 pl-5">
+                {followUps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <Field data-invalid={createForm.formState.errors.name != null}>
             <FieldLabel htmlFor="org-name">Name</FieldLabel>
             <Input id="org-name" {...createForm.register('name')} />
@@ -185,27 +230,48 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
           </Field>
           <Field data-invalid={createForm.formState.errors.type != null}>
             <FieldLabel>Type</FieldLabel>
-            <Controller
-              control={createForm.control}
-              name="type"
-              render={({ field }) => (
-                <Select
-                  value={String(field.value)}
-                  onValueChange={(v) => field.onChange(Number(v))}
+            {typeOptions.length === 1 ? (
+              <>
+                <div
+                  className="border-input bg-muted/30 flex h-9 w-full items-center rounded-md border px-3 text-sm"
+                  aria-live="polite"
                 >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ORG_TYPES_CREATABLE.map((t) => (
-                      <SelectItem key={t.code} value={String(t.code)}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
+                  {ORG_TYPE_BY_CODE.get(createType)?.name ?? typeOptions[0]!.name}
+                </div>
+                <FieldDescription>
+                  Fixed by the scenario you selected.{' '}
+                  {ORG_TYPE_BY_CODE.get(createType)?.description ?? ''}
+                </FieldDescription>
+              </>
+            ) : (
+              <>
+                <Controller
+                  control={createForm.control}
+                  name="type"
+                  render={({ field }) => (
+                    <Select
+                      value={String(field.value)}
+                      onValueChange={(v) => field.onChange(Number(v))}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Select organization type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {typeOptions.map((t) => (
+                          <SelectItem key={t.code} value={String(t.code)}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                <FieldDescription>
+                  {ORG_TYPE_BY_CODE.get(createType)?.description ??
+                    'Choose the closest fit for this scenario.'}
+                </FieldDescription>
+              </>
+            )}
             <FieldError
               errors={createForm.formState.errors.type ? [createForm.formState.errors.type] : []}
             />
@@ -290,6 +356,16 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
               </Field>
             </>
           ) : null}
+          {createIsNetwork && initialIsPracticeGroup ? (
+            <div className="bg-muted/40 rounded-md border px-3 py-2 text-sm">
+              <p className="font-medium">Practice group</p>
+              <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                This Network will be flagged as a practice group (one legal practice across multiple
+                EHR instances). Create each EHR instance as a separate practice org and attach them
+                with Portfolio.
+              </p>
+            </div>
+          ) : null}
           <Field orientation="horizontal">
             <Controller
               control={createForm.control}
@@ -312,28 +388,6 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
               ) : null}
             </div>
           </Field>
-          {createIsNetwork ? (
-            <Field orientation="horizontal">
-              <Controller
-                control={createForm.control}
-                name="isPracticeGroup"
-                render={({ field }) => (
-                  <Checkbox
-                    id="org-pg"
-                    checked={field.value === true}
-                    onCheckedChange={(c) => field.onChange(c === true)}
-                  />
-                )}
-              />
-              <div className="flex flex-col gap-1">
-                <FieldLabel htmlFor="org-pg">Practice group</FieldLabel>
-                <FieldDescription>
-                  Check when this Network groups multiple EHR instances that belong to one legal
-                  practice entity. The admin UI will display it with a practice-group indicator.
-                </FieldDescription>
-              </div>
-            </Field>
-          ) : null}
         </FieldGroup>
         <div className="flex justify-end gap-2">
           {onCancel != null ? (
@@ -455,8 +509,8 @@ export function OrgForm({ mode, org, onSuccess, onCancel }: OrgFormProps) {
             <div className="flex flex-col gap-1">
               <FieldLabel htmlFor="edit-org-pg">Practice group</FieldLabel>
               <FieldDescription>
-                Check when this Network groups multiple EHR instances that belong to one legal
-                practice entity. The admin UI will display it with a practice-group indicator.
+                One legal practice across multiple EHR instances. Prefer creating this via the
+                Practice group scenario; use this toggle only to correct an existing Network.
               </FieldDescription>
             </div>
           </Field>

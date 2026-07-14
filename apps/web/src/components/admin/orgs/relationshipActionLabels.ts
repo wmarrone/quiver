@@ -2,27 +2,27 @@ import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
   portfolio: {
-    outgoing: 'Add practice to portfolio',
-    incoming: 'Set portfolio network',
+    outgoing: 'Hold this clinic in portfolio',
+    incoming: 'Set portfolio network (ownership)',
   },
   franchise: {
-    outgoing: 'Add franchised network',
-    incoming: 'Link franchisor',
+    outgoing: 'Franchise this network',
+    incoming: 'Link franchisor brand program',
   },
   support_service: {
-    outgoing: 'Add client organization',
+    outgoing: 'Add client under support contract',
     incoming: 'Link support service provider',
   },
   buying_group: {
-    outgoing: 'Add covered network',
+    outgoing: 'Cover this network for purchasing',
     incoming: 'Link buying group',
   },
   stakeholder: {
-    outgoing: 'Add portfolio organization',
-    incoming: 'Grant investor visibility',
+    outgoing: 'Grant investor read-only visibility',
+    incoming: 'Link investor for portfolio visibility',
   },
   holding: {
-    outgoing: 'Add child network',
+    outgoing: 'Add child network (regional / brand)',
     incoming: 'Set parent network',
   },
 }

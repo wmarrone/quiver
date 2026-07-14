@@ -1,4 +1,4 @@
-import { OrgForm } from '@/components/admin/orgs/OrgForm'
+import { OrgCreateWizard } from '@/components/admin/orgs/OrgCreateWizard'
 import { OrgList } from '@/components/admin/orgs/OrgList'
 import {
   Dialog,
@@ -21,12 +21,11 @@ export default function AdminOrgsListRoute() {
       </div>
       <OrgList onCreateClick={() => setCreateOpen(true)} />
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[min(90vh,920px)] max-w-[min(96vw,960px)] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>New organization</DialogTitle>
           </DialogHeader>
-          <OrgForm
-            mode="create"
+          <OrgCreateWizard
             onSuccess={() => setCreateOpen(false)}
             onCancel={() => setCreateOpen(false)}
           />

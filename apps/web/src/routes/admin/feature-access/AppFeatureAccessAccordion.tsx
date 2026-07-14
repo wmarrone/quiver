@@ -11,8 +11,9 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import {
   featuresInNavSection,
-  navCategoriesForFeatureAccess,
+  navCategoriesForProductFamily,
   navSectionsForFeatureAccess,
+  productFamiliesOrdered,
   type FeatureKey,
   type NavSectionKey,
 } from '@quiver/types'
@@ -265,24 +266,31 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
   const { getFeatureAccess, onFeatureAccessChange, onClearNavSection, onEnableNavSection } = props
   const { columns, columnGroups, columnLabel } = resolveColumns(props)
   const showSectionActions = onClearNavSection != null || onEnableNavSection != null
-  const categories = navCategoriesForFeatureAccess()
+  const families = productFamiliesOrdered()
 
   return (
-    <div className="space-y-6">
-      {categories.map((category) => {
-        const sections = navSectionsForFeatureAccess(category.key).map((section) => ({
-          sectionKey: section.key,
-          sectionLabel: section.label,
-          feats: featuresInNavSection(section.key),
-        }))
+    <div className="space-y-8">
+      {families.map((family) => {
+        const categories = navCategoriesForProductFamily(family.key)
+        const sections = categories.flatMap((category) =>
+          navSectionsForFeatureAccess(category.key).map((section) => ({
+            sectionKey: section.key,
+            sectionLabel: `${category.label} · ${section.label}`,
+            feats: featuresInNavSection(section.key),
+          })),
+        )
         if (sections.length === 0) {
           return null
         }
         return (
-          <div key={category.key} className="space-y-2">
-            <h2 className="text-muted-foreground px-1 text-xs font-semibold uppercase tracking-wide">
-              {category.label}
-            </h2>
+          <div key={family.key} className="space-y-3">
+            <div className="space-y-1 px-1">
+              <h2 className="text-sm font-semibold tracking-tight">{family.label}</h2>
+              <p className="text-muted-foreground text-xs">
+                Registry: {family.registryShortcodes.join(', ')}. Grouped from nav categories —
+                access remains features-only.
+              </p>
+            </div>
             <FeatureAccessCategoryTable
               sections={sections}
               columns={columns}
