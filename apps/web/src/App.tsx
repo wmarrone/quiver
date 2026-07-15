@@ -54,7 +54,6 @@ import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
-import ArrowSpeechIndexRoute from '@/routes/arrow-speech-index/index'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesManagementRoute from '@/routes/operational/facilities'
@@ -108,9 +107,6 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="bullseye.simulator" />}>
                   <Route path="/bullseye/simulator" element={<BullseyeSimulatorRoute />} />
-                </Route>
-                <Route element={<RequireFeatureLayout feature="arrow-speech-index.viewer" />}>
-                  <Route path="/arrow-speech-index" element={<ArrowSpeechIndexRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />
@@ -189,12 +185,6 @@ export default function App() {
                   </Route>
                   <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                     <Route path="orgs/:slug/bullseye" element={<BullseyeRoute />} />
-                  </Route>
-                  <Route element={<RequireFeatureLayout feature="arrow-speech-index.viewer" />}>
-                    <Route
-                      path="orgs/:slug/arrow-speech-index"
-                      element={<ArrowSpeechIndexRoute />}
-                    />
                   </Route>
                   <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                     <Route path="orgs/:slug/vcp/planner" element={<VcpPlannerRoute />} />

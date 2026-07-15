@@ -361,6 +361,7 @@ export type {
   ArrowSpeechIndexPreviewRequest,
   ArrowSpeechIndexPreviewResponse,
   ArrowSpeechIndexProcedure,
+  ArrowSpeechIndexSimulateRequest,
 } from './api/arrowSpeechIndex.js'
 export type {
   RptLocationMonthlyHoursSnapshot,

@@ -40,7 +40,8 @@ Per-ear detail shows each **one-third-octave band** as **Measured**, **Estimated
 
 ## Audiogram + count-the-dots overlay
 
-The ASI page shows the patient's **audiogram** (both ears, same as Bullseye) with a **count-the-dots** speech-audibility overlay for **each of the three conditions**:
+The ASI section within Bullseye shows the patient's **audiogram** (both ears) with a
+**count-the-dots** speech-audibility overlay for **each of the three conditions**:
 
 - **Green dots** = audible speech energy (level in the band's speech range at or above the better-ear effective threshold)
 - **Gray dots** = inaudible / masked speech energy

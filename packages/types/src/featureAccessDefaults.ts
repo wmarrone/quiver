@@ -79,11 +79,7 @@ function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgType: numb
   if (feature === 'org-admin.locations.manage') {
     return role === 'practice_manager'
   }
-  if (
-    feature === 'cdr.clinical-review.read' ||
-    feature === 'bullseye.viewer' ||
-    feature === 'arrow-speech-index.viewer'
-  ) {
+  if (feature === 'cdr.clinical-review.read' || feature === 'bullseye.viewer') {
     return role === 'practice_manager' || role === 'practice_provider' || role === 'practice_pcc'
   }
   if (feature === 'financial.dashboard.practice') {

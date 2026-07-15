@@ -77,6 +77,16 @@ vi.mock('@/hooks/useBullseyeCompute', () => ({
   }),
 }))
 
+vi.mock('@/hooks/useArrowSpeechIndexCompute', () => ({
+  useArrowSpeechIndexComputeMutation: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    data: null,
+    reset: vi.fn(),
+  }),
+}))
+
 function renderAppAt(initialEntry: string) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

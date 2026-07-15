@@ -3,11 +3,20 @@ import type { DataSource, Repository } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
-import { createBullseyeController } from '../../controllers/bullseyeController'
+import {
+  AUDIT_ACTION_FITTING_DATA_VIEW,
+  createBullseyeController,
+} from '../../controllers/bullseyeController'
 import { prototypeBullseyeMeasurements } from '../../services/bullseye/bullseyeEngine'
 import { toEarFreqMap } from '../../services/bullseye/bullseyeMeasureExtract'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
+
+const recordAuditEventMock = vi.fn().mockResolvedValue(undefined)
+
+vi.mock('../../services/audit/recordAuditEvent', () => ({
+  recordAuditEvent: (...args: unknown[]) => recordAuditEventMock(...args),
+}))
 
 function makeRes(): { res: Response; bag: { body?: unknown; status?: number } } {
   const bag: { body?: unknown; status?: number } = {}
@@ -71,8 +80,8 @@ describe('bullseyeController', () => {
     expect(bag.status).toBe(403)
   })
 
-  it('computes bullseye for valid measures', async () => {
-    patientRepo.findOne = vi.fn().mockResolvedValue({ id: 'p1', slug: 'patient-1' })
+  it('audits fitting-data preview and computes bullseye for valid measures', async () => {
+    patientRepo.findOne = vi.fn().mockResolvedValue({ id: 42, slug: 'patient-1' })
     measureRepo.findOne = vi.fn().mockImplementation(({ where }: { where: { slug: string } }) => {
       if (where.slug === 'audg-1') {
         return {
@@ -125,16 +134,25 @@ describe('bullseyeController', () => {
       homeIsAdmin: true,
       homeOrgType: 0,
     })
-    await controller.compute(
-      makeReq(p, {
-        patientSlug: 'patient-1',
-        audgMeasureSlug: 'audg-1',
-        remsMeasureSlug: 'rems-1',
-        config: { rings: 2, breakpoints: [3, 8] },
+    const requestBody = {
+      patientSlug: 'patient-1',
+      audgMeasureSlug: 'audg-1',
+      remsMeasureSlug: 'rems-1',
+      config: { rings: 2, breakpoints: [3, 8] },
+    }
+
+    await controller.preview(makeReq(p, requestBody), res, vi.fn())
+    expect(recordAuditEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: AUDIT_ACTION_FITTING_DATA_VIEW,
+        resourceType: 'cdr_patient',
+        resourceId: 42,
+        details: { surface: 'fitting-viewer' },
       }),
-      res,
-      vi.fn(),
     )
+
+    await controller.compute(makeReq(p, requestBody), res, vi.fn())
     expect(bag.status).toBeUndefined()
     expect(bag.body).toMatchObject({
       chart: { rings: 2, breakpoints: [3, 8] },

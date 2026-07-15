@@ -1,3 +1,5 @@
+import type { BullseyeMeasurementMaps } from './bullseye.js'
+
 export type ArrowSpeechIndexEarSide = 'left' | 'right'
 
 export type ArrowSpeechIndexConditionKey = 'unaided' | 'aidedToTarget' | 'actualAided'
@@ -82,6 +84,10 @@ export type ArrowSpeechIndexComputeRequest = {
 }
 
 export type ArrowSpeechIndexPreviewRequest = ArrowSpeechIndexComputeRequest
+
+export type ArrowSpeechIndexSimulateRequest = {
+  measurements: BullseyeMeasurementMaps
+}
 
 export type ArrowSpeechIndexPreviewResponse = {
   procedure: ArrowSpeechIndexProcedure
