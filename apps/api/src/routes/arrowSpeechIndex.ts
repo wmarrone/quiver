@@ -5,9 +5,10 @@ import { requireFeature } from '../services/authz/featureGuards'
 
 export function createArrowSpeechIndexRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
-  const viewerGuard = requireFeature(dataSource, 'arrow-speech-index.viewer')
+  const viewerGuard = requireFeature(dataSource, 'bullseye.viewer')
+  const simulatorGuard = requireFeature(dataSource, 'bullseye.simulator')
   const c = createArrowSpeechIndexController(dataSource)
   r.post('/compute', viewerGuard, c.compute)
-  r.post('/preview', viewerGuard, c.preview)
+  r.post('/simulate', simulatorGuard, c.simulate)
   return r
 }

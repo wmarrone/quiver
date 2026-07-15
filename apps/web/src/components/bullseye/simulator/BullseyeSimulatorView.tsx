@@ -1,5 +1,7 @@
 import { BullseyeCalculationsTable } from '@/components/bullseye/BullseyeCalculationsTable'
+import { BullseyeAsiResultsPanel } from '@/components/bullseye/BullseyeAsiResultsPanel'
 import { BullseyeChartsPanel } from '@/components/bullseye/BullseyeChartsPanel'
+import { buildAudgFromEarFreqMap } from '@/components/bullseye/bullseyeAudgUtils'
 import { useSplitByEar } from '@/components/bullseye/BullseyeEarTableLayout'
 import {
   DEFAULT_BULLSEYE_CONFIG,
@@ -17,6 +19,7 @@ import {
   resolveSimulatorMeasurements,
   type BullseyeSimulatorState,
 } from '@/components/bullseye/simulator/bullseyeSimulatorState'
+import { useArrowSpeechIndexSimulateMutation } from '@/hooks/useArrowSpeechIndexCompute'
 import { useBullseyeSimulateMutation } from '@/hooks/useBullseyeCompute'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
@@ -31,6 +34,7 @@ export function BullseyeSimulatorView() {
   const [configOpen, setConfigOpen] = useState(false)
   const { splitByEar, setSplitByEar } = useSplitByEar()
   const simulateMutation = useBullseyeSimulateMutation()
+  const asiSimulateMutation = useArrowSpeechIndexSimulateMutation()
 
   useEffect(() => {
     if (config.rings !== config.breakpoints.length) {
@@ -44,22 +48,26 @@ export function BullseyeSimulatorView() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
+      const measurements = resolveSimulatorMeasurements(simulatorState)
       simulateMutation.mutate({
-        measurements: resolveSimulatorMeasurements(simulatorState),
+        measurements,
         config: {
           rings: config.rings,
           breakpoints: config.breakpoints,
           weights: toApiWeights(config.weights),
         },
       })
+      asiSimulateMutation.mutate({ measurements })
     }, 300)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce state + config
   }, [simulatorState, config])
 
   const result = simulateMutation.data
-  const isLoading = simulateMutation.isPending
+  const asiResult = asiSimulateMutation.data
+  const isLoading = simulateMutation.isPending || asiSimulateMutation.isPending
   const chartMeasurements = resolveSimulatorMeasurements(simulatorState)
+  const asiAudgData = buildAudgFromEarFreqMap(chartMeasurements.audiogram)
 
   function updateWeights(weights: Record<string, number>) {
     setConfig({ ...config, weights })
@@ -100,6 +108,15 @@ export function BullseyeSimulatorView() {
           measurements={chartMeasurements}
           result={result}
           isLoading={isLoading}
+        />
+      ) : null}
+
+      {asiResult != null || asiSimulateMutation.isError ? (
+        <BullseyeAsiResultsPanel
+          audgData={asiAudgData}
+          result={asiResult}
+          error={asiSimulateMutation.isError ? asiSimulateMutation.error : undefined}
+          isLoading={asiSimulateMutation.isPending}
         />
       ) : null}
 

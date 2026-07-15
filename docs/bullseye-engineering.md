@@ -1,6 +1,6 @@
 # Bullseye — engineering specification
 
-Audience: engineers and analysts reproducing or validating Bullseye scores.
+Audience: engineers and analysts reproducing or validating Bullseye and Arrow Speech Index scores.
 
 For clinical meaning and chart interpretation, see [Bullseye — clinical overview](./bullseye-clinical.md).
 
@@ -31,6 +31,7 @@ For clinical meaning and chart interpretation, see [Bullseye — clinical overvi
 | Response types                                                         | [`packages/types/src/api/bullseye.ts`](../packages/types/src/api/bullseye.ts)                                                                                                                         |
 | Chart UI                                                               | [`packages/core-ui/src/components/bullseye/bullseye-chart.tsx`](../packages/core-ui/src/components/bullseye/bullseye-chart.tsx)                                                                       |
 | Viewer (preview on select, partial data UI)                            | [`apps/web/src/components/bullseye/BullseyeView.tsx`](../apps/web/src/components/bullseye/BullseyeView.tsx), [`BullseyeIssuesAlert.tsx`](../apps/web/src/components/bullseye/BullseyeIssuesAlert.tsx) |
+| Embedded ASI results                                                   | [`BullseyeAsiResultsPanel.tsx`](../apps/web/src/components/bullseye/BullseyeAsiResultsPanel.tsx), [`arrow-speech-index-engineering.md`](./arrow-speech-index-engineering.md)                          |
 
 **Tests:** [`bullseyeEngine.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeEngine.test.ts), [`bullseyeMeasureExtract.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeMeasureExtract.test.ts), [`bullseyeDiagnostics.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeDiagnostics.test.ts), [`remTargetSpl.test.ts`](../apps/api/src/cdr/adapters/suno/__tests__/remTargetSpl.test.ts), [`remGainMath.test.ts`](../packages/types/src/bullseye/__tests__/remGainMath.test.ts).
 
@@ -99,7 +100,10 @@ flowchart TD
 
 Bullseye **never** parses Suno responses or Noah XML at preview/compute time—only CDR `data` JSON (and optional target fallback across prior REM measures).
 
-**Bullseye Viewer flow:** On measure selection, the web app calls **`POST /preview`** to load tables and diagnostics. **`POST /compute`** runs when the user requests a score and `canCompute` is true.
+**Bullseye Viewer flow:** On measure selection, the web app calls the Bullseye **preview** endpoint
+once. One **Compute score** action runs each engine whose inputs are sufficient and displays the
+fitting-quality and speech-audibility assessments together. ASI can therefore return an unaided-only
+result when Bullseye cannot score, without a duplicate patient-data read.
 
 ---
 
@@ -350,7 +354,10 @@ Base path: **`/api/bullseye`** ([`routes/bullseye.ts`](../apps/api/src/routes/bu
 | PHI         | `principal.canAccessPhi === true`                                                  |
 | Body        | Same as compute: `patientSlug`, `audgMeasureSlug`, `remsMeasureSlug` (no `config`) |
 
-Always returns **200** with `BullseyePreviewResponse` when patient and measures exist (404/400 otherwise). Does **not** run `computeBullseye`.
+Always returns **200** with `BullseyePreviewResponse` when patient and measures exist (404/400
+otherwise). Does **not** run `computeBullseye`. A successful preview records one
+`FITTING_DATA_VIEWED` audit event for the patient; subsequent Bullseye and ASI compute requests do
+not duplicate that event.
 
 | Field              | Meaning                                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
@@ -399,6 +406,9 @@ Use **preview** first to show measurement tables when compute would 422 for miss
 | Body        | `measurements.{audiogram,targetRem,actualRem}` ear×freq maps; optional `config` (any simulator user) |
 
 Does not read CDR. REUG/REAG/REUR/REAR in the response are empty.
+
+The Simulator sends the same manual measurement maps to `POST /api/arrow-speech-index/simulate`
+in the same debounced cycle. Both endpoints require `bullseye.simulator`.
 
 ### Response types ([`packages/types/src/api/bullseye.ts`](../packages/types/src/api/bullseye.ts))
 

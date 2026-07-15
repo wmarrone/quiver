@@ -24,9 +24,9 @@ For clinical meaning, see [Arrow Speech Index — clinical overview](./arrow-spe
 | Response types                     | [`packages/types/src/api/arrowSpeechIndex.ts`](../packages/types/src/api/arrowSpeechIndex.ts)                                                                                                                                                                                                                         |
 | Display card (reusable)            | [`packages/core-ui/src/components/arrowSpeechIndex/`](../packages/core-ui/src/components/arrowSpeechIndex/)                                                                                                                                                                                                           |
 | Count-the-dots overlay + audiogram | [`asi-count-the-dots.ts`](../packages/core-ui/src/components/arrowSpeechIndex/asi-count-the-dots.ts), [`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx), [`asi-audiogram-panel.tsx`](../packages/core-ui/src/components/arrowSpeechIndex/asi-audiogram-panel.tsx) |
-| Provider viewer                    | [`apps/web/src/components/arrowSpeechIndex/ArrowSpeechIndexView.tsx`](../apps/web/src/components/arrowSpeechIndex/ArrowSpeechIndexView.tsx)                                                                                                                                                                           |
+| Bullseye Viewer/Simulator panels   | [`apps/web/src/components/bullseye/BullseyeAsiResultsPanel.tsx`](../apps/web/src/components/bullseye/BullseyeAsiResultsPanel.tsx)                                                                                                                                                                                     |
 
-**Tests:** [`siiEngine.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/siiEngine.test.ts), [`asiEngine.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/asiEngine.test.ts), [`asiInterpolation.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/asiInterpolation.test.ts), [`arrowSpeechIndexController.test.ts`](../apps/api/src/__tests__/controllers/arrowSpeechIndexController.test.ts).
+**Tests:** [`siiEngine.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/siiEngine.test.ts), [`asiEngine.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/asiEngine.test.ts), [`asiInterpolation.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/asiInterpolation.test.ts), [`asiSimulator.test.ts`](../apps/api/src/services/arrowSpeechIndex/__tests__/asiSimulator.test.ts), [`arrowSpeechIndexController.test.ts`](../apps/api/src/__tests__/controllers/arrowSpeechIndexController.test.ts).
 
 ---
 
@@ -217,21 +217,30 @@ When only one ear has data, the binaural headline equals that ear's monaural SII
 
 Base path: **`/api/arrow-speech-index`**
 
-### `POST /api/arrow-speech-index/preview`
+### `POST /api/arrow-speech-index/compute`
 
 | Requirement | Detail                                              |
 | ----------- | --------------------------------------------------- |
-| Feature     | `arrow-speech-index.viewer`                         |
+| Feature     | `bullseye.viewer`                                   |
 | PHI         | `principal.canAccessPhi === true`                   |
 | Body        | `patientSlug`, `audgMeasureSlug`, `remsMeasureSlug` |
 
-Returns preview diagnostics without full condition scores. Writes audit event `ARROW_SPEECH_INDEX_VIEWED`.
-
-### `POST /api/arrow-speech-index/compute`
-
-Same gates as preview. Returns `ArrowSpeechIndexComputeResponse` with all three conditions. Requires audiogram (`canCompute === true`).
+Returns `ArrowSpeechIndexComputeResponse` with all three conditions. Requires audiogram
+(`canCompute === true`). The Bullseye preview records the shared `FITTING_DATA_VIEWED` audit event;
+ASI compute does not write a duplicate event.
 
 422 when audiogram missing.
+
+### `POST /api/arrow-speech-index/simulate`
+
+| Requirement | Detail                                                         |
+| ----------- | -------------------------------------------------------------- |
+| Feature     | `bullseye.simulator`                                           |
+| PHI         | Not required; the request contains manual, non-CDR inputs      |
+| Body        | `measurements.{audiogram,targetRem,actualRem}` ear × frequency |
+
+Manual maps are resolved onto the primary third-octave and strict octave grids using the same
+in-range interpolation rules as CDR inputs.
 
 ---
 
@@ -247,9 +256,13 @@ Reuses Bullseye REM helpers from [`remTargetSpl.ts`](../apps/api/src/cdr/adapter
 
 ## Feature flag
 
-- Key: **`arrow-speech-index.viewer`**
-- Migration: `1745645100036-ArrowSpeechIndexViewerFeature.ts`
-- Defaults: practice manager, provider, PCC on org types 2 and 3
+- Viewer access: **`bullseye.viewer`**
+- Simulator access: **`bullseye.simulator`**
+- The former `arrow-speech-index.viewer` key and standalone route/nav were retired by
+  `1745645100037-RetireArrowSpeechIndexFeature.ts`.
+- ASI is rendered inside the Bullseye Viewer and Simulator. The Viewer uses one compute action and
+  runs each engine independently when its inputs are sufficient, including unaided-only ASI when
+  Bullseye cannot score. The Simulator invokes both engines in one debounced update cycle.
 
 ---
 

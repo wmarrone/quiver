@@ -3,13 +3,14 @@ import type { DataSource } from 'typeorm'
 import { z } from 'zod'
 import type { ArrowSpeechIndexComputeResponse, ArrowSpeechIndexIssue } from '@quiver/types'
 
-import { CdrPatient } from '../entities/CdrPatient'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { computeArrowSpeechIndex } from '../services/arrowSpeechIndex/asiEngine'
 import { loadAsiMeasureContext } from '../services/arrowSpeechIndex/asiComputeLoad'
-
-const AUDIT_ACTION_ASI_VIEW = 'ARROW_SPEECH_INDEX_VIEWED'
+import { buildAsiPreviewResponse } from '../services/arrowSpeechIndex/asiDiagnostics'
+import {
+  asiMeasurementsFromEarFreqMaps,
+  hasAnyTargetRem,
+} from '../services/arrowSpeechIndex/asiSimulator'
 
 const bodySchema = z
   .object({
@@ -19,81 +20,55 @@ const bodySchema = z
   })
   .strict()
 
-async function auditAsiView(
-  dataSource: DataSource,
-  req: Request,
-  patientId: number,
-): Promise<void> {
-  const p = req.principal
-  if (p == null) return
+const earFreqMapSchema = z.object({
+  left: z.record(z.string(), z.number().nullable()),
+  right: z.record(z.string(), z.number().nullable()),
+})
 
-  await recordAuditEvent(
-    { dataSource, request: req, principal: p },
-    {
-      action: AUDIT_ACTION_ASI_VIEW,
-      actorUserId: p.userId,
-      actorOrgId: p.effectiveOrgId,
-      resourceType: 'cdr_patient',
-      resourceId: patientId,
-      details: {
-        surface: 'arrow-speech-index',
-      },
-    },
-  )
-}
+const simulateBodySchema = z
+  .object({
+    measurements: z.object({
+      audiogram: earFreqMapSchema,
+      targetRem: earFreqMapSchema,
+      actualRem: earFreqMapSchema,
+    }),
+  })
+  .strict()
 
 export function createArrowSpeechIndexController(dataSource: DataSource): {
   compute: RequestHandler
-  preview: RequestHandler
+  simulate: RequestHandler
 } {
   return {
-    preview: async (req: Request, res: Response) => {
-      const p = req.principal
-      if (p == null) return
+    simulate: async (req: Request, res: Response) => {
+      if (req.principal == null) return
 
-      if (p.canAccessPhi !== true) {
-        sendProblem(
-          res,
-          403,
-          PROBLEM_TYPES.forbidden,
-          'PHI access required',
-          'You do not have permission to view clinical measure data.',
-        )
-        return
-      }
-
-      const parsed = bodySchema.safeParse(req.body)
+      const parsed = simulateBodySchema.safeParse(req.body)
       if (!parsed.success) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request body')
         return
       }
 
-      const loaded = await loadAsiMeasureContext(dataSource, {
-        orgId: p.effectiveOrgId,
-        patientSlug: parsed.data.patientSlug,
-        audgMeasureSlug: parsed.data.audgMeasureSlug,
-        remsMeasureSlug: parsed.data.remsMeasureSlug,
+      const measurements = asiMeasurementsFromEarFreqMaps(parsed.data.measurements)
+      const preview = buildAsiPreviewResponse({
+        measurements,
+        stillMissingTargets: !hasAnyTargetRem(parsed.data.measurements),
       })
 
-      if (!loaded.ok) {
+      if (!preview.canCompute) {
+        const primary =
+          preview.issues.find((issue) => issue.severity === 'error') ?? preview.issues[0]
         sendProblem(
           res,
-          loaded.status,
-          loaded.status === 404 ? PROBLEM_TYPES.notFound : PROBLEM_TYPES.badRequest,
-          loaded.title,
-          loaded.detail,
+          422,
+          PROBLEM_TYPES.badRequest,
+          'Unable to simulate Arrow Speech Index',
+          primary?.message ?? 'An audiogram is required to compute Arrow Speech Index scores.',
         )
         return
       }
 
-      const patient = await dataSource.getRepository(CdrPatient).findOne({
-        where: { slug: parsed.data.patientSlug, orgId: p.effectiveOrgId },
-      })
-      if (patient != null) {
-        await auditAsiView(dataSource, req, patient.id)
-      }
-
-      res.json(loaded.preview)
+      res.json(computeArrowSpeechIndex({ measurements, preview }))
     },
 
     compute: async (req: Request, res: Response) => {
@@ -153,13 +128,6 @@ export function createArrowSpeechIndexController(dataSource: DataSource): {
         return
       }
 
-      const patient = await dataSource.getRepository(CdrPatient).findOne({
-        where: { slug: patientSlug, orgId: p.effectiveOrgId },
-      })
-      if (patient != null) {
-        await auditAsiView(dataSource, req, patient.id)
-      }
-
       const payload: ArrowSpeechIndexComputeResponse = computeArrowSpeechIndex({
         measurements,
         preview,
@@ -169,5 +137,3 @@ export function createArrowSpeechIndexController(dataSource: DataSource): {
     },
   }
 }
-
-export { AUDIT_ACTION_ASI_VIEW }
