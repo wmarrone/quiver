@@ -2,12 +2,16 @@ import { z } from 'zod'
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import type { BullseyeComputeResponse } from '@quiver/types'
+import { CdrPatient } from '../entities/CdrPatient'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { computeBullseye } from '../services/bullseye/bullseyeEngine'
 import { loadBullseyeMeasureContext } from '../services/bullseye/bullseyeComputeLoad'
 import { earFreqMapsToMeasurements } from '../services/bullseye/bullseyeMeasureExtract'
 import { isOperator } from '../services/authz/operatorAccess'
 import { BULLSEYE_FREQUENCIES } from '../services/bullseye/bullseyeConfig'
+
+export const AUDIT_ACTION_FITTING_DATA_VIEW = 'FITTING_DATA_VIEWED'
 
 const configSchema = z
   .object({
@@ -130,6 +134,23 @@ export function createBullseyeController(dataSource: DataSource): {
           loaded.detail,
         )
         return
+      }
+
+      const patient = await dataSource.getRepository(CdrPatient).findOne({
+        where: { slug: parsed.data.patientSlug, orgId: p.effectiveOrgId },
+      })
+      if (patient != null) {
+        await recordAuditEvent(
+          { dataSource, request: req, principal: p },
+          {
+            action: AUDIT_ACTION_FITTING_DATA_VIEW,
+            actorUserId: p.userId,
+            actorOrgId: p.effectiveOrgId,
+            resourceType: 'cdr_patient',
+            resourceId: patient.id,
+            details: { surface: 'fitting-viewer' },
+          },
+        )
       }
 
       res.json(loaded.preview)

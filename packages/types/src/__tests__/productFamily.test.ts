@@ -7,7 +7,6 @@ describe('productFamilyForFeature', () => {
   it('maps clinical nav features to clinical family', () => {
     expect(productFamilyForFeature('cdr.clinical-review.read')).toBe('clinical')
     expect(productFamilyForFeature('bullseye.viewer')).toBe('clinical')
-    expect(productFamilyForFeature('arrow-speech-index.viewer')).toBe('clinical')
   })
 
   it('maps operational / financial / admin features to business family', () => {

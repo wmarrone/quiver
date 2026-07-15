@@ -24,7 +24,10 @@ For formulas, defaults, code paths, and reproduction steps, see [Bullseye — en
 - **Counseling context** for an individual patient (where the fit is over or under target).
 - A **comparable metric** for population analytics (fitters, sites, cohorts)—provided every score uses the same measure and computation (see engineering doc).
 
-Bullseye does **not** by itself predict satisfaction, retention, or speech understanding; those require separate outcome data and analysis.
+The same Viewer and Simulator also show **Arrow Speech Index (ASI)** for unaided,
+aided-to-target, and actual-aided speech audibility. Bullseye answers how closely the fitting
+matches prescription; ASI estimates how much of the speech spectrum is audible. Neither metric
+by itself predicts satisfaction or retention.
 
 ---
 
@@ -143,6 +146,8 @@ At this frequency the aid is delivering roughly **no insertion gain** where the 
 
 - Requires selecting both an **AUDG** (audiogram) and a **REMS** measure. The API enforces the same (`patientSlug`, `audgMeasureSlug`, `remsMeasureSlug`). **Scoring math uses REMS only**—an empty audiogram does not block loading REM data, but the Viewer always picks an AUDG row for display.
 - Requires **PHI access** on the principal.
+- One **Compute score** action runs both the Bullseye and ASI assessments. ASI can still report
+  unaided or partial condition results when aided data is incomplete.
 
 **Preview when measures are selected**
 

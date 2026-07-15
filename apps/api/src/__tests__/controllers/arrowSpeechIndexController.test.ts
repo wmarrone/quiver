@@ -3,10 +3,7 @@ import type { DataSource, Repository } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
-import {
-  AUDIT_ACTION_ASI_VIEW,
-  createArrowSpeechIndexController,
-} from '../../controllers/arrowSpeechIndexController'
+import { createArrowSpeechIndexController } from '../../controllers/arrowSpeechIndexController'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 
@@ -153,7 +150,7 @@ describe('arrowSpeechIndexController', () => {
     expect(bag.status).toBe(403)
   })
 
-  it('computes Arrow Speech Index and writes audit event', async () => {
+  it('computes Arrow Speech Index without writing a duplicate audit event', async () => {
     const { res, bag } = makeRes()
     const p = testPrincipal({ userId: 1, orgId: 10, canAccessPhi: true })
     await controller.compute(
@@ -169,32 +166,47 @@ describe('arrowSpeechIndexController', () => {
     expect(bag.status).toBeUndefined()
     const body = bag.body as { conditions: { unaided: { available: boolean } } }
     expect(body.conditions.unaided.available).toBe(true)
-    expect(recordAuditEventMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        action: AUDIT_ACTION_ASI_VIEW,
-        resourceType: 'cdr_patient',
-        resourceId: 42,
-        details: { surface: 'arrow-speech-index' },
-      }),
-    )
+    expect(recordAuditEventMock).not.toHaveBeenCalled()
   })
 
-  it('preview returns canCompute when audiogram exists', async () => {
+  it('simulates Arrow Speech Index from manual measurement maps without PHI access', async () => {
     const { res, bag } = makeRes()
-    const p = testPrincipal({ userId: 1, orgId: 10, canAccessPhi: true })
-    await controller.preview(
+    const p = testPrincipal({ userId: 1, orgId: 10, canAccessPhi: false })
+    const earMap = (values: Record<string, number>) => ({
+      left: values,
+      right: values,
+    })
+
+    await controller.simulate(
       makeReq(p, {
-        patientSlug: 'patient-1',
-        audgMeasureSlug: 'audg-1',
-        remsMeasureSlug: 'rems-1',
+        measurements: {
+          audiogram: earMap({
+            '250': 25,
+            '500': 30,
+            '1000': 40,
+            '2000': 50,
+            '4000': 60,
+            '8000': 65,
+          }),
+          targetRem: earMap({ '500': 10, '1000': 15, '2000': 25, '4000': 30 }),
+          actualRem: earMap({ '500': 8, '1000': 13, '2000': 20, '4000': 24 }),
+        },
       }),
       res,
       vi.fn(),
     )
 
-    const body = bag.body as { canCompute: boolean; hasAudiogram: boolean }
-    expect(body.canCompute).toBe(true)
-    expect(body.hasAudiogram).toBe(true)
+    expect(bag.status).toBeUndefined()
+    const body = bag.body as {
+      conditions: {
+        unaided: { available: boolean }
+        aidedToTarget: { available: boolean }
+        actualAided: { available: boolean }
+      }
+    }
+    expect(body.conditions.unaided.available).toBe(true)
+    expect(body.conditions.aidedToTarget.available).toBe(true)
+    expect(body.conditions.actualAided.available).toBe(true)
+    expect(recordAuditEventMock).not.toHaveBeenCalled()
   })
 })

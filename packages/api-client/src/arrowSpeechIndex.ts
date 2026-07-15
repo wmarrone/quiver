@@ -1,8 +1,7 @@
 import type {
   ArrowSpeechIndexComputeRequest,
   ArrowSpeechIndexComputeResponse,
-  ArrowSpeechIndexPreviewRequest,
-  ArrowSpeechIndexPreviewResponse,
+  ArrowSpeechIndexSimulateRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -15,10 +14,10 @@ export type ArrowSpeechIndexApi = {
     body: ArrowSpeechIndexComputeRequest,
     xOrgContext?: string,
   ): Promise<ArrowSpeechIndexComputeResponse>
-  preview(
-    body: ArrowSpeechIndexPreviewRequest,
+  simulate(
+    body: ArrowSpeechIndexSimulateRequest,
     xOrgContext?: string,
-  ): Promise<ArrowSpeechIndexPreviewResponse>
+  ): Promise<ArrowSpeechIndexComputeResponse>
 }
 
 export function createArrowSpeechIndexApi(client: ApiRequester): ArrowSpeechIndexApi {
@@ -30,10 +29,10 @@ export function createArrowSpeechIndexApi(client: ApiRequester): ArrowSpeechInde
         { ...ctx(xOrgContext), body },
       )
     },
-    preview(body, xOrgContext) {
-      return client.request<ArrowSpeechIndexPreviewResponse>(
+    simulate(body, xOrgContext) {
+      return client.request<ArrowSpeechIndexComputeResponse>(
         'POST',
-        '/api/arrow-speech-index/preview',
+        '/api/arrow-speech-index/simulate',
         { ...ctx(xOrgContext), body },
       )
     },

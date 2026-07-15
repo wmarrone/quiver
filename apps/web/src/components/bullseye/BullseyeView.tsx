@@ -1,4 +1,5 @@
 import { BullseyeCalculationsTable } from '@/components/bullseye/BullseyeCalculationsTable'
+import { BullseyeAsiResultsPanel } from '@/components/bullseye/BullseyeAsiResultsPanel'
 import { BullseyeChartsPanel } from '@/components/bullseye/BullseyeChartsPanel'
 import { previewToDisplayResult } from '@/components/bullseye/bullseyeDisplayUtils'
 import { useSplitByEar } from '@/components/bullseye/BullseyeEarTableLayout'
@@ -13,6 +14,7 @@ import {
 import { toApiWeights } from '@/components/bullseye/bullseyeWeightUtils'
 import { BullseyePatientPicker } from '@/components/bullseye/BullseyePatientPicker'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
+import { useArrowSpeechIndexComputeMutation } from '@/hooks/useArrowSpeechIndexCompute'
 import { useBullseyeComputeMutation, useBullseyePreviewQuery } from '@/hooks/useBullseyeCompute'
 import { useSessionQuery } from '@/hooks/useSession'
 import { isOperatorSession } from '@/lib/platformAdmin'
@@ -46,6 +48,7 @@ export function BullseyeView() {
 
   const patientQuery = useCdrPatient(patientSlug ?? undefined)
   const computeMutation = useBullseyeComputeMutation()
+  const asiComputeMutation = useArrowSpeechIndexComputeMutation()
 
   const measures = patientQuery.data?.measures ?? []
   const canPhi = patientQuery.data?.rawPayloadAccess === 'granted'
@@ -61,6 +64,13 @@ export function BullseyeView() {
     if (audgMeasureSlug == null) return null
     return measures.find((m) => m.slug === audgMeasureSlug)?.data ?? null
   }, [audgMeasureSlug, measures])
+  const preview = previewQuery.data
+  const asiCanCompute =
+    preview != null
+      ? (['left', 'right'] as const).some((ear) =>
+          Object.values(preview.measurements.audiogram[ear]).some((value) => value != null),
+        )
+      : selectedAudgData != null
 
   useEffect(() => {
     if (patientFromUrl != null && patientFromUrl.length > 0) {
@@ -72,11 +82,13 @@ export function BullseyeView() {
     setAudgMeasureSlug(null)
     setRemsMeasureSlug(null)
     computeMutation.reset()
+    asiComputeMutation.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when patient changes only
   }, [patientSlug])
 
   useEffect(() => {
     computeMutation.reset()
+    asiComputeMutation.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when measure selection changes
   }, [audgMeasureSlug, remsMeasureSlug])
 
@@ -97,7 +109,7 @@ export function BullseyeView() {
     if (patientSlug == null || audgMeasureSlug == null || remsMeasureSlug == null) {
       return
     }
-    await computeMutation.mutateAsync({
+    const request = {
       patientSlug,
       audgMeasureSlug,
       remsMeasureSlug,
@@ -110,11 +122,21 @@ export function BullseyeView() {
             },
           }
         : {}),
-    })
+    }
+    const computations: Promise<unknown>[] = []
+    if (preview?.canCompute === true) {
+      computations.push(computeMutation.mutateAsync(request))
+    }
+    if (asiCanCompute) {
+      computations.push(
+        asiComputeMutation.mutateAsync({ patientSlug, audgMeasureSlug, remsMeasureSlug }),
+      )
+    }
+    await Promise.allSettled(computations)
   }
 
   const computeResult = computeMutation.data
-  const preview = previewQuery.data
+  const asiComputeResult = asiComputeMutation.data
   const computeFailed = computeMutation.isError
   const computeError = computeMutation.error
 
@@ -143,7 +165,9 @@ export function BullseyeView() {
           ) : preview != null ? (
             <p className="text-muted-foreground text-sm">
               REM data at <strong>{preview.inputLevelDbSpl} dB SPL</strong>
-              {preview.canCompute ? ' — ready to compute' : ' — score not available'}
+              {preview.canCompute || asiCanCompute
+                ? ' — ready to compute'
+                : ' — score not available'}
             </p>
           ) : (
             <p className="text-muted-foreground text-sm">
@@ -155,15 +179,18 @@ export function BullseyeView() {
           onClick={() => void handleCompute()}
           disabled={
             computeMutation.isPending ||
+            asiComputeMutation.isPending ||
             previewQuery.isFetching ||
             patientSlug == null ||
             audgMeasureSlug == null ||
             remsMeasureSlug == null ||
             !canPhi ||
-            preview?.canCompute === false
+            !(preview != null && (preview.canCompute || asiCanCompute))
           }
         >
-          {computeMutation.isPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+          {computeMutation.isPending || asiComputeMutation.isPending ? (
+            <Loader2 className="mr-2 size-4 animate-spin" />
+          ) : null}
           Compute score
         </Button>
       </div>
@@ -277,6 +304,15 @@ export function BullseyeView() {
             </CardContent>
           </Card>
         </>
+      ) : null}
+
+      {selectedAudgData != null && (asiComputeResult != null || asiComputeMutation.isError) ? (
+        <BullseyeAsiResultsPanel
+          audgData={selectedAudgData}
+          result={asiComputeResult}
+          error={asiComputeMutation.isError ? asiComputeMutation.error : undefined}
+          isLoading={asiComputeMutation.isPending}
+        />
       ) : null}
     </div>
   )
