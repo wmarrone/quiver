@@ -132,7 +132,7 @@ export function ShellSelector() {
     <span
       role="img"
       aria-label="Arrow Audiology"
-      className="inline-block text-[#02262C] dark:text-cyan-400 [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
+      className="text-foreground inline-block [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
       dangerouslySetInnerHTML={{ __html: aaLogoWide }}
     />
   )

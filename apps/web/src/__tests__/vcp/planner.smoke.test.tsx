@@ -2,7 +2,7 @@ import type * as ApiClientProviderModule from '@/providers/ApiClientProvider'
 import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
-import VcpPlannerRoute from '@/routes/vcp/planner'
+import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import type { VcpPlannerActualsResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -171,7 +171,7 @@ function renderAppAt(initialEntry: string) {
         <MemoryRouter initialEntries={[initialEntry]}>
           <Routes>
             <Route element={<ShellSelector />}>
-              <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+              <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -185,11 +185,11 @@ describe('vcp planner routes smoke', () => {
     plannerActualsState.actuals = structuredClone(baseMockActuals)
   })
 
-  it('renders VCP Planner with full grid, help dialog, and hydrated revenue', async () => {
+  it('renders VCP Planner (Legacy) with full grid, help dialog, and hydrated revenue', async () => {
     const user = userEvent.setup({ delay: null })
-    renderAppAt('/vcp/planner')
+    renderAppAt('/vcp/legacy/planner')
 
-    expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /VCP Planner \(Legacy\)/i })).toBeInTheDocument()
     expect(screen.getByText('REVENUE')).toBeInTheDocument()
     expect(screen.getByText('REVENUE / HOUR')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /T12 \(12 months\)/i })).toBeInTheDocument()
@@ -278,7 +278,7 @@ describe('vcp planner routes smoke', () => {
       ...structuredClone(baseMockActuals),
       repurchaseRateActual: null,
     }
-    renderAppAt('/vcp/planner')
+    renderAppAt('/vcp/legacy/planner')
 
     await waitFor(() => {
       expect(screen.getByLabelText('REPURCHASE')).toHaveAttribute('type', 'number')

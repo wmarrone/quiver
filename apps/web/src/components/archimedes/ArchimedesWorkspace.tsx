@@ -1,0 +1,475 @@
+import { ArchimedesCompareTable } from '@/components/archimedes/ArchimedesCompareTable'
+import { ArchimedesDifficultyDialog } from '@/components/archimedes/ArchimedesDifficultyDialog'
+import { ArchimedesKpiGrid } from '@/components/archimedes/ArchimedesKpiGrid'
+import {
+  ArchimedesLeverRow,
+  type ArchimedesDifficulty,
+} from '@/components/archimedes/ArchimedesLeverRow'
+import { ArchimedesMethodDetails } from '@/components/archimedes/ArchimedesMethodDetails'
+import {
+  ArchimedesProjectionChart,
+  type ArchimedesChartMode,
+} from '@/components/archimedes/ArchimedesProjectionChart'
+import { ArchimedesSensitivitySection } from '@/components/archimedes/ArchimedesSensitivitySection'
+import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
+import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
+import { cn } from '@quiver/core-ui/lib/utils'
+import type {
+  ArchimedesInputs,
+  ArchimedesLeverKey,
+  ArchimedesMetaResponse,
+  ArchimedesScenarioInput,
+  ArchimedesSimulateResponse,
+} from '@quiver/types'
+import { Settings2Icon, XIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled'
+
+export type ArchimedesWorkspaceProps = {
+  title: string
+  description: string
+  subtitle?: ReactNode
+  headerExtra?: ReactNode
+  meta: ArchimedesMetaResponse
+  base: ArchimedesInputs
+  difficulty: Record<ArchimedesLeverKey, ArchimedesDifficulty>
+  onDifficultyChange: (key: ArchimedesLeverKey, value: ArchimedesDifficulty) => void
+  onDifficultyReset: () => void
+  scenarios: ArchimedesScenarioInput[]
+  activeId: string
+  onActiveIdChange: (id: string) => void
+  onAddScenario: () => void
+  onDeleteScenario: (id: string) => void
+  onRenameScenario: (id: string, name: string) => void
+  onEditValue: (key: LeverEditKey, value: number | boolean) => void
+  onResetScenarioVal: (id: string, key: LeverEditKey) => void
+  onDeclineIsAnnualChange: (annual: boolean) => void
+  projectionMonths: 12 | 24 | 36 | 60
+  onProjectionMonthsChange: (months: 12 | 24 | 36 | 60) => void
+  tornadoPct: 5 | 10 | 20
+  onTornadoPctChange: (pct: 5 | 10 | 20) => void
+  chartMode: ArchimedesChartMode
+  onChartModeChange: (mode: ArchimedesChartMode) => void
+  showDifficulty: boolean
+  onShowDifficultyChange: (open: boolean) => void
+  simData: ArchimedesSimulateResponse | undefined
+  simLoading: boolean
+  simFetching: boolean
+  simError: Error | null
+  sectionIntro?: { title: string; body: string }
+}
+
+export function ArchimedesWorkspace({
+  title,
+  description,
+  subtitle,
+  headerExtra,
+  meta,
+  base,
+  difficulty,
+  onDifficultyChange,
+  onDifficultyReset,
+  scenarios,
+  activeId,
+  onActiveIdChange,
+  onAddScenario,
+  onDeleteScenario,
+  onRenameScenario,
+  onEditValue,
+  onResetScenarioVal,
+  onDeclineIsAnnualChange,
+  projectionMonths,
+  onProjectionMonthsChange,
+  tornadoPct,
+  onTornadoPctChange,
+  chartMode,
+  onChartModeChange,
+  showDifficulty,
+  onShowDifficultyChange,
+  simData,
+  simLoading,
+  simFetching,
+  simError,
+  sectionIntro = {
+    title: 'Your clinic & scenarios',
+    body: "Start on Current Numbers and enter your clinic's data. Add tabs to test changes — each scenario inherits current numbers; adjust only what you want.",
+  },
+}: ArchimedesWorkspaceProps) {
+  const activeScn = activeId === 'base' ? null : (scenarios.find((s) => s.id === activeId) ?? null)
+  const activeName = activeScn?.name ?? 'Current Numbers'
+  const activeInputs: ArchimedesInputs =
+    activeScn == null ? base : ({ ...base, ...activeScn.vals } as ArchimedesInputs)
+
+  const levers = meta.levers
+  const groups = meta.groups
+  const diffLabels = meta.diffLabels
+  const timeExistingMeta = levers.find((l) => l.key === 'timeOnExisting')
+  const lowExisting =
+    timeExistingMeta?.minExpected != null &&
+    activeInputs.timeOnExisting < timeExistingMeta.minExpected
+
+  const privT = activeInputs.timeNewHelped
+  const miniVal = Math.max(0, Math.round((0.4 * privT) / 5) * 5)
+  const sameCare = activeInputs.tpaTimeHelped === privT
+  const minimized = activeInputs.tpaTimeHelped === miniVal && !sameCare
+  const totNew = (activeInputs.availNew || 0) + (activeInputs.tpaNew || 0)
+  const tpaSharePct = totNew > 0 ? Math.round((100 * (activeInputs.tpaNew || 0)) / totNew) : 0
+  const tpaEnabledChanged =
+    activeId !== 'base' && activeScn != null && 'tpaEnabled' in activeScn.vals
+
+  const declineUnit = (
+    <span className="inline-flex items-center gap-1">
+      % per
+      <Select
+        value={base.declineIsAnnual ? 'year' : 'month'}
+        onValueChange={(v) => onDeclineIsAnnualChange(v === 'year')}
+      >
+        <SelectTrigger size="sm" className="h-6 w-[4.75rem] text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="year">year</SelectItem>
+          <SelectItem value="month">month</SelectItem>
+        </SelectContent>
+      </Select>
+    </span>
+  )
+
+  const activeSim =
+    activeId === 'base'
+      ? simData?.base
+      : (simData?.scenarios.find((s) => s.id === activeId)?.sim ?? simData?.base)
+
+  return (
+    <TooltipProvider>
+      <div className="flex min-h-0 flex-1 flex-col gap-5">
+        <ArchimedesDifficultyDialog
+          open={showDifficulty}
+          onOpenChange={onShowDifficultyChange}
+          levers={levers}
+          difficulty={difficulty}
+          diffLabels={diffLabels}
+          onChange={onDifficultyChange}
+          onReset={onDifficultyReset}
+        />
+
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            <p className="text-muted-foreground mt-1 max-w-2xl text-sm">{description}</p>
+            {subtitle != null ? (
+              <p className="text-muted-foreground mt-1 text-xs">{subtitle}</p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {headerExtra}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onShowDifficultyChange(true)}
+            >
+              <Settings2Icon className="size-3.5" />
+              Difficulty settings
+            </Button>
+          </div>
+        </header>
+
+        {simError != null ? (
+          <Alert variant="destructive">
+            <AlertTitle>Simulation failed</AlertTitle>
+            <AlertDescription>{simError.message}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="flex items-start gap-3">
+          <div className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold">
+            1
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold">{sectionIntro.title}</h2>
+            <p className="text-muted-foreground text-sm">{sectionIntro.body}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onActiveIdChange('base')}
+            className={cn(
+              'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+              activeId === 'base'
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:bg-muted/50',
+            )}
+          >
+            <span className="bg-foreground size-2.5 rounded-full" />
+            Current Numbers
+          </button>
+          {scenarios.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onActiveIdChange(s.id)}
+              className={cn(
+                'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                activeId === s.id
+                  ? 'bg-muted text-foreground'
+                  : 'text-muted-foreground hover:bg-muted/50',
+              )}
+            >
+              <span className="size-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+              {s.name}
+              <span
+                role="button"
+                tabIndex={0}
+                title="Remove scenario"
+                className="hover:bg-muted -mr-1 rounded p-0.5 opacity-55 hover:opacity-100"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onDeleteScenario(s.id)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onDeleteScenario(s.id)
+                  }
+                }}
+              >
+                <XIcon className="size-3" />
+              </span>
+            </button>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-dashed"
+            onClick={onAddScenario}
+          >
+            + Add scenario
+          </Button>
+          {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(440px,1.05fr)_1fr]">
+          <Card>
+            <CardHeader>
+              {activeId === 'base' ? (
+                <>
+                  <CardTitle className="flex items-center gap-2">
+                    Current numbers
+                    <Badge variant="secondary">live</Badge>
+                  </CardTitle>
+                  <p className="text-muted-foreground text-sm">
+                    Your clinic as it is today. Drag a slider or type a value — results update after
+                    a short pause. Badges show difficulty.
+                  </p>
+                </>
+              ) : activeScn != null ? (
+                <>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="size-3 shrink-0 rounded-full"
+                      style={{ backgroundColor: activeScn.color }}
+                    />
+                    <Input
+                      className="h-8 flex-1 font-semibold"
+                      value={activeScn.name}
+                      onChange={(e) => onRenameScenario(activeScn.id, e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive"
+                      onClick={() => onDeleteScenario(activeScn.id)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                  <p className="text-muted-foreground text-sm">
+                    Adjust only what you want to test — unchanged levers follow current numbers.
+                    Changed levers are highlighted; click reset to revert one.
+                  </p>
+                </>
+              ) : null}
+            </CardHeader>
+            <CardContent className="flex flex-col gap-1">
+              {groups.map((g) => {
+                const isTpa = g === 'TPA Participation'
+                const tpaOff = isTpa && activeInputs.tpaEnabled === false
+                return (
+                  <div key={g} className="mt-2 first:mt-0">
+                    <div
+                      className={cn(
+                        'text-muted-foreground border-border mb-1 flex items-center border-b pb-1 text-[11px] font-semibold uppercase tracking-wide',
+                        isTpa && 'justify-between gap-2',
+                      )}
+                    >
+                      <span>{g}</span>
+                      {isTpa ? (
+                        <Label className="text-foreground normal-case tracking-normal">
+                          <Checkbox
+                            checked={activeInputs.tpaEnabled !== false}
+                            onCheckedChange={(checked) =>
+                              onEditValue('tpaEnabled', checked === true)
+                            }
+                          />
+                          See TPA patients
+                          {tpaEnabledChanged ? (
+                            <span className="text-primary font-bold"> · differs from Current</span>
+                          ) : null}
+                        </Label>
+                      ) : null}
+                    </div>
+
+                    {tpaOff ? (
+                      <p className="text-muted-foreground py-1 text-xs">
+                        TPA is off for this tab — modeled as private-pay only. Tick the box to
+                        enable TPA inputs.
+                      </p>
+                    ) : (
+                      <>
+                        {isTpa ? (
+                          <div className="bg-muted/50 border-border mb-1.5 rounded-lg border px-2.5 py-1.5 text-xs">
+                            TPA share of new patients:{' '}
+                            <span className="text-foreground font-semibold">{tpaSharePct}%</span> —{' '}
+                            {Math.round(activeInputs.tpaNew || 0)} TPA of {Math.round(totNew)} new
+                            patients / month{' '}
+                            <span className="text-muted-foreground">(calculated)</span>
+                          </div>
+                        ) : null}
+                        {levers
+                          .filter((m) => m.group === g)
+                          .map((m) => {
+                            const changed =
+                              activeId !== 'base' && activeScn != null && m.key in activeScn.vals
+                            return (
+                              <ArchimedesLeverRow
+                                key={m.key}
+                                label={m.label}
+                                value={activeInputs[m.key]}
+                                onValueChange={(v) => onEditValue(m.key, v)}
+                                min={m.min}
+                                max={m.max}
+                                step={m.step}
+                                difficulty={difficulty[m.key]}
+                                diffLabels={diffLabels}
+                                unit={m.key === 'declineRate' ? declineUnit : m.unit}
+                                help={m.help}
+                                changed={changed}
+                                onReset={
+                                  changed ? () => onResetScenarioVal(activeId, m.key) : undefined
+                                }
+                              />
+                            )
+                          })}
+                        {isTpa ? (
+                          <div className="flex flex-wrap items-center gap-2 py-1.5">
+                            <span className="text-xs font-medium sm:w-[11.5rem]">
+                              TPA service model
+                            </span>
+                            <ToggleGroup
+                              type="single"
+                              variant="outline"
+                              size="sm"
+                              value={sameCare ? 'same' : minimized ? 'min' : ''}
+                              onValueChange={(v) => {
+                                if (v === 'same') onEditValue('tpaTimeHelped', privT)
+                                if (v === 'min') onEditValue('tpaTimeHelped', miniVal)
+                              }}
+                            >
+                              <ToggleGroupItem value="same">Same as private</ToggleGroupItem>
+                              <ToggleGroupItem value="min">Minimized</ToggleGroupItem>
+                            </ToggleGroup>
+                            <span className="text-muted-foreground text-xs">
+                              {sameCare ? 'full care' : minimized ? 'reduced service' : 'custom'}
+                            </span>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+              {lowExisting ? (
+                <Alert className="mt-3">
+                  <AlertTitle>Low existing-patient time</AlertTitle>
+                  <AlertDescription>
+                    Time per existing patient ({activeInputs.timeOnExisting} min/yr) is below the
+                    recommended minimum of {timeExistingMeta?.minExpected} min/yr. Allowed, but
+                    under-serving existing patients tends to raise decline over time.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          <div className="flex flex-col gap-3.5">
+            {simData != null ? (
+              <>
+                <ArchimedesProjectionChart
+                  data={simData}
+                  horizon={projectionMonths}
+                  onHorizonChange={onProjectionMonthsChange}
+                  chartMode={chartMode}
+                  onChartModeChange={onChartModeChange}
+                  activeId={activeId}
+                />
+                {activeSim != null ? (
+                  <ArchimedesKpiGrid
+                    sim={activeSim}
+                    inputs={activeInputs}
+                    horizon={projectionMonths}
+                    activeName={activeName}
+                  />
+                ) : null}
+              </>
+            ) : simLoading ? (
+              <div className="flex items-center justify-center gap-2 py-20">
+                <Spinner className="size-5" />
+                <span className="text-muted-foreground text-sm">Running simulation…</span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {simData != null ? (
+          <ArchimedesCompareTable data={simData} horizon={projectionMonths} activeId={activeId} />
+        ) : null}
+
+        {simData?.sensitivity != null ? (
+          <ArchimedesSensitivitySection
+            raw={simData.sensitivity.raw}
+            adjusted={simData.sensitivity.adjusted}
+            tornadoPct={tornadoPct}
+            onTornadoPctChange={onTornadoPctChange}
+            horizon={projectionMonths}
+            activeName={activeName}
+            diffLabels={diffLabels}
+          />
+        ) : null}
+
+        <ArchimedesMethodDetails />
+      </div>
+    </TooltipProvider>
+  )
+}

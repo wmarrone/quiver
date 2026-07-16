@@ -3,3 +3,26 @@ export {
   type TrendLineChartPoint,
   type TrendLineChartProps,
 } from './trend-line-chart.js'
+
+/**
+ * Recharts primitives are re-exported through core-ui so app packages compose
+ * charts via @quiver/core-ui (the charting boundary) without taking a direct
+ * dependency on recharts. Pair these with the ChartContainer wrapper in
+ * ./components/ui/chart.
+ */
+export {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'

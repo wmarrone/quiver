@@ -1,5 +1,5 @@
-import { VcpPlannerView } from '@/components/vcp/VcpPlannerView'
+import { ArchimedesPlannerView } from '@/components/archimedes/ArchimedesPlannerView'
 
 export default function VcpPlannerRoute() {
-  return <VcpPlannerView />
+  return <ArchimedesPlannerView />
 }

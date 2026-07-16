@@ -35,6 +35,42 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.map((g) => g.label)).toEqual(['Financial'])
   })
 
+  it('emits primary and legacy VCP links under the same grants', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({}),
+      features: { features: ['vcp.calculator', 'vcp.planner'] },
+      includeLocations: true,
+    })
+    const financial = groups.find((g) => g.label === 'Financial')
+    const vcp = financial?.items.find((i) => i.title === 'VCP')
+    expect(vcp?.items?.map((s) => s.title)).toEqual([
+      'VCP Calculator',
+      'VCP Calculator (Legacy)',
+      'VCP Planner',
+      'VCP Planner (Legacy)',
+    ])
+    expect(vcp?.items?.map((s) => s.url)).toEqual([
+      '/vcp',
+      '/vcp/legacy',
+      '/vcp/planner',
+      '/vcp/legacy/planner',
+    ])
+  })
+
+  it('emits primary and legacy Calculator links when only calculator is enabled', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({}),
+      features: { features: ['vcp.calculator'] },
+      includeLocations: true,
+    })
+    const financial = groups.find((g) => g.label === 'Financial')
+    const vcp = financial?.items.find((i) => i.title === 'VCP')
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Calculator (Legacy)'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/legacy'])
+  })
+
   it('omits operator-only sections on practice shell', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',

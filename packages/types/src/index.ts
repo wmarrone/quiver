@@ -548,6 +548,24 @@ export {
   type VcpPlannerFacts,
 } from './vcp/index.js'
 export {
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  ARCHIMEDES_LEVER_GROUPS,
+  type ArchimedesInputs,
+  type ArchimedesLeverDefinition,
+  type ArchimedesLeverGroup,
+  type ArchimedesLeverKey,
+  type ArchimedesMetaResponse,
+  type ArchimedesMonthPoint,
+  type ArchimedesScenarioInput,
+  type ArchimedesSensitivityRow,
+  type ArchimedesSimResult,
+  type ArchimedesPlannerSimulateRequest,
+  type ArchimedesPlannerSimulateResponse,
+  type ArchimedesSimulateRequest,
+  type ArchimedesSimulateResponse,
+} from './archimedes/index.js'
+export {
   QUIVER_APPOINTMENT_TYPES,
   QUIVER_APPOINTMENT_TYPE_BY_KEY,
   QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS,

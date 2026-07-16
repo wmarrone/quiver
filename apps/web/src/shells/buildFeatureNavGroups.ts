@@ -5,6 +5,7 @@ import { featuresInNavSection, navCategoriesOrdered, navSectionsInCategory } fro
 import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
+  FEATURE_NAV_EXTRA_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
@@ -82,6 +83,10 @@ function buildSectionLinks(
       continue
     }
     links.push(FEATURE_NAV_LINKS[feat.key])
+    const extras = FEATURE_NAV_EXTRA_LINKS[feat.key]
+    if (extras != null) {
+      links.push(...extras)
+    }
   }
   if (
     sectionKey === 'org-admin' &&

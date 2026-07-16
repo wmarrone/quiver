@@ -32,6 +32,28 @@ export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
   icon: <Calendar className="size-4" />,
 }
 
+/**
+ * Extra nav links shown in addition to {@link FEATURE_NAV_LINKS} when the feature
+ * is enabled. Used during migrations that keep legacy tools reachable under the
+ * same grant (e.g. equilibrium VCP alongside Archimedes).
+ */
+export const FEATURE_NAV_EXTRA_LINKS: Partial<Record<FeatureKey, readonly NavLinkDefinition[]>> = {
+  'vcp.calculator': [
+    {
+      title: 'VCP Calculator (Legacy)',
+      url: '/vcp/legacy',
+      icon: <Calculator className="size-4" />,
+    },
+  ],
+  'vcp.planner': [
+    {
+      title: 'VCP Planner (Legacy)',
+      url: '/vcp/legacy/planner',
+      icon: <Calculator className="size-4" />,
+    },
+  ],
+}
+
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   'acquisitions.summary': {
     title: 'Acquisition summary',
