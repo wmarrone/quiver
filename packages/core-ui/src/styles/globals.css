@@ -149,23 +149,23 @@
   --color-red-950: oklch(0.14 0.052 29.7);
 }
 
-/* ─── Arrow Audiology brand tokens (Brand Guide v2.0) ─────────────────────── */
-/* Golden Treasure primary · Nightfall grounds · Green Suede outcomes.         */
-/* Brand hex from the shadcn token map, expressed in oklch.                    */
+/* ─── Arrow Audiology brand tokens (Brand Guide v2.0, Jul 2026) ───────────── */
+/* Nightfall #2a364e = primary · Golden Treasure #ffbd27 = primary accent      */
+/* (rings, KPIs, active nav, one dominant gold per view) · Green Suede success. */
 :root {
   --background: oklch(0.982 0.005 95.1); /* #faf9f5 warm page bg */
-  --foreground: oklch(0.236 0.02 267.8); /* #1a1e28 Nightfall Dark */
+  --foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall text primary */
   --card: oklch(1 0 0); /* #ffffff white cards on warm bg */
-  --card-foreground: oklch(0.236 0.02 267.8); /* #1a1e28 */
+  --card-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
   --popover: oklch(1 0 0); /* #ffffff */
-  --popover-foreground: oklch(0.236 0.02 267.8); /* #1a1e28 */
-  --primary: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
-  --primary-foreground: oklch(0.187 0.038 89.1); /* #1a1200 dark on gold (gold+white fails AA) */
-  --secondary: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
-  --secondary-foreground: oklch(0.856 0.024 264.4); /* #c8d0e0 mist */
+  --popover-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
+  --primary: oklch(0.333 0.046 263.7); /* #2a364e Nightfall (primary) */
+  --primary-foreground: oklch(1 0 0); /* #ffffff on Nightfall */
+  --secondary: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
+  --secondary-foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --muted: oklch(0.955 0.011 89.7); /* #f3f0e8 warm muted */
   --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 text secondary */
-  --accent: oklch(0.962 0.062 95.4); /* #fff3c4 gold tint (ghost hover / highlight) */
+  --accent: oklch(0.962 0.062 95.4); /* #fff3c4 gold tint (accent hover/highlight) */
   --accent-foreground: oklch(0.605 0.125 80.6); /* #a87800 gold text on tint */
   --destructive: oklch(0.543 0.174 29.7); /* #c0392b Danger */
   --destructive-foreground: oklch(1 0 0); /* #ffffff */
@@ -183,7 +183,7 @@
   --success-foreground: oklch(0.374 0.074 169.2); /* #014d3a */
   --border: oklch(0.92 0.012 84.6); /* #e8e4dc warm border */
   --input: oklch(0.821 0.012 84.6); /* #c8c4bc darker input border */
-  --ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold focus ring */
+  --ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold focus ring (primary accent) */
 
   /* Named brand families */
   --gold: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
@@ -191,7 +191,7 @@
   --gold-tint: oklch(0.962 0.062 95.4); /* #fff3c4 */
   --gold-border: oklch(0.882 0.128 88.2); /* #f5d97a */
   --gold-text: oklch(0.605 0.125 80.6); /* #a87800 */
-  --night-dark: oklch(0.236 0.02 267.8); /* #1a1e28 */
+  --night-dark: oklch(0.333 0.046 263.7); /* #2a364e (Nightfall Dark retired → Nightfall) */
   --night: oklch(0.333 0.046 263.7); /* #2a364e */
   --night-steel: oklch(0.467 0.053 262.7); /* #4a5a78 */
   --night-mist: oklch(0.942 0.012 264.5); /* #e8ecf4 */
@@ -206,7 +206,7 @@
   --shadow-brand: 0 4px 24px rgba(26, 30, 40, 0.08);
   --shadow-card: 0 1px 3px rgba(26, 30, 40, 0.06), 0 1px 2px rgba(26, 30, 40, 0.04);
 
-  /* Chart slots — 1 gold (primary), 2 nightfall, 3 forest, 4 danger, 5 amber; 6–10 in-palette */
+  /* Chart slots — 1 gold accent, 2 nightfall, 3 forest, 4 danger, 5 amber; 6–10 in-palette */
   --chart-1: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
   --chart-2: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --chart-3: oklch(0.472 0.095 168.1); /* #016c51 Green Suede */
@@ -220,32 +220,32 @@
 
   --radius: 0.625rem;
 
-  /* Sidebar / nav — Nightfall grounds (Brand Guide: "Nav, dark hero surfaces") */
-  --sidebar: oklch(0.236 0.02 267.8); /* #1a1e28 Nightfall Dark */
+  /* Sidebar / nav — Nightfall grounds (Brand Guide: "Nav, dark surfaces") */
+  --sidebar: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --sidebar-foreground: oklch(0.856 0.024 264.4); /* #c8d0e0 mist */
   --sidebar-primary: oklch(0.837 0.164 81.6); /* #ffbd27 gold active */
-  --sidebar-primary-foreground: oklch(0.187 0.038 89.1); /* #1a1200 */
-  --sidebar-accent: oklch(0.333 0.046 263.7); /* #2a364e Nightfall hover */
+  --sidebar-primary-foreground: oklch(0.333 0.046 263.7); /* #2a364e dark label on gold */
+  --sidebar-accent: oklch(0.409 0.055 262.6); /* #3a4a68 Nightfall hover */
   --sidebar-accent-foreground: oklch(1 0 0); /* #ffffff */
-  --sidebar-border: oklch(0.373 0.051 264.9); /* #33405c */
+  --sidebar-border: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
   --sidebar-ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold */
 }
 
-/* Dark mode — light-first brand rendered on the Nightfall family */
+/* Dark mode — rendered on the Nightfall family (Nightfall Dark retired) */
 .dark {
-  --background: oklch(0.236 0.02 267.8); /* #1a1e28 Nightfall Dark */
+  --background: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --foreground: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
-  --card: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
+  --card: oklch(0.373 0.051 264.9); /* #33405c */
   --card-foreground: oklch(0.942 0.012 264.5);
-  --popover: oklch(0.333 0.046 263.7);
+  --popover: oklch(0.373 0.051 264.9);
   --popover-foreground: oklch(0.942 0.012 264.5);
-  --primary: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
-  --primary-foreground: oklch(0.187 0.038 89.1); /* #1a1200 dark on gold */
-  --secondary: oklch(0.373 0.051 264.9); /* #33405c nightfall lighter */
-  --secondary-foreground: oklch(0.942 0.012 264.5); /* #e8ecf4 */
-  --muted: oklch(0.373 0.051 264.9); /* #33405c */
+  --primary: oklch(0.467 0.053 262.7); /* #4a5a78 steel (lighter Nightfall for contrast) */
+  --primary-foreground: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
+  --secondary: oklch(0.409 0.055 262.6); /* #3a4a68 */
+  --secondary-foreground: oklch(0.942 0.012 264.5);
+  --muted: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 */
-  --accent: oklch(0.409 0.055 262.6); /* #3a4a68 nightfall hover */
+  --accent: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --accent-foreground: oklch(0.942 0.012 264.5);
   --destructive: oklch(0.658 0.154 28.2); /* #e0675a brightened danger */
   --destructive-foreground: oklch(1 0 0);
@@ -270,7 +270,7 @@
   --gold-tint: oklch(0.35 0.06 80.6);
   --gold-border: oklch(0.55 0.1 81.6);
   --gold-text: oklch(0.837 0.164 81.6);
-  --night-dark: oklch(0.236 0.02 267.8);
+  --night-dark: oklch(0.333 0.046 263.7); /* Nightfall Dark retired → Nightfall */
   --night: oklch(0.333 0.046 263.7);
   --night-steel: oklch(0.643 0.056 265.6);
   --night-mist: oklch(0.373 0.051 264.9);
@@ -279,7 +279,7 @@
   --forest-deep: oklch(0.472 0.095 168.1);
   --forest-tint: oklch(0.28 0.05 169.2);
   --forest-border: oklch(0.45 0.08 169.2);
-  --surface-subtle: oklch(0.28 0.02 267.8);
+  --surface-subtle: oklch(0.373 0.051 264.9);
   --shadow-brand: 0 4px 24px rgba(0, 0, 0, 0.25);
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.2);
 
@@ -295,13 +295,13 @@
   --chart-9: oklch(0.879 0.153 91.6); /* #fcd34d warning border */
   --chart-10: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
 
-  --sidebar: oklch(0.236 0.02 267.8); /* #1a1e28 Nightfall Dark */
+  --sidebar: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --sidebar-foreground: oklch(0.856 0.024 264.4); /* #c8d0e0 mist */
   --sidebar-primary: oklch(0.837 0.164 81.6); /* #ffbd27 gold active */
-  --sidebar-primary-foreground: oklch(0.187 0.038 89.1); /* #1a1200 */
-  --sidebar-accent: oklch(0.333 0.046 263.7); /* #2a364e Nightfall hover */
+  --sidebar-primary-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
+  --sidebar-accent: oklch(0.409 0.055 262.6); /* #3a4a68 hover */
   --sidebar-accent-foreground: oklch(1 0 0);
-  --sidebar-border: oklch(0.333 0.046 263.7); /* #2a364e */
+  --sidebar-border: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
   --sidebar-ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold */
 }
 
