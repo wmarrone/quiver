@@ -1,5 +1,5 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { AppShell } from '@quiver/core-ui/layouts'
+import { AppShell, BrandWordmark } from '@quiver/core-ui/layouts'
 import type { AppShellConfig } from '@quiver/core-ui/layouts'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { LoginPage } from './pages/login/LoginPage'
@@ -7,7 +7,7 @@ import { ChartsPage } from './pages/charts/ChartsPage'
 import { ColorsPage } from './pages/colors/ColorsPage'
 import { ComponentsPage } from './pages/components/ComponentsPage'
 import { useTheme } from './hooks/use-theme'
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-outlines-wide.svg?raw'
+import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide-white.svg?raw'
 import {
   BarChart2Icon,
   LayoutDashboardIcon,
@@ -45,6 +45,7 @@ const navMain = [
     url: '/colors',
     icon: <PaletteIcon />,
     items: [
+      { title: 'Brand Palette', url: '/colors#brand' },
       { title: 'Semantic Tokens', url: '/colors#semantic' },
       { title: 'Chart Colors', url: '/colors#chart' },
       { title: 'Tailwind palette', url: '/colors#tailwind' },
@@ -92,14 +93,7 @@ export default function App() {
           element={
             <AppShell
               config={navConfig}
-              title={
-                <span
-                  role="img"
-                  aria-label="Arrow Audiology"
-                  className="inline-block text-[#02262C] dark:text-cyan-400 [&>svg]:h-9 [&>svg]:w-auto sm:[&>svg]:h-11"
-                  dangerouslySetInnerHTML={{ __html: aaLogoWide }}
-                />
-              }
+              title={<BrandWordmark markup={aaLogoWide} />}
               theme={theme}
               onThemeToggle={toggleTheme}
             />

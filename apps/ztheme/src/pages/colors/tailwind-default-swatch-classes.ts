@@ -11,6 +11,45 @@ function row(shade: number, cls: string): SwatchRow {
 }
 
 export const TAILWIND_DEFAULT_SWATCHES: Record<string, SwatchRow[]> = {
+  gold: [
+    row(50, 'bg-gold-50'),
+    row(100, 'bg-gold-100'),
+    row(200, 'bg-gold-200'),
+    row(300, 'bg-gold-300'),
+    row(400, 'bg-gold-400'),
+    row(500, 'bg-gold-500'),
+    row(600, 'bg-gold-600'),
+    row(700, 'bg-gold-700'),
+    row(800, 'bg-gold-800'),
+    row(900, 'bg-gold-900'),
+    row(950, 'bg-gold-950'),
+  ],
+  night: [
+    row(50, 'bg-night-50'),
+    row(100, 'bg-night-100'),
+    row(200, 'bg-night-200'),
+    row(300, 'bg-night-300'),
+    row(400, 'bg-night-400'),
+    row(500, 'bg-night-500'),
+    row(600, 'bg-night-600'),
+    row(700, 'bg-night-700'),
+    row(800, 'bg-night-800'),
+    row(900, 'bg-night-900'),
+    row(950, 'bg-night-950'),
+  ],
+  forest: [
+    row(50, 'bg-forest-50'),
+    row(100, 'bg-forest-100'),
+    row(200, 'bg-forest-200'),
+    row(300, 'bg-forest-300'),
+    row(400, 'bg-forest-400'),
+    row(500, 'bg-forest-500'),
+    row(600, 'bg-forest-600'),
+    row(700, 'bg-forest-700'),
+    row(800, 'bg-forest-800'),
+    row(900, 'bg-forest-900'),
+    row(950, 'bg-forest-950'),
+  ],
   slate: [
     row(50, 'bg-slate-50'),
     row(100, 'bg-slate-100'),
@@ -304,6 +343,9 @@ export const TAILWIND_DEFAULT_SWATCHES: Record<string, SwatchRow[]> = {
  * then taupe / mauve / mist / olive when those ramps exist in the swatch map).
  */
 export const TAILWIND_DOCS_COLOR_FAMILY_ORDER = [
+  'gold',
+  'night',
+  'forest',
   'red',
   'orange',
   'amber',

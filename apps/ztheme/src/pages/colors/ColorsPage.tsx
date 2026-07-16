@@ -12,6 +12,7 @@ import {
   TAILWIND_SWATCH_FAMILY_ORDER,
 } from './tailwind-default-swatch-classes'
 import { isTailwindPaletteOverrideFamily } from './tailwind-palette-override-families'
+import { BRAND_SWATCH_GROUPS, BRAND_SWATCH_CSS_VARS } from './brand-swatch-groups'
 
 interface SectionBlockProps {
   id: string
@@ -62,6 +63,19 @@ const SEMANTIC_TOKENS: TokenEntry[] = [
   { name: 'accent', cssVar: '--accent', origin: 'shadcn-base' },
   { name: 'accent-foreground', cssVar: '--accent-foreground', origin: 'shadcn-base' },
   { name: 'destructive', cssVar: '--destructive', origin: 'shadcn-base' },
+  { name: 'destructive-foreground', cssVar: '--destructive-foreground', origin: 'override' },
+  { name: 'warning', cssVar: '--warning', origin: 'override' },
+  { name: 'warning-tint', cssVar: '--warning-tint', origin: 'override' },
+  { name: 'warning-border', cssVar: '--warning-border', origin: 'override' },
+  { name: 'warning-foreground', cssVar: '--warning-foreground', origin: 'override' },
+  { name: 'info', cssVar: '--info', origin: 'override' },
+  { name: 'info-tint', cssVar: '--info-tint', origin: 'override' },
+  { name: 'info-border', cssVar: '--info-border', origin: 'override' },
+  { name: 'info-foreground', cssVar: '--info-foreground', origin: 'override' },
+  { name: 'success', cssVar: '--success', origin: 'override' },
+  { name: 'success-tint', cssVar: '--success-tint', origin: 'override' },
+  { name: 'success-border', cssVar: '--success-border', origin: 'override' },
+  { name: 'success-foreground', cssVar: '--success-foreground', origin: 'override' },
   { name: 'border', cssVar: '--border', origin: 'shadcn-base' },
   { name: 'input', cssVar: '--input', origin: 'shadcn-base' },
   { name: 'ring', cssVar: '--ring', origin: 'shadcn-base' },
@@ -280,6 +294,46 @@ function TailwindShadeColumn({
   )
 }
 
+function BrandFlatSwatch({
+  name,
+  cssVar,
+  referenceHex,
+  role,
+  value,
+}: {
+  name: string
+  cssVar: string
+  referenceHex: string
+  role: string
+  value: string
+}) {
+  const hex = toHex(value) || referenceHex
+
+  return (
+    <div className="bg-card flex items-start gap-3 rounded-lg border p-3">
+      <div
+        className="size-12 shrink-0 rounded-md border shadow-inner"
+        style={{ backgroundColor: hex }}
+        title={name}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="mb-0.5 flex flex-wrap items-center gap-2">
+          <span className="font-mono text-xs font-medium">{cssVar}</span>
+          <Badge variant="secondary" className="px-1 py-0 text-[10px] font-normal">
+            brand
+          </Badge>
+        </div>
+        <p className="text-muted-foreground mb-1.5 text-xs leading-snug">{role}</p>
+        <div className="flex flex-wrap items-center gap-1">
+          {value && <CopyButton value={value} />}
+          {hex && <CopyButton value={hex} label={hex} />}
+          <span className="text-muted-foreground font-mono text-[10px]">{referenceHex}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function TailwindFamilyRow({
   family,
   copyFormat,
@@ -324,6 +378,7 @@ function TailwindFamilyRow({
 export function ColorsPage() {
   const [lightValues, setLightValues] = React.useState<Record<string, string>>({})
   const [darkValues, setDarkValues] = React.useState<Record<string, string>>({})
+  const [brandValues, setBrandValues] = React.useState<Record<string, string>>({})
   const [tailwindCopyFormat, setTailwindCopyFormat] = React.useState<TailwindCopyFormat>('oklch')
   const [tailwindOverridesOnly, setTailwindOverridesOnly] = React.useState(false)
 
@@ -343,7 +398,11 @@ export function ColorsPage() {
     for (const token of allTokens) {
       light[token.cssVar] = readCssVar(root, token.cssVar)
     }
+    for (const cssVar of BRAND_SWATCH_CSS_VARS) {
+      light[cssVar] = readCssVar(root, cssVar)
+    }
     setLightValues(light)
+    setBrandValues(Object.fromEntries(BRAND_SWATCH_CSS_VARS.map((v) => [v, light[v] ?? ''])))
 
     const probeEl = document.createElement('div')
     probeEl.classList.add('dark')
@@ -407,6 +466,38 @@ export function ColorsPage() {
       </SectionBlock>
 
       <SectionBlock
+        id="brand"
+        title="Brand palette"
+        badge="Brand Guide v2.0"
+        description="Flat brand tokens from the Arrow Audiology Brand Guide — Golden Treasure, Nightfall, Green Suede, semantic states, and warm surfaces. Use these for UI meaning; use the Tailwind ramps below for shade scales."
+      >
+        <div className="flex flex-col gap-8">
+          {BRAND_SWATCH_GROUPS.map((group) => (
+            <div key={group.id} className="flex flex-col gap-3">
+              <div>
+                <h3 className="text-h3 scroll-mt-20" id={`brand-${group.id}`}>
+                  {group.label}
+                </h3>
+                <p className="text-muted-foreground mt-1 text-sm">{group.description}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {group.tokens.map((token) => (
+                  <BrandFlatSwatch
+                    key={token.cssVar}
+                    name={token.name}
+                    cssVar={token.cssVar}
+                    referenceHex={token.referenceHex}
+                    role={token.role}
+                    value={brandValues[token.cssVar] ?? ''}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SectionBlock>
+
+      <SectionBlock
         id="tailwind"
         title="Tailwind palette"
         badge="defaults + overrides"
@@ -416,26 +507,20 @@ export function ColorsPage() {
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
               {'@import "tailwindcss"'}
             </code>
-            ). Eight chromatic families are replaced with OKLCH from{' '}
-            <a
-              className="text-primary font-medium underline-offset-2 hover:underline"
-              href="https://www.tints.dev"
-              target="_blank"
-              rel="noreferrer"
-            >
-              tints.dev
-            </a>{' '}
-            in{' '}
+            ). Five brand-aligned families — <span className="font-medium">gold</span>,{' '}
+            <span className="font-medium">night</span>, <span className="font-medium">forest</span>,{' '}
+            <span className="font-medium">amber</span> (warning), and{' '}
+            <span className="font-medium">red</span> (danger) — are replaced with OKLCH ramps
+            interpolated from Brand Guide anchor hex values in{' '}
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
               packages/core-ui/src/styles/globals.css
             </code>{' '}
-            (see <span className="font-medium">override</span> badge on those rows). Values resolve
-            from{' '}
+            (see <span className="font-medium">override</span> badge on those rows). All other
+            families use Tailwind defaults. Values resolve from{' '}
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
               {'--color-{family}-{shade}'}
             </code>
-            . Pick a copy format, then click a swatch to copy it. Utility classes below are spelled
-            out so the scanner includes every swatch class.
+            . Pick a copy format, then click a swatch to copy it.
           </>
         }
       >

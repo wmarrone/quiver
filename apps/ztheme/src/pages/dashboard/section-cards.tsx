@@ -1,99 +1,38 @@
 'use client'
 
-import { Badge } from '@quiver/core-ui/components/ui/badge'
 import {
-  Card,
-  CardAction,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@quiver/core-ui/components/ui/card'
-import { TrendingUpIcon, TrendingDownIcon } from 'lucide-react'
+  MetricCard,
+  MetricCardDelta,
+  MetricCardLabel,
+  MetricCardValue,
+} from '@quiver/core-ui/components/ui/metric-card'
 
 export function SectionCards() {
   return (
-    <div className="@xl/main:grid-cols-2 @5xl/main:grid-cols-4 dark:*:data-[slot=card]:from-white/4 *:data-[slot=card]:bg-linear-to-b grid grid-cols-1 gap-4 px-4 *:data-[slot=card]:from-white/10 *:data-[slot=card]:to-transparent *:data-[slot=card]:to-40% lg:px-6 dark:*:data-[slot=card]:to-transparent dark:*:data-[slot=card]:to-35%">
-      <Card className="@container/card">
-        <CardHeader>
-          <CardDescription>Total Revenue</CardDescription>
-          <CardTitle className="@[250px]/card:text-3xl text-2xl font-semibold tabular-nums">
-            $1,250.00
-          </CardTitle>
-          <CardAction>
-            <Badge variant="outline">
-              <TrendingUpIcon />
-              +12.5%
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <div className="line-clamp-1 flex gap-2 font-medium">
-            Trending up this month <TrendingUpIcon className="size-4" />
-          </div>
-          <div className="text-muted-foreground">Visitors for the last 6 months</div>
-        </CardFooter>
-      </Card>
-      <Card className="@container/card">
-        <CardHeader>
-          <CardDescription>New Customers</CardDescription>
-          <CardTitle className="@[250px]/card:text-3xl text-2xl font-semibold tabular-nums">
-            1,234
-          </CardTitle>
-          <CardAction>
-            <Badge variant="outline">
-              <TrendingDownIcon />
-              -20%
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <div className="line-clamp-1 flex gap-2 font-medium">
-            Down 20% this period <TrendingDownIcon className="size-4" />
-          </div>
-          <div className="text-muted-foreground">Acquisition needs attention</div>
-        </CardFooter>
-      </Card>
-      <Card className="@container/card">
-        <CardHeader>
-          <CardDescription>Active Accounts</CardDescription>
-          <CardTitle className="@[250px]/card:text-3xl text-2xl font-semibold tabular-nums">
-            45,678
-          </CardTitle>
-          <CardAction>
-            <Badge variant="outline">
-              <TrendingUpIcon />
-              +12.5%
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <div className="line-clamp-1 flex gap-2 font-medium">
-            Strong user retention <TrendingUpIcon className="size-4" />
-          </div>
-          <div className="text-muted-foreground">Engagement exceed targets</div>
-        </CardFooter>
-      </Card>
-      <Card className="@container/card">
-        <CardHeader>
-          <CardDescription>Growth Rate</CardDescription>
-          <CardTitle className="@[250px]/card:text-3xl text-2xl font-semibold tabular-nums">
-            4.5%
-          </CardTitle>
-          <CardAction>
-            <Badge variant="outline">
-              <TrendingUpIcon />
-              +4.5%
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <div className="line-clamp-1 flex gap-2 font-medium">
-            Steady performance increase <TrendingUpIcon className="size-4" />
-          </div>
-          <div className="text-muted-foreground">Meets growth projections</div>
-        </CardFooter>
-      </Card>
+    <div className="@xl/main:grid-cols-4 grid grid-cols-1 gap-4 px-4 sm:grid-cols-2 lg:px-6">
+      <MetricCard variant="gold">
+        <MetricCardLabel>Active Targets</MetricCardLabel>
+        <MetricCardValue>24</MetricCardValue>
+        <MetricCardDelta tone="up">↑ +3 this month</MetricCardDelta>
+      </MetricCard>
+
+      <MetricCard variant="nightfall">
+        <MetricCardLabel>In Diligence</MetricCardLabel>
+        <MetricCardValue>7</MetricCardValue>
+        <MetricCardDelta tone="flat">— unchanged</MetricCardDelta>
+      </MetricCard>
+
+      <MetricCard variant="forest">
+        <MetricCardLabel>Closed YTD</MetricCardLabel>
+        <MetricCardValue>11</MetricCardValue>
+        <MetricCardDelta tone="up">↑ on target</MetricCardDelta>
+      </MetricCard>
+
+      <MetricCard variant="danger">
+        <MetricCardLabel>Needs Action</MetricCardLabel>
+        <MetricCardValue>3</MetricCardValue>
+        <MetricCardDelta tone="warn">⚠ stalled</MetricCardDelta>
+      </MetricCard>
     </div>
   )
 }

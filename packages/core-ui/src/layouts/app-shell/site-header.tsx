@@ -36,18 +36,28 @@ export function SiteHeader({
   const isPlainText = typeof pageLabel === 'string'
 
   return (
-    <header className="bg-background border-border sticky top-0 z-50 flex w-full items-center border-b">
+    <header className="bg-night-dark border-gold sticky top-0 z-50 flex w-full items-center border-b-2 shadow-sm">
       <div className="h-(--header-height) flex w-full items-center gap-2 px-4">
-        <Button className="size-8" variant="ghost" size="icon" onClick={toggleSidebar}>
+        <Button
+          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground size-8"
+          variant="ghost"
+          size="icon"
+          onClick={toggleSidebar}
+        >
           <PanelLeftIcon />
         </Button>
-        <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+        <Separator
+          orientation="vertical"
+          className="bg-sidebar-border mr-2 data-[orientation=vertical]:h-4"
+        />
         <Breadcrumb className="hidden sm:block">
-          <BreadcrumbList>
+          <BreadcrumbList className="text-sidebar-foreground/70">
             <BreadcrumbItem>
               <BreadcrumbPage
                 className={cn(
-                  !isPlainText && 'inline-flex min-h-0 max-w-[min(22rem,60vw)] items-center p-0',
+                  isPlainText && 'text-sidebar-foreground',
+                  !isPlainText &&
+                    'inline-flex min-h-0 max-w-[min(22rem,60vw)] items-center p-0 text-white',
                 )}
               >
                 {pageLabel}
@@ -55,9 +65,11 @@ export function SiteHeader({
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="[&_[data-slot=button]]:text-sidebar-foreground [&_[data-slot=button]:hover]:bg-sidebar-accent [&_[data-slot=button]:hover]:text-sidebar-accent-foreground ml-auto flex items-center gap-2">
           {onThemeToggle && <ThemeToggle theme={theme} onToggle={onThemeToggle} />}
-          {user && <HeaderUser user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} />}
+          {user && (
+            <HeaderUser user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} tone="header" />
+          )}
         </div>
       </div>
     </header>
