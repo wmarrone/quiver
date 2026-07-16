@@ -129,7 +129,10 @@ export function createArchimedesController(dataSource: DataSource): {
       } = parsed.data
 
       const actuals = await actualsService.getActuals(p.effectiveOrgId, horizon)
-      const hydratedBase = hydrateArchimedesFromPlannerActuals(actuals, DEFAULT_INPUTS)
+      const { inputs: hydratedBase, pulledKeys } = hydrateArchimedesFromPlannerActuals(
+        actuals,
+        DEFAULT_INPUTS,
+      )
       const base = { ...hydratedBase, ...overrides }
 
       const sim = runSimulate({
@@ -145,6 +148,7 @@ export function createArchimedesController(dataSource: DataSource): {
       res.json({
         ...sim,
         hydratedBase,
+        pulledKeys,
         periodStart: actuals.periodStart,
         periodEnd: actuals.periodEnd,
         practiceOrgCount: actuals.practiceOrgCount,

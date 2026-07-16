@@ -1,6 +1,7 @@
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { ArchimedesInputs, ArchimedesSimResult } from '@quiver/types'
+import type { ReactNode } from 'react'
 import { fmt$, pct } from './format'
 
 function KpiCell({
@@ -34,9 +35,17 @@ export type ArchimedesKpiGridProps = {
   inputs: ArchimedesInputs
   horizon: number
   activeName: string
+  /** Optional trend button rendered in the Revenue right now hero header. */
+  revenueTrendButton?: ReactNode
 }
 
-export function ArchimedesKpiGrid({ sim, inputs, horizon, activeName }: ArchimedesKpiGridProps) {
+export function ArchimedesKpiGrid({
+  sim,
+  inputs,
+  horizon,
+  activeName,
+  revenueTrendButton,
+}: ArchimedesKpiGridProps) {
   const utilAlert = sim.utilNow >= 0.98
   const wasteAlert = sim.wastedNow > 0.5
 
@@ -44,8 +53,13 @@ export function ArchimedesKpiGrid({ sim, inputs, horizon, activeName }: Archimed
     <div className="flex flex-col gap-3.5">
       <Card className="bg-muted/40 border-border">
         <CardContent className="px-4 py-0">
-          <div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-wide">
-            Revenue right now · {activeName}
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-wide">
+              Revenue right now · {activeName}
+            </div>
+            {revenueTrendButton != null ? (
+              <div className="shrink-0">{revenueTrendButton}</div>
+            ) : null}
           </div>
           <div className="mt-1 text-3xl font-bold tabular-nums tracking-tight">
             {fmt$(sim.annualNow)}

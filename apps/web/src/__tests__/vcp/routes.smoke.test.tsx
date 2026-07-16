@@ -165,6 +165,7 @@ const SIM: ArchimedesSimulateResponse = {
 const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
   ...SIM,
   hydratedBase: { ...DEFAULT_INPUTS },
+  pulledKeys: [],
   periodStart: '2025-07-01',
   periodEnd: '2026-06-30',
   practiceOrgCount: 1,
@@ -175,6 +176,7 @@ const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
   plannerSimulate: vi.fn(),
+  getPlannerActuals: vi.fn(),
 }))
 
 vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
@@ -187,6 +189,9 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
         simulate: archimedesMocks.simulate,
         plannerSimulate: archimedesMocks.plannerSimulate,
       },
+      vcp: {
+        getPlannerActuals: archimedesMocks.getPlannerActuals,
+      },
       auth: {
         logout: vi.fn(),
       },
@@ -198,6 +203,45 @@ function renderAppAt(initialEntry: string) {
   archimedesMocks.getMeta.mockResolvedValue(META)
   archimedesMocks.simulate.mockResolvedValue(SIM)
   archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
+  archimedesMocks.getPlannerActuals.mockResolvedValue({
+    horizon: 'T12',
+    computedAt: '2026-07-16T00:00:00.000Z',
+    periodStart: '2025-07-01',
+    periodEnd: '2026-06-30',
+    practiceOrgCount: 1,
+    practiceOrgSlugs: ['practice-a'],
+    revenueCents: 0,
+    revenueActual: null,
+    revenueMonthlySeries: null,
+    totalUnitCountActual: null,
+    tpaUnitCountActual: null,
+    tpaUnitPercentActual: null,
+    averageTransactionPriceActual: null,
+    activeDatabaseCountActual: null,
+    activeDatabaseMonthlySeries: null,
+    activeDatabaseDeclineRateActual: null,
+    activeDatabaseDeclineMonthlySeries: null,
+    hoursAvailableActual: null,
+    hoursAvailableMonthlySeries: null,
+    revenuePerHourActual: null,
+    patientOppScheduledCountActual: null,
+    patientOppScheduledMonthlySeries: null,
+    patientOpportunityCountActual: null,
+    patientOpportunityMonthlySeries: null,
+    patientOppCompletedRateActual: null,
+    closeRateActual: null,
+    repurchaseRateActual: null,
+    patientTestedNotSoldCountActual: null,
+    facts: {
+      newPatientCount: null,
+      newPatientCohortMonthlySeries: null,
+      repurchaseOppCount: null,
+      repurchaseCohortMonthlySeries: null,
+    },
+    minutesSpentExistingActual: null,
+    minutesSpentNewHelpedActual: null,
+    minutesSpentNewNotHelpedActual: null,
+  })
 
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

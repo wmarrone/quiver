@@ -181,5 +181,13 @@ describe('Archimedes calculator smoke', () => {
     await waitFor(() => {
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     })
+
+    // Calculator keeps all levers editable and does not show actuals trend buttons
+    expect(screen.getByLabelText('New private-pay opportunities')).not.toBeDisabled()
+    expect(screen.getByLabelText('Close rate')).not.toBeDisabled()
+    expect(
+      screen.queryByRole('button', { name: /View new patient trend/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /View revenue trend/i })).not.toBeInTheDocument()
   })
 })

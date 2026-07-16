@@ -95,6 +95,8 @@ export type ArchimedesPlannerSimulateRequest = {
 
 export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse & {
   hydratedBase: ArchimedesInputs
+  /** Lever keys populated from non-null org actuals for this window. */
+  pulledKeys: ArchimedesLeverKey[]
   periodStart: string
   periodEnd: string
   practiceOrgCount: number

@@ -5,15 +5,18 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
+  emptyVcpPlannerFacts,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
   type ArchimedesPlannerSimulateResponse,
   type ArchimedesSimResult,
+  type VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -119,6 +122,14 @@ const META: ArchimedesMetaResponse = {
   diffLabels: { ...DIFF_LABELS },
 }
 
+const PULLED_KEYS: ArchimedesLeverKey[] = [
+  'availNew',
+  'availableHours',
+  'closeRate',
+  'atp',
+  'activeDatabase',
+]
+
 const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
   base: minimalSim(),
   scenarios: [],
@@ -145,16 +156,69 @@ const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
   },
   difficulty: { ...DEFAULT_DIFFICULTY },
   hydratedBase: { ...HYDRATED },
+  pulledKeys: [...PULLED_KEYS],
   periodStart: '2025-07-01',
   periodEnd: '2026-06-30',
   practiceOrgCount: 2,
   actualsHorizon: 'T12',
 }
 
+const MOCK_ACTUALS: VcpPlannerActualsResponse = {
+  horizon: 'T12',
+  computedAt: '2026-07-16T00:00:00.000Z',
+  periodStart: '2025-07-01',
+  periodEnd: '2026-06-30',
+  practiceOrgCount: 2,
+  practiceOrgSlugs: ['a', 'b'],
+  revenueCents: 25000000,
+  revenueActual: 250000,
+  revenueMonthlySeries: [
+    { periodStart: '2025-07-01', periodEnd: '2025-07-31', revenueCents: 20000000, revenue: 200000 },
+    { periodStart: '2025-08-01', periodEnd: '2025-08-31', revenueCents: 5000000, revenue: 50000 },
+  ],
+  totalUnitCountActual: null,
+  tpaUnitCountActual: null,
+  tpaUnitPercentActual: null,
+  averageTransactionPriceActual: 3200,
+  activeDatabaseCountActual: 1500,
+  activeDatabaseMonthlySeries: [
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 1480 },
+    { periodStart: '2026-06-01', periodEnd: '2026-06-30', count: 1500 },
+  ],
+  activeDatabaseDeclineRateActual: null,
+  activeDatabaseDeclineMonthlySeries: null,
+  hoursAvailableActual: 1680,
+  hoursAvailableMonthlySeries: [
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 140 },
+    { periodStart: '2026-06-01', periodEnd: '2026-06-30', hours: 140 },
+  ],
+  revenuePerHourActual: null,
+  patientOppScheduledCountActual: null,
+  patientOppScheduledMonthlySeries: null,
+  patientOpportunityCountActual: null,
+  patientOpportunityMonthlySeries: null,
+  patientOppCompletedRateActual: null,
+  closeRateActual: 48,
+  repurchaseRateActual: null,
+  patientTestedNotSoldCountActual: null,
+  facts: {
+    ...emptyVcpPlannerFacts(),
+    newPatientCount: 120,
+    newPatientCohortMonthlySeries: [
+      { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 10 },
+      { periodStart: '2026-06-01', periodEnd: '2026-06-30', count: 10 },
+    ],
+  },
+  minutesSpentExistingActual: null,
+  minutesSpentNewHelpedActual: null,
+  minutesSpentNewNotHelpedActual: null,
+}
+
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
   plannerSimulate: vi.fn(),
+  getPlannerActuals: vi.fn(),
 }))
 
 vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
@@ -167,28 +231,36 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
         simulate: archimedesMocks.simulate,
         plannerSimulate: archimedesMocks.plannerSimulate,
       },
+      vcp: {
+        getPlannerActuals: archimedesMocks.getPlannerActuals,
+      },
     }),
   }
 })
 
+function renderPlanner() {
+  archimedesMocks.getMeta.mockResolvedValue(META)
+  archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
+  archimedesMocks.getPlannerActuals.mockResolvedValue(MOCK_ACTUALS)
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+
+  return render(
+    <ApiClientProvider baseUrl={testApiBase}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <ArchimedesPlannerView />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ApiClientProvider>,
+  )
+}
+
 describe('Archimedes planner smoke', () => {
   it('renders VCP Planner heading, org period, and a lever label', async () => {
-    archimedesMocks.getMeta.mockResolvedValue(META)
-    archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
-
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    })
-
-    render(
-      <ApiClientProvider baseUrl={testApiBase}>
-        <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <ArchimedesPlannerView />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </ApiClientProvider>,
-    )
+    renderPlanner()
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
@@ -198,5 +270,59 @@ describe('Archimedes planner smoke', () => {
     await waitFor(() => {
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     })
+  })
+
+  it('locks pulled levers on Current Numbers, unlocks on scenario, and opens trend dialog', async () => {
+    const user = userEvent.setup()
+    renderPlanner()
+
+    await waitFor(() => {
+      expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Capacity used now')).toBeInTheDocument()
+    })
+
+    // Pulled levers hide the edit controls and just show the value on Current Numbers
+    expect(
+      screen.queryByRole('spinbutton', { name: 'New private-pay opportunities' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('New private-pay opportunities')).toHaveTextContent('10')
+    expect(screen.queryByRole('spinbutton', { name: 'Close rate' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Close rate')).toHaveTextContent('48')
+
+    // Non-pulled lever stays editable on Current Numbers
+    expect(screen.getByRole('spinbutton', { name: 'Database repurchase' })).not.toBeDisabled()
+
+    // Current Numbers tab has no manual TPA toggle — it is driven by org data
+    expect(screen.queryByRole('checkbox', { name: /See TPA patients/i })).not.toBeInTheDocument()
+
+    expect(screen.getByRole('button', { name: /View new patient trend/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /View new patient trend/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /New patient trend/i })).toBeInTheDocument()
+    })
+    expect(screen.getByText(/Monthly new-patient cohort members/i)).toBeInTheDocument()
+
+    // Close dialog via Escape
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: /New patient trend/i })).not.toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Scenario 1')).toBeInTheDocument()
+    })
+
+    // Same pulled lever becomes editable (slider + numeric input) on a scenario tab
+    expect(
+      screen.getByRole('spinbutton', { name: 'New private-pay opportunities' }),
+    ).not.toBeDisabled()
+
+    // Scenario tabs still expose the TPA toggle so users can model adding TPA
+    expect(screen.getByRole('checkbox', { name: /See TPA patients/i })).toBeInTheDocument()
   })
 })

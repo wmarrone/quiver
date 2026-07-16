@@ -11,6 +11,14 @@ import {
   type ArchimedesChartMode,
 } from '@/components/archimedes/ArchimedesProjectionChart'
 import { ArchimedesSensitivitySection } from '@/components/archimedes/ArchimedesSensitivitySection'
+import { ArchimedesTrendButton } from '@/components/archimedes/ArchimedesTrendButton'
+import { ArchimedesTrendDialog } from '@/components/archimedes/ArchimedesTrendDialog'
+import {
+  ARCHIMEDES_TREND_DEFINITIONS,
+  getArchimedesTrendChart,
+  isArchimedesLeverTrendKey,
+  type ArchimedesTrendMetricKey,
+} from '@/components/archimedes/archimedesTrends'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -35,9 +43,10 @@ import type {
   ArchimedesMetaResponse,
   ArchimedesScenarioInput,
   ArchimedesSimulateResponse,
+  VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { Settings2Icon, XIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled'
 
@@ -73,6 +82,10 @@ export type ArchimedesWorkspaceProps = {
   simFetching: boolean
   simError: Error | null
   sectionIntro?: { title: string; body: string }
+  /** Lever keys locked on Current Numbers (Planner only). */
+  lockedKeys?: ArchimedesLeverKey[]
+  /** Org actuals with monthly series for trend dialogs (Planner only). */
+  actuals?: VcpPlannerActualsResponse | null
 }
 
 export function ArchimedesWorkspace({
@@ -110,11 +123,22 @@ export function ArchimedesWorkspace({
     title: 'Your clinic & scenarios',
     body: "Start on Current Numbers and enter your clinic's data. Add tabs to test changes — each scenario inherits current numbers; adjust only what you want.",
   },
+  lockedKeys,
+  actuals = null,
 }: ArchimedesWorkspaceProps) {
+  const [activeTrendKey, setActiveTrendKey] = useState<ArchimedesTrendMetricKey | null>(null)
+
   const activeScn = activeId === 'base' ? null : (scenarios.find((s) => s.id === activeId) ?? null)
   const activeName = activeScn?.name ?? 'Current Numbers'
   const activeInputs: ArchimedesInputs =
     activeScn == null ? base : ({ ...base, ...activeScn.vals } as ArchimedesInputs)
+
+  const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
+  // Planner Current Numbers tab: values come from org actuals, so edit controls
+  // (locked levers, TPA toggle) are replaced by read-only displays.
+  const baseLockingActive = activeId === 'base' && lockedKeySet != null
+  const isLeverLocked = (key: ArchimedesLeverKey) =>
+    activeId === 'base' && lockedKeySet != null && lockedKeySet.has(key)
 
   const levers = meta.levers
   const groups = meta.groups
@@ -133,7 +157,10 @@ export function ArchimedesWorkspace({
   const tpaEnabledChanged =
     activeId !== 'base' && activeScn != null && 'tpaEnabled' in activeScn.vals
 
-  const declineUnit = (
+  const declineRateLocked = isLeverLocked('declineRate')
+  const declineUnit = declineRateLocked ? (
+    <span>% per {base.declineIsAnnual ? 'year' : 'month'}</span>
+  ) : (
     <span className="inline-flex items-center gap-1">
       % per
       <Select
@@ -150,6 +177,14 @@ export function ArchimedesWorkspace({
       </Select>
     </span>
   )
+
+  const activeTrend =
+    activeTrendKey != null && actuals != null
+      ? getArchimedesTrendChart(activeTrendKey, actuals)
+      : null
+
+  const revenueTrendDef = ARCHIMEDES_TREND_DEFINITIONS.revenue
+  const showRevenueTrend = actuals != null && revenueTrendDef.hasSeries(actuals)
 
   const activeSim =
     activeId === 'base'
@@ -316,6 +351,9 @@ export function ArchimedesWorkspace({
               {groups.map((g) => {
                 const isTpa = g === 'TPA Participation'
                 const tpaOff = isTpa && activeInputs.tpaEnabled === false
+                // On the Planner's Current Numbers tab TPA is driven by org data,
+                // so there is no manual toggle — the section reflects what was pulled.
+                const hideTpaToggle = isTpa && baseLockingActive
                 return (
                   <div key={g} className="mt-2 first:mt-0">
                     <div
@@ -325,7 +363,7 @@ export function ArchimedesWorkspace({
                       )}
                     >
                       <span>{g}</span>
-                      {isTpa ? (
+                      {isTpa && !hideTpaToggle ? (
                         <Label className="text-foreground normal-case tracking-normal">
                           <Checkbox
                             checked={activeInputs.tpaEnabled !== false}
@@ -343,8 +381,9 @@ export function ArchimedesWorkspace({
 
                     {tpaOff ? (
                       <p className="text-muted-foreground py-1 text-xs">
-                        TPA is off for this tab — modeled as private-pay only. Tick the box to
-                        enable TPA inputs.
+                        {hideTpaToggle
+                          ? 'No TPA patient data for this window — modeled as private-pay only.'
+                          : 'TPA is off for this tab — modeled as private-pay only. Tick the box to enable TPA inputs.'}
                       </p>
                     ) : (
                       <>
@@ -362,6 +401,15 @@ export function ArchimedesWorkspace({
                           .map((m) => {
                             const changed =
                               activeId !== 'base' && activeScn != null && m.key in activeScn.vals
+                            const readOnly = isLeverLocked(m.key)
+                            const trendKey = isArchimedesLeverTrendKey(m.key) ? m.key : null
+                            const trendDef =
+                              trendKey != null ? ARCHIMEDES_TREND_DEFINITIONS[trendKey] : null
+                            const showTrend =
+                              trendKey != null &&
+                              trendDef != null &&
+                              actuals != null &&
+                              trendDef.hasSeries(actuals)
                             return (
                               <ArchimedesLeverRow
                                 key={m.key}
@@ -376,8 +424,17 @@ export function ArchimedesWorkspace({
                                 unit={m.key === 'declineRate' ? declineUnit : m.unit}
                                 help={m.help}
                                 changed={changed}
+                                readOnly={readOnly}
                                 onReset={
                                   changed ? () => onResetScenarioVal(activeId, m.key) : undefined
+                                }
+                                action={
+                                  showTrend && trendKey != null ? (
+                                    <ArchimedesTrendButton
+                                      onClick={() => setActiveTrendKey(trendKey)}
+                                      ariaLabel={trendDef.ariaLabel}
+                                    />
+                                  ) : undefined
                                 }
                               />
                             )
@@ -440,6 +497,14 @@ export function ArchimedesWorkspace({
                     inputs={activeInputs}
                     horizon={projectionMonths}
                     activeName={activeName}
+                    revenueTrendButton={
+                      showRevenueTrend ? (
+                        <ArchimedesTrendButton
+                          onClick={() => setActiveTrendKey('revenue')}
+                          ariaLabel={revenueTrendDef.ariaLabel}
+                        />
+                      ) : undefined
+                    }
                   />
                 ) : null}
               </>
@@ -469,6 +534,21 @@ export function ArchimedesWorkspace({
         ) : null}
 
         <ArchimedesMethodDetails />
+
+        {activeTrend != null ? (
+          <ArchimedesTrendDialog
+            open={activeTrendKey != null}
+            onOpenChange={(open) => {
+              if (!open) setActiveTrendKey(null)
+            }}
+            title={activeTrend.title}
+            description={activeTrend.description}
+            data={activeTrend.data}
+            valueLabel={activeTrend.valueLabel}
+            secondaryValueLabel={activeTrend.secondaryValueLabel}
+            secondaryFormatTooltipValue={activeTrend.secondaryFormatTooltipValue}
+          />
+        ) : null}
       </div>
     </TooltipProvider>
   )

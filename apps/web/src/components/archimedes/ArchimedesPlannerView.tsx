@@ -3,6 +3,7 @@ import { ArchimedesWorkspace, type LeverEditKey } from '@/components/archimedes/
 import type { ArchimedesChartMode } from '@/components/archimedes/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
+import { useArchimedesPlannerActuals } from '@/hooks/useArchimedesPlannerActuals'
 import { useArchimedesPlannerSimulate } from '@/hooks/useArchimedesPlannerSimulate'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
@@ -32,6 +33,7 @@ export function ArchimedesPlannerView() {
   const [actualsHorizon, setActualsHorizon] = useState<VcpActualsHorizon>('T12')
   const [overrides, setOverrides] = useState<Partial<ArchimedesInputs>>({})
   const [hydratedBase, setHydratedBase] = useState<ArchimedesInputs | null>(null)
+  const [pulledKeys, setPulledKeys] = useState<ArchimedesLeverKey[]>([])
   const [periodStart, setPeriodStart] = useState<string | null>(null)
   const [periodEnd, setPeriodEnd] = useState<string | null>(null)
   const [practiceOrgCount, setPracticeOrgCount] = useState<number | null>(null)
@@ -46,6 +48,8 @@ export function ArchimedesPlannerView() {
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
+
+  const actualsQuery = useArchimedesPlannerActuals(actualsHorizon)
 
   useEffect(() => {
     if (meta == null || difficulty != null) return
@@ -72,6 +76,7 @@ export function ArchimedesPlannerView() {
     const data = simQuery.data
     if (data == null) return
     setHydratedBase(data.hydratedBase)
+    setPulledKeys(data.pulledKeys)
     setPeriodStart(data.periodStart)
     setPeriodEnd(data.periodEnd)
     setPracticeOrgCount(data.practiceOrgCount)
@@ -125,12 +130,13 @@ export function ArchimedesPlannerView() {
   const editValue = useCallback(
     (key: LeverEditKey, value: number | boolean) => {
       if (activeId === 'base') {
+        if (key !== 'tpaEnabled' && pulledKeys.includes(key)) return
         setLever(key, value)
       } else {
         updScenarioVal(activeId, key, value)
       }
     },
-    [activeId, setLever, updScenarioVal],
+    [activeId, pulledKeys, setLever, updScenarioVal],
   )
 
   const addScenario = useCallback(() => {
@@ -157,6 +163,7 @@ export function ArchimedesPlannerView() {
     setActualsHorizon(value)
     setOverrides({})
     setHydratedBase(null)
+    setPulledKeys([])
     setPeriodStart(null)
     setPeriodEnd(null)
     setPracticeOrgCount(null)
@@ -243,7 +250,10 @@ export function ArchimedesPlannerView() {
       onRenameScenario={renameScenario}
       onEditValue={editValue}
       onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
-      onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
+      onDeclineIsAnnualChange={(annual) => {
+        if (pulledKeys.includes('declineRate')) return
+        setLever('declineIsAnnual', annual)
+      }}
       projectionMonths={projectionMonths}
       onProjectionMonthsChange={setProjectionMonths}
       tornadoPct={tornadoPct}
@@ -256,9 +266,11 @@ export function ArchimedesPlannerView() {
       simLoading={simQuery.isLoading}
       simFetching={simQuery.isFetching}
       simError={simQuery.error instanceof Error ? simQuery.error : null}
+      lockedKeys={pulledKeys}
+      actuals={actualsQuery.data ?? null}
       sectionIntro={{
         title: 'Your clinic & scenarios',
-        body: 'Current Numbers start from org actuals for the selected T3/T12 window. Add tabs to test changes — each scenario inherits current numbers; adjust only what you want.',
+        body: 'Current Numbers start from org actuals for the selected T3/T12 window. Fields pulled from your data are locked on Current Numbers — add a scenario tab to change them. Unchanged scenario levers still follow current numbers.',
       }}
     />
   )

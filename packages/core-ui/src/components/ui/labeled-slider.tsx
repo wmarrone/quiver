@@ -19,9 +19,13 @@ export type LabeledSliderProps = {
   step: number
   unit?: React.ReactNode
   badge?: React.ReactNode
+  /** Optional action control rendered next to the label (e.g. a trend chart button). */
+  action?: React.ReactNode
   help?: string
   changed?: boolean
   onReset?: () => void
+  /** When true, slider and numeric input are disabled and muted; reset is hidden. */
+  readOnly?: boolean
   className?: string
 }
 
@@ -34,9 +38,11 @@ function LabeledSlider({
   step,
   unit,
   badge,
+  action,
   help,
   changed = false,
   onReset,
+  readOnly = false,
   className,
 }: LabeledSliderProps) {
   const id = React.useId()
@@ -63,43 +69,61 @@ function LabeledSlider({
             </TooltipContent>
           </Tooltip>
         ) : null}
-        <Label htmlFor={id} className="text-foreground truncate text-xs font-medium">
+        <Label
+          htmlFor={readOnly ? undefined : id}
+          className={cn('text-foreground truncate text-xs font-medium')}
+        >
           {label}
         </Label>
+        {action != null ? <div className="flex shrink-0 items-center">{action}</div> : null}
       </div>
 
-      <Slider
-        className="min-w-12 flex-1"
-        min={min}
-        max={max}
-        step={step}
-        value={[value]}
-        onValueChange={(vals) => {
-          const next = vals[0]
-          if (next != null) onValueChange(next)
-        }}
-      />
+      {readOnly ? (
+        <>
+          <div className="min-w-12 flex-1" aria-hidden />
+          <output
+            aria-label={label}
+            className="text-foreground h-8 w-[4.75rem] shrink-0 self-center text-right text-sm font-semibold tabular-nums leading-8"
+          >
+            {value.toLocaleString()}
+          </output>
+        </>
+      ) : (
+        <>
+          <Slider
+            className="min-w-12 flex-1"
+            min={min}
+            max={max}
+            step={step}
+            value={[value]}
+            onValueChange={(vals) => {
+              const next = vals[0]
+              if (next != null) onValueChange(next)
+            }}
+          />
 
-      <Input
-        id={id}
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => {
-          const raw = e.target.value
-          onValueChange(raw === '' ? 0 : Number.parseFloat(raw))
-        }}
-        className={cn(
-          'h-8 w-[4.75rem] shrink-0 text-right tabular-nums',
-          changed && 'border-primary bg-primary/10 font-semibold',
-        )}
-      />
+          <Input
+            id={id}
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => {
+              const raw = e.target.value
+              onValueChange(raw === '' ? 0 : Number.parseFloat(raw))
+            }}
+            className={cn(
+              'h-8 w-[4.75rem] shrink-0 text-right tabular-nums',
+              changed && 'border-primary bg-primary/10 font-semibold',
+            )}
+          />
+        </>
+      )}
 
       <div className="text-muted-foreground flex min-w-[4.5rem] shrink-0 items-center gap-1 text-xs">
         {unit}
-        {changed && onReset != null ? (
+        {!readOnly && changed && onReset != null ? (
           <Button
             type="button"
             variant="ghost"
