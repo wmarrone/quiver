@@ -12,7 +12,7 @@ function Card({
     <div
       data-slot="card"
       data-size={size}
-      className={cn('group/card bg-card border-border rounded-xl border shadow-sm', className)}
+      className={cn('group/card bg-card border-border shadow-card rounded-xl border', className)}
       {...props}
     >
       <div

@@ -5,8 +5,8 @@ import { DemoGrid } from './ButtonsSection'
 export function AlertsSection() {
   return (
     <div className="flex flex-col gap-6">
-      <DemoGrid label="Variants">
-        <Alert>
+      <DemoGrid label="Semantic variants">
+        <Alert variant="info">
           <InfoIcon />
           <AlertTitle>Info</AlertTitle>
           <AlertDescription>Your subscription renews on July 1, 2026.</AlertDescription>
@@ -14,26 +14,20 @@ export function AlertsSection() {
 
         <Alert variant="destructive">
           <AlertCircleIcon />
-          <AlertTitle>Destructive</AlertTitle>
+          <AlertTitle>Danger</AlertTitle>
           <AlertDescription>Your session expired. Please log in again.</AlertDescription>
         </Alert>
 
-        {/* Success using quiver palette */}
-        <Alert className="dark:bg-green-50/8 border-green-400 bg-slate-50 text-green-800 dark:border-green-50/20 dark:text-green-300 [&>svg]:text-green-600">
+        <Alert variant="success">
           <CheckCircleIcon />
           <AlertTitle>Success</AlertTitle>
-          <AlertDescription className="text-green-800 dark:text-green-400">
-            Your changes have been saved successfully.
-          </AlertDescription>
+          <AlertDescription>Your changes have been saved successfully.</AlertDescription>
         </Alert>
 
-        {/* Warning using quiver palette */}
-        <Alert className="border-yellow-500/30 bg-yellow-400/10 text-yellow-800 dark:text-yellow-300 [&>svg]:text-yellow-600">
+        <Alert variant="warning">
           <TriangleAlertIcon />
           <AlertTitle>Warning</AlertTitle>
-          <AlertDescription className="text-yellow-700 dark:text-yellow-400">
-            This action cannot be undone. Proceed carefully.
-          </AlertDescription>
+          <AlertDescription>This action cannot be undone. Proceed carefully.</AlertDescription>
         </Alert>
       </DemoGrid>
     </div>

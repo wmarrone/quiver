@@ -26,6 +26,7 @@ import {
   LogOutIcon,
   SparklesIcon,
 } from 'lucide-react'
+import { cn } from '@quiver/core-ui/lib/utils'
 import type { OrgSwitcherConfig, UserItem } from './types'
 
 function UserDropdownContent({
@@ -183,11 +184,14 @@ export function HeaderUser({
   user,
   onSignOut,
   orgSwitcher,
+  tone = 'default',
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
   orgSwitcher?: OrgSwitcherConfig
+  tone?: 'default' | 'header'
 }) {
+  const onDarkHeader = tone === 'header'
   const activeOrgLabel =
     orgSwitcher != null && orgSwitcher.options.length > 1
       ? orgSwitcher.options.find((o) => o.id === orgSwitcher.activeId)?.label
@@ -205,11 +209,21 @@ export function HeaderUser({
           </Avatar>
           <div className="hidden flex-col text-left text-xs leading-tight sm:flex">
             <span className="font-medium">{user.name}</span>
-            <span className="text-muted-foreground truncate">
+            <span
+              className={cn(
+                'truncate',
+                onDarkHeader ? 'text-sidebar-foreground/70' : 'text-muted-foreground',
+              )}
+            >
               {activeOrgLabel != null ? activeOrgLabel : user.email}
             </span>
           </div>
-          <ChevronsUpDownIcon className="text-muted-foreground size-3.5" />
+          <ChevronsUpDownIcon
+            className={cn(
+              'size-3.5',
+              onDarkHeader ? 'text-sidebar-foreground/70' : 'text-muted-foreground',
+            )}
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 rounded-lg" side="bottom" align="end" sideOffset={4}>

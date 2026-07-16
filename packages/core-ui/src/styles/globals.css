@@ -10,7 +10,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ─── shadcn nova design tokens (slate base, cyan primary, oklch) ─────────── */
+/* ─── shadcn + Arrow Audiology brand tokens (oklch) ──────────────────────── */
 @theme inline {
   --font-heading: 'Jost Variable', sans-serif;
   --font-sans: 'Inter Variable', sans-serif;
@@ -35,7 +35,20 @@
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive: var(--destructive);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-border: var(--warning-border);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning: var(--warning);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-border: var(--info-border);
+  --color-info-tint: var(--info-tint);
+  --color-info: var(--info);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-border: var(--success-border);
+  --color-success-tint: var(--success-tint);
+  --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -50,6 +63,23 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-gold-text: var(--gold-text);
+  --color-gold-border: var(--gold-border);
+  --color-gold-tint: var(--gold-tint);
+  --color-gold-deep: var(--gold-deep);
+  --color-gold: var(--gold);
+  --color-night-mist-border: var(--night-mist-border);
+  --color-night-mist: var(--night-mist);
+  --color-night-steel: var(--night-steel);
+  --color-night-dark: var(--night-dark);
+  --color-night: var(--night);
+  --color-forest-border: var(--forest-border);
+  --color-forest-tint: var(--forest-tint);
+  --color-forest-deep: var(--forest-deep);
+  --color-forest: var(--forest);
+  --shadow-brand: var(--shadow-brand);
+  --shadow-card: var(--shadow-card);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -59,183 +89,220 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Chromatic ramps from https://www.tints.dev — overrides Tailwind defaults for these hues */
-/* https://www.tints.dev/palette/v1:Y3lhbnwyM0FDQzV8NDAwfHB8MHwwfDB8MTAwfGF-ZnVjaHNpYXxGRjJFOEN8NTAwfHB8MHwwfDB8MTAwfGF-eWVsbG93fEZGRUEyRXwxMDB8cHwwfDB8MHwxMDB8YX5saW1lfDhFQzQyM3wzMDB8cHwwfDB8MHwxMDB8YX5ibHVlfDIzNzlDNHw1MDB8cHwwfDB8MHwxMDB8YX5wdXJwbGV8OUQyM0M0fDcwMHxwfDB8MHwwfDEwMHxhfmdyZWVufDIzQzQ3MXw0MDB8cHwwfDB8MHwxMDB8YX5vcmFuZ2V8QzQ2QzIzfDUwMHxwfDB8MHwwfDEwMHxh */
+/* Brand chromatic ramps — OKLCH interpolated from Brand Guide v2.0 anchor hex values */
+/* Anchors: gold #ffbd27 @500 · night #2a364e @700 · forest #016c51 @600 · amber #d97706 @600 (warning) · red #c0392b @600 (danger) */
 @theme {
-  --color-cyan-50: oklch(0.963 0.024 219.67);
-  --color-cyan-100: oklch(0.918 0.058 218.21);
-  --color-cyan-200: oklch(0.833 0.133 214.11);
-  --color-cyan-300: oklch(0.765 0.127 213.42);
-  --color-cyan-400: oklch(0.687 0.114 213.81);
-  --color-cyan-500: oklch(0.594 0.098 213.96);
-  --color-cyan-600: oklch(0.5 0.083 214.02);
-  --color-cyan-700: oklch(0.408 0.067 213.8);
-  --color-cyan-800: oklch(0.322 0.053 214.45);
-  --color-cyan-900: oklch(0.229 0.038 215.66);
-  --color-cyan-950: oklch(0.173 0.029 216.17);
-  --color-fuchsia-50: oklch(0.968 0.017 359.4);
-  --color-fuchsia-100: oklch(0.928 0.039 0.14);
-  --color-fuchsia-200: oklch(0.864 0.079 0.93);
-  --color-fuchsia-300: oklch(0.793 0.129 0.69);
-  --color-fuchsia-400: oklch(0.73 0.181 0.46);
-  --color-fuchsia-500: oklch(0.663 0.246 0.36);
-  --color-fuchsia-600: oklch(0.565 0.229 0.57);
-  --color-fuchsia-700: oklch(0.455 0.184 0.21);
-  --color-fuchsia-800: oklch(0.355 0.144 0.52);
-  --color-fuchsia-900: oklch(0.245 0.099 0.61);
-  --color-fuchsia-950: oklch(0.198 0.08 359.99);
-  --color-yellow-50: oklch(0.965 0.072 99.09);
-  --color-yellow-100: oklch(0.926 0.185 102.39);
-  --color-yellow-200: oklch(0.841 0.177 102.74);
-  --color-yellow-300: oklch(0.747 0.157 102.92);
-  --color-yellow-400: oklch(0.661 0.139 102.78);
-  --color-yellow-500: oklch(0.576 0.121 102.64);
-  --color-yellow-600: oklch(0.49 0.103 102.5);
-  --color-yellow-700: oklch(0.404 0.085 102.37);
-  --color-yellow-800: oklch(0.309 0.065 103.33);
-  --color-yellow-900: oklch(0.224 0.047 102.01);
-  --color-yellow-950: oklch(0.176 0.037 101.88);
-  --color-lime-50: oklch(0.958 0.1 128.67);
-  --color-lime-100: oklch(0.907 0.223 127.6);
-  --color-lime-200: oklch(0.829 0.204 127.4);
-  --color-lime-300: oklch(0.755 0.186 127.56);
-  --color-lime-400: oklch(0.67 0.165 127.69);
-  --color-lime-500: oklch(0.577 0.142 127.72);
-  --color-lime-600: oklch(0.492 0.121 127.75);
-  --color-lime-700: oklch(0.397 0.098 127.46);
-  --color-lime-800: oklch(0.314 0.077 127.57);
-  --color-lime-900: oklch(0.22 0.055 127.89);
-  --color-lime-950: oklch(0.172 0.041 127.07);
-  --color-blue-50: oklch(0.957 0.019 263.03);
-  --color-blue-100: oklch(0.913 0.039 262.93);
-  --color-blue-200: oklch(0.827 0.08 259.61);
-  --color-blue-300: oklch(0.741 0.126 254.65);
-  --color-blue-400: oklch(0.656 0.163 249.51);
-  --color-blue-500: oklch(0.564 0.14 249.67);
-  --color-blue-600: oklch(0.483 0.121 249.73);
-  --color-blue-700: oklch(0.397 0.098 249.38);
-  --color-blue-800: oklch(0.31 0.077 249.23);
-  --color-blue-900: oklch(0.225 0.055 248.31);
-  --color-blue-950: oklch(0.178 0.043 249.08);
-  --color-purple-50: oklch(0.968 0.019 312.9);
-  --color-purple-100: oklch(0.934 0.04 313.25);
-  --color-purple-200: oklch(0.861 0.088 313.19);
-  --color-purple-300: oklch(0.799 0.132 313.84);
-  --color-purple-400: oklch(0.736 0.179 314.16);
-  --color-purple-500: oklch(0.668 0.236 315.13);
-  --color-purple-600: oklch(0.605 0.269 315.88);
-  --color-purple-700: oklch(0.529 0.235 315.87);
-  --color-purple-800: oklch(0.403 0.179 316.18);
-  --color-purple-900: oklch(0.275 0.122 315.28);
-  --color-purple-950: oklch(0.21 0.094 316.26);
-  --color-green-50: oklch(0.959 0.064 154.67);
-  --color-green-100: oklch(0.925 0.118 154.41);
-  --color-green-200: oklch(0.848 0.203 154.06);
-  --color-green-300: oklch(0.789 0.189 154.13);
-  --color-green-400: oklch(0.723 0.174 154.03);
-  --color-green-500: oklch(0.622 0.15 153.99);
-  --color-green-600: oklch(0.529 0.127 154.09);
-  --color-green-700: oklch(0.428 0.103 154.11);
-  --color-green-800: oklch(0.328 0.079 153.94);
-  --color-green-900: oklch(0.233 0.056 154.14);
-  --color-green-950: oklch(0.184 0.044 153.93);
-  --color-orange-50: oklch(0.958 0.02 37.09);
-  --color-orange-100: oklch(0.925 0.037 41.25);
-  --color-orange-200: oklch(0.852 0.079 45.35);
-  --color-orange-300: oklch(0.778 0.133 50.55);
-  --color-orange-400: oklch(0.703 0.156 55.43);
-  --color-orange-500: oklch(0.62 0.138 55.03);
-  --color-orange-600: oklch(0.526 0.118 54.73);
-  --color-orange-700: oklch(0.43 0.096 54.77);
-  --color-orange-800: oklch(0.334 0.075 54.38);
-  --color-orange-900: oklch(0.238 0.053 56.02);
-  --color-orange-950: oklch(0.18 0.041 55.81);
+  --color-gold-50: oklch(0.98 0.01 81.6);
+  --color-gold-100: oklch(0.951 0.041 81.6);
+  --color-gold-200: oklch(0.923 0.072 81.6);
+  --color-gold-300: oklch(0.894 0.103 81.6);
+  --color-gold-400: oklch(0.866 0.133 81.6);
+  --color-gold-500: oklch(0.837 0.164 81.6);
+  --color-gold-600: oklch(0.698 0.141 81.6);
+  --color-gold-700: oklch(0.558 0.118 81.6);
+  --color-gold-800: oklch(0.419 0.095 81.6);
+  --color-gold-900: oklch(0.279 0.072 81.6);
+  --color-gold-950: oklch(0.14 0.049 81.6);
+  --color-night-50: oklch(0.98 0.004 263.7);
+  --color-night-100: oklch(0.888 0.01 263.7);
+  --color-night-200: oklch(0.795 0.016 263.7);
+  --color-night-300: oklch(0.703 0.022 263.7);
+  --color-night-400: oklch(0.61 0.028 263.7);
+  --color-night-500: oklch(0.518 0.034 263.7);
+  --color-night-600: oklch(0.426 0.04 263.7);
+  --color-night-700: oklch(0.333 0.046 263.7);
+  --color-night-800: oklch(0.269 0.035 263.7);
+  --color-night-900: oklch(0.204 0.024 263.7);
+  --color-night-950: oklch(0.14 0.014 263.7);
+  --color-forest-50: oklch(0.98 0.006 168.1);
+  --color-forest-100: oklch(0.895 0.021 168.1);
+  --color-forest-200: oklch(0.811 0.036 168.1);
+  --color-forest-300: oklch(0.726 0.05 168.1);
+  --color-forest-400: oklch(0.641 0.065 168.1);
+  --color-forest-500: oklch(0.557 0.08 168.1);
+  --color-forest-600: oklch(0.472 0.095 168.1);
+  --color-forest-700: oklch(0.389 0.079 168.1);
+  --color-forest-800: oklch(0.306 0.062 168.1);
+  --color-forest-900: oklch(0.223 0.045 168.1);
+  --color-forest-950: oklch(0.14 0.029 168.1);
+  --color-amber-50: oklch(0.98 0.009 58.3);
+  --color-amber-100: oklch(0.928 0.034 58.3);
+  --color-amber-200: oklch(0.875 0.059 58.3);
+  --color-amber-300: oklch(0.823 0.083 58.3);
+  --color-amber-400: oklch(0.771 0.108 58.3);
+  --color-amber-500: oklch(0.718 0.133 58.3);
+  --color-amber-600: oklch(0.666 0.157 58.3);
+  --color-amber-700: oklch(0.534 0.13 58.3);
+  --color-amber-800: oklch(0.403 0.102 58.3);
+  --color-amber-900: oklch(0.271 0.075 58.3);
+  --color-amber-950: oklch(0.14 0.047 58.3);
+  --color-red-50: oklch(0.98 0.01 29.7);
+  --color-red-100: oklch(0.907 0.038 29.7);
+  --color-red-200: oklch(0.834 0.065 29.7);
+  --color-red-300: oklch(0.762 0.092 29.7);
+  --color-red-400: oklch(0.689 0.119 29.7);
+  --color-red-500: oklch(0.616 0.147 29.7);
+  --color-red-600: oklch(0.543 0.174 29.7);
+  --color-red-700: oklch(0.443 0.144 29.7);
+  --color-red-800: oklch(0.342 0.113 29.7);
+  --color-red-900: oklch(0.241 0.083 29.7);
+  --color-red-950: oklch(0.14 0.052 29.7);
 }
 
-/* Slate base + cyan primary — Quiver semantic tokens (oklch) */
+/* ─── Arrow Audiology brand tokens (Brand Guide v2.0, Jul 2026) ───────────── */
+/* Nightfall #2a364e = primary · Golden Treasure #ffbd27 = primary accent      */
+/* (rings, KPIs, active nav, one dominant gold per view) · Green Suede success. */
 :root {
-  --background: oklch(1 0 0); /* white */
-  --foreground: oklch(0.129 0.042 264.695); /* slate-950 */
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.5 0.083 214.02); /* cyan-600 */
-  --primary-foreground: oklch(0.984 0.003 247.858); /* slate-50 */
-  --secondary: oklch(0.968 0.007 247.896); /* slate-100 */
-  --secondary-foreground: oklch(0.208 0.042 265.755); /* slate-900 */
-  --muted: oklch(0.968 0.007 247.896); /* slate-100 */
-  --muted-foreground: oklch(0.554 0.046 257.417); /* slate-500 */
-  --accent: oklch(0.968 0.007 247.896); /* slate-100 */
-  --accent-foreground: oklch(0.208 0.042 265.755); /* slate-900 */
-  --destructive: oklch(0.577 0.245 27.325); /* shadcn red */
-  --border: oklch(0.929 0.013 255.508); /* slate-200 */
-  --input: oklch(0.929 0.013 255.508); /* slate-200 */
-  --ring: oklch(0.663 0.246 0.36); /* fuchsia-500 */
+  --background: oklch(0.982 0.005 95.1); /* #faf9f5 warm page bg */
+  --foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall text primary */
+  --card: oklch(1 0 0); /* #ffffff white cards on warm bg */
+  --card-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
+  --popover: oklch(1 0 0); /* #ffffff */
+  --popover-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
+  --primary: oklch(0.333 0.046 263.7); /* #2a364e Nightfall (primary) */
+  --primary-foreground: oklch(1 0 0); /* #ffffff on Nightfall */
+  --secondary: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
+  --secondary-foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
+  --muted: oklch(0.955 0.011 89.7); /* #f3f0e8 warm muted */
+  --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 text secondary */
+  --accent: oklch(0.962 0.062 95.4); /* #fff3c4 gold tint (accent hover/highlight) */
+  --accent-foreground: oklch(0.605 0.125 80.6); /* #a87800 gold text on tint */
+  --destructive: oklch(0.543 0.174 29.7); /* #c0392b Danger */
+  --destructive-foreground: oklch(1 0 0); /* #ffffff */
+  --warning: oklch(0.666 0.157 58.3); /* #d97706 Warning amber */
+  --warning-tint: oklch(0.962 0.058 95.6); /* #fef3c7 */
+  --warning-border: oklch(0.879 0.153 91.6); /* #fcd34d */
+  --warning-foreground: oklch(0.482 0.108 61.2); /* #92400e */
+  --info: oklch(0.467 0.053 262.7); /* #4a5a78 Nightfall Steel */
+  --info-tint: oklch(0.942 0.012 264.5); /* #e8ecf4 */
+  --info-border: oklch(0.856 0.024 264.4); /* #c8d0e0 */
+  --info-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
+  --success: oklch(0.472 0.095 168.1); /* #016c51 Green Suede */
+  --success-tint: oklch(0.953 0.028 174.5); /* #e0f5ee */
+  --success-border: oklch(0.853 0.068 177.1); /* #9fdece */
+  --success-foreground: oklch(0.374 0.074 169.2); /* #014d3a */
+  --border: oklch(0.92 0.012 84.6); /* #e8e4dc warm border */
+  --input: oklch(0.821 0.012 84.6); /* #c8c4bc darker input border */
+  --ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold focus ring (primary accent) */
 
-  /* Chart tokens — primary + accents + supporting */
-  --chart-1: oklch(0.5 0.083 214.02); /* cyan-600   (primary) */
-  --chart-2: oklch(0.663 0.246 0.36); /* fuchsia-500 */
-  --chart-3: oklch(0.577 0.142 127.72); /* lime-500 */
-  --chart-4: oklch(0.576 0.121 102.64); /* yellow-500 */
-  --chart-5: oklch(0.564 0.14 249.67); /* blue-500 */
-  --chart-6: oklch(0.668 0.236 315.13); /* purple-500 */
-  --chart-7: oklch(0.622 0.15 153.99); /* green-500 */
-  --chart-8: oklch(0.322 0.053 214.45); /* cyan-800 (logo deep) */
-  --chart-9: oklch(0.62 0.138 55.03); /* orange-500 */
-  --chart-10: oklch(0.455 0.184 0.21); /* fuchsia-700 */
+  /* Named brand families */
+  --gold: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
+  --gold-deep: oklch(0.767 0.153 79.4); /* #e6a61e Deep Gold */
+  --gold-tint: oklch(0.962 0.062 95.4); /* #fff3c4 */
+  --gold-border: oklch(0.882 0.128 88.2); /* #f5d97a */
+  --gold-text: oklch(0.605 0.125 80.6); /* #a87800 */
+  --night-dark: oklch(0.333 0.046 263.7); /* #2a364e (Nightfall Dark retired → Nightfall) */
+  --night: oklch(0.333 0.046 263.7); /* #2a364e */
+  --night-steel: oklch(0.467 0.053 262.7); /* #4a5a78 */
+  --night-mist: oklch(0.942 0.012 264.5); /* #e8ecf4 */
+  --night-mist-border: oklch(0.856 0.024 264.4); /* #c8d0e0 */
+  --forest: oklch(0.472 0.095 168.1); /* #016c51 */
+  --forest-deep: oklch(0.374 0.074 169.2); /* #014d3a */
+  --forest-tint: oklch(0.953 0.028 174.5); /* #e0f5ee */
+  --forest-border: oklch(0.853 0.068 177.1); /* #9fdece */
+
+  /* Surfaces & elevation */
+  --surface-subtle: oklch(0.962 0.008 89.5); /* #f4f2ed */
+  --shadow-brand: 0 4px 24px rgba(26, 30, 40, 0.08);
+  --shadow-card: 0 1px 3px rgba(26, 30, 40, 0.06), 0 1px 2px rgba(26, 30, 40, 0.04);
+
+  /* Chart slots — 1 gold accent, 2 nightfall, 3 forest, 4 danger, 5 amber; 6–10 in-palette */
+  --chart-1: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
+  --chart-2: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
+  --chart-3: oklch(0.472 0.095 168.1); /* #016c51 Green Suede */
+  --chart-4: oklch(0.543 0.174 29.7); /* #c0392b Danger */
+  --chart-5: oklch(0.666 0.157 58.3); /* #d97706 Warning amber */
+  --chart-6: oklch(0.767 0.153 79.4); /* #e6a61e Deep Gold */
+  --chart-7: oklch(0.467 0.053 262.7); /* #4a5a78 Nightfall Steel */
+  --chart-8: oklch(0.374 0.074 169.2); /* #014d3a Deep Forest */
+  --chart-9: oklch(0.879 0.153 91.6); /* #fcd34d warning border */
+  --chart-10: oklch(0.856 0.024 264.4); /* #c8d0e0 mist border */
 
   --radius: 0.625rem;
 
-  --sidebar: oklch(0.984 0.003 247.858); /* slate-50 */
-  --sidebar-foreground: oklch(0.208 0.042 265.755); /* slate-900 */
-  --sidebar-primary: oklch(0.5 0.083 214.02); /* cyan-600 */
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896); /* slate-100 */
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508); /* slate-200 */
-  --sidebar-ring: oklch(0.663 0.246 0.36); /* fuchsia-500 */
+  /* Sidebar / nav — Nightfall grounds (Brand Guide: "Nav, dark surfaces") */
+  --sidebar: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
+  --sidebar-foreground: oklch(0.856 0.024 264.4); /* #c8d0e0 mist */
+  --sidebar-primary: oklch(0.837 0.164 81.6); /* #ffbd27 gold active */
+  --sidebar-primary-foreground: oklch(0.333 0.046 263.7); /* #2a364e dark label on gold */
+  --sidebar-accent: oklch(0.409 0.055 262.6); /* #3a4a68 Nightfall hover */
+  --sidebar-accent-foreground: oklch(1 0 0); /* #ffffff */
+  --sidebar-border: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
+  --sidebar-ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold */
 }
 
+/* Dark mode — rendered on the Nightfall family (Nightfall Dark retired) */
 .dark {
-  --background: oklch(0.129 0.042 264.695); /* slate-950 */
-  --foreground: oklch(0.984 0.003 247.858); /* slate-50 */
-  --card: oklch(0.208 0.042 265.755); /* slate-900 */
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.594 0.098 213.96); /* cyan-500 */
-  --primary-foreground: oklch(0.984 0.003 247.858); /* slate-50 */
-  --secondary: oklch(0.279 0.041 260.031); /* slate-800 */
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788); /* slate-400 */
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216); /* shadcn dark red */
+  --background: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
+  --foreground: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
+  --card: oklch(0.373 0.051 264.9); /* #33405c */
+  --card-foreground: oklch(0.942 0.012 264.5);
+  --popover: oklch(0.373 0.051 264.9);
+  --popover-foreground: oklch(0.942 0.012 264.5);
+  --primary: oklch(0.467 0.053 262.7); /* #4a5a78 steel (lighter Nightfall for contrast) */
+  --primary-foreground: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
+  --secondary: oklch(0.409 0.055 262.6); /* #3a4a68 */
+  --secondary-foreground: oklch(0.942 0.012 264.5);
+  --muted: oklch(0.409 0.055 262.6); /* #3a4a68 */
+  --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 */
+  --accent: oklch(0.409 0.055 262.6); /* #3a4a68 */
+  --accent-foreground: oklch(0.942 0.012 264.5);
+  --destructive: oklch(0.658 0.154 28.2); /* #e0675a brightened danger */
+  --destructive-foreground: oklch(1 0 0);
+  --warning: oklch(0.777 0.146 71.5); /* #f0a53a brightened */
+  --warning-tint: oklch(0.45 0.06 61.2);
+  --warning-border: oklch(0.55 0.1 71.5);
+  --warning-foreground: oklch(0.879 0.153 91.6);
+  --info: oklch(0.643 0.056 265.6); /* #7d8db0 steel light */
+  --info-tint: oklch(0.333 0.046 263.7);
+  --info-border: oklch(0.409 0.055 262.6);
+  --info-foreground: oklch(0.942 0.012 264.5);
+  --success: oklch(0.65 0.113 168.8); /* #35a583 forest bright */
+  --success-tint: oklch(0.28 0.05 169.2);
+  --success-border: oklch(0.45 0.08 169.2);
+  --success-foreground: oklch(0.853 0.068 177.1);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.663 0.246 0.36); /* fuchsia-500 */
+  --ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold focus ring */
 
-  --chart-1: oklch(0.687 0.114 213.81); /* cyan-400 */
-  --chart-2: oklch(0.73 0.181 0.46); /* fuchsia-400 */
-  --chart-3: oklch(0.755 0.186 127.56); /* lime-300 */
-  --chart-4: oklch(0.747 0.157 102.92); /* yellow-300 */
-  --chart-5: oklch(0.656 0.163 249.51); /* blue-400 */
-  --chart-6: oklch(0.736 0.179 314.16); /* purple-400 */
-  --chart-7: oklch(0.723 0.174 154.03); /* green-400 */
-  --chart-8: oklch(0.5 0.083 214.02); /* cyan-600 (logo accent) */
-  --chart-9: oklch(0.703 0.156 55.43); /* orange-400 */
-  --chart-10: oklch(0.793 0.129 0.69); /* fuchsia-300 */
+  --gold: oklch(0.837 0.164 81.6);
+  --gold-deep: oklch(0.767 0.153 79.4);
+  --gold-tint: oklch(0.35 0.06 80.6);
+  --gold-border: oklch(0.55 0.1 81.6);
+  --gold-text: oklch(0.837 0.164 81.6);
+  --night-dark: oklch(0.333 0.046 263.7); /* Nightfall Dark retired → Nightfall */
+  --night: oklch(0.333 0.046 263.7);
+  --night-steel: oklch(0.643 0.056 265.6);
+  --night-mist: oklch(0.373 0.051 264.9);
+  --night-mist-border: oklch(0.409 0.055 262.6);
+  --forest: oklch(0.65 0.113 168.8);
+  --forest-deep: oklch(0.472 0.095 168.1);
+  --forest-tint: oklch(0.28 0.05 169.2);
+  --forest-border: oklch(0.45 0.08 169.2);
+  --surface-subtle: oklch(0.373 0.051 264.9);
+  --shadow-brand: 0 4px 24px rgba(0, 0, 0, 0.25);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.2);
 
-  --sidebar: oklch(0.208 0.042 265.755); /* slate-900 */
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.594 0.098 213.96); /* cyan-500 */
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031); /* slate-800 */
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.663 0.246 0.36); /* fuchsia-500 */
+  /* Brightened for legibility on Nightfall surfaces */
+  --chart-1: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
+  --chart-2: oklch(0.643 0.056 265.6); /* #7d8db0 steel light */
+  --chart-3: oklch(0.65 0.113 168.8); /* #35a583 forest bright */
+  --chart-4: oklch(0.658 0.154 28.2); /* #e0675a danger bright */
+  --chart-5: oklch(0.777 0.146 71.5); /* #f0a53a amber bright */
+  --chart-6: oklch(0.767 0.153 79.4); /* #e6a61e Deep Gold */
+  --chart-7: oklch(0.856 0.024 264.4); /* #c8d0e0 mist border */
+  --chart-8: oklch(0.853 0.068 177.1); /* #9fdece forest border */
+  --chart-9: oklch(0.879 0.153 91.6); /* #fcd34d warning border */
+  --chart-10: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
+
+  --sidebar: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
+  --sidebar-foreground: oklch(0.856 0.024 264.4); /* #c8d0e0 mist */
+  --sidebar-primary: oklch(0.837 0.164 81.6); /* #ffbd27 gold active */
+  --sidebar-primary-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
+  --sidebar-accent: oklch(0.409 0.055 262.6); /* #3a4a68 hover */
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
+  --sidebar-ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold */
 }
 
 @layer base {
@@ -243,7 +310,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
   html {
     @apply font-sans;
@@ -254,6 +321,71 @@
   h4,
   h5,
   h6 {
-    @apply font-heading;
+    @apply font-heading tracking-tight;
+  }
+}
+
+@layer utilities {
+  .card-chamfer {
+    clip-path: polygon(20px 0%, 100% 0%, 100% 100%, 0% 100%, 0% 20px);
+    border-radius: 0 0 0.5rem 0.5rem;
+  }
+
+  .text-display {
+    @apply font-heading text-[2.75rem] font-medium leading-[3.125rem] tracking-tight;
+  }
+
+  .text-h1 {
+    @apply font-heading text-[2rem] font-medium leading-[2.375rem] tracking-tight;
+  }
+
+  .text-h2 {
+    @apply font-heading text-[1.375rem] font-medium leading-[1.75rem] tracking-tight;
+  }
+
+  .text-h3 {
+    @apply font-heading text-base font-medium leading-[1.375rem] tracking-tight;
+  }
+
+  .text-caption {
+    @apply text-[0.5625rem] uppercase leading-[0.8125rem] tracking-wide;
+  }
+
+  .shadow-brand {
+    box-shadow: var(--shadow-brand);
+  }
+
+  .shadow-card {
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Straight chamfered accent — sidebar nav, pipeline rows, etc. */
+  .brand-nav-item {
+    @apply relative rounded-r-sm;
+  }
+
+  .brand-nav-item[data-active='true'] {
+    clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
+  }
+
+  .brand-nav-item[data-active='true']::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 4px;
+    background: var(--sidebar-primary);
+    clip-path: polygon(0 6px, 6px 0, 100% 0, 100% 100%, 0 100%);
+  }
+
+  /* Collapsed icon rail — square hit target, no accent bar */
+  .group[data-collapsible='icon'] .brand-nav-item[data-active='true'] {
+    clip-path: none;
+    @apply rounded-md;
+  }
+
+  .group[data-collapsible='icon'] .brand-nav-item[data-active='true']::before {
+    display: none;
   }
 }

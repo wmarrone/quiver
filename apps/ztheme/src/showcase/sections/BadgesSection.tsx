@@ -4,27 +4,27 @@ import { DemoRow, SubTitle } from './ButtonsSection'
 export function BadgesSection() {
   return (
     <div className="flex flex-col gap-6">
-      <DemoRow label="Variants">
-        <Badge>Default</Badge>
-        <Badge variant="secondary">Secondary</Badge>
+      <DemoRow label="Brand variants">
+        <Badge>Default (Gold)</Badge>
+        <Badge variant="secondary">Secondary (Nightfall)</Badge>
         <Badge variant="outline">Outline</Badge>
         <Badge variant="destructive">Destructive</Badge>
       </DemoRow>
 
-      <DemoRow label="With Quiver Palette (status)">
-        <Badge className="border-green-600/30 bg-green-500/10 text-green-700 dark:text-green-400">
+      <DemoRow label="Semantic status">
+        <Badge variant="success">
           <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
           Active
         </Badge>
-        <Badge className="border-yellow-500/30 bg-yellow-400/10 text-yellow-700 dark:text-yellow-300">
+        <Badge variant="warning">
           <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
           Pending
         </Badge>
-        <Badge className="border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-400">
+        <Badge variant="destructive">
           <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
           Error
         </Badge>
-        <Badge className="border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-400">
+        <Badge variant="info">
           <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
           Info
         </Badge>
