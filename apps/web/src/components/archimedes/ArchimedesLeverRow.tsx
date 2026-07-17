@@ -1,5 +1,7 @@
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { LabeledSlider } from '@quiver/core-ui/components/ui/labeled-slider'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
+import { cn } from '@quiver/core-ui/lib/utils'
 import type { ReactNode } from 'react'
 
 export type ArchimedesDifficulty = 1 | 2 | 3 | 4 | 5
@@ -22,6 +24,8 @@ export type ArchimedesLeverRowProps = {
   className?: string
 }
 
+const badgeBaseClass = 'min-w-6 justify-center px-1.5 tabular-nums'
+
 export function ArchimedesDifficultyBadge({
   difficulty,
   labels,
@@ -29,21 +33,42 @@ export function ArchimedesDifficultyBadge({
   difficulty: ArchimedesDifficulty
   labels: Record<1 | 2 | 3 | 4 | 5, string>
 }) {
-  const text = labels[difficulty].toUpperCase()
+  const label = labels[difficulty]
+  const ariaLabel = `Difficulty ${difficulty}: ${label}`
+
+  let badge: ReactNode
   if (difficulty <= 2) {
-    return (
+    badge = (
       <Badge
         variant="secondary"
-        className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400"
+        className={cn(badgeBaseClass, 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400')}
+        aria-label={ariaLabel}
       >
-        {text}
+        {difficulty}
+      </Badge>
+    )
+  } else if (difficulty === 3) {
+    badge = (
+      <Badge variant="outline" className={badgeBaseClass} aria-label={ariaLabel}>
+        {difficulty}
+      </Badge>
+    )
+  } else {
+    badge = (
+      <Badge variant="destructive" className={badgeBaseClass} aria-label={ariaLabel}>
+        {difficulty}
       </Badge>
     )
   }
-  if (difficulty === 3) {
-    return <Badge variant="outline">{text}</Badge>
-  }
-  return <Badge variant="destructive">{text}</Badge>
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">{badge}</span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 export function ArchimedesLeverRow({

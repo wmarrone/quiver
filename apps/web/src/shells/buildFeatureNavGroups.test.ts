@@ -35,10 +35,10 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.map((g) => g.label)).toEqual(['Financial'])
   })
 
-  it('emits primary and legacy VCP links under the same grants', () => {
+  it('emits primary and legacy VCP links for platform staff under the same grants', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
-      principal: principal({}),
+      principal: principal({ homeOrgType: 0 }),
       features: { features: ['vcp.calculator', 'vcp.planner'] },
       includeLocations: true,
     })
@@ -58,10 +58,35 @@ describe('buildFeatureNavGroups', () => {
     ])
   })
 
-  it('emits primary and legacy Calculator links when only calculator is enabled', () => {
+  it('keeps legacy VCP links for platform staff while impersonating a customer org', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
-      principal: principal({}),
+      // Effective org is a customer (orgType: 2) but the actor's home org is platform.
+      principal: principal({ orgType: 2, homeOrgType: 0 }),
+      features: { features: ['vcp.calculator', 'vcp.planner'] },
+      includeLocations: true,
+    })
+    const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
+    expect(vcp?.items?.map((s) => s.title)).toContain('VCP Calculator (Legacy)')
+    expect(vcp?.items?.map((s) => s.title)).toContain('VCP Planner (Legacy)')
+  })
+
+  it('hides legacy VCP links from non-platform (customer) users', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features: { features: ['vcp.calculator', 'vcp.planner'] },
+      includeLocations: true,
+    })
+    const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner'])
+  })
+
+  it('emits primary and legacy Calculator links for platform staff when only calculator is enabled', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ homeOrgType: 0 }),
       features: { features: ['vcp.calculator'] },
       includeLocations: true,
     })

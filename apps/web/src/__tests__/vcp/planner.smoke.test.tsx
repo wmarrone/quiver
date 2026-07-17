@@ -124,7 +124,9 @@ vi.mock('@/hooks/useSession', () => ({
         canAccessPhi: true,
         homeUserId: 1,
         homeOrgId: 10,
-        homeOrgType: 2,
+        // Legacy VCP tools are only exposed to platform staff (home org), so the
+        // signed-in actor must belong to the platform org for these routes.
+        homeOrgType: 0,
         homeIsAdmin: true,
       },
       impersonation: null,

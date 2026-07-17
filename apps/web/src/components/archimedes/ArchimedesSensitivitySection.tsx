@@ -159,7 +159,7 @@ export function ArchimedesSensitivitySection({
               <TableRow>
                 <TableHead>Lever (most worthwhile first)</TableHead>
                 <TableHead className="text-right">Raw impact</TableHead>
-                <TableHead className="text-right">Difficulty</TableHead>
+                <TableHead>Difficulty</TableHead>
                 <TableHead className="text-right">Priority score</TableHead>
               </TableRow>
             </TableHeader>
@@ -175,7 +175,7 @@ export function ArchimedesSensitivitySection({
                   >
                     {(r.impact >= 0 ? '+' : '') + fmt$k(r.impact)}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell>
                     {r.diff} — {diffLabels[r.diff as 1 | 2 | 3 | 4 | 5]}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{fmt$k(r.adjusted)}</TableCell>
