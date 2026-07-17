@@ -208,12 +208,20 @@ Subsequent applies are run by [.github/workflows/release-prod.yml](/Users/mark/c
 
 Release contract:
 
+The API is **promoted by digest** (never rebuilt) — the bytes that shipped to
+test are exactly the bytes that ship to prod. The SPA and Care/Apex guest apps
+are **rebuilt on purpose** so prod `VITE_*` values (`VITE_API_BASE_URL=https://api.arrowaud.io`,
+`VITE_APP_ENV=prod`, `VITE_APP_VERSION=<tag>`) are baked in; the test bundles
+point at `api.arwaud.com` and cannot be reused.
+
 1. **Cut the tag from green master.** `pnpm release` runs `scripts/release/tag.sh`, which refuses to tag unless local master is up to date with origin/master, the working tree is clean, and HEAD isn't already tagged. It creates the annotated tag locally and prints the `git push origin <tag>` command — pushing is a separate operator step because that's what triggers the deploy.
 2. **Tag push fires `release-prod.yml`.** GitHub pauses the job at the reviewer gate. Approve.
-3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild — the bytes that shipped to test are exactly the bytes that ship to prod.
-4. **Migrations run on a one-off Fargate task** (`scripts/cd/run-migration-task.sh prod ...`), gated on exit code before the live service is touched.
-5. **Cognito OTP lambda bundle** — `pnpm build:cognito-otp-lambda` (gitignored `packages/cognito-email-otp-lambda/dist/`; Terraform `archive_file` needs it during apply, same as `deploy-test.yml`).
-6. **`terraform apply` re-registers the API task definition** with the new digest + version:
+3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild.
+4. **Build SPA (prod-pinned)** — `pnpm --filter @quiver/web build` with `VITE_API_BASE_URL=https://api.arrowaud.io`, `VITE_APP_ENV=prod`, and `VITE_APP_VERSION=<tag>` baked in.
+5. **Build guest delivery apps + sync web bundle** — `pnpm --filter @quiver/care build` and `pnpm --filter @quiver/apex build` (same prod `VITE_*` pins), then `aws s3 sync apps/web/dist/` to the prod web bucket + CloudFront invalidation.
+6. **Migrations run on a one-off Fargate task** (`scripts/cd/run-migration-task.sh prod ...`), gated on exit code before the live service is touched.
+7. **Cognito OTP lambda bundle** — `pnpm build:cognito-otp-lambda` (gitignored `packages/cognito-email-otp-lambda/dist/`; Terraform `archive_file` needs it during apply, same as `deploy-test.yml`).
+8. **`terraform apply` re-registers the API task definition** with the new digest + version:
 
    ```bash
    terraform apply -auto-approve \
@@ -222,8 +230,9 @@ Release contract:
      -var "management_assume_role_arn=arn:aws:iam::183992491952:role/quiver-deploy-management"
    ```
 
-7. **`aws ecs wait services-stable`** confirms rolling deploy + target-group health.
-8. **Smoke** — `pnpm test:smoke` against `https://api.arrowaud.io`.
+9. **Deploy guest delivery bundles** — `scripts/cd/deploy-guest-bundles.sh prod` syncs Care/Apex to their S3 buckets + invalidates CloudFront. Runs after apply so first-deploy creates those buckets/distributions before the sync.
+10. **`aws ecs wait services-stable`** confirms rolling deploy + target-group health.
+11. **Smoke** — `pnpm test:smoke` against `https://api.arrowaud.io`.
 
 If step 3 fails because no matching test image exists, the operator hasn't shipped this commit to test. Fix by triggering a `workflow_dispatch` of `deploy-test.yml` against the same master commit (or re-tag a commit test has already deployed); re-tagging cleans up after itself because the `pnpm release` preflight rejects HEAD if it's already tagged.
 
