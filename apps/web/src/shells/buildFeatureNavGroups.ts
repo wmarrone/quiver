@@ -1,10 +1,12 @@
 import { canAccessFeature } from '@/lib/featureAccess'
+import { isPlatformStaff } from '@/lib/platformAdmin'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
 import { featuresInNavSection, navCategoriesOrdered, navSectionsInCategory } from '@quiver/types'
 import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
+  FEATURE_NAV_EXTRA_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
@@ -76,12 +78,21 @@ function buildSectionLinks(
     return [...OPERATOR_NAV_LINKS[sectionKey]]
   }
 
+  // Extra links (e.g. legacy Equilibrium VCP tools) are only exposed to platform
+  // staff, including while they impersonate another org. Customer users never see
+  // them even though they share the same feature grant.
+  const includeExtras = isPlatformStaff(principal)
+
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
     if (!shouldIncludeFeature(feat.key, shell, ac, opts.includeLocations)) {
       continue
     }
     links.push(FEATURE_NAV_LINKS[feat.key])
+    const extras = FEATURE_NAV_EXTRA_LINKS[feat.key]
+    if (extras != null && includeExtras) {
+      links.push(...extras)
+    }
   }
   if (
     sectionKey === 'org-admin' &&

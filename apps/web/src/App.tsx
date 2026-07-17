@@ -37,6 +37,7 @@ import AdminQuestionnaireResponsesRoute from '@/routes/admin/questionnaires/[slu
 import AdminQuestionnaireResponseDetailRoute from '@/routes/admin/questionnaires/[slug]/responses/[responseId]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
+import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
@@ -52,6 +53,8 @@ import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
+import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
+import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
@@ -89,9 +92,15 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                  <Route element={<RequirePlatformStaffLayout />}>
+                    <Route path="/vcp/legacy" element={<VcpLegacyCalculatorRoute />} />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                   <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+                  <Route element={<RequirePlatformStaffLayout />}>
+                    <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
@@ -188,6 +197,10 @@ export default function App() {
                   </Route>
                   <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                     <Route path="orgs/:slug/vcp/planner" element={<VcpPlannerRoute />} />
+                    <Route
+                      path="orgs/:slug/vcp/legacy/planner"
+                      element={<VcpLegacyPlannerRoute />}
+                    />
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />

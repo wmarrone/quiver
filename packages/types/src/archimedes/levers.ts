@@ -1,0 +1,221 @@
+export type ArchimedesLeverKey =
+  | 'availNew'
+  | 'availableHours'
+  | 'closeRate'
+  | 'atp'
+  | 'tpaNew'
+  | 'tpaCloseRate'
+  | 'tpaFitFee'
+  | 'tpaAddlRevenue'
+  | 'tpaTimeHelped'
+  | 'repurchaseRate'
+  | 'declineRate'
+  | 'timeNewHelped'
+  | 'timeNewNotHelped'
+  | 'timeOnExisting'
+  | 'activeDatabase'
+
+export const ARCHIMEDES_LEVER_GROUPS = [
+  'Demand',
+  'Capacity',
+  'Conversion',
+  'TPA Participation',
+  'Retention',
+  'Efficiency',
+] as const
+
+export type ArchimedesLeverGroup = (typeof ARCHIMEDES_LEVER_GROUPS)[number]
+
+export type ArchimedesLeverDefinition = {
+  key: ArchimedesLeverKey
+  label: string
+  unit: string
+  min: number
+  max: number
+  step: number
+  dir: 1 | -1
+  group: ArchimedesLeverGroup
+  help: string
+  minExpected?: number
+}
+
+export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] = [
+  {
+    key: 'availNew',
+    label: 'New private-pay opportunities',
+    unit: 'per month',
+    min: 0,
+    max: 200,
+    step: 1,
+    dir: 1,
+    group: 'Demand',
+    help: 'New private-pay patient opportunities each month. Usually the easiest lever to grow — but adds nothing if the provider is already fully booked.',
+  },
+  {
+    key: 'availableHours',
+    label: 'Provider hours available',
+    unit: 'hrs / month',
+    min: 0,
+    max: 400,
+    step: 1,
+    dir: 1,
+    group: 'Capacity',
+    help: 'Provider hours available for patient care each month. Raising this usually means hiring or extending schedules.',
+  },
+  {
+    key: 'closeRate',
+    label: 'Close rate',
+    unit: '%',
+    min: 0,
+    max: 100,
+    step: 1,
+    dir: 1,
+    group: 'Conversion',
+    help: 'Share of new opportunities that close to a sale. Usually the hardest lever to move.',
+  },
+  {
+    key: 'atp',
+    label: 'Avg transaction price',
+    unit: '$',
+    min: 0,
+    max: 15000,
+    step: 50,
+    dir: 1,
+    group: 'Conversion',
+    help: 'Average price of a private-pay hearing-aid sale.',
+  },
+  {
+    key: 'tpaNew',
+    label: 'New TPA patients',
+    unit: 'per month',
+    min: 0,
+    max: 200,
+    step: 1,
+    dir: 1,
+    group: 'TPA Participation',
+    help: 'New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. TPA patients still take provider time but earn a fitting fee instead of the full transaction price. (Excluded from the lever ranking because "more TPA volume" can help or hurt — test it with a scenario tab.)',
+  },
+  {
+    key: 'tpaCloseRate',
+    label: 'TPA fit rate',
+    unit: '%',
+    min: 0,
+    max: 100,
+    step: 1,
+    dir: 1,
+    group: 'TPA Participation',
+    help: 'Share of TPA opportunities that result in a fitting. Often higher than the private close rate because funding is already in place.',
+  },
+  {
+    key: 'tpaFitFee',
+    label: 'TPA fitting fee',
+    unit: '$',
+    min: 0,
+    max: 5000,
+    step: 25,
+    dir: 1,
+    group: 'TPA Participation',
+    help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer.',
+  },
+  {
+    key: 'tpaAddlRevenue',
+    label: 'TPA add-on services',
+    unit: '$ / patient',
+    min: 0,
+    max: 3000,
+    step: 25,
+    dir: 1,
+    group: 'TPA Participation',
+    help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it.',
+  },
+  {
+    key: 'tpaTimeHelped',
+    label: 'Time / TPA fitting',
+    unit: 'minutes',
+    min: 0,
+    max: 1200,
+    step: 5,
+    dir: -1,
+    group: 'TPA Participation',
+    help: 'Total provider minutes per TPA fitting. Set it equal to a private fitting for a same-care model, or lower to model a minimized TPA service.',
+  },
+  {
+    key: 'repurchaseRate',
+    label: 'Database repurchase',
+    unit: '% / month',
+    min: 0,
+    max: 10,
+    step: 0.1,
+    dir: 1,
+    group: 'Retention',
+    help: 'Share of your existing active database that repurchases each month (typically around the 4-year mark).',
+  },
+  {
+    key: 'declineRate',
+    label: 'Database decline',
+    unit: '%',
+    min: 0,
+    max: 60,
+    step: 0.5,
+    dir: -1,
+    group: 'Retention',
+    help: 'Rate at which patients leave your active database. Lower is better. Choose whether this rate is per year or per month.',
+  },
+  {
+    key: 'timeNewHelped',
+    label: 'Time / helped new patient',
+    unit: 'minutes',
+    min: 0,
+    max: 1200,
+    step: 5,
+    dir: -1,
+    group: 'Efficiency',
+    help: 'Total minutes (including follow-ups) spent in the first year with a new patient who was helped.',
+  },
+  {
+    key: 'timeNewNotHelped',
+    label: 'Time / not-helped new pt',
+    unit: 'minutes',
+    min: 0,
+    max: 600,
+    step: 5,
+    dir: -1,
+    group: 'Efficiency',
+    help: 'Total minutes spent with a new patient who did not receive help.',
+  },
+  {
+    key: 'timeOnExisting',
+    label: 'Time / existing patient',
+    unit: 'min / year',
+    min: 0,
+    max: 240,
+    step: 5,
+    dir: -1,
+    group: 'Efficiency',
+    help: 'Annual maintenance minutes per existing patient. Lower frees capacity but may hurt retention. Recommended minimum is 30 min/yr.',
+    minExpected: 30,
+  },
+  {
+    key: 'activeDatabase',
+    label: 'Active database size',
+    unit: 'patients',
+    min: 0,
+    max: 10000,
+    step: 10,
+    dir: 1,
+    group: 'Retention',
+    help: 'Distinct patients seen in the last 18 months. Hard to set directly — it is largely an OUTPUT of the other levers over time. Use it as a starting point.',
+  },
+]
+
+export const ARCHIMEDES_LEVER_DEFINITION_BY_KEY: Readonly<
+  Record<ArchimedesLeverKey, ArchimedesLeverDefinition>
+> = Object.fromEntries(ARCHIMEDES_LEVER_DEFINITIONS.map((d) => [d.key, d])) as Record<
+  ArchimedesLeverKey,
+  ArchimedesLeverDefinition
+>
+
+export type ArchimedesInputs = Record<ArchimedesLeverKey, number> & {
+  declineIsAnnual: boolean
+  tpaEnabled: boolean
+}
