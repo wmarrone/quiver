@@ -190,13 +190,19 @@ export function ArchimedesWorkspace({
       ? simData?.base
       : (simData?.scenarios.find((s) => s.id === activeId)?.sim ?? simData?.base)
 
-  // Current Actuals shows hydrated measured demand — not throughput-resolved sim values.
-  const displayAvailNew = isActualsTab
-    ? activeInputs.availNew
-    : (activeSim?.availNewResolved ?? activeInputs.availNew)
-  const displayTpaNew = isActualsTab
-    ? activeInputs.tpaNew
-    : (activeSim?.tpaNewResolved ?? activeInputs.tpaNew)
+  // Demand levers are people counts (may be fractional monthly averages); TPA share %
+  // is calculated below from those counts, never stored/edited as a percentage.
+  // Everywhere except Full Utilization we show the *entered* demand — the opportunities
+  // the user typed — not the capacity-resolved value. If capacity can't serve them all,
+  // the excess surfaces as "New opps wasted / mo", it does not shrink the entered number.
+  // Full Utilization is intentionally hours-driven: it answers "what demand exactly fills
+  // the available hours", so it shows the throughput-resolved value.
+  const displayAvailNew = isFullTab
+    ? (activeSim?.availNewResolved ?? activeInputs.availNew)
+    : activeInputs.availNew
+  const displayTpaNew = isFullTab
+    ? (activeSim?.tpaNewResolved ?? activeInputs.tpaNew)
+    : activeInputs.tpaNew
   const availNewMeasured = isMeasured('availNew')
   const tpaNewMeasured = isMeasured('tpaNew')
   const tpaShareMeasured = availNewMeasured && tpaNewMeasured
@@ -516,8 +522,15 @@ export function ArchimedesWorkspace({
                               <span className="text-foreground font-semibold">
                                 {tpaShareMeasured ? `${tpaSharePct}%` : '—'}
                               </span>{' '}
-                              — {tpaNewMeasured ? Math.round(displayTpaNew || 0) : '—'} TPA of{' '}
-                              {tpaShareMeasured ? Math.round(totNew) : '—'} new patients / month{' '}
+                              —{' '}
+                              {tpaNewMeasured
+                                ? (Math.round((displayTpaNew || 0) * 10) / 10).toLocaleString()
+                                : '—'}{' '}
+                              TPA of{' '}
+                              {tpaShareMeasured
+                                ? (Math.round(totNew * 10) / 10).toLocaleString()
+                                : '—'}{' '}
+                              new patients / month{' '}
                               <span className="text-muted-foreground">(calculated)</span>
                             </div>
                           ) : null}

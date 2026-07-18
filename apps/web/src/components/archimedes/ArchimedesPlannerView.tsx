@@ -49,7 +49,10 @@ export function ArchimedesPlannerView() {
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
-  const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
+  // Demand-driven by default: the user enters New private-pay / New TPA patient counts
+  // and the engine derives the mix % from them. Editing Provider hours used opts into
+  // hours-driven mode (patient volume scaled from hours + mix).
+  const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('demand')
   const writingBack = useRef(false)
 
   const actualsQuery = useArchimedesPlannerActuals(actualsHorizon)
@@ -192,7 +195,10 @@ export function ArchimedesPlannerView() {
     const color = ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
     setScenarios((s) => [...s, { id, name: `Scenario ${s.length + 1}`, color, vals: {} }])
     setActiveId(id)
-    setThroughputSource('hours')
+    // New scenarios start demand-driven: the entered New private-pay / New TPA opportunity
+    // counts are used as-is and any excess beyond capacity surfaces as wasted opps. Editing
+    // Provider hours used opts a scenario into hours-driven mode.
+    setThroughputSource('demand')
   }, [scenarios.length])
 
   const delScenario = useCallback(

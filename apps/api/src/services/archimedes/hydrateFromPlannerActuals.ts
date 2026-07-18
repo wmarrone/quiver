@@ -27,6 +27,8 @@ export function hydrateArchimedesFromPlannerActuals(
   // booked-channel share from appointment-type mapping; fall back to HAID
   // unit mix when channel counts are unavailable. Total is ALWAYS conserved
   // against facts.newPatientCount — `availNew` + `tpaNew` == total / months.
+  // Monthly rates may be fractional (e.g. 13.8 people/mo); TPA share % is
+  // derived by the engine/UI from these people counts, not stored as a %.
   const newPatientCount = actuals.facts.newPatientCount
   const tpaUnitPct = actuals.tpaUnitPercentActual
   const channelTpa = actuals.newPatientTpaCountActual
