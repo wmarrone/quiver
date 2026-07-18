@@ -200,6 +200,7 @@ describe('buildShellNav', () => {
       'Users',
       'Locations',
       'Appointment types',
+      'TPA fee mappings',
     ])
 
     const portfolio = buildShellNav({
@@ -214,6 +215,7 @@ describe('buildShellNav', () => {
     expect(categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
       'Users',
       'Appointment types',
+      'TPA fee mappings',
     ])
   })
 
