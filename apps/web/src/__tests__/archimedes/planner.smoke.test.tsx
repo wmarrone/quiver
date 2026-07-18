@@ -223,6 +223,14 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   patientOpportunityMonthlySeries: null,
   patientOppCompletedRateActual: null,
   closeRateActual: 48,
+  newPatientTpaCountActual: null,
+  newPatientPrivateCountActual: null,
+  bookedTpaSoldPrivateCountActual: null,
+  bookedPrivateSoldTpaCountActual: null,
+  newPatientChannelMonthlySeries: [
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', privateCount: 7, tpaCount: 3 },
+    { periodStart: '2026-06-01', periodEnd: '2026-06-30', privateCount: 8, tpaCount: 2 },
+  ],
   repurchaseRateActual: null,
   patientTestedNotSoldCountActual: null,
   facts: {
@@ -310,6 +318,15 @@ describe('Archimedes planner smoke', () => {
     expect(screen.getByText(/Revenue right now · Current Actuals/i)).toBeInTheDocument()
     expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     expect(screen.getByText('New patients / mo')).toBeInTheDocument()
+    expect(screen.getByText('Private new patients / mo')).toBeInTheDocument()
+    expect(screen.getByText('TPA new patients / mo')).toBeInTheDocument()
+    expect(screen.getByText('Reverse referrals')).toBeInTheDocument()
+    expect(screen.getByText('TPA conversions')).toBeInTheDocument()
+    // Non-pulled levers show —; pulled levers show hydrated numbers
+    expect(screen.getByLabelText('TPA fit rate')).toHaveTextContent('—')
+    expect(screen.getByLabelText('TPA fitting fee')).toHaveTextContent('—')
+    expect(screen.getByLabelText('Close rate')).toHaveTextContent('48')
+    expect(screen.getByLabelText('Avg transaction price')).toHaveTextContent('3,200')
     // No simulation chrome on Current Actuals
     expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
   })

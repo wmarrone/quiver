@@ -100,6 +100,23 @@ describe('VcpPlannerActualsService', () => {
       ) {
         return Promise.resolve([{ totalMinutes: '7200' }])
       }
+      if (typeof sql === 'string' && sql.includes('newPatientTpaCount')) {
+        return Promise.resolve([
+          {
+            newPatientTpaCount: '0',
+            newPatientPrivateCount: '0',
+            bookedTpaSoldPrivateCount: '0',
+            bookedPrivateSoldTpaCount: '0',
+          },
+        ])
+      }
+      if (
+        typeof sql === 'string' &&
+        sql.includes('window_new_patients') &&
+        sql.includes('AS privateCount')
+      ) {
+        return Promise.resolve([])
+      }
       if (typeof sql === 'string' && sql.includes('window_new_patients')) {
         return Promise.resolve([{ newPatientCount: '0', closedCount: '0' }])
       }
@@ -178,6 +195,11 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityMonthlySeries).toBeNull()
     expect(result.patientOppCompletedRateActual).toBeNull()
     expect(result.closeRateActual).toBeNull()
+    expect(result.newPatientTpaCountActual).toBeNull()
+    expect(result.newPatientPrivateCountActual).toBeNull()
+    expect(result.bookedTpaSoldPrivateCountActual).toBeNull()
+    expect(result.bookedPrivateSoldTpaCountActual).toBeNull()
+    expect(result.newPatientChannelMonthlySeries).toBeNull()
     expect(result.repurchaseRateActual).toBeNull()
     expect(result.patientTestedNotSoldCountActual).toBeNull()
     expect(result.minutesSpentExistingActual).toBeNull()
@@ -270,6 +292,11 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityCountActual).toBe(0)
     expect(result.patientOppCompletedRateActual).toBeNull()
     expect(result.closeRateActual).toBeNull()
+    expect(result.newPatientTpaCountActual).toBe(0)
+    expect(result.newPatientPrivateCountActual).toBe(0)
+    expect(result.bookedTpaSoldPrivateCountActual).toBe(0)
+    expect(result.bookedPrivateSoldTpaCountActual).toBe(0)
+    expect(result.newPatientChannelMonthlySeries).toHaveLength(3)
     expect(result.repurchaseRateActual).toBeNull()
     expect(result.patientTestedNotSoldCountActual).toBe(0)
     expect(result.minutesSpentExistingActual).toBe(50)

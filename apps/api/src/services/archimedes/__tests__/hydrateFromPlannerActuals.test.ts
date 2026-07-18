@@ -39,6 +39,11 @@ function fakeActuals(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
@@ -71,6 +76,10 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
         hoursAvailableActual: 1920,
         usedProviderHoursActual: 1440,
         closeRateActual: 48,
+        newPatientTpaCountActual: null,
+        newPatientPrivateCountActual: null,
+        bookedTpaSoldPrivateCountActual: null,
+        bookedPrivateSoldTpaCountActual: null,
         averageTransactionPriceActual: 3200,
         privateAverageTransactionPriceActual: 4100,
         activeDatabaseCountActual: 1500,
@@ -193,5 +202,25 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(inputs.tpaEnabled).toBe(false)
     expect(inputs.tpaNew).toBe(DEFAULT_INPUTS.tpaNew)
     expect(pulledKeys).toEqual([])
+  })
+
+  it('prefers booked-channel share over HAID unit mix', () => {
+    const { inputs } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        facts: {
+          ...emptyVcpPlannerFacts(),
+          newPatientCount: 120,
+        },
+        // Unit mix says 20% TPA, but booked channel says 25% TPA (30/120).
+        tpaUnitPercentActual: 20,
+        newPatientTpaCountActual: 30,
+        newPatientPrivateCountActual: 90,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(inputs.availNew).toBe(7.5) // 10 * (1 - 0.25)
+    expect(inputs.tpaNew).toBeCloseTo(2.5) // 10 * 0.25
+    expect(inputs.availNew + inputs.tpaNew).toBeCloseTo(10)
+    expect(inputs.tpaEnabled).toBe(true)
   })
 })

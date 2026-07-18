@@ -29,7 +29,7 @@ describe('sunoAppointmentTypeProjections', () => {
     expect(partial.isWebSchedule).toBe(true)
   })
 
-  it('never sets quiverAppointmentTypeKey', () => {
+  it('never sets quiverAppointmentTypeKey or payerChannel', () => {
     const partial = projectCdrAppointmentTypeFromSunoV1({
       id: 9850,
       name: 'Annual Evaluation',
@@ -37,5 +37,6 @@ describe('sunoAppointmentTypeProjections', () => {
       default_duration: '00:45:00',
     })
     expect(partial).not.toHaveProperty('quiverAppointmentTypeKey')
+    expect(partial).not.toHaveProperty('payerChannel')
   })
 })

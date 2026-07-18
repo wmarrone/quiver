@@ -6,8 +6,8 @@ import {
   RptPatientCohortRefreshCard,
   usePatientCohortFullRefresh,
 } from '@/components/reporting/RptPatientCohortRefreshCard'
-import type { QuiverAppointmentTypeKey } from '@quiver/types'
-import { QUIVER_APPOINTMENT_TYPES } from '@quiver/types'
+import type { PayerChannelKey, QuiverAppointmentTypeKey } from '@quiver/types'
+import { PAYER_CHANNELS, QUIVER_APPOINTMENT_TYPES } from '@quiver/types'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -55,6 +55,13 @@ function quiverTypeLabel(key: QuiverAppointmentTypeKey | null): string {
   return QUIVER_APPOINTMENT_TYPES.find((t) => t.key === key)?.name ?? key
 }
 
+function payerChannelLabel(key: PayerChannelKey | null): string {
+  if (key == null) {
+    return 'Unmapped'
+  }
+  return PAYER_CHANNELS.find((c) => c.key === key)?.name ?? key
+}
+
 export function AppointmentTypeMappingAdmin() {
   const listQuery = useCdrAppointmentTypeMappingsQuery()
   const patchMutation = usePatchCdrAppointmentTypeMappingMutation()
@@ -91,8 +98,8 @@ export function AppointmentTypeMappingAdmin() {
         <CardHeader>
           <CardTitle>Appointment type mapping</CardTitle>
           <CardDescription>
-            Map clinic EHR appointment types to standardized Quiver categories. Used for VCP patient
-            cohort calculations and future reporting.
+            Map clinic EHR appointment types to standardized Quiver categories and optional TPA vs
+            private-pay channels. Used for VCP patient cohort calculations and opportunity splits.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -113,6 +120,7 @@ export function AppointmentTypeMappingAdmin() {
                   <TableHead>Clinic type</TableHead>
                   <TableHead>Duration</TableHead>
                   <TableHead>Quiver type</TableHead>
+                  <TableHead>Payer channel</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -152,6 +160,38 @@ export function AppointmentTypeMappingAdmin() {
                         <SelectContent>
                           <SelectItem value={UNMAPPED}>Unmapped</SelectItem>
                           {QUIVER_APPOINTMENT_TYPES.map((option) => (
+                            <SelectItem key={option.key} value={option.key}>
+                              {option.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+                    <TableCell>
+                      <Select
+                        value={type.payerChannel ?? UNMAPPED}
+                        disabled={patchMutation.isPending}
+                        onValueChange={(value) => {
+                          const payerChannel =
+                            value === UNMAPPED ? null : (value as PayerChannelKey)
+                          patchMutation.mutate(
+                            { slug: type.slug, payerChannel },
+                            {
+                              onSuccess: () => {
+                                toast.success(`Updated payer channel for ${type.name}`)
+                              },
+                              onError: () =>
+                                toast.error(`Failed to update payer channel for ${type.name}`),
+                            },
+                          )
+                        }}
+                      >
+                        <SelectTrigger className="w-[160px]">
+                          <SelectValue>{payerChannelLabel(type.payerChannel)}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={UNMAPPED}>Unmapped</SelectItem>
+                          {PAYER_CHANNELS.map((option) => (
                             <SelectItem key={option.key} value={option.key}>
                               {option.name}
                             </SelectItem>

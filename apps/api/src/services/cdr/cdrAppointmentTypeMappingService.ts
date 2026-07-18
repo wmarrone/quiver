@@ -2,6 +2,8 @@ import { IsNull, type DataSource } from 'typeorm'
 import type {
   CdrAppointmentTypeMappingListResponse,
   CdrAppointmentTypeMappingRow,
+  PayerChannelKey,
+  PatchCdrAppointmentTypeMappingRequest,
   QuiverAppointmentTypeKey,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
@@ -13,6 +15,7 @@ function rowToResponse(type: CdrAppointmentType): CdrAppointmentTypeMappingRow {
     color: type.color,
     defaultDurationSeconds: type.defaultDurationSeconds,
     quiverAppointmentTypeKey: type.quiverAppointmentTypeKey as QuiverAppointmentTypeKey | null,
+    payerChannel: type.payerChannel as PayerChannelKey | null,
   }
 }
 
@@ -35,7 +38,7 @@ export class CdrAppointmentTypeMappingService {
   async updateMapping(
     orgId: number,
     typeSlug: string,
-    quiverAppointmentTypeKey: QuiverAppointmentTypeKey | null,
+    patch: PatchCdrAppointmentTypeMappingRequest,
   ): Promise<CdrAppointmentTypeMappingRow | null> {
     const repo = this.dataSource.getRepository(CdrAppointmentType)
     const existing = await repo.findOne({
@@ -44,7 +47,12 @@ export class CdrAppointmentTypeMappingService {
     if (existing == null) {
       return null
     }
-    existing.quiverAppointmentTypeKey = quiverAppointmentTypeKey
+    if (patch.quiverAppointmentTypeKey !== undefined) {
+      existing.quiverAppointmentTypeKey = patch.quiverAppointmentTypeKey
+    }
+    if (patch.payerChannel !== undefined) {
+      existing.payerChannel = patch.payerChannel
+    }
     const saved = await repo.save(existing)
     return rowToResponse(saved)
   }

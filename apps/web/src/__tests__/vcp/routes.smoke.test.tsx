@@ -240,6 +240,11 @@ function renderAppAt(initialEntry: string) {
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: {

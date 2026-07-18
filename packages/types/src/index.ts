@@ -401,6 +401,7 @@ export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUse
 export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
+  VcpNewPatientChannelMonthlySnapshot,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
   VcpRevenueMonthlySnapshot,
@@ -575,6 +576,13 @@ export {
   type QuiverAppointmentTypeKey,
   type QuiverHearingTestAppointmentTypeKey,
 } from './quiverAppointmentTypes.js'
+export {
+  PAYER_CHANNELS,
+  PAYER_CHANNEL_BY_KEY,
+  isPayerChannelKey,
+  type PayerChannelDefinition,
+  type PayerChannelKey,
+} from './payerChannels.js'
 export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,

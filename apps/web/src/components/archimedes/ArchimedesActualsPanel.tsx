@@ -77,14 +77,15 @@ export function ArchimedesActualsPanel({
   const privateAtp =
     actuals.privateAverageTransactionPriceActual ?? actuals.averageTransactionPriceActual
 
-  // Real measured demand: total new-patient cohort per month. We do NOT split
-  // this into private vs TPA — there is no measured patient-level split, and the
-  // HAID unit mix is not a patient count.
   const newPatientsPerMonth = perMonth(actuals.facts.newPatientCount, months)
+  const privateNewPerMonth = perMonth(actuals.newPatientPrivateCountActual, months)
+  const tpaNewPerMonth = perMonth(actuals.newPatientTpaCountActual, months)
   const repurchasePerMonth = perMonth(actuals.facts.repurchaseOppCount, months)
   const hoursUsedPerMonth = perMonth(actuals.usedProviderHoursActual, months)
   const hoursAvailPerMonth = perMonth(actuals.hoursAvailableActual, months)
   const unitsPerMonth = perMonth(actuals.totalUnitCountActual, months)
+  const tpaConversions = actuals.bookedTpaSoldPrivateCountActual
+  const reverseReferrals = actuals.bookedPrivateSoldTpaCountActual
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -115,7 +116,21 @@ export function ArchimedesActualsPanel({
         <KpiCell
           label="New patients / mo"
           value={fmtRate(newPatientsPerMonth)}
-          hint="Measured new-patient cohort (private + TPA)"
+          hint={
+            privateNewPerMonth != null || tpaNewPerMonth != null
+              ? `${fmtRate(privateNewPerMonth)} private · ${fmtRate(tpaNewPerMonth)} TPA (booked)`
+              : 'Measured new-patient cohort'
+          }
+        />
+        <KpiCell
+          label="Private new patients / mo"
+          value={fmtRate(privateNewPerMonth)}
+          hint="Booked private-pay (unmapped defaults private)"
+        />
+        <KpiCell
+          label="TPA new patients / mo"
+          value={fmtRate(tpaNewPerMonth)}
+          hint="Booked via TPA appointment type"
         />
         <KpiCell
           label="TPA share of units"
@@ -170,6 +185,18 @@ export function ArchimedesActualsPanel({
           label="Database decline"
           value={fmtPctPoints(actuals.activeDatabaseDeclineRateActual)}
           hint="Avg monthly decline"
+        />
+        <KpiCell
+          label="Reverse referrals"
+          value={fmtInt(reverseReferrals)}
+          alert={reverseReferrals != null && reverseReferrals > 0}
+          hint="Booked private → sold TPA"
+        />
+        <KpiCell
+          label="TPA conversions"
+          value={fmtInt(tpaConversions)}
+          alert={tpaConversions != null && tpaConversions > 0}
+          hint="Booked TPA → sold private"
         />
       </div>
     </div>

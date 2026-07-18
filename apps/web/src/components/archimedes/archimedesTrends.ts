@@ -14,6 +14,8 @@ export type ArchimedesTrendDefinition = {
   ariaLabel: string
   secondaryValueLabel?: string
   secondaryFormatTooltipValue?: (value: number) => string
+  /** When true, secondary series shares the primary Y-axis (same units). */
+  secondarySharesLeftAxis?: boolean
   hasSeries: (actuals: VcpPlannerActualsResponse) => boolean
   description: (actuals: VcpPlannerActualsResponse) => string
   toChartData: (actuals: VcpPlannerActualsResponse) => TrendLineChartPoint[]
@@ -36,6 +38,10 @@ function formatDeclineRateTooltip(value: number): string {
   return `${value.toLocaleString()}%`
 }
 
+function formatCountTooltip(value: number): string {
+  return value.toLocaleString()
+}
+
 const LEVER_TREND_KEYS = [
   'availNew',
   'repurchaseRate',
@@ -56,17 +62,20 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
 > = {
   availNew: {
     title: 'New patient trend',
-    valueLabel: 'New patients',
+    valueLabel: 'Private',
     ariaLabel: 'View new patient trend',
+    secondaryValueLabel: 'TPA',
+    secondaryFormatTooltipValue: formatCountTooltip,
+    secondarySharesLeftAxis: true,
     hasSeries: (a) =>
-      a.facts.newPatientCohortMonthlySeries != null &&
-      a.facts.newPatientCohortMonthlySeries.length > 0,
+      a.newPatientChannelMonthlySeries != null && a.newPatientChannelMonthlySeries.length > 0,
     description: (a) =>
-      `Monthly new-patient cohort members for ${periodLabel(a)}: patients whose first-ever hearing test at the practice falls in that month; rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. Lever value is the window total converted to a monthly rate.`,
+      `Monthly new patients by booked payer channel for ${periodLabel(a)}: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private); rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. Solid line is private; dashed line is TPA. Lever value is the window total converted to a monthly rate.`,
     toChartData: (a) =>
-      (a.facts.newPatientCohortMonthlySeries ?? []).map((point) => ({
+      (a.newPatientChannelMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
-        value: point.count,
+        value: point.privateCount,
+        secondaryValue: point.tpaCount,
       })),
   },
   repurchaseRate: {
@@ -159,6 +168,7 @@ export function getArchimedesTrendChart(
   valueLabel: string
   secondaryValueLabel?: string
   secondaryFormatTooltipValue?: (value: number) => string
+  secondarySharesLeftAxis?: boolean
 } | null {
   const def = ARCHIMEDES_TREND_DEFINITIONS[key]
   if (!def.hasSeries(actuals)) return null
@@ -169,5 +179,6 @@ export function getArchimedesTrendChart(
     valueLabel: def.valueLabel,
     secondaryValueLabel: def.secondaryValueLabel,
     secondaryFormatTooltipValue: def.secondaryFormatTooltipValue,
+    secondarySharesLeftAxis: def.secondarySharesLeftAxis,
   }
 }

@@ -16,6 +16,7 @@ import {
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
+import { queryVcpPlannerNewPatientChannelActuals } from './vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
 import { queryVcpPlannerTnsActuals } from './vcpPlannerTnsActuals'
 import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActuals'
@@ -62,6 +63,11 @@ function emptyActualsResponse(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
@@ -106,6 +112,7 @@ export class VcpPlannerActualsService {
       opportunityActuals,
       visitTimeActuals,
       closeRateActuals,
+      channelActuals,
       repurchaseRateActuals,
       tnsActuals,
     ] = await Promise.all([
@@ -120,6 +127,7 @@ export class VcpPlannerActualsService {
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
       queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
+      queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
       queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
       queryVcpPlannerTnsActuals(this.dataSource, windowParams),
     ])
@@ -164,6 +172,11 @@ export class VcpPlannerActualsService {
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
       closeRateActual: closeRateActuals.closeRateActual,
+      newPatientTpaCountActual: channelActuals.newPatientTpaCountActual,
+      newPatientPrivateCountActual: channelActuals.newPatientPrivateCountActual,
+      bookedTpaSoldPrivateCountActual: channelActuals.bookedTpaSoldPrivateCountActual,
+      bookedPrivateSoldTpaCountActual: channelActuals.bookedPrivateSoldTpaCountActual,
+      newPatientChannelMonthlySeries: channelActuals.newPatientChannelMonthlySeries,
       repurchaseRateActual: repurchaseRateActuals.repurchaseRateActual,
       patientTestedNotSoldCountActual: tnsActuals.patientTestedNotSoldCountActual,
       facts: cohortFacts,

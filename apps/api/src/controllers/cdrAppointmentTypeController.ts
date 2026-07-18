@@ -13,7 +13,10 @@ async function auditMappingUpdate(
   req: Request,
   p: Principal,
   typeSlug: string,
-  quiverAppointmentTypeKey: string | null,
+  details: {
+    quiverAppointmentTypeKey?: string | null
+    payerChannel?: string | null
+  },
 ): Promise<void> {
   const audit = (req as Request & { audit?: AuditLogWriter }).audit
   if (audit == null) {
@@ -24,7 +27,7 @@ async function auditMappingUpdate(
       action: CDR_AUDIT_ACTIONS.appointmentType.update,
       resourceType: 'cdr_appointment_type',
       resourceId: p.userId,
-      details: { typeSlug, quiverAppointmentTypeKey },
+      details: { typeSlug, ...details },
     },
     p,
   )
@@ -62,17 +65,16 @@ export function createCdrAppointmentTypeController(dataSource: DataSource): {
         return
       }
 
-      const updated = await service.updateMapping(
-        p.effectiveOrgId,
-        typeSlug,
-        parsed.value.quiverAppointmentTypeKey,
-      )
+      const updated = await service.updateMapping(p.effectiveOrgId, typeSlug, parsed.value)
       if (updated == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Appointment type not found')
         return
       }
 
-      await auditMappingUpdate(req, p, typeSlug, parsed.value.quiverAppointmentTypeKey)
+      await auditMappingUpdate(req, p, typeSlug, {
+        quiverAppointmentTypeKey: parsed.value.quiverAppointmentTypeKey,
+        payerChannel: parsed.value.payerChannel,
+      })
       res.json(updated)
     },
   }

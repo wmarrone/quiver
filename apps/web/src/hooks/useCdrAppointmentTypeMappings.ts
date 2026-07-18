@@ -1,6 +1,6 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { QuiverAppointmentTypeKey } from '@quiver/types'
+import type { PayerChannelKey, QuiverAppointmentTypeKey } from '@quiver/types'
 
 export function useCdrAppointmentTypeMappingsQuery() {
   const client = useApiClient()
@@ -17,10 +17,16 @@ export function usePatchCdrAppointmentTypeMappingMutation() {
     mutationFn: ({
       slug,
       quiverAppointmentTypeKey,
+      payerChannel,
     }: {
       slug: string
-      quiverAppointmentTypeKey: QuiverAppointmentTypeKey | null
-    }) => client.cdr.patchAppointmentTypeMapping(slug, { quiverAppointmentTypeKey }),
+      quiverAppointmentTypeKey?: QuiverAppointmentTypeKey | null
+      payerChannel?: PayerChannelKey | null
+    }) =>
+      client.cdr.patchAppointmentTypeMapping(slug, {
+        ...(quiverAppointmentTypeKey !== undefined ? { quiverAppointmentTypeKey } : {}),
+        ...(payerChannel !== undefined ? { payerChannel } : {}),
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['cdr', 'appointment-types'] })
     },

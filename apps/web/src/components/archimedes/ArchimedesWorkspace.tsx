@@ -165,12 +165,17 @@ export function ArchimedesWorkspace({
   const isLeverLocked = (key: ArchimedesLeverKey) =>
     allLeversReadOnly ||
     ((isBaseTab || isFullTab || isActualsTab) && lockedKeySet != null && lockedKeySet.has(key))
+  /** On Current Actuals, only show numbers for levers hydrated from org actuals. */
+  const isMeasured = (key: ArchimedesLeverKey) =>
+    !isActualsTab || (lockedKeySet != null && lockedKeySet.has(key))
+  const usedHoursMeasured = !isActualsTab || actuals?.usedProviderHoursActual != null
 
   const levers = meta.levers
   const groups = meta.groups
   const diffLabels = meta.diffLabels
   const timeExistingMeta = levers.find((l) => l.key === 'timeOnExisting')
   const lowExisting =
+    isMeasured('timeOnExisting') &&
     timeExistingMeta?.minExpected != null &&
     activeInputs.timeOnExisting < timeExistingMeta.minExpected
 
@@ -192,6 +197,9 @@ export function ArchimedesWorkspace({
   const displayTpaNew = isActualsTab
     ? activeInputs.tpaNew
     : (activeSim?.tpaNewResolved ?? activeInputs.tpaNew)
+  const availNewMeasured = isMeasured('availNew')
+  const tpaNewMeasured = isMeasured('tpaNew')
+  const tpaShareMeasured = availNewMeasured && tpaNewMeasured
   const totNew = (displayAvailNew || 0) + (displayTpaNew || 0)
   const tpaSharePct = totNew > 0 ? Math.round((100 * (displayTpaNew || 0)) / totNew) : 0
   const tpaEnabledChanged = activeScn != null && 'tpaEnabled' in activeScn.vals
@@ -200,6 +208,8 @@ export function ArchimedesWorkspace({
     Math.max(0, activeInputs.usedHours || 0),
     Math.max(0, activeInputs.availableHours || 0),
   )
+  const availableHoursMeasured = isMeasured('availableHours')
+  const utilMeasured = usedHoursMeasured && availableHoursMeasured
   const utilPct =
     activeInputs.availableHours > 0
       ? Math.round((100 * usedHoursValue) / activeInputs.availableHours)
@@ -503,9 +513,11 @@ export function ArchimedesWorkspace({
                           {isTpa ? (
                             <div className="bg-muted/50 border-border mb-1.5 rounded-lg border px-2.5 py-1.5 text-xs">
                               TPA share of new patients:{' '}
-                              <span className="text-foreground font-semibold">{tpaSharePct}%</span>{' '}
-                              — {Math.round(displayTpaNew || 0)} TPA of {Math.round(totNew)} new
-                              patients / month{' '}
+                              <span className="text-foreground font-semibold">
+                                {tpaShareMeasured ? `${tpaSharePct}%` : '—'}
+                              </span>{' '}
+                              — {tpaNewMeasured ? Math.round(displayTpaNew || 0) : '—'} TPA of{' '}
+                              {tpaShareMeasured ? Math.round(totNew) : '—'} new patients / month{' '}
                               <span className="text-muted-foreground">(calculated)</span>
                             </div>
                           ) : null}
@@ -513,9 +525,14 @@ export function ArchimedesWorkspace({
                             <>
                               <div className="bg-muted/50 border-border mb-1.5 rounded-lg border px-2.5 py-1.5 text-xs">
                                 Utilization:{' '}
-                                <span className="text-foreground font-semibold">{utilPct}%</span> —{' '}
-                                {Math.round(usedHoursValue)} of{' '}
-                                {Math.round(activeInputs.availableHours || 0)} hrs / month{' '}
+                                <span className="text-foreground font-semibold">
+                                  {utilMeasured ? `${utilPct}%` : '—'}
+                                </span>{' '}
+                                — {usedHoursMeasured ? Math.round(usedHoursValue) : '—'} of{' '}
+                                {availableHoursMeasured
+                                  ? Math.round(activeInputs.availableHours || 0)
+                                  : '—'}{' '}
+                                hrs / month{' '}
                                 <span className="text-muted-foreground">(calculated)</span>
                               </div>
                               <ArchimedesLeverRow
@@ -531,6 +548,7 @@ export function ArchimedesWorkspace({
                                 help="Provider hours currently used for patient care each month. Raising this scales patient volume at your current private:TPA mix to fill those hours — useful for modeling what happens when empty slots are filled."
                                 changed={usedHoursChanged}
                                 readOnly={allLeversReadOnly}
+                                valueUnavailable={!usedHoursMeasured}
                                 onReset={
                                   usedHoursChanged
                                     ? () => onResetScenarioVal(activeId, 'usedHours')
@@ -583,6 +601,7 @@ export function ArchimedesWorkspace({
                                   }
                                   changed={changed}
                                   readOnly={readOnly}
+                                  valueUnavailable={!isMeasured(m.key)}
                                   onReset={
                                     changed ? () => onResetScenarioVal(activeId, m.key) : undefined
                                   }
@@ -597,7 +616,7 @@ export function ArchimedesWorkspace({
                                 />
                               )
                             })}
-                          {isTpa ? (
+                          {isTpa && !isActualsTab ? (
                             <div className="flex flex-wrap items-center gap-2 py-1.5">
                               <span className="text-xs font-medium sm:w-[11.5rem]">
                                 TPA service model
@@ -729,6 +748,7 @@ export function ArchimedesWorkspace({
             valueLabel={activeTrend.valueLabel}
             secondaryValueLabel={activeTrend.secondaryValueLabel}
             secondaryFormatTooltipValue={activeTrend.secondaryFormatTooltipValue}
+            secondarySharesLeftAxis={activeTrend.secondarySharesLeftAxis}
           />
         ) : null}
       </div>

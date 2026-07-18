@@ -1646,6 +1646,9 @@ export class CdrHarvestService {
         if (existingType.quiverAppointmentTypeKey != null) {
           delete (partialToApply as Partial<CdrAppointmentType>).quiverAppointmentTypeKey
         }
+        if (existingType.payerChannel != null) {
+          delete (partialToApply as Partial<CdrAppointmentType>).payerChannel
+        }
       }
       if (entity === CdrEhrUser) {
         const existingUser = existing as unknown as CdrEhrUser

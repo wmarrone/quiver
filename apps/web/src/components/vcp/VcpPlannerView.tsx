@@ -190,14 +190,14 @@ export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
           />
         ) : null}
 
-        {actuals?.facts.newPatientCohortMonthlySeries != null ? (
+        {actuals?.newPatientChannelMonthlySeries != null ? (
           <VcpNewPatientTrendDialog
             open={newPatientTrendOpen}
             onOpenChange={setNewPatientTrendOpen}
             horizon={actuals.horizon}
             periodStart={actuals.periodStart}
             periodEnd={actuals.periodEnd}
-            series={actuals.facts.newPatientCohortMonthlySeries}
+            series={actuals.newPatientChannelMonthlySeries}
             practiceOrgCount={actuals.practiceOrgCount}
           />
         ) : null}

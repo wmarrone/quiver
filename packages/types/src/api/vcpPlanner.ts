@@ -38,6 +38,18 @@ export type VcpActiveDatabaseDeclineMonthlySnapshot = {
   declineRatePercent: number | null
 }
 
+/** Monthly new-patient counts by booked payer channel (appointment-type mapping). */
+export type VcpNewPatientChannelMonthlySnapshot = {
+  /** YYYY-MM-DD UTC, first day of snapshot month */
+  periodStart: string
+  /** YYYY-MM-DD UTC, last day of snapshot month */
+  periodEnd: string
+  /** New patients booked as private-pay or unmapped. */
+  privateCount: number
+  /** New patients booked as TPA. */
+  tpaCount: number
+}
+
 export type VcpPlannerActualsResponse = {
   horizon: VcpActualsHorizon
   /** ISO-8601 when metrics were computed. */
@@ -98,6 +110,25 @@ export type VcpPlannerActualsResponse = {
   patientOppCompletedRateActual: number | null
   /** New-patient close rate (0–100): HAID sale within 90 days of first test ÷ new patients in window; null when no new patients. */
   closeRateActual: number | null
+  /**
+   * New patients whose first hearing-test appointment type is mapped to TPA.
+   * Unmapped / AUDG-only tests count as private. Null when no practice orgs.
+   */
+  newPatientTpaCountActual: number | null
+  /**
+   * New patients whose first hearing-test appointment type is private-pay or unmapped.
+   * Null when no practice orgs.
+   */
+  newPatientPrivateCountActual: number | null
+  /** Closed new patients booked as TPA whose qualifying HAID sale was private-pay. */
+  bookedTpaSoldPrivateCountActual: number | null
+  /** Closed new patients booked as private whose qualifying HAID sale was TPA. */
+  bookedPrivateSoldTpaCountActual: number | null
+  /**
+   * Monthly new-patient counts by booked payer channel over the actuals window.
+   * Null when no practice orgs.
+   */
+  newPatientChannelMonthlySeries: readonly VcpNewPatientChannelMonthlySnapshot[] | null
   /** Repurchase rate (0–100): repurchase cohort opps with HAID sale within 90 days of test ÷ repurchase opps in window; null when no repurchase opps. */
   repurchaseRateActual: number | null
   /** Completed patient opportunities with no HAID sale within one calendar month of the test; null when no practice orgs. */

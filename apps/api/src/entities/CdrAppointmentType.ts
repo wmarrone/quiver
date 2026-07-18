@@ -52,6 +52,10 @@ export class CdrAppointmentType {
   @Column({ type: 'varchar', length: 40, nullable: true, name: 'quiver_appointment_type_key' })
   quiverAppointmentTypeKey!: string | null
 
+  /** TPA vs private-pay channel; human-mapped, orthogonal to quiverAppointmentTypeKey. */
+  @Column({ type: 'varchar', length: 20, nullable: true, name: 'payer_channel' })
+  payerChannel!: string | null
+
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_general_type' })
   ehrGeneralType!: number | null
 

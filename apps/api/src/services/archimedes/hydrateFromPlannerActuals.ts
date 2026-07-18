@@ -23,13 +23,21 @@ export function hydrateArchimedesFromPlannerActuals(
   const out: ArchimedesInputs = { ...defaults }
   const pulledKeys: ArchimedesLeverKey[] = []
 
-  // Split the measured new-patient cohort into private vs TPA using the
-  // managed-care HAID unit share as a proxy. The total new-patient rate is
-  // ALWAYS conserved — we never invent extra patients on top of the measured
-  // cohort. `availNew` + `tpaNew` == newPatientCount / months.
+  // Split the measured new-patient cohort into private vs TPA. Prefer the
+  // booked-channel share from appointment-type mapping; fall back to HAID
+  // unit mix when channel counts are unavailable. Total is ALWAYS conserved
+  // against facts.newPatientCount — `availNew` + `tpaNew` == total / months.
   const newPatientCount = actuals.facts.newPatientCount
   const tpaUnitPct = actuals.tpaUnitPercentActual
-  const tpaShare = tpaUnitPct != null ? Math.min(Math.max(tpaUnitPct, 0), 100) / 100 : 0
+  const channelTpa = actuals.newPatientTpaCountActual
+  const channelPriv = actuals.newPatientPrivateCountActual
+  const channelTotal = channelTpa != null && channelPriv != null ? channelTpa + channelPriv : null
+  const tpaShare =
+    channelTotal != null && channelTotal > 0
+      ? channelTpa! / channelTotal
+      : tpaUnitPct != null
+        ? Math.min(Math.max(tpaUnitPct, 0), 100) / 100
+        : 0
   if (newPatientCount != null) {
     const totalNewPerMonth = newPatientCount / months
     out.availNew = totalNewPerMonth * (1 - tpaShare)
@@ -94,12 +102,11 @@ export function hydrateArchimedesFromPlannerActuals(
     pulledKeys.push('timeOnExisting')
   }
 
-  // TPA participation is driven entirely by org data: enabled only when the
-  // window has TPA patients. No data (null or 0%) means the section is off.
-  // tpaCloseRate stays at defaults — TPA status is only known for buyers, so
-  // the close-rate denominator cannot be split from private opportunities.
+  // TPA participation is driven entirely by org data: enabled when booked-channel
+  // or unit-mix share is positive. tpaCloseRate stays at defaults — TPA status is
+  // only known for buyers, so the close-rate denominator cannot be split.
   // `tpaNew` is split from the measured new-patient cohort above (conserving total).
-  if (tpaUnitPct != null && tpaUnitPct > 0) {
+  if (tpaShare > 0) {
     out.tpaEnabled = true
     if (actuals.tpaFitFeeActual != null) {
       out.tpaFitFee = actuals.tpaFitFeeActual

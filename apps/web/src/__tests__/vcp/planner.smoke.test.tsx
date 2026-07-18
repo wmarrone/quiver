@@ -84,6 +84,15 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   ],
   patientOppCompletedRateActual: 90.91,
   closeRateActual: 42.5,
+  newPatientTpaCountActual: null,
+  newPatientPrivateCountActual: null,
+  bookedTpaSoldPrivateCountActual: null,
+  bookedPrivateSoldTpaCountActual: null,
+  newPatientChannelMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', privateCount: 8, tpaCount: 2 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', privateCount: 9, tpaCount: 3 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', privateCount: 15, tpaCount: 5 },
+  ],
   repurchaseRateActual: 37.5,
   patientTestedNotSoldCountActual: 18,
   facts: {
