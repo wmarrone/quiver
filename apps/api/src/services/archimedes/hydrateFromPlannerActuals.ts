@@ -23,10 +23,21 @@ export function hydrateArchimedesFromPlannerActuals(
   const out: ArchimedesInputs = { ...defaults }
   const pulledKeys: ArchimedesLeverKey[] = []
 
+  // Split the measured new-patient cohort into private vs TPA using the
+  // managed-care HAID unit share as a proxy. The total new-patient rate is
+  // ALWAYS conserved — we never invent extra patients on top of the measured
+  // cohort. `availNew` + `tpaNew` == newPatientCount / months.
   const newPatientCount = actuals.facts.newPatientCount
+  const tpaUnitPct = actuals.tpaUnitPercentActual
+  const tpaShare = tpaUnitPct != null ? Math.min(Math.max(tpaUnitPct, 0), 100) / 100 : 0
   if (newPatientCount != null) {
-    out.availNew = newPatientCount / months
+    const totalNewPerMonth = newPatientCount / months
+    out.availNew = totalNewPerMonth * (1 - tpaShare)
     pulledKeys.push('availNew')
+    if (tpaShare > 0) {
+      out.tpaNew = totalNewPerMonth * tpaShare
+      pulledKeys.push('tpaNew')
+    }
   }
 
   if (actuals.hoursAvailableActual != null) {
@@ -34,13 +45,20 @@ export function hydrateArchimedesFromPlannerActuals(
     pulledKeys.push('availableHours')
   }
 
+  if (actuals.usedProviderHoursActual != null) {
+    out.usedHours = actuals.usedProviderHoursActual / months
+  }
+
   if (actuals.closeRateActual != null) {
     out.closeRate = actuals.closeRateActual
     pulledKeys.push('closeRate')
   }
 
-  if (actuals.averageTransactionPriceActual != null) {
-    out.atp = actuals.averageTransactionPriceActual
+  // Prefer private-pay ATP so managed-care sales do not dilute the private lever.
+  const atpActual =
+    actuals.privateAverageTransactionPriceActual ?? actuals.averageTransactionPriceActual
+  if (atpActual != null) {
+    out.atp = atpActual
     pulledKeys.push('atp')
   }
 
@@ -78,13 +96,22 @@ export function hydrateArchimedesFromPlannerActuals(
 
   // TPA participation is driven entirely by org data: enabled only when the
   // window has TPA patients. No data (null or 0%) means the section is off.
-  const tpaPct = actuals.tpaUnitPercentActual
-  if (tpaPct != null && tpaPct > 0) {
+  // tpaCloseRate stays at defaults — TPA status is only known for buyers, so
+  // the close-rate denominator cannot be split from private opportunities.
+  // `tpaNew` is split from the measured new-patient cohort above (conserving total).
+  if (tpaUnitPct != null && tpaUnitPct > 0) {
     out.tpaEnabled = true
-    if (tpaPct < 100) {
-      const privateAvail = out.availNew
-      out.tpaNew = privateAvail * (tpaPct / (100 - tpaPct))
-      pulledKeys.push('tpaNew')
+    if (actuals.tpaFitFeeActual != null) {
+      out.tpaFitFee = actuals.tpaFitFeeActual
+      pulledKeys.push('tpaFitFee')
+    }
+    if (actuals.tpaAddlRevenueActual != null) {
+      out.tpaAddlRevenue = actuals.tpaAddlRevenueActual
+      pulledKeys.push('tpaAddlRevenue')
+    }
+    if (actuals.minutesSpentTpaHelpedActual != null) {
+      out.tpaTimeHelped = actuals.minutesSpentTpaHelpedActual
+      pulledKeys.push('tpaTimeHelped')
     }
   } else {
     out.tpaEnabled = false

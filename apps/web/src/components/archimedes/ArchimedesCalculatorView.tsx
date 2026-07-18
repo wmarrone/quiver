@@ -11,8 +11,9 @@ import type {
   ArchimedesLeverKey,
   ArchimedesScenarioInput,
   ArchimedesSimulateRequest,
+  ArchimedesThroughputSource,
 } from '@quiver/types'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 export function ArchimedesCalculatorView() {
   const metaQuery = useArchimedesMetaQuery()
@@ -29,6 +30,8 @@ export function ArchimedesCalculatorView() {
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
+  const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
+  const writingBack = useRef(false)
 
   useEffect(() => {
     if (meta == null || base != null) return
@@ -46,8 +49,9 @@ export function ArchimedesCalculatorView() {
       difficulty,
       activeId,
       includeSensitivity: true,
+      throughputSource,
     }
-  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, activeId])
+  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, activeId, throughputSource])
 
   const simQuery = useArchimedesSimulate(simulateRequest)
 
@@ -82,6 +86,8 @@ export function ArchimedesCalculatorView() {
 
   const editValue = useCallback(
     (key: LeverEditKey, value: number | boolean) => {
+      if (key === 'usedHours') setThroughputSource('hours')
+      if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
       if (activeId === 'base') {
         setLever(key, value)
       } else {
@@ -91,11 +97,60 @@ export function ArchimedesCalculatorView() {
     [activeId, setLever, updScenarioVal],
   )
 
+  // Two-way hours↔demand link via server echo.
+  useEffect(() => {
+    const data = simQuery.data
+    if (data == null || base == null || writingBack.current) return
+
+    const sim =
+      activeId === 'base'
+        ? data.base
+        : (data.scenarios.find((s) => s.id === activeId)?.sim ?? data.base)
+
+    writingBack.current = true
+    try {
+      if (throughputSource === 'hours') {
+        const nextPriv = Math.round(sim.availNewResolved * 10) / 10
+        const nextTpa = Math.round(sim.tpaNewResolved * 10) / 10
+        if (activeId === 'base') {
+          if (Math.abs(base.availNew - nextPriv) > 0.05 || Math.abs(base.tpaNew - nextTpa) > 0.05) {
+            setBase((b) => (b == null ? b : { ...b, availNew: nextPriv, tpaNew: nextTpa }))
+          }
+        } else {
+          const scn = scenarios.find((s) => s.id === activeId)
+          if (scn == null) return
+          const curPriv = (scn.vals.availNew as number | undefined) ?? base.availNew
+          const curTpa = (scn.vals.tpaNew as number | undefined) ?? base.tpaNew
+          if (Math.abs(curPriv - nextPriv) > 0.05) updScenarioVal(activeId, 'availNew', nextPriv)
+          if (Math.abs(curTpa - nextTpa) > 0.05) updScenarioVal(activeId, 'tpaNew', nextTpa)
+        }
+      } else {
+        const nextUsed = Math.round(sim.usedHoursResolved * 10) / 10
+        if (activeId === 'base') {
+          if (Math.abs(base.usedHours - nextUsed) > 0.05) {
+            setLever('usedHours', nextUsed)
+          }
+        } else {
+          const scn = scenarios.find((s) => s.id === activeId)
+          if (scn == null) return
+          const curUsed = (scn.vals.usedHours as number | undefined) ?? base.usedHours
+          if (Math.abs(curUsed - nextUsed) > 0.05) updScenarioVal(activeId, 'usedHours', nextUsed)
+        }
+      }
+    } finally {
+      // Allow the next response to write back after React applies state.
+      queueMicrotask(() => {
+        writingBack.current = false
+      })
+    }
+  }, [simQuery.data, throughputSource, activeId, base, scenarios, setLever, updScenarioVal])
+
   const addScenario = useCallback(() => {
     const id = `scn-${Date.now()}`
     const color = ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
     setScenarios((s) => [...s, { id, name: `Scenario ${s.length + 1}`, color, vals: {} }])
     setActiveId(id)
+    setThroughputSource('hours')
   }, [scenarios.length])
 
   const delScenario = useCallback(
@@ -135,7 +190,7 @@ export function ArchimedesCalculatorView() {
   return (
     <ArchimedesWorkspace
       title="VCP Calculator"
-      description="Model clinic revenue and find the levers that move it most. Capacity is the hidden constraint — extra demand does nothing if the provider is already booked."
+      description="Model clinic revenue and find the levers that move it most. Use provider hours used to see what happens when empty schedule slots are filled — capacity is the hidden constraint."
       meta={meta}
       base={base}
       difficulty={difficulty}
@@ -164,6 +219,8 @@ export function ArchimedesCalculatorView() {
       simLoading={simQuery.isLoading}
       simFetching={simQuery.isFetching}
       simError={simQuery.error instanceof Error ? simQuery.error : null}
+      mode="calculator"
+      throughputSource={throughputSource}
     />
   )
 }

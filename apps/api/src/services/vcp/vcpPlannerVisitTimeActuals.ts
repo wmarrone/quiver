@@ -5,6 +5,7 @@ import {
   sqlHearingTestEventsUnion,
   VISIT_ANCHOR_SQL,
 } from './vcpHearingTestEvents'
+import { managedCareInvoiceCondition } from './vcpManagedCare'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
 import {
   NEW_PATIENT_TIME_ON_DAYS,
@@ -21,12 +22,15 @@ export type VcpPlannerVisitTimeActuals = {
   minutesSpentExistingActual: number | null
   minutesSpentNewHelpedActual: number | null
   minutesSpentNewNotHelpedActual: number | null
+  /** Average minutes for helped new patients whose qualifying HAID invoice is managed-care. */
+  minutesSpentTpaHelpedActual: number | null
 }
 
 type VisitTimeRow = {
   minutesSpentExisting: string | number | null
   minutesSpentNewHelped: string | number | null
   minutesSpentNewNotHelped: string | number | null
+  minutesSpentTpaHelped: string | number | null
 }
 
 function parseRoundedAverage(value: string | number | null | undefined): number | null {
@@ -46,11 +50,13 @@ export async function queryVcpPlannerVisitTimeActuals(
       minutesSpentExistingActual: null,
       minutesSpentNewHelpedActual: null,
       minutesSpentNewNotHelpedActual: null,
+      minutesSpentTpaHelpedActual: null,
     }
   }
 
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const eligibleStatuses = sqlVisitTimeEligibleStatuses()
+  const managedCareCondition = managedCareInvoiceCondition('invoice')
 
   const rows = await dataSource.query<VisitTimeRow[]>(
     `
@@ -114,18 +120,38 @@ export async function queryVcpPlannerVisitTimeActuals(
         AND line.deactivated_at IS NULL
         AND line.type_code = 'HAID'
     ),
+    patient_tpa_helped AS (
+      SELECT DISTINCT fht.org_id, fht.patient_id
+      FROM first_hearing_test fht
+      INNER JOIN cdr_invoice invoice ON invoice.org_id = fht.org_id
+        AND invoice.patient_id = fht.patient_id
+        AND invoice.deactivated_at IS NULL
+        AND invoice.issued_at IS NOT NULL
+        AND invoice.issued_at >= fht.first_test_at
+        AND invoice.issued_at < DATE_ADD(fht.first_test_at, INTERVAL ? DAY)
+        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
+        AND ${managedCareCondition}
+      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
+        AND line.org_id = invoice.org_id
+        AND line.deactivated_at IS NULL
+        AND line.type_code = 'HAID'
+    ),
     patient_totals AS (
       SELECT
         cv.org_id,
         cv.patient_id,
         cv.is_new_patient_window,
         CASE WHEN ph.patient_id IS NOT NULL THEN 1 ELSE 0 END AS is_helped,
+        CASE WHEN pth.patient_id IS NOT NULL THEN 1 ELSE 0 END AS is_tpa_helped,
         SUM(cv.duration_minutes) AS total_minutes
       FROM classified_visits cv
       LEFT JOIN patient_helped ph
         ON ph.org_id = cv.org_id
         AND ph.patient_id = cv.patient_id
-      GROUP BY cv.org_id, cv.patient_id, cv.is_new_patient_window, is_helped
+      LEFT JOIN patient_tpa_helped pth
+        ON pth.org_id = cv.org_id
+        AND pth.patient_id = cv.patient_id
+      GROUP BY cv.org_id, cv.patient_id, cv.is_new_patient_window, is_helped, is_tpa_helped
     )
     SELECT
       AVG(CASE WHEN pt.is_new_patient_window = 0 THEN pt.total_minutes END) AS minutesSpentExisting,
@@ -136,7 +162,11 @@ export async function queryVcpPlannerVisitTimeActuals(
       AVG(CASE
         WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 0
         THEN pt.total_minutes
-      END) AS minutesSpentNewNotHelped
+      END) AS minutesSpentNewNotHelped,
+      AVG(CASE
+        WHEN pt.is_new_patient_window = 1 AND pt.is_tpa_helped = 1
+        THEN pt.total_minutes
+      END) AS minutesSpentTpaHelped
     FROM patient_totals pt
     `,
     [
@@ -144,6 +174,7 @@ export async function queryVcpPlannerVisitTimeActuals(
       params.orgIds,
       params.window.startInclusive,
       params.window.endExclusive,
+      NEW_PATIENT_TIME_ON_DAYS,
       NEW_PATIENT_TIME_ON_DAYS,
       NEW_PATIENT_TIME_ON_DAYS,
     ],
@@ -154,5 +185,6 @@ export async function queryVcpPlannerVisitTimeActuals(
     minutesSpentExistingActual: parseRoundedAverage(row?.minutesSpentExisting),
     minutesSpentNewHelpedActual: parseRoundedAverage(row?.minutesSpentNewHelped),
     minutesSpentNewNotHelpedActual: parseRoundedAverage(row?.minutesSpentNewNotHelped),
+    minutesSpentTpaHelpedActual: parseRoundedAverage(row?.minutesSpentTpaHelped),
   }
 }

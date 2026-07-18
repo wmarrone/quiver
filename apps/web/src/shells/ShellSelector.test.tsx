@@ -57,6 +57,7 @@ vi.mock('@/hooks/use-theme', () => ({
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
   availableHours: 160,
+  usedHours: 120,
   closeRate: 55,
   atp: 4800,
   repurchaseRate: 1.2,
@@ -128,6 +129,9 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
     wastedTpaNow: 0,
     revPerHourNow: 75,
     tpaRevShareNow: 0.2,
+    availNewResolved: 25,
+    tpaNewResolved: 12,
+    usedHoursResolved: 120,
   }
 }
 
@@ -147,6 +151,7 @@ const META: ArchimedesMetaResponse = {
 
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
+  fullUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
   scenarios: [],
   sensitivity: null,
   difficulty: { ...DEFAULT_DIFFICULTY },

@@ -82,7 +82,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 50,
     dir: 1,
     group: 'Conversion',
-    help: 'Average price of a private-pay hearing-aid sale.',
+    help: 'Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from non-managed-care HAID invoices when available.',
   },
   {
     key: 'tpaNew',
@@ -104,7 +104,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'TPA Participation',
-    help: 'Share of TPA opportunities that result in a fitting. Often higher than the private close rate because funding is already in place.',
+    help: 'Share of TPA opportunities that result in a fitting. Often higher than the private close rate because funding is already in place. Remains an assumption in the Planner — TPA status is only known after a managed-care sale, so the opportunity denominator cannot be split from private.',
   },
   {
     key: 'tpaFitFee',
@@ -115,7 +115,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 25,
     dir: 1,
     group: 'TPA Participation',
-    help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer.',
+    help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from average HAID line revenue on managed-care invoices when available.',
   },
   {
     key: 'tpaAddlRevenue',
@@ -126,7 +126,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 25,
     dir: 1,
     group: 'TPA Participation',
-    help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it.',
+    help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from average non-HAID line revenue on managed-care invoices when available.',
   },
   {
     key: 'tpaTimeHelped',
@@ -137,7 +137,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 5,
     dir: -1,
     group: 'TPA Participation',
-    help: 'Total provider minutes per TPA fitting. Set it equal to a private fitting for a same-care model, or lower to model a minimized TPA service.',
+    help: 'Total provider minutes per TPA fitting. Set it equal to a private fitting for a same-care model, or lower to model a minimized TPA service. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.',
   },
   {
     key: 'repurchaseRate',
@@ -218,4 +218,11 @@ export const ARCHIMEDES_LEVER_DEFINITION_BY_KEY: Readonly<
 export type ArchimedesInputs = Record<ArchimedesLeverKey, number> & {
   declineIsAnnual: boolean
   tpaEnabled: boolean
+  /**
+   * Target provider hours used per month (throughput control).
+   * When > 0 and throughput resolution is active, demand (`availNew`/`tpaNew`)
+   * is scaled to fill this many hours at the current mix.
+   * When <= 0, throughput mode is off and demand drives utilization.
+   */
+  usedHours: number
 }

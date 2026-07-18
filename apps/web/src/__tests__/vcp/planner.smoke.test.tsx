@@ -28,6 +28,9 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   tpaUnitCountActual: 30,
   tpaUnitPercentActual: 25,
   averageTransactionPriceActual: 2500,
+  privateAverageTransactionPriceActual: null,
+  tpaFitFeeActual: null,
+  tpaAddlRevenueActual: null,
   activeDatabaseCountActual: 1842,
   activeDatabaseMonthlySeries: [
     { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 1700 },
@@ -64,6 +67,8 @@ const baseMockActuals: VcpPlannerActualsResponse = {
     { periodStart: '2026-04-01', periodEnd: '2026-04-30', hours: 160 },
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 170 },
   ],
+  usedProviderHoursActual: 360,
+  utilizationActual: 75,
   revenuePerHourActual: 521,
   patientOppScheduledCountActual: 55,
   patientOppScheduledMonthlySeries: [
@@ -98,6 +103,7 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   minutesSpentExistingActual: 50,
   minutesSpentNewHelpedActual: 105,
   minutesSpentNewNotHelpedActual: 45,
+  minutesSpentTpaHelpedActual: null,
 }
 
 const plannerActualsState = vi.hoisted(() => ({

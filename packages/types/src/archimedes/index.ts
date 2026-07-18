@@ -17,4 +17,5 @@ export type {
   ArchimedesSimResult,
   ArchimedesSimulateRequest,
   ArchimedesSimulateResponse,
+  ArchimedesThroughputSource,
 } from './types.js'

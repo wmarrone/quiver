@@ -564,6 +564,7 @@ export {
   type ArchimedesPlannerSimulateResponse,
   type ArchimedesSimulateRequest,
   type ArchimedesSimulateResponse,
+  type ArchimedesThroughputSource,
 } from './archimedes/index.js'
 export {
   QUIVER_APPOINTMENT_TYPES,

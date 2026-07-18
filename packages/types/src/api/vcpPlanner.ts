@@ -62,6 +62,12 @@ export type VcpPlannerActualsResponse = {
   tpaUnitPercentActual: number | null
   /** Whole USD; null when no practice orgs or no qualifying HAID invoices. */
   averageTransactionPriceActual: number | null
+  /** Whole USD for non-managed-care HAID invoices; null when none or no practice orgs. */
+  privateAverageTransactionPriceActual: number | null
+  /** Average HAID line revenue per managed-care HAID invoice, whole USD; null when none. */
+  tpaFitFeeActual: number | null
+  /** Average non-HAID line revenue per managed-care HAID invoice, whole USD; null when none. */
+  tpaAddlRevenueActual: number | null
   /** Snapshot at periodEnd (last completed month); null when no practice orgs in rollup. */
   activeDatabaseCountActual: number | null
   /** Monthly active-database counts for the selected horizon; null when no practice orgs. */
@@ -74,6 +80,10 @@ export type VcpPlannerActualsResponse = {
   hoursAvailableActual: number | null
   /** Monthly available hours rolled up across practice orgs; null when no practice orgs. */
   hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
+  /** Sum of qualifying visit durations across the horizon, whole hours; null when none. */
+  usedProviderHoursActual: number | null
+  /** Used ÷ available hours (0–100); null when either side is missing or available is zero. */
+  utilizationActual: number | null
   /** Whole USD per hour; null when hours are zero or no practice orgs. */
   revenuePerHourActual: number | null
   /** Sum of scheduled patient opportunities across the horizon; null when no practice orgs. */
@@ -100,4 +110,6 @@ export type VcpPlannerActualsResponse = {
   minutesSpentNewHelpedActual: number | null
   /** Average minutes per new-patient not-helped (total visit time in 90-day window); null when none. */
   minutesSpentNewNotHelpedActual: number | null
+  /** Average minutes for helped new patients whose qualifying HAID invoice is managed-care; null when none. */
+  minutesSpentTpaHelpedActual: number | null
 }

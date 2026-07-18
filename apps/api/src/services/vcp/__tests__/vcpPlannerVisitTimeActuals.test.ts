@@ -18,6 +18,7 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
       minutesSpentExistingActual: null,
       minutesSpentNewHelpedActual: null,
       minutesSpentNewNotHelpedActual: null,
+      minutesSpentTpaHelpedActual: null,
     })
     expect(dataSource.query).not.toHaveBeenCalled()
   })
@@ -29,6 +30,7 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
           minutesSpentExisting: '52.4',
           minutesSpentNewHelped: '105.6',
           minutesSpentNewNotHelped: '44.2',
+          minutesSpentTpaHelped: '210.4',
         },
       ]),
     }
@@ -43,13 +45,16 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
       minutesSpentExistingActual: 52,
       minutesSpentNewHelpedActual: 106,
       minutesSpentNewNotHelpedActual: 44,
+      minutesSpentTpaHelpedActual: 210,
     })
     expect(dataSource.query).toHaveBeenCalledTimes(1)
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('first_hearing_test')
     expect(sql).toContain('patient_helped')
+    expect(sql).toContain('patient_tpa_helped')
     expect(sql).toContain('classified_visits')
     expect(sql).toContain('patient_totals')
+    expect(sql).toContain('managed_care_plan IS NOT NULL')
     expect(sql).toContain('visit.org_id IN (?)')
     expect(sql).not.toMatch(/FROM hearing_test_events[\s\S]*WHERE org_id IN \(\?\)/)
     expect(sql).toContain('visit.scheduled_at')
@@ -60,7 +65,7 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
     const orgIds = [10]
     const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     // Exact placeholder order: union (orgIds, keys, orgIds), then window_visits org,
-    // window bounds, and the two 90-day intervals.
+    // window bounds, and the three 90-day intervals (new window, helped, tpa helped).
     expect(params).toEqual([
       orgIds,
       keys,
@@ -68,6 +73,7 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
       orgIds,
       window.startInclusive,
       window.endExclusive,
+      NEW_PATIENT_TIME_ON_DAYS,
       NEW_PATIENT_TIME_ON_DAYS,
       NEW_PATIENT_TIME_ON_DAYS,
     ])
@@ -80,6 +86,7 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
           minutesSpentExisting: '60',
           minutesSpentNewHelped: null,
           minutesSpentNewNotHelped: null,
+          minutesSpentTpaHelped: null,
         },
       ]),
     }
@@ -93,5 +100,6 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
     expect(result.minutesSpentExistingActual).toBe(60)
     expect(result.minutesSpentNewHelpedActual).toBeNull()
     expect(result.minutesSpentNewNotHelpedActual).toBeNull()
+    expect(result.minutesSpentTpaHelpedActual).toBeNull()
   })
 })

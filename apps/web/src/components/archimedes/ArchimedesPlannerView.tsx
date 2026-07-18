@@ -13,9 +13,10 @@ import type {
   ArchimedesLeverKey,
   ArchimedesPlannerSimulateRequest,
   ArchimedesScenarioInput,
+  ArchimedesThroughputSource,
   VcpActualsHorizon,
 } from '@quiver/types'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 function formatPeriodLabel(
   periodStart: string,
@@ -43,11 +44,13 @@ export function ArchimedesPlannerView() {
     ArchimedesDifficulty
   > | null>(null)
   const [scenarios, setScenarios] = useState<ArchimedesScenarioInput[]>([])
-  const [activeId, setActiveId] = useState<string>('base')
+  const [activeId, setActiveId] = useState<string>('actuals')
   const [projectionMonths, setProjectionMonths] = useState<12 | 24 | 36 | 60>(36)
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
+  const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
+  const writingBack = useRef(false)
 
   const actualsQuery = useArchimedesPlannerActuals(actualsHorizon)
 
@@ -67,8 +70,18 @@ export function ArchimedesPlannerView() {
       difficulty,
       activeId,
       includeSensitivity: true,
+      throughputSource,
     }
-  }, [actualsHorizon, overrides, scenarios, projectionMonths, tornadoPct, difficulty, activeId])
+  }, [
+    actualsHorizon,
+    overrides,
+    scenarios,
+    projectionMonths,
+    tornadoPct,
+    difficulty,
+    activeId,
+    throughputSource,
+  ])
 
   const simQuery = useArchimedesPlannerSimulate(simulateRequest)
 
@@ -129,8 +142,11 @@ export function ArchimedesPlannerView() {
 
   const editValue = useCallback(
     (key: LeverEditKey, value: number | boolean) => {
+      if (activeId === 'actuals' || activeId === 'full') return
+      if (key === 'usedHours') setThroughputSource('hours')
+      if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
       if (activeId === 'base') {
-        if (key !== 'tpaEnabled' && pulledKeys.includes(key)) return
+        if (key !== 'tpaEnabled' && key !== 'usedHours' && pulledKeys.includes(key)) return
         setLever(key, value)
       } else {
         updScenarioVal(activeId, key, value)
@@ -139,17 +155,50 @@ export function ArchimedesPlannerView() {
     [activeId, pulledKeys, setLever, updScenarioVal],
   )
 
+  // Two-way link on scenario tabs only (system tabs are read-only / descriptive).
+  useEffect(() => {
+    const data = simQuery.data
+    if (data == null || base == null || writingBack.current) return
+    if (activeId === 'actuals' || activeId === 'full') return
+
+    const sim = data.scenarios.find((s) => s.id === activeId)?.sim
+    if (sim == null) return
+    const scn = scenarios.find((s) => s.id === activeId)
+    if (scn == null) return
+
+    writingBack.current = true
+    try {
+      if (throughputSource === 'hours') {
+        const nextPriv = Math.round(sim.availNewResolved * 10) / 10
+        const nextTpa = Math.round(sim.tpaNewResolved * 10) / 10
+        const curPriv = (scn.vals.availNew as number | undefined) ?? base.availNew
+        const curTpa = (scn.vals.tpaNew as number | undefined) ?? base.tpaNew
+        if (Math.abs(curPriv - nextPriv) > 0.05) updScenarioVal(activeId, 'availNew', nextPriv)
+        if (Math.abs(curTpa - nextTpa) > 0.05) updScenarioVal(activeId, 'tpaNew', nextTpa)
+      } else {
+        const nextUsed = Math.round(sim.usedHoursResolved * 10) / 10
+        const curUsed = (scn.vals.usedHours as number | undefined) ?? base.usedHours
+        if (Math.abs(curUsed - nextUsed) > 0.05) updScenarioVal(activeId, 'usedHours', nextUsed)
+      }
+    } finally {
+      queueMicrotask(() => {
+        writingBack.current = false
+      })
+    }
+  }, [simQuery.data, throughputSource, activeId, base, scenarios, updScenarioVal])
+
   const addScenario = useCallback(() => {
     const id = `scn-${Date.now()}`
     const color = ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
     setScenarios((s) => [...s, { id, name: `Scenario ${s.length + 1}`, color, vals: {} }])
     setActiveId(id)
+    setThroughputSource('hours')
   }, [scenarios.length])
 
   const delScenario = useCallback(
     (id: string) => {
       setScenarios((l) => l.filter((s) => s.id !== id))
-      if (activeId === id) setActiveId('base')
+      if (activeId === id) setActiveId('actuals')
     },
     [activeId],
   )
@@ -167,6 +216,7 @@ export function ArchimedesPlannerView() {
     setPeriodStart(null)
     setPeriodEnd(null)
     setPracticeOrgCount(null)
+    setActiveId('actuals')
   }, [])
 
   if (metaQuery.isLoading || difficulty == null) {
@@ -220,7 +270,7 @@ export function ArchimedesPlannerView() {
   return (
     <ArchimedesWorkspace
       title="VCP Planner"
-      description="Org-hydrated levers from your practice actuals — adjust what you want to plan, then project revenue under capacity constraints."
+      description="Start from measured clinic actuals, see the same ratios at full utilization, then model scenarios by adjusting provider hours used and other levers."
       subtitle={subtitle}
       headerExtra={
         <ToggleGroup
@@ -268,9 +318,11 @@ export function ArchimedesPlannerView() {
       simError={simQuery.error instanceof Error ? simQuery.error : null}
       lockedKeys={pulledKeys}
       actuals={actualsQuery.data ?? null}
+      mode="planner"
+      throughputSource={throughputSource}
       sectionIntro={{
         title: 'Your clinic & scenarios',
-        body: 'Current Numbers start from org actuals for the selected T3/T12 window. Fields pulled from your data are locked on Current Numbers — add a scenario tab to change them. Unchanged scenario levers still follow current numbers.',
+        body: 'Current Actuals shows measured values. Full Utilization scales volume at current ratios to fill all provider hours. Add scenario tabs to change hours used and other levers.',
       }}
     />
   )

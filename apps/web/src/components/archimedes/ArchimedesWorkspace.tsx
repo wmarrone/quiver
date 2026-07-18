@@ -1,3 +1,4 @@
+import { ArchimedesActualsPanel } from '@/components/archimedes/ArchimedesActualsPanel'
 import { ArchimedesCompareTable } from '@/components/archimedes/ArchimedesCompareTable'
 import { ArchimedesDifficultyDialog } from '@/components/archimedes/ArchimedesDifficultyDialog'
 import { ArchimedesKpiGrid } from '@/components/archimedes/ArchimedesKpiGrid'
@@ -43,12 +44,13 @@ import type {
   ArchimedesMetaResponse,
   ArchimedesScenarioInput,
   ArchimedesSimulateResponse,
+  ArchimedesThroughputSource,
   VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { Settings2Icon, XIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
-export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled'
+export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
 export type ArchimedesWorkspaceProps = {
   title: string
@@ -82,10 +84,13 @@ export type ArchimedesWorkspaceProps = {
   simFetching: boolean
   simError: Error | null
   sectionIntro?: { title: string; body: string }
-  /** Lever keys locked on Current Numbers (Planner only). */
+  /** Lever keys locked on Current Numbers / Full Utilization (Planner). */
   lockedKeys?: ArchimedesLeverKey[]
   /** Org actuals with monthly series for trend dialogs (Planner only). */
   actuals?: VcpPlannerActualsResponse | null
+  /** Planner shows Current Actuals + Full Utilization system tabs. */
+  mode?: 'calculator' | 'planner'
+  throughputSource?: ArchimedesThroughputSource
 }
 
 export function ArchimedesWorkspace({
@@ -125,20 +130,41 @@ export function ArchimedesWorkspace({
   },
   lockedKeys,
   actuals = null,
+  mode = 'calculator',
+  throughputSource = 'hours',
 }: ArchimedesWorkspaceProps) {
   const [activeTrendKey, setActiveTrendKey] = useState<ArchimedesTrendMetricKey | null>(null)
 
-  const activeScn = activeId === 'base' ? null : (scenarios.find((s) => s.id === activeId) ?? null)
-  const activeName = activeScn?.name ?? 'Current Numbers'
-  const activeInputs: ArchimedesInputs =
-    activeScn == null ? base : ({ ...base, ...activeScn.vals } as ArchimedesInputs)
+  const isPlanner = mode === 'planner'
+  const isActualsTab = activeId === 'actuals'
+  const isFullTab = activeId === 'full'
+  const isBaseTab = activeId === 'base'
+  const isSystemSimTab = isFullTab || isActualsTab
+  const activeScn =
+    isActualsTab || isFullTab || isBaseTab
+      ? null
+      : (scenarios.find((s) => s.id === activeId) ?? null)
+
+  const activeName = isActualsTab
+    ? 'Current Actuals'
+    : isFullTab
+      ? 'Full Utilization'
+      : (activeScn?.name ?? 'Current Numbers')
+
+  const activeInputs: ArchimedesInputs = isFullTab
+    ? { ...base, usedHours: Math.max(0, base.availableHours) }
+    : activeScn == null
+      ? base
+      : ({ ...base, ...activeScn.vals } as ArchimedesInputs)
 
   const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
-  // Planner Current Numbers tab: values come from org actuals, so edit controls
-  // (locked levers, TPA toggle) are replaced by read-only displays.
-  const baseLockingActive = activeId === 'base' && lockedKeySet != null
+  // Planner Current Actuals / Full Utilization (and legacy base) render read-only
+  // lever cards; Current Actuals shows measured values that cannot be edited.
+  const baseLockingActive = (isBaseTab || isFullTab || isActualsTab) && lockedKeySet != null
+  const allLeversReadOnly = isFullTab || isActualsTab
   const isLeverLocked = (key: ArchimedesLeverKey) =>
-    activeId === 'base' && lockedKeySet != null && lockedKeySet.has(key)
+    allLeversReadOnly ||
+    ((isBaseTab || isFullTab || isActualsTab) && lockedKeySet != null && lockedKeySet.has(key))
 
   const levers = meta.levers
   const groups = meta.groups
@@ -152,10 +178,38 @@ export function ArchimedesWorkspace({
   const miniVal = Math.max(0, Math.round((0.4 * privT) / 5) * 5)
   const sameCare = activeInputs.tpaTimeHelped === privT
   const minimized = activeInputs.tpaTimeHelped === miniVal && !sameCare
-  const totNew = (activeInputs.availNew || 0) + (activeInputs.tpaNew || 0)
-  const tpaSharePct = totNew > 0 ? Math.round((100 * (activeInputs.tpaNew || 0)) / totNew) : 0
-  const tpaEnabledChanged =
-    activeId !== 'base' && activeScn != null && 'tpaEnabled' in activeScn.vals
+
+  const activeSim = isFullTab
+    ? simData?.fullUtilization
+    : isBaseTab || isActualsTab
+      ? simData?.base
+      : (simData?.scenarios.find((s) => s.id === activeId)?.sim ?? simData?.base)
+
+  // Current Actuals shows hydrated measured demand — not throughput-resolved sim values.
+  const displayAvailNew = isActualsTab
+    ? activeInputs.availNew
+    : (activeSim?.availNewResolved ?? activeInputs.availNew)
+  const displayTpaNew = isActualsTab
+    ? activeInputs.tpaNew
+    : (activeSim?.tpaNewResolved ?? activeInputs.tpaNew)
+  const totNew = (displayAvailNew || 0) + (displayTpaNew || 0)
+  const tpaSharePct = totNew > 0 ? Math.round((100 * (displayTpaNew || 0)) / totNew) : 0
+  const tpaEnabledChanged = activeScn != null && 'tpaEnabled' in activeScn.vals
+
+  const usedHoursValue = Math.min(
+    Math.max(0, activeInputs.usedHours || 0),
+    Math.max(0, activeInputs.availableHours || 0),
+  )
+  const utilPct =
+    activeInputs.availableHours > 0
+      ? Math.round((100 * usedHoursValue) / activeInputs.availableHours)
+      : 0
+  const usedHoursChanged = activeScn != null && 'usedHours' in activeScn.vals
+  const hoursDerivedNote = isActualsTab
+    ? null
+    : throughputSource === 'hours'
+      ? 'Patient volume is calculated from provider hours used + mix.'
+      : 'Provider hours used updates from the simulated utilization of your demand inputs.'
 
   const declineRateLocked = isLeverLocked('declineRate')
   const declineUnit = declineRateLocked ? (
@@ -186,10 +240,7 @@ export function ArchimedesWorkspace({
   const revenueTrendDef = ARCHIMEDES_TREND_DEFINITIONS.revenue
   const showRevenueTrend = actuals != null && revenueTrendDef.hasSeries(actuals)
 
-  const activeSim =
-    activeId === 'base'
-      ? simData?.base
-      : (simData?.scenarios.find((s) => s.id === activeId)?.sim ?? simData?.base)
+  const showSimulationChrome = !isActualsTab
 
   return (
     <TooltipProvider>
@@ -244,19 +295,50 @@ export function ArchimedesWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onActiveIdChange('base')}
-            className={cn(
-              'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
-              activeId === 'base'
-                ? 'bg-muted text-foreground'
-                : 'text-muted-foreground hover:bg-muted/50',
-            )}
-          >
-            <span className="bg-foreground size-2.5 rounded-full" />
-            Current Numbers
-          </button>
+          {isPlanner ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onActiveIdChange('actuals')}
+                className={cn(
+                  'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                  activeId === 'actuals'
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:bg-muted/50',
+                )}
+              >
+                <span className="bg-foreground size-2.5 rounded-full" />
+                Current Actuals
+              </button>
+              <button
+                type="button"
+                onClick={() => onActiveIdChange('full')}
+                className={cn(
+                  'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                  activeId === 'full'
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:bg-muted/50',
+                )}
+              >
+                <span className="size-2.5 rounded-full bg-emerald-600" />
+                Full Utilization
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onActiveIdChange('base')}
+              className={cn(
+                'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                activeId === 'base'
+                  ? 'bg-muted text-foreground'
+                  : 'text-muted-foreground hover:bg-muted/50',
+              )}
+            >
+              <span className="bg-foreground size-2.5 rounded-full" />
+              Current Numbers
+            </button>
+          )}
           {scenarios.map((s) => (
             <button
               key={s.id}
@@ -304,199 +386,268 @@ export function ArchimedesWorkspace({
           {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(440px,1.05fr)_1fr]">
-          <Card>
-            <CardHeader>
-              {activeId === 'base' ? (
-                <>
-                  <CardTitle className="flex items-center gap-2">
-                    Current numbers
-                    <Badge variant="secondary">live</Badge>
-                  </CardTitle>
-                  <p className="text-muted-foreground text-sm">
-                    Your clinic as it is today. Drag a slider or type a value — results update after
-                    a short pause. Badges show difficulty.
-                  </p>
-                </>
-              ) : activeScn != null ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="size-3 shrink-0 rounded-full"
-                      style={{ backgroundColor: activeScn.color }}
-                    />
-                    <Input
-                      className="h-8 flex-1 font-semibold"
-                      value={activeScn.name}
-                      onChange={(e) => onRenameScenario(activeScn.id, e.target.value)}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="text-destructive"
-                      onClick={() => onDeleteScenario(activeScn.id)}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                  <p className="text-muted-foreground text-sm">
-                    Adjust only what you want to test — unchanged levers follow current numbers.
-                    Changed levers are highlighted; click reset to revert one.
-                  </p>
-                </>
-              ) : null}
-            </CardHeader>
-            <CardContent className="flex flex-col gap-1">
-              {groups.map((g) => {
-                const isTpa = g === 'TPA Participation'
-                const tpaOff = isTpa && activeInputs.tpaEnabled === false
-                // On the Planner's Current Numbers tab TPA is driven by org data,
-                // so there is no manual toggle — the section reflects what was pulled.
-                const hideTpaToggle = isTpa && baseLockingActive
-                return (
-                  <div key={g} className="mt-2 first:mt-0">
-                    <div
-                      className={cn(
-                        'text-muted-foreground border-border mb-1 flex items-center border-b pb-1 text-[11px] font-semibold uppercase tracking-wide',
-                        isTpa && 'justify-between gap-2',
-                      )}
-                    >
-                      <span>{g}</span>
-                      {isTpa && !hideTpaToggle ? (
-                        <Label className="text-foreground normal-case tracking-normal">
-                          <Checkbox
-                            checked={activeInputs.tpaEnabled !== false}
-                            onCheckedChange={(checked) =>
-                              onEditValue('tpaEnabled', checked === true)
-                            }
-                          />
-                          See TPA patients
-                          {tpaEnabledChanged ? (
-                            <span className="text-primary font-bold"> · differs from Current</span>
-                          ) : null}
-                        </Label>
-                      ) : null}
+        {isActualsTab && actuals == null ? (
+          <div className="flex items-center justify-center gap-2 py-20">
+            <Spinner className="size-5" />
+            <span className="text-muted-foreground text-sm">Loading actuals…</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(440px,1.05fr)_1fr]">
+            <Card>
+              <CardHeader>
+                {isActualsTab ? (
+                  <>
+                    <CardTitle className="flex items-center gap-2">
+                      Current actuals
+                      <Badge variant="secondary">measured</Badge>
+                    </CardTitle>
+                    <p className="text-muted-foreground text-sm">
+                      Your clinic as measured over the selected T3/T12 window. Read-only — add a
+                      scenario to model changes.
+                    </p>
+                  </>
+                ) : isBaseTab ? (
+                  <>
+                    <CardTitle className="flex items-center gap-2">
+                      Current numbers
+                      <Badge variant="secondary">live</Badge>
+                    </CardTitle>
+                    <p className="text-muted-foreground text-sm">
+                      Your clinic as it is today. Drag a slider or type a value — results update
+                      after a short pause. Badges show difficulty.
+                    </p>
+                  </>
+                ) : isFullTab ? (
+                  <>
+                    <CardTitle className="flex items-center gap-2">
+                      Full utilization
+                      <Badge variant="secondary">read-only</Badge>
+                    </CardTitle>
+                    <p className="text-muted-foreground text-sm">
+                      Same ratios as current actuals, with provider hours used set to all available
+                      hours. Volume scales up freely to fill capacity. Add a scenario to change
+                      levers.
+                    </p>
+                  </>
+                ) : activeScn != null ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="size-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: activeScn.color }}
+                      />
+                      <Input
+                        className="h-8 flex-1 font-semibold"
+                        value={activeScn.name}
+                        onChange={(e) => onRenameScenario(activeScn.id, e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive"
+                        onClick={() => onDeleteScenario(activeScn.id)}
+                      >
+                        Remove
+                      </Button>
                     </div>
-
-                    {tpaOff ? (
-                      <p className="text-muted-foreground py-1 text-xs">
-                        {hideTpaToggle
-                          ? 'No TPA patient data for this window — modeled as private-pay only.'
-                          : 'TPA is off for this tab — modeled as private-pay only. Tick the box to enable TPA inputs.'}
-                      </p>
-                    ) : (
-                      <>
-                        {isTpa ? (
-                          <div className="bg-muted/50 border-border mb-1.5 rounded-lg border px-2.5 py-1.5 text-xs">
-                            TPA share of new patients:{' '}
-                            <span className="text-foreground font-semibold">{tpaSharePct}%</span> —{' '}
-                            {Math.round(activeInputs.tpaNew || 0)} TPA of {Math.round(totNew)} new
-                            patients / month{' '}
-                            <span className="text-muted-foreground">(calculated)</span>
-                          </div>
+                    <p className="text-muted-foreground text-sm">
+                      Adjust only what you want to test — unchanged levers follow current numbers.
+                      Changed levers are highlighted; click reset to revert one.
+                    </p>
+                  </>
+                ) : null}
+              </CardHeader>
+              <CardContent className="flex flex-col gap-1">
+                {groups.map((g) => {
+                  const isTpa = g === 'TPA Participation'
+                  const isCapacity = g === 'Capacity'
+                  const tpaOff = isTpa && activeInputs.tpaEnabled === false
+                  const hideTpaToggle = isTpa && (baseLockingActive || isSystemSimTab)
+                  return (
+                    <div key={g} className="mt-2 first:mt-0">
+                      <div
+                        className={cn(
+                          'text-muted-foreground border-border mb-1 flex items-center border-b pb-1 text-[11px] font-semibold uppercase tracking-wide',
+                          isTpa && 'justify-between gap-2',
+                        )}
+                      >
+                        <span>{g}</span>
+                        {isTpa && !hideTpaToggle ? (
+                          <Label className="text-foreground normal-case tracking-normal">
+                            <Checkbox
+                              checked={activeInputs.tpaEnabled !== false}
+                              onCheckedChange={(checked) =>
+                                onEditValue('tpaEnabled', checked === true)
+                              }
+                            />
+                            See TPA patients
+                            {tpaEnabledChanged ? (
+                              <span className="text-primary font-bold">
+                                {' '}
+                                · differs from Current
+                              </span>
+                            ) : null}
+                          </Label>
                         ) : null}
-                        {levers
-                          .filter((m) => m.group === g)
-                          .map((m) => {
-                            const changed =
-                              activeId !== 'base' && activeScn != null && m.key in activeScn.vals
-                            const readOnly = isLeverLocked(m.key)
-                            const trendKey = isArchimedesLeverTrendKey(m.key) ? m.key : null
-                            const trendDef =
-                              trendKey != null ? ARCHIMEDES_TREND_DEFINITIONS[trendKey] : null
-                            const showTrend =
-                              trendKey != null &&
-                              trendDef != null &&
-                              actuals != null &&
-                              trendDef.hasSeries(actuals)
-                            return (
+                      </div>
+
+                      {tpaOff ? (
+                        <p className="text-muted-foreground py-1 text-xs">
+                          {hideTpaToggle
+                            ? 'No TPA patient data for this window — modeled as private-pay only.'
+                            : 'TPA is off for this tab — modeled as private-pay only. Tick the box to enable TPA inputs.'}
+                        </p>
+                      ) : (
+                        <>
+                          {isTpa ? (
+                            <div className="bg-muted/50 border-border mb-1.5 rounded-lg border px-2.5 py-1.5 text-xs">
+                              TPA share of new patients:{' '}
+                              <span className="text-foreground font-semibold">{tpaSharePct}%</span>{' '}
+                              — {Math.round(displayTpaNew || 0)} TPA of {Math.round(totNew)} new
+                              patients / month{' '}
+                              <span className="text-muted-foreground">(calculated)</span>
+                            </div>
+                          ) : null}
+                          {isCapacity ? (
+                            <>
+                              <div className="bg-muted/50 border-border mb-1.5 rounded-lg border px-2.5 py-1.5 text-xs">
+                                Utilization:{' '}
+                                <span className="text-foreground font-semibold">{utilPct}%</span> —{' '}
+                                {Math.round(usedHoursValue)} of{' '}
+                                {Math.round(activeInputs.availableHours || 0)} hrs / month{' '}
+                                <span className="text-muted-foreground">(calculated)</span>
+                              </div>
                               <ArchimedesLeverRow
-                                key={m.key}
-                                label={m.label}
-                                value={activeInputs[m.key]}
-                                onValueChange={(v) => onEditValue(m.key, v)}
-                                min={m.min}
-                                max={m.max}
-                                step={m.step}
-                                difficulty={difficulty[m.key]}
+                                label="Provider hours used"
+                                value={usedHoursValue}
+                                onValueChange={(v) => onEditValue('usedHours', v)}
+                                min={0}
+                                max={Math.max(0, activeInputs.availableHours || 0)}
+                                step={1}
+                                difficulty={4}
                                 diffLabels={diffLabels}
-                                unit={m.key === 'declineRate' ? declineUnit : m.unit}
-                                help={m.help}
-                                changed={changed}
-                                readOnly={readOnly}
+                                unit="hrs / month"
+                                help="Provider hours currently used for patient care each month. Raising this scales patient volume at your current private:TPA mix to fill those hours — useful for modeling what happens when empty slots are filled."
+                                changed={usedHoursChanged}
+                                readOnly={allLeversReadOnly}
                                 onReset={
-                                  changed ? () => onResetScenarioVal(activeId, m.key) : undefined
-                                }
-                                action={
-                                  showTrend && trendKey != null ? (
-                                    <ArchimedesTrendButton
-                                      onClick={() => setActiveTrendKey(trendKey)}
-                                      ariaLabel={trendDef.ariaLabel}
-                                    />
-                                  ) : undefined
+                                  usedHoursChanged
+                                    ? () => onResetScenarioVal(activeId, 'usedHours')
+                                    : undefined
                                 }
                               />
-                            )
-                          })}
-                        {isTpa ? (
-                          <div className="flex flex-wrap items-center gap-2 py-1.5">
-                            <span className="text-xs font-medium sm:w-[11.5rem]">
-                              TPA service model
-                            </span>
-                            <ToggleGroup
-                              type="single"
-                              variant="outline"
-                              size="sm"
-                              value={sameCare ? 'same' : minimized ? 'min' : ''}
-                              onValueChange={(v) => {
-                                if (v === 'same') onEditValue('tpaTimeHelped', privT)
-                                if (v === 'min') onEditValue('tpaTimeHelped', miniVal)
-                              }}
-                            >
-                              <ToggleGroupItem value="same">Same as private</ToggleGroupItem>
-                              <ToggleGroupItem value="min">Minimized</ToggleGroupItem>
-                            </ToggleGroup>
-                            <span className="text-muted-foreground text-xs">
-                              {sameCare ? 'full care' : minimized ? 'reduced service' : 'custom'}
-                            </span>
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
-                )
-              })}
-              {lowExisting ? (
-                <Alert className="mt-3">
-                  <AlertTitle>Low existing-patient time</AlertTitle>
-                  <AlertDescription>
-                    Time per existing patient ({activeInputs.timeOnExisting} min/yr) is below the
-                    recommended minimum of {timeExistingMeta?.minExpected} min/yr. Allowed, but
-                    under-serving existing patients tends to raise decline over time.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-            </CardContent>
-          </Card>
+                              {hoursDerivedNote != null ? (
+                                <p className="text-muted-foreground mb-1 text-xs">
+                                  {hoursDerivedNote}
+                                </p>
+                              ) : null}
+                            </>
+                          ) : null}
+                          {levers
+                            .filter((m) => m.group === g)
+                            .map((m) => {
+                              const changed = activeScn != null && m.key in activeScn.vals
+                              const readOnly = isLeverLocked(m.key)
+                              const trendKey = isArchimedesLeverTrendKey(m.key) ? m.key : null
+                              const trendDef =
+                                trendKey != null ? ARCHIMEDES_TREND_DEFINITIONS[trendKey] : null
+                              const showTrend =
+                                trendKey != null &&
+                                trendDef != null &&
+                                actuals != null &&
+                                trendDef.hasSeries(actuals)
+                              const isDemandLever = m.key === 'availNew' || m.key === 'tpaNew'
+                              const demandValue =
+                                m.key === 'availNew'
+                                  ? displayAvailNew
+                                  : m.key === 'tpaNew'
+                                    ? displayTpaNew
+                                    : activeInputs[m.key]
+                              return (
+                                <ArchimedesLeverRow
+                                  key={m.key}
+                                  label={m.label}
+                                  value={isDemandLever ? demandValue : activeInputs[m.key]}
+                                  onValueChange={(v) => onEditValue(m.key, v)}
+                                  min={m.min}
+                                  max={m.max}
+                                  step={m.step}
+                                  difficulty={difficulty[m.key]}
+                                  diffLabels={diffLabels}
+                                  unit={m.key === 'declineRate' ? declineUnit : m.unit}
+                                  help={
+                                    isDemandLever && !isActualsTab && throughputSource === 'hours'
+                                      ? `${m.help} When provider hours used is the driver, this value is calculated from hours + mix.`
+                                      : m.help
+                                  }
+                                  changed={changed}
+                                  readOnly={readOnly}
+                                  onReset={
+                                    changed ? () => onResetScenarioVal(activeId, m.key) : undefined
+                                  }
+                                  action={
+                                    showTrend && trendKey != null ? (
+                                      <ArchimedesTrendButton
+                                        onClick={() => setActiveTrendKey(trendKey)}
+                                        ariaLabel={trendDef.ariaLabel}
+                                      />
+                                    ) : undefined
+                                  }
+                                />
+                              )
+                            })}
+                          {isTpa ? (
+                            <div className="flex flex-wrap items-center gap-2 py-1.5">
+                              <span className="text-xs font-medium sm:w-[11.5rem]">
+                                TPA service model
+                              </span>
+                              <ToggleGroup
+                                type="single"
+                                variant="outline"
+                                size="sm"
+                                value={sameCare ? 'same' : minimized ? 'min' : ''}
+                                onValueChange={(v) => {
+                                  if (allLeversReadOnly) return
+                                  if (v === 'same') onEditValue('tpaTimeHelped', privT)
+                                  if (v === 'min') onEditValue('tpaTimeHelped', miniVal)
+                                }}
+                              >
+                                <ToggleGroupItem value="same" disabled={allLeversReadOnly}>
+                                  Same as private
+                                </ToggleGroupItem>
+                                <ToggleGroupItem value="min" disabled={allLeversReadOnly}>
+                                  Minimized
+                                </ToggleGroupItem>
+                              </ToggleGroup>
+                              <span className="text-muted-foreground text-xs">
+                                {sameCare ? 'full care' : minimized ? 'reduced service' : 'custom'}
+                              </span>
+                            </div>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+                {lowExisting ? (
+                  <Alert className="mt-3">
+                    <AlertTitle>Low existing-patient time</AlertTitle>
+                    <AlertDescription>
+                      Time per existing patient ({activeInputs.timeOnExisting} min/yr) is below the
+                      recommended minimum of {timeExistingMeta?.minExpected} min/yr. Allowed, but
+                      under-serving existing patients tends to raise decline over time.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </CardContent>
+            </Card>
 
-          <div className="flex flex-col gap-3.5">
-            {simData != null ? (
-              <>
-                <ArchimedesProjectionChart
-                  data={simData}
-                  horizon={projectionMonths}
-                  onHorizonChange={onProjectionMonthsChange}
-                  chartMode={chartMode}
-                  onChartModeChange={onChartModeChange}
-                  activeId={activeId}
-                />
-                {activeSim != null ? (
-                  <ArchimedesKpiGrid
-                    sim={activeSim}
-                    inputs={activeInputs}
-                    horizon={projectionMonths}
-                    activeName={activeName}
+            <div className="flex flex-col gap-3.5">
+              {isActualsTab ? (
+                actuals != null ? (
+                  <ArchimedesActualsPanel
+                    actuals={actuals}
                     revenueTrendButton={
                       showRevenueTrend ? (
                         <ArchimedesTrendButton
@@ -506,22 +657,53 @@ export function ArchimedesWorkspace({
                       ) : undefined
                     }
                   />
-                ) : null}
-              </>
-            ) : simLoading ? (
-              <div className="flex items-center justify-center gap-2 py-20">
-                <Spinner className="size-5" />
-                <span className="text-muted-foreground text-sm">Running simulation…</span>
-              </div>
-            ) : null}
+                ) : null
+              ) : simData != null ? (
+                <>
+                  <ArchimedesProjectionChart
+                    data={simData}
+                    horizon={projectionMonths}
+                    onHorizonChange={onProjectionMonthsChange}
+                    chartMode={chartMode}
+                    onChartModeChange={onChartModeChange}
+                    activeId={isFullTab ? 'full' : activeId}
+                  />
+                  {activeSim != null ? (
+                    <ArchimedesKpiGrid
+                      sim={activeSim}
+                      inputs={activeInputs}
+                      horizon={projectionMonths}
+                      activeName={activeName}
+                      revenueTrendButton={
+                        showRevenueTrend ? (
+                          <ArchimedesTrendButton
+                            onClick={() => setActiveTrendKey('revenue')}
+                            ariaLabel={revenueTrendDef.ariaLabel}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  ) : null}
+                </>
+              ) : simLoading ? (
+                <div className="flex items-center justify-center gap-2 py-20">
+                  <Spinner className="size-5" />
+                  <span className="text-muted-foreground text-sm">Running simulation…</span>
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
+        )}
 
-        {simData != null ? (
-          <ArchimedesCompareTable data={simData} horizon={projectionMonths} activeId={activeId} />
+        {showSimulationChrome && simData != null ? (
+          <ArchimedesCompareTable
+            data={simData}
+            horizon={projectionMonths}
+            activeId={isFullTab ? 'full' : activeId}
+          />
         ) : null}
 
-        {simData?.sensitivity != null ? (
+        {showSimulationChrome && simData?.sensitivity != null ? (
           <ArchimedesSensitivitySection
             raw={simData.sensitivity.raw}
             adjusted={simData.sensitivity.adjusted}

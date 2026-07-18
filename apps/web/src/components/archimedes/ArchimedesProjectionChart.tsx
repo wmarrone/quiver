@@ -47,6 +47,7 @@ export function ArchimedesProjectionChart({
     for (let i = 0; i < len; i++) {
       const row: Record<string, number> = { month: i + 1 }
       row.current = data.base.series[i]![chartMode]
+      row.full = data.fullUtilization.series[i]![chartMode]
       for (const scn of data.scenarios) {
         row[scn.id] = scn.sim.series[i]![chartMode]
       }
@@ -58,6 +59,7 @@ export function ArchimedesProjectionChart({
   const chartConfig = useMemo(() => {
     const config: ChartConfig = {
       current: { label: 'Current Numbers', color: CURRENT_COLOR },
+      full: { label: 'Full Utilization', color: 'var(--color-emerald-600, #059669)' },
     }
     for (const scn of data.scenarios) {
       config[scn.id] = { label: scn.name, color: scn.color }
@@ -126,7 +128,15 @@ export function ArchimedesProjectionChart({
               type="monotone"
               dataKey="current"
               stroke="var(--color-current)"
-              strokeWidth={activeId === 'base' ? 3.2 : 2}
+              strokeWidth={activeId === 'base' || activeId === 'actuals' ? 3.2 : 2}
+              dot={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="full"
+              stroke="var(--color-full)"
+              strokeWidth={activeId === 'full' ? 3.2 : 2}
+              strokeDasharray={activeId === 'full' ? undefined : '4 3'}
               dot={false}
             />
             {data.scenarios.map((scn) => (

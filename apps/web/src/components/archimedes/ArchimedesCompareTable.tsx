@@ -8,7 +8,8 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type { ArchimedesSimulateResponse } from '@quiver/types'
+import type { ArchimedesSimResult, ArchimedesSimulateResponse } from '@quiver/types'
+import type { CSSProperties } from 'react'
 import { fmt$, fmt$k, pct } from './format'
 
 export type ArchimedesCompareTableProps = {
@@ -17,8 +18,55 @@ export type ArchimedesCompareTableProps = {
   activeId: string
 }
 
+function CompareRow({
+  active,
+  swatchClass,
+  swatchStyle,
+  name,
+  sim,
+  delta,
+}: {
+  active: boolean
+  swatchClass?: string
+  swatchStyle?: CSSProperties
+  name: string
+  sim: ArchimedesSimResult
+  delta: number | null
+}) {
+  return (
+    <TableRow className={cn(active && 'bg-muted/50')}>
+      <TableCell>
+        <span
+          className={cn('mr-2 inline-block size-2.5 rounded-full', swatchClass)}
+          style={swatchStyle}
+        />
+        {name}
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{fmt$(sim.finalMonthly)}</TableCell>
+      <TableCell className="text-right tabular-nums">{fmt$(sim.finalAnnual)}</TableCell>
+      <TableCell className="text-right tabular-nums">{fmt$k(sim.cumRev)}</TableCell>
+      <TableCell
+        className={cn(
+          'text-right tabular-nums',
+          delta == null
+            ? undefined
+            : delta >= 0
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : 'text-destructive',
+        )}
+      >
+        {delta == null ? '—' : (delta >= 0 ? '+' : '') + fmt$k(delta)}
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{pct(sim.finalUtil)}</TableCell>
+    </TableRow>
+  )
+}
+
 export function ArchimedesCompareTable({ data, horizon, activeId }: ArchimedesCompareTableProps) {
-  if (data.scenarios.length === 0) return null
+  // Always show when full utilization differs or scenarios exist.
+  const show =
+    data.scenarios.length > 0 || Math.abs(data.fullUtilization.cumRev - data.base.cumRev) > 1
+  if (!show) return null
 
   return (
     <Card>
@@ -41,53 +89,30 @@ export function ArchimedesCompareTable({ data, horizon, activeId }: ArchimedesCo
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow className={cn(activeId === 'base' && 'bg-muted/50')}>
-              <TableCell>
-                <span className="bg-foreground mr-2 inline-block size-2.5 rounded-full" />
-                Current Numbers
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {fmt$(data.base.finalMonthly)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {fmt$(data.base.finalAnnual)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{fmt$k(data.base.cumRev)}</TableCell>
-              <TableCell className="text-right">—</TableCell>
-              <TableCell className="text-right tabular-nums">{pct(data.base.finalUtil)}</TableCell>
-            </TableRow>
-            {data.scenarios.map((scn) => {
-              const d = scn.sim.cumRev - data.base.cumRev
-              return (
-                <TableRow key={scn.id} className={cn(activeId === scn.id && 'bg-muted/50')}>
-                  <TableCell>
-                    <span
-                      className="mr-2 inline-block size-2.5 rounded-full"
-                      style={{ backgroundColor: scn.color }}
-                    />
-                    {scn.name}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {fmt$(scn.sim.finalMonthly)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {fmt$(scn.sim.finalAnnual)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{fmt$k(scn.sim.cumRev)}</TableCell>
-                  <TableCell
-                    className={cn(
-                      'text-right tabular-nums',
-                      d >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive',
-                    )}
-                  >
-                    {(d >= 0 ? '+' : '') + fmt$k(d)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {pct(scn.sim.finalUtil)}
-                  </TableCell>
-                </TableRow>
-              )
-            })}
+            <CompareRow
+              active={activeId === 'base' || activeId === 'actuals'}
+              swatchClass="bg-foreground"
+              name="Current Numbers"
+              sim={data.base}
+              delta={null}
+            />
+            <CompareRow
+              active={activeId === 'full'}
+              swatchClass="bg-emerald-600"
+              name="Full Utilization"
+              sim={data.fullUtilization}
+              delta={data.fullUtilization.cumRev - data.base.cumRev}
+            />
+            {data.scenarios.map((scn) => (
+              <CompareRow
+                key={scn.id}
+                active={activeId === scn.id}
+                swatchStyle={{ backgroundColor: scn.color }}
+                name={scn.name}
+                sim={scn.sim}
+                delta={scn.sim.cumRev - data.base.cumRev}
+              />
+            ))}
           </TableBody>
         </Table>
       </CardContent>
