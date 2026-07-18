@@ -199,6 +199,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.newPatientPrivateCountActual).toBeNull()
     expect(result.bookedTpaSoldPrivateCountActual).toBeNull()
     expect(result.bookedPrivateSoldTpaCountActual).toBeNull()
+    expect(result.tpaCloseRateActual).toBeNull()
     expect(result.newPatientChannelMonthlySeries).toBeNull()
     expect(result.repurchaseRateActual).toBeNull()
     expect(result.patientTestedNotSoldCountActual).toBeNull()
@@ -232,7 +233,8 @@ describe('VcpPlannerActualsService', () => {
       totalUnits: '100.0',
       tpaUnits: '25.0',
       invoiceCount: '2',
-      haidCents: '130000',
+      fitCents: '130000',
+      fitCount: '2',
       addlCents: '30000',
     })
     locationRepo.find.mockResolvedValue([{ id: 1 }])
@@ -296,6 +298,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.newPatientPrivateCountActual).toBe(0)
     expect(result.bookedTpaSoldPrivateCountActual).toBe(0)
     expect(result.bookedPrivateSoldTpaCountActual).toBe(0)
+    expect(result.tpaCloseRateActual).toBeNull()
     expect(result.newPatientChannelMonthlySeries).toHaveLength(3)
     expect(result.repurchaseRateActual).toBeNull()
     expect(result.patientTestedNotSoldCountActual).toBe(0)

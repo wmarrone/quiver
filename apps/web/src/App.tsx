@@ -9,6 +9,7 @@ import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
 import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
 import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
+import AdminOrgFeeMappingsRoute from '@/routes/admin/orgs/[slug]/fee-mappings'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
@@ -40,6 +41,7 @@ import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
 import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
+import FeeMappingsRoute from '@/routes/fee-mappings/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
 import OrgUserDetailRoute from '@/routes/users/[userSlug]'
@@ -133,6 +135,7 @@ export default function App() {
                   }
                 >
                   <Route path="/appointment-types" element={<AppointmentTypesRoute />} />
+                  <Route path="/fee-mappings" element={<FeeMappingsRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
                   <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
@@ -177,6 +180,7 @@ export default function App() {
                     path="orgs/:slug/appointment-types"
                     element={<AdminOrgAppointmentTypesRoute />}
                   />
+                  <Route path="orgs/:slug/fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
                   <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
                     <Route index element={<AdminClinicalReviewRoute />} />
                     <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />

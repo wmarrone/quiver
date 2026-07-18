@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
 import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmentTypeController'
+import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
 import { createCdrEhrUserController } from '../controllers/cdrEhrUserController'
 import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
@@ -29,6 +30,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   ])
   const c = createCdrPatientController(d)
   const appointmentTypes = createCdrAppointmentTypeController(d.dataSource)
+  const feeMappings = createCdrFeeMappingController(d.dataSource)
   const ehrUsers = createCdrEhrUserController(d.dataSource)
   const invoices = createCdrInvoiceController(d)
   const payments = createCdrPaymentController(d)
@@ -41,6 +43,8 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/payments/:slug', read, payments.getPayment)
   r.get('/appointment-types', orgAdmin, appointmentTypes.listMappings)
   r.patch('/appointment-types/:slug', orgAdmin, appointmentTypes.patchMapping)
+  r.get('/fee-mappings', orgAdmin, feeMappings.listMappings)
+  r.put('/fee-mappings', orgAdmin, feeMappings.putMapping)
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
   r.post('/patients/:slug/sync-clinical-measures', operator, c.syncClinicalMeasures)

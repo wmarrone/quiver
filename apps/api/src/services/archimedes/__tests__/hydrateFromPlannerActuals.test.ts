@@ -43,6 +43,7 @@ function fakeActuals(
     newPatientPrivateCountActual: null,
     bookedTpaSoldPrivateCountActual: null,
     bookedPrivateSoldTpaCountActual: null,
+    tpaCloseRateActual: null,
     newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
@@ -89,6 +90,7 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
         minutesSpentNewNotHelpedActual: 55,
         minutesSpentExistingActual: 40,
         tpaUnitPercentActual: 20,
+        tpaCloseRateActual: 72,
         tpaFitFeeActual: 700,
         tpaAddlRevenueActual: 125,
         minutesSpentTpaHelpedActual: 240,
@@ -112,11 +114,10 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(inputs.timeNewNotHelped).toBe(55)
     expect(inputs.timeOnExisting).toBe(40)
     expect(inputs.tpaEnabled).toBe(true)
+    expect(inputs.tpaCloseRate).toBe(72)
     expect(inputs.tpaFitFee).toBe(700)
     expect(inputs.tpaAddlRevenue).toBe(125)
     expect(inputs.tpaTimeHelped).toBe(240)
-    // TPA fit rate stays at default — not derivable from buyer-only TPA data
-    expect(inputs.tpaCloseRate).toBe(DEFAULT_INPUTS.tpaCloseRate)
 
     expect(pulledKeys).toEqual([
       'availNew',
@@ -130,6 +131,7 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
       'timeNewHelped',
       'timeNewNotHelped',
       'timeOnExisting',
+      'tpaCloseRate',
       'tpaFitFee',
       'tpaAddlRevenue',
       'tpaTimeHelped',

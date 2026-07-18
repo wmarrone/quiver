@@ -22,6 +22,13 @@ export type VcpPlannerNewPatientChannelActuals = {
   newPatientPrivateCountActual: number | null
   bookedTpaSoldPrivateCountActual: number | null
   bookedPrivateSoldTpaCountActual: number | null
+  /** Booked-TPA new patients with any HAID close within 90 days. */
+  bookedTpaClosedCountActual: number | null
+  /**
+   * Booked-TPA fit rate (0–100): booked-TPA closers ÷ booked-TPA new patients.
+   * Null when there are no booked-TPA new patients.
+   */
+  tpaCloseRateActual: number | null
   newPatientChannelMonthlySeries: readonly VcpNewPatientChannelMonthlySnapshot[] | null
 }
 
@@ -30,6 +37,7 @@ type ChannelTotalsRow = {
   newPatientPrivateCount: string | number | null
   bookedTpaSoldPrivateCount: string | number | null
   bookedPrivateSoldTpaCount: string | number | null
+  bookedTpaClosedCount: string | number | null
 }
 
 type ChannelMonthRow = {
@@ -46,11 +54,23 @@ function parseCount(value: string | number | null | undefined): number | null {
   return Math.round(n)
 }
 
+/** Match close-rate rounding: two decimal places of percent. */
+function parseTpaCloseRatePercent(
+  closedCount: number | null,
+  tpaNewPatientCount: number | null,
+): number | null {
+  if (tpaNewPatientCount == null || tpaNewPatientCount === 0) return null
+  if (closedCount == null || !Number.isFinite(closedCount)) return null
+  return Math.round((closedCount / tpaNewPatientCount) * 10000) / 100
+}
+
 const emptyChannelActuals = (): VcpPlannerNewPatientChannelActuals => ({
   newPatientTpaCountActual: null,
   newPatientPrivateCountActual: null,
   bookedTpaSoldPrivateCountActual: null,
   bookedPrivateSoldTpaCountActual: null,
+  bookedTpaClosedCountActual: null,
+  tpaCloseRateActual: null,
   newPatientChannelMonthlySeries: null,
 })
 
@@ -154,7 +174,10 @@ export async function queryVcpPlannerNewPatientChannelActuals(
         END) AS bookedTpaSoldPrivateCount,
         COUNT(DISTINCT CASE
           WHEN cnp.booked_channel = 'private' AND cnp.sold_tpa = 1 THEN cnp.patient_id
-        END) AS bookedPrivateSoldTpaCount
+        END) AS bookedPrivateSoldTpaCount,
+        COUNT(DISTINCT CASE
+          WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id
+        END) AS bookedTpaClosedCount
       FROM window_new_patients wnp
       LEFT JOIN closed_new_patients cnp
         ON cnp.org_id = wnp.org_id
@@ -214,11 +237,16 @@ export async function queryVcpPlannerNewPatientChannelActuals(
     }
   })
 
+  const tpaCount = tpa ?? 0
+  const bookedTpaClosedCountActual = parseCount(row?.bookedTpaClosedCount) ?? 0
+
   return {
-    newPatientTpaCountActual: tpa ?? 0,
+    newPatientTpaCountActual: tpaCount,
     newPatientPrivateCountActual: priv ?? 0,
     bookedTpaSoldPrivateCountActual: parseCount(row?.bookedTpaSoldPrivateCount) ?? 0,
     bookedPrivateSoldTpaCountActual: parseCount(row?.bookedPrivateSoldTpaCount) ?? 0,
+    bookedTpaClosedCountActual,
+    tpaCloseRateActual: parseTpaCloseRatePercent(bookedTpaClosedCountActual, tpaCount),
     newPatientChannelMonthlySeries,
   }
 }

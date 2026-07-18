@@ -391,12 +391,18 @@ export type {
 } from './api/rptPatientCohorts.js'
 export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
+export { putCdrFeeMappingRequestSchema } from './schemas/cdrFeeMappings.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export type {
   CdrAppointmentTypeMappingListResponse,
   CdrAppointmentTypeMappingRow,
   PatchCdrAppointmentTypeMappingRequest,
 } from './api/cdrAppointmentTypes.js'
+export type {
+  CdrFeeMappingListResponse,
+  CdrFeeMappingRow,
+  PutCdrFeeMappingRequest,
+} from './api/cdrFeeMappings.js'
 export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
@@ -583,6 +589,13 @@ export {
   type PayerChannelDefinition,
   type PayerChannelKey,
 } from './payerChannels.js'
+export {
+  TPA_FEE_ROLES,
+  TPA_FEE_ROLE_BY_KEY,
+  isTpaFeeRoleKey,
+  type TpaFeeRoleDefinition,
+  type TpaFeeRoleKey,
+} from './tpaFeeRoles.js'
 export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,

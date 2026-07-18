@@ -42,6 +42,7 @@ function mockActuals(
     newPatientPrivateCountActual: null,
     bookedTpaSoldPrivateCountActual: null,
     bookedPrivateSoldTpaCountActual: null,
+    tpaCloseRateActual: null,
     newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,

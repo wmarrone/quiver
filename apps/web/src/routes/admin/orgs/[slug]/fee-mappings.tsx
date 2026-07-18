@@ -1,0 +1,51 @@
+import { FeeMappingAdmin } from '@/components/fee-mappings/FeeMappingAdmin'
+import { useOrg } from '@/hooks/useOrg'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@quiver/core-ui/components/ui/breadcrumb'
+import { Link, useParams } from 'react-router-dom'
+
+export default function AdminOrgFeeMappingsRoute() {
+  const { slug: slugParam } = useParams()
+  const slug = slugParam != null ? decodeURIComponent(slugParam) : ''
+  const orgQuery = useOrg(slug.length > 0 ? slug : undefined)
+  const orgDetailPath = `/admin/orgs/${encodeURIComponent(slug)}`
+  const locationsPath = `/admin/orgs/${encodeURIComponent(slug)}/locations`
+  const orgCrumbLabel = orgQuery.data?.name ?? slug
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <Breadcrumb className="w-full min-w-0">
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link to="/admin/orgs">Organizations</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link to={orgDetailPath}>{orgCrumbLabel}</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link to={locationsPath}>Locations</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>TPA fee mappings</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <FeeMappingAdmin />
+    </div>
+  )
+}

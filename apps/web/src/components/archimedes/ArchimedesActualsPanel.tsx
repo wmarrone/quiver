@@ -81,6 +81,9 @@ export function ArchimedesActualsPanel({
   const privateNewPerMonth = perMonth(actuals.newPatientPrivateCountActual, months)
   const tpaNewPerMonth = perMonth(actuals.newPatientTpaCountActual, months)
   const repurchasePerMonth = perMonth(actuals.facts.repurchaseOppCount, months)
+  const scheduledPerMonth = perMonth(actuals.patientOppScheduledCountActual, months)
+  const oppsPerMonth = perMonth(actuals.patientOpportunityCountActual, months)
+  const tnsPerMonth = perMonth(actuals.patientTestedNotSoldCountActual, months)
   const hoursUsedPerMonth = perMonth(actuals.usedProviderHoursActual, months)
   const hoursAvailPerMonth = perMonth(actuals.hoursAvailableActual, months)
   const unitsPerMonth = perMonth(actuals.totalUnitCountActual, months)
@@ -162,6 +165,11 @@ export function ArchimedesActualsPanel({
           hint="New-patient close rate"
         />
         <KpiCell
+          label="TPA fit rate"
+          value={fmtPctPoints(actuals.tpaCloseRateActual)}
+          hint="Booked-TPA close rate (90-day HAID)"
+        />
+        <KpiCell
           label="Private avg transaction price"
           value={fmtUsd(privateAtp)}
           hint="Clean private-pay ATP"
@@ -175,6 +183,26 @@ export function ArchimedesActualsPanel({
           label="Repurchase opps / mo"
           value={fmtRate(repurchasePerMonth)}
           hint="Measured repurchase cohort"
+        />
+        <KpiCell
+          label="Scheduled opps / mo"
+          value={fmtRate(scheduledPerMonth)}
+          hint={`${fmtInt(actuals.patientOppScheduledCountActual)} booked over the ${horizonLabel}`}
+        />
+        <KpiCell
+          label="Completed opps / mo"
+          value={fmtRate(oppsPerMonth)}
+          hint="New + repurchase cohort completed"
+        />
+        <KpiCell
+          label="Show rate"
+          value={fmtPctPoints(actuals.patientOppCompletedRateActual)}
+          hint="Arrived/ready/completed of scheduled"
+        />
+        <KpiCell
+          label="Tested not sold / mo"
+          value={fmtRate(tnsPerMonth)}
+          hint={`${fmtInt(actuals.patientTestedNotSoldCountActual)} with no sale in 30 days`}
         />
         <KpiCell
           label="Revenue / provider hour"

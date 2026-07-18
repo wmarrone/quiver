@@ -227,6 +227,7 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   newPatientPrivateCountActual: null,
   bookedTpaSoldPrivateCountActual: null,
   bookedPrivateSoldTpaCountActual: null,
+  tpaCloseRateActual: null,
   newPatientChannelMonthlySeries: [
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', privateCount: 7, tpaCount: 3 },
     { periodStart: '2026-06-01', periodEnd: '2026-06-30', privateCount: 8, tpaCount: 2 },
@@ -322,6 +323,10 @@ describe('Archimedes planner smoke', () => {
     expect(screen.getByText('TPA new patients / mo')).toBeInTheDocument()
     expect(screen.getByText('Reverse referrals')).toBeInTheDocument()
     expect(screen.getByText('TPA conversions')).toBeInTheDocument()
+    expect(screen.getByText('Scheduled opps / mo')).toBeInTheDocument()
+    expect(screen.getByText('Completed opps / mo')).toBeInTheDocument()
+    expect(screen.getByText('Show rate')).toBeInTheDocument()
+    expect(screen.getByText('Tested not sold / mo')).toBeInTheDocument()
     // Non-pulled levers show —; pulled levers show hydrated numbers
     expect(screen.getByLabelText('TPA fit rate')).toHaveTextContent('—')
     expect(screen.getByLabelText('TPA fitting fee')).toHaveTextContent('—')

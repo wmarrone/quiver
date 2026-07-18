@@ -88,6 +88,7 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   newPatientPrivateCountActual: null,
   bookedTpaSoldPrivateCountActual: null,
   bookedPrivateSoldTpaCountActual: null,
+  tpaCloseRateActual: null,
   newPatientChannelMonthlySeries: [
     { periodStart: '2026-03-01', periodEnd: '2026-03-31', privateCount: 8, tpaCount: 2 },
     { periodStart: '2026-04-01', periodEnd: '2026-04-30', privateCount: 9, tpaCount: 3 },

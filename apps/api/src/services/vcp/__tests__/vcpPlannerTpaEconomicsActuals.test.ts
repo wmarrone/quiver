@@ -6,15 +6,15 @@ import {
 import { trailingMonthWindow } from '../vcpTrailingWindow'
 
 describe('computeTpaEconomicsActual', () => {
-  it('averages HAID and add-on cents to whole USD per invoice', () => {
-    expect(computeTpaEconomicsActual(130000, 30000, 2)).toEqual({
+  it('averages fitting-fee and add-on cents to whole USD per fitting line', () => {
+    expect(computeTpaEconomicsActual(130000, 2, 30000)).toEqual({
       tpaFitFeeActual: 650,
       tpaAddlRevenueActual: 150,
     })
   })
 
-  it('returns nulls when invoice count is zero', () => {
-    expect(computeTpaEconomicsActual(100000, 50000, 0)).toEqual({
+  it('returns nulls when fitting-fee line count is zero', () => {
+    expect(computeTpaEconomicsActual(100000, 0, 50000)).toEqual({
       tpaFitFeeActual: null,
       tpaAddlRevenueActual: null,
     })
@@ -42,10 +42,10 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
     }
   })
 
-  it('returns fit fee and add-on revenue for managed-care HAID invoices', async () => {
+  it('returns fit fee and add-on from mapped FEE lines', async () => {
     lineQb.getRawOne.mockResolvedValue({
-      invoiceCount: '2',
-      haidCents: '130000',
+      fitCents: '130000',
+      fitCount: '2',
       addlCents: '30000',
     })
 
@@ -60,20 +60,26 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
     })
 
     expect(result).toEqual({ tpaFitFeeActual: 650, tpaAddlRevenueActual: 150 })
-    expect(lineQb.andWhere).toHaveBeenCalledWith(
+    expect(lineQb.innerJoin).toHaveBeenCalledWith(
+      'cdr_fee_mapping',
+      'fm',
+      'fm.org_id = line.org_id AND fm.description = line.description',
+    )
+    expect(lineQb.andWhere).toHaveBeenCalledWith('line.typeCode = :feeType', { feeType: 'FEE' })
+    expect(lineQb.andWhere).toHaveBeenCalledWith('CAST(line.totalAmountCents AS SIGNED) > 0')
+    expect(lineQb.andWhere).not.toHaveBeenCalledWith(
       expect.stringContaining('managed_care_plan IS NOT NULL'),
     )
-    expect(lineQb.andWhere).toHaveBeenCalledWith(
+    expect(lineQb.andWhere).not.toHaveBeenCalledWith(
       expect.stringContaining('EXISTS'),
       expect.objectContaining({ haidTypeCode: 'HAID' }),
     )
-    expect(lineQb.andWhere).toHaveBeenCalledWith('CAST(invoice.totalAmountCents AS SIGNED) > 0')
   })
 
-  it('returns nulls when no managed-care HAID invoices', async () => {
+  it('returns nulls when no fitting-fee lines are mapped', async () => {
     lineQb.getRawOne.mockResolvedValue({
-      invoiceCount: '0',
-      haidCents: '0',
+      fitCents: '0',
+      fitCount: '0',
       addlCents: '0',
     })
 

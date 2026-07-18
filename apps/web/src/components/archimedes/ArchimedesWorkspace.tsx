@@ -304,17 +304,17 @@ export function ArchimedesWorkspace({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="border-border flex flex-wrap items-end gap-1 border-b">
           {isPlanner ? (
             <>
               <button
                 type="button"
                 onClick={() => onActiveIdChange('actuals')}
                 className={cn(
-                  'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                  '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
                   activeId === 'actuals'
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/50',
+                    ? 'border-b-primary text-foreground'
+                    : 'text-muted-foreground hover:border-border hover:text-foreground',
                 )}
               >
                 <span className="bg-foreground size-2.5 rounded-full" />
@@ -324,10 +324,10 @@ export function ArchimedesWorkspace({
                 type="button"
                 onClick={() => onActiveIdChange('full')}
                 className={cn(
-                  'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                  '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
                   activeId === 'full'
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/50',
+                    ? 'border-b-primary text-foreground'
+                    : 'text-muted-foreground hover:border-border hover:text-foreground',
                 )}
               >
                 <span className="size-2.5 rounded-full bg-emerald-600" />
@@ -339,10 +339,10 @@ export function ArchimedesWorkspace({
               type="button"
               onClick={() => onActiveIdChange('base')}
               className={cn(
-                'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
                 activeId === 'base'
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/50',
+                  ? 'border-b-primary text-foreground'
+                  : 'text-muted-foreground hover:border-border hover:text-foreground',
               )}
             >
               <span className="bg-foreground size-2.5 rounded-full" />
@@ -355,10 +355,10 @@ export function ArchimedesWorkspace({
               type="button"
               onClick={() => onActiveIdChange(s.id)}
               className={cn(
-                'border-border inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold',
+                '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
                 activeId === s.id
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/50',
+                  ? 'border-b-primary text-foreground'
+                  : 'text-muted-foreground hover:border-border hover:text-foreground',
               )}
             >
               <span className="size-2.5 rounded-full" style={{ backgroundColor: s.color }} />
@@ -388,12 +388,12 @@ export function ArchimedesWorkspace({
             type="button"
             variant="outline"
             size="sm"
-            className="border-dashed"
+            className="mb-1.5 ml-2 border-dashed"
             onClick={onAddScenario}
           >
             + Add scenario
           </Button>
-          {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
+          {simFetching ? <Spinner className="text-muted-foreground mb-2 size-4" /> : null}
         </div>
 
         {isActualsTab && actuals == null ? (

@@ -76,9 +76,9 @@ export type VcpPlannerActualsResponse = {
   averageTransactionPriceActual: number | null
   /** Whole USD for non-managed-care HAID invoices; null when none or no practice orgs. */
   privateAverageTransactionPriceActual: number | null
-  /** Average HAID line revenue per managed-care HAID invoice, whole USD; null when none. */
+  /** Average mapped TPA fitting-fee line amount, whole USD; null when none. */
   tpaFitFeeActual: number | null
-  /** Average non-HAID line revenue per managed-care HAID invoice, whole USD; null when none. */
+  /** Average mapped TPA add-on revenue per fitting-fee line, whole USD; null when none. */
   tpaAddlRevenueActual: number | null
   /** Snapshot at periodEnd (last completed month); null when no practice orgs in rollup. */
   activeDatabaseCountActual: number | null
@@ -124,6 +124,11 @@ export type VcpPlannerActualsResponse = {
   bookedTpaSoldPrivateCountActual: number | null
   /** Closed new patients booked as private whose qualifying HAID sale was TPA. */
   bookedPrivateSoldTpaCountActual: number | null
+  /**
+   * Booked-TPA fit rate (0–100): booked-TPA new patients with any HAID close within
+   * 90 days ÷ booked-TPA new patients. Null when no booked-TPA new patients or no practice orgs.
+   */
+  tpaCloseRateActual: number | null
   /**
    * Monthly new-patient counts by booked payer channel over the actuals window.
    * Null when no practice orgs.

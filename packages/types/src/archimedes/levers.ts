@@ -104,7 +104,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'TPA Participation',
-    help: 'Share of TPA opportunities that result in a fitting. Often higher than the private close rate because funding is already in place. Remains an assumption in the Planner — TPA status is only known after a managed-care sale, so the opportunity denominator cannot be split from private.',
+    help: 'Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Often higher than the private close rate because funding is already in place. Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.',
   },
   {
     key: 'tpaFitFee',
@@ -115,7 +115,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 25,
     dir: 1,
     group: 'TPA Participation',
-    help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from average HAID line revenue on managed-care invoices when available.',
+    help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.',
   },
   {
     key: 'tpaAddlRevenue',
@@ -126,7 +126,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 25,
     dir: 1,
     group: 'TPA Participation',
-    help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from average non-HAID line revenue on managed-care invoices when available.',
+    help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.',
   },
   {
     key: 'tpaTimeHelped',

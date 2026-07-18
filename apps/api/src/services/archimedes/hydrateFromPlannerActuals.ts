@@ -103,11 +103,15 @@ export function hydrateArchimedesFromPlannerActuals(
   }
 
   // TPA participation is driven entirely by org data: enabled when booked-channel
-  // or unit-mix share is positive. tpaCloseRate stays at defaults — TPA status is
-  // only known for buyers, so the close-rate denominator cannot be split.
+  // or unit-mix share is positive. tpaCloseRate is hydrated from booked-TPA new
+  // patients with any HAID close within 90 days when that rate is available.
   // `tpaNew` is split from the measured new-patient cohort above (conserving total).
   if (tpaShare > 0) {
     out.tpaEnabled = true
+    if (actuals.tpaCloseRateActual != null) {
+      out.tpaCloseRate = actuals.tpaCloseRateActual
+      pulledKeys.push('tpaCloseRate')
+    }
     if (actuals.tpaFitFeeActual != null) {
       out.tpaFitFee = actuals.tpaFitFeeActual
       pulledKeys.push('tpaFitFee')

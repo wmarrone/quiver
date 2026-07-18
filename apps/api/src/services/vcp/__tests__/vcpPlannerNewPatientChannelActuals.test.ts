@@ -19,6 +19,8 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       newPatientPrivateCountActual: null,
       bookedTpaSoldPrivateCountActual: null,
       bookedPrivateSoldTpaCountActual: null,
+      bookedTpaClosedCountActual: null,
+      tpaCloseRateActual: null,
       newPatientChannelMonthlySeries: null,
     })
     expect(dataSource.query).not.toHaveBeenCalled()
@@ -34,6 +36,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
               newPatientPrivateCount: '90',
               bookedTpaSoldPrivateCount: '2',
               bookedPrivateSoldTpaCount: '5',
+              bookedTpaClosedCount: '15',
             },
           ])
         }
@@ -54,6 +57,8 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(result.newPatientPrivateCountActual).toBe(90)
     expect(result.bookedTpaSoldPrivateCountActual).toBe(2)
     expect(result.bookedPrivateSoldTpaCountActual).toBe(5)
+    expect(result.bookedTpaClosedCountActual).toBe(15)
+    expect(result.tpaCloseRateActual).toBe(50)
     expect(result.newPatientChannelMonthlySeries).toHaveLength(12)
     expect(result.newPatientChannelMonthlySeries?.[0]).toEqual({
       periodStart: '2025-06-01',
@@ -80,6 +85,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(totalsSql).toContain("payer_channel = 'tpa'")
     expect(totalsSql).toContain("line.type_code = 'HAID'")
     expect(totalsSql).toContain('managed_care_plan')
+    expect(totalsSql).toContain('bookedTpaClosedCount')
 
     const orgIds = [10]
     const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
@@ -108,6 +114,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
               newPatientPrivateCount: '0',
               bookedTpaSoldPrivateCount: '0',
               bookedPrivateSoldTpaCount: '0',
+              bookedTpaClosedCount: '0',
             },
           ])
         }
@@ -125,9 +132,61 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(result.newPatientPrivateCountActual).toBe(0)
     expect(result.bookedTpaSoldPrivateCountActual).toBe(0)
     expect(result.bookedPrivateSoldTpaCountActual).toBe(0)
+    expect(result.bookedTpaClosedCountActual).toBe(0)
+    expect(result.tpaCloseRateActual).toBeNull()
     expect(result.newPatientChannelMonthlySeries).toHaveLength(3)
     expect(
       result.newPatientChannelMonthlySeries?.every((p) => p.privateCount === 0 && p.tpaCount === 0),
     ).toBe(true)
+  })
+
+  it('computes TPA fit rate from booked-TPA closers and nulls when no TPA opportunities', async () => {
+    const withClosers = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('newPatientTpaCount')) {
+          return Promise.resolve([
+            {
+              newPatientTpaCount: '4',
+              newPatientPrivateCount: '10',
+              bookedTpaSoldPrivateCount: '1',
+              bookedPrivateSoldTpaCount: '0',
+              bookedTpaClosedCount: '2',
+            },
+          ])
+        }
+        return Promise.resolve([])
+      }),
+    }
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+
+    const closed = await queryVcpPlannerNewPatientChannelActuals(withClosers as never, {
+      orgIds: [10],
+      window,
+    })
+    expect(closed.bookedTpaClosedCountActual).toBe(2)
+    expect(closed.tpaCloseRateActual).toBe(50)
+
+    const noTpa = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('newPatientTpaCount')) {
+          return Promise.resolve([
+            {
+              newPatientTpaCount: '0',
+              newPatientPrivateCount: '12',
+              bookedTpaSoldPrivateCount: '0',
+              bookedPrivateSoldTpaCount: '1',
+              bookedTpaClosedCount: '0',
+            },
+          ])
+        }
+        return Promise.resolve([])
+      }),
+    }
+    const privateOnly = await queryVcpPlannerNewPatientChannelActuals(noTpa as never, {
+      orgIds: [10],
+      window,
+    })
+    expect(privateOnly.newPatientTpaCountActual).toBe(0)
+    expect(privateOnly.tpaCloseRateActual).toBeNull()
   })
 })
