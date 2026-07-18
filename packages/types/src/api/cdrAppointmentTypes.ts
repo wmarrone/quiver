@@ -1,3 +1,4 @@
+import type { PayerChannelKey } from '../payerChannels.js'
 import type { QuiverAppointmentTypeKey } from '../quiverAppointmentTypes.js'
 
 export type CdrAppointmentTypeMappingRow = {
@@ -6,6 +7,7 @@ export type CdrAppointmentTypeMappingRow = {
   color: string | null
   defaultDurationSeconds: number | null
   quiverAppointmentTypeKey: QuiverAppointmentTypeKey | null
+  payerChannel: PayerChannelKey | null
 }
 
 export type CdrAppointmentTypeMappingListResponse = {
@@ -14,6 +16,8 @@ export type CdrAppointmentTypeMappingListResponse = {
   totalCount: number
 }
 
+/** Partial PATCH — only provided fields are updated. */
 export type PatchCdrAppointmentTypeMappingRequest = {
-  quiverAppointmentTypeKey: QuiverAppointmentTypeKey | null
+  quiverAppointmentTypeKey?: QuiverAppointmentTypeKey | null
+  payerChannel?: PayerChannelKey | null
 }

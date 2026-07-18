@@ -49,7 +49,7 @@ export function projectCdrAppointmentTypeFromSunoV1(payload: unknown): Partial<C
     isWebSchedule: payload.is_web_schedule === true,
     ehrGeneralType: parseTinyInt(payload.general_type),
     ehrPatientVisibility: parseTinyInt(payload.patient_visibility),
-    // quiverAppointmentTypeKey intentionally omitted — SME mapping deferred
+    // quiverAppointmentTypeKey and payerChannel intentionally omitted — SME mapping deferred
   }
 
   applyEhrTimestamps(payload, out)

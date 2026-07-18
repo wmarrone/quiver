@@ -18,6 +18,7 @@ import {
   CdrIngestionRun,
   CdrInvoice,
   CdrLineItem,
+  CdrFeeMapping,
   CdrPayment,
   CdrPatient,
   CdrPatientDevice,
@@ -90,6 +91,9 @@ import { QuestionnaireCoreAndTestQuestionnaire1745645100033 } from '../migration
 import { ClinicPersonaAssessment1745645100034 } from '../migrations/1745645100034-ClinicPersonaAssessment'
 import { LaunchDrillDownQuestionnaires1745645100035 } from '../migrations/1745645100035-LaunchDrillDownQuestionnaires'
 import { RetireArrowSpeechIndexFeature1745645100037 } from '../migrations/1745645100037-RetireArrowSpeechIndexFeature'
+import { CdrAppointmentTypePayerChannel1745645100038 } from '../migrations/1745645100038-CdrAppointmentTypePayerChannel'
+import { CdrFeeMapping1745645100039 } from '../migrations/1745645100039-CdrFeeMapping'
+import { CdrFeeMappingUnicodeCollation1745645100040 } from '../migrations/1745645100040-CdrFeeMappingUnicodeCollation'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -146,6 +150,7 @@ export const AppDataSource = new DataSource({
     CdrPatientMeasure,
     CdrPatientPolicy,
     CdrVisit,
+    CdrFeeMapping,
     OrgEhrConnection,
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
@@ -203,6 +208,9 @@ export const AppDataSource = new DataSource({
     ClinicPersonaAssessment1745645100034,
     LaunchDrillDownQuestionnaires1745645100035,
     RetireArrowSpeechIndexFeature1745645100037,
+    CdrAppointmentTypePayerChannel1745645100038,
+    CdrFeeMapping1745645100039,
+    CdrFeeMappingUnicodeCollation1745645100040,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

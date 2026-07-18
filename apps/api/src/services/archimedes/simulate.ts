@@ -102,5 +102,9 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
     wastedTpaNow: first.wastedTpa,
     revPerHourNow: first.revenue / safeHrs,
     tpaRevShareNow: first.revenue > 0 ? first.revTpa / first.revenue : 0,
+    // Echo demand / derived hours (throughput resolution happens in runSimulate).
+    availNewResolved: p.availNew || 0,
+    tpaNewResolved: oppTpaIn,
+    usedHoursResolved: first.util * Math.max(0, p.availableHours),
   }
 }

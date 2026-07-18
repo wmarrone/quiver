@@ -27,6 +27,8 @@ export const DEFAULT_DIFFICULTY: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> =
 export const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
   availableHours: 160,
+  /** Below availableHours so the Calculator opens showing free capacity to fill. */
+  usedHours: 120,
   closeRate: 55,
   atp: 4800,
   repurchaseRate: 1.2,

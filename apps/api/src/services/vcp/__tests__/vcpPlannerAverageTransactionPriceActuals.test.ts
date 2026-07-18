@@ -37,7 +37,12 @@ describe('queryVcpPlannerAverageTransactionPriceActuals', () => {
   })
 
   it('returns average ATP for qualifying HAID invoices', async () => {
-    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '600000', invoiceCount: '3' })
+    invoiceQb.getRawOne.mockResolvedValue({
+      totalCents: '600000',
+      invoiceCount: '3',
+      privateTotalCents: '0',
+      privateInvoiceCount: '0',
+    })
 
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const dataSource = {
@@ -50,6 +55,7 @@ describe('queryVcpPlannerAverageTransactionPriceActuals', () => {
     })
 
     expect(result.averageTransactionPriceActual).toBe(2000)
+    expect(result.privateAverageTransactionPriceActual).toBeNull()
     expect(invoiceQb.where).toHaveBeenCalledWith(
       expect.stringContaining('EXISTS'),
       expect.objectContaining({ haidTypeCode: 'HAID' }),
@@ -62,7 +68,12 @@ describe('queryVcpPlannerAverageTransactionPriceActuals', () => {
   })
 
   it('returns null when no qualifying invoices', async () => {
-    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0', invoiceCount: '0' })
+    invoiceQb.getRawOne.mockResolvedValue({
+      totalCents: '0',
+      invoiceCount: '0',
+      privateTotalCents: '0',
+      privateInvoiceCount: '0',
+    })
 
     const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
     const dataSource = {
@@ -75,5 +86,32 @@ describe('queryVcpPlannerAverageTransactionPriceActuals', () => {
     })
 
     expect(result.averageTransactionPriceActual).toBeNull()
+    expect(result.privateAverageTransactionPriceActual).toBeNull()
+  })
+
+  it('computes private ATP excluding managed-care invoices', async () => {
+    invoiceQb.getRawOne.mockResolvedValue({
+      totalCents: '600000',
+      invoiceCount: '3',
+      privateTotalCents: '500000',
+      privateInvoiceCount: '2',
+    })
+
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+    }
+
+    const result = await queryVcpPlannerAverageTransactionPriceActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+
+    expect(result.averageTransactionPriceActual).toBe(2000)
+    expect(result.privateAverageTransactionPriceActual).toBe(2500)
+    expect(invoiceQb.addSelect).toHaveBeenCalledWith(
+      expect.stringContaining('NOT'),
+      'privateTotalCents',
+    )
   })
 })

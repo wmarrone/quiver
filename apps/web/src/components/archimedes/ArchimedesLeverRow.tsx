@@ -20,6 +20,8 @@ export type ArchimedesLeverRowProps = {
   changed?: boolean
   onReset?: () => void
   readOnly?: boolean
+  /** When true with readOnly, show — instead of the numeric value. */
+  valueUnavailable?: boolean
   action?: ReactNode
   className?: string
 }
@@ -85,6 +87,7 @@ export function ArchimedesLeverRow({
   changed,
   onReset,
   readOnly,
+  valueUnavailable,
   action,
   className,
 }: ArchimedesLeverRowProps) {
@@ -101,6 +104,7 @@ export function ArchimedesLeverRow({
       changed={changed}
       onReset={onReset}
       readOnly={readOnly}
+      valueUnavailable={valueUnavailable}
       action={action}
       badge={<ArchimedesDifficultyBadge difficulty={difficulty} labels={diffLabels} />}
       className={className}

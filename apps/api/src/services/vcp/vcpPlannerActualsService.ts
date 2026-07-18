@@ -9,11 +9,17 @@ import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveD
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
 import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailableActuals'
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
+import {
+  computeUtilizationActual,
+  queryVcpPlannerUsedProviderHoursActuals,
+} from './vcpPlannerUsedProviderHoursActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
+import { queryVcpPlannerNewPatientChannelActuals } from './vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
 import { queryVcpPlannerTnsActuals } from './vcpPlannerTnsActuals'
+import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActuals'
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
@@ -39,12 +45,17 @@ function emptyActualsResponse(
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
     averageTransactionPriceActual: null,
+    privateAverageTransactionPriceActual: null,
+    tpaFitFeeActual: null,
+    tpaAddlRevenueActual: null,
     activeDatabaseCountActual: null,
     activeDatabaseMonthlySeries: null,
     activeDatabaseDeclineRateActual: null,
     activeDatabaseDeclineMonthlySeries: null,
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
+    usedProviderHoursActual: null,
+    utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
     patientOppScheduledMonthlySeries: null,
@@ -52,12 +63,19 @@ function emptyActualsResponse(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    tpaCloseRateActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
     minutesSpentExistingActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
+    minutesSpentTpaHelpedActual: null,
   }
 }
 
@@ -86,25 +104,31 @@ export class VcpPlannerActualsService {
     const [
       unitActuals,
       atpActuals,
+      tpaEconomicsActuals,
       activeDatabaseActuals,
       declineActuals,
       hoursActuals,
+      usedHoursActuals,
       cohortFacts,
       opportunityActuals,
       visitTimeActuals,
       closeRateActuals,
+      channelActuals,
       repurchaseRateActuals,
       tnsActuals,
     ] = await Promise.all([
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
+      queryVcpPlannerTpaEconomicsActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
       queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
+      queryVcpPlannerUsedProviderHoursActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
       queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
+      queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
       queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
       queryVcpPlannerTnsActuals(this.dataSource, windowParams),
     ])
@@ -125,12 +149,20 @@ export class VcpPlannerActualsService {
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
       tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,
       averageTransactionPriceActual: atpActuals.averageTransactionPriceActual,
+      privateAverageTransactionPriceActual: atpActuals.privateAverageTransactionPriceActual,
+      tpaFitFeeActual: tpaEconomicsActuals.tpaFitFeeActual,
+      tpaAddlRevenueActual: tpaEconomicsActuals.tpaAddlRevenueActual,
       activeDatabaseCountActual: activeDatabaseActuals.activeDatabaseCountActual,
       activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
       activeDatabaseDeclineRateActual: declineActuals.activeDatabaseDeclineRateActual,
       activeDatabaseDeclineMonthlySeries: declineActuals.activeDatabaseDeclineMonthlySeries,
       hoursAvailableActual: hoursActuals.hoursAvailableActual,
       hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
+      usedProviderHoursActual: usedHoursActuals.usedProviderHoursActual,
+      utilizationActual: computeUtilizationActual(
+        usedHoursActuals.usedProviderHoursActual,
+        hoursActuals.hoursAvailableActual,
+      ),
       revenuePerHourActual:
         hoursActuals.hoursAvailableActual == null
           ? null
@@ -141,12 +173,19 @@ export class VcpPlannerActualsService {
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
       closeRateActual: closeRateActuals.closeRateActual,
+      newPatientTpaCountActual: channelActuals.newPatientTpaCountActual,
+      newPatientPrivateCountActual: channelActuals.newPatientPrivateCountActual,
+      bookedTpaSoldPrivateCountActual: channelActuals.bookedTpaSoldPrivateCountActual,
+      bookedPrivateSoldTpaCountActual: channelActuals.bookedPrivateSoldTpaCountActual,
+      tpaCloseRateActual: channelActuals.tpaCloseRateActual,
+      newPatientChannelMonthlySeries: channelActuals.newPatientChannelMonthlySeries,
       repurchaseRateActual: repurchaseRateActuals.repurchaseRateActual,
       patientTestedNotSoldCountActual: tnsActuals.patientTestedNotSoldCountActual,
       facts: cohortFacts,
       minutesSpentExistingActual: visitTimeActuals.minutesSpentExistingActual,
       minutesSpentNewHelpedActual: visitTimeActuals.minutesSpentNewHelpedActual,
       minutesSpentNewNotHelpedActual: visitTimeActuals.minutesSpentNewNotHelpedActual,
+      minutesSpentTpaHelpedActual: visitTimeActuals.minutesSpentTpaHelpedActual,
     }
   }
 }

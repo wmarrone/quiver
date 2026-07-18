@@ -34,11 +34,13 @@ describe('simulateArchimedes', () => {
 
 describe('runSimulate sensitivity', () => {
   it('improving closeRate by 10% produces positive impact for that lever', () => {
+    // Demand-driven (throughput off) so close-rate gains are not capacity-capped away.
     const res = runSimulate({
-      base: DEFAULT_INPUTS,
+      base: { ...DEFAULT_INPUTS, usedHours: 0 },
       horizon: 36,
       tornadoPct: 10,
       includeSensitivity: true,
+      throughputSource: 'demand',
     })
     expect(res.sensitivity).not.toBeNull()
     const closeRow = res.sensitivity!.raw.find((r) => r.key === 'closeRate')

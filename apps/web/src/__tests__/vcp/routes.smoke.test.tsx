@@ -67,6 +67,7 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
   availableHours: 160,
+  usedHours: 120,
   closeRate: 55,
   atp: 4800,
   repurchaseRate: 1.2,
@@ -138,6 +139,9 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
     wastedTpaNow: 0,
     revPerHourNow: 75,
     tpaRevShareNow: 0.2,
+    availNewResolved: 25,
+    tpaNewResolved: 12,
+    usedHoursResolved: 120,
   }
 }
 
@@ -157,6 +161,7 @@ const META: ArchimedesMetaResponse = {
 
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
+  fullUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
   scenarios: [],
   sensitivity: null,
   difficulty: { ...DEFAULT_DIFFICULTY },
@@ -217,12 +222,17 @@ function renderAppAt(initialEntry: string) {
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
     averageTransactionPriceActual: null,
+    privateAverageTransactionPriceActual: null,
+    tpaFitFeeActual: null,
+    tpaAddlRevenueActual: null,
     activeDatabaseCountActual: null,
     activeDatabaseMonthlySeries: null,
     activeDatabaseDeclineRateActual: null,
     activeDatabaseDeclineMonthlySeries: null,
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
+    usedProviderHoursActual: null,
+    utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
     patientOppScheduledMonthlySeries: null,
@@ -230,6 +240,12 @@ function renderAppAt(initialEntry: string) {
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    tpaCloseRateActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: {
@@ -241,6 +257,7 @@ function renderAppAt(initialEntry: string) {
     minutesSpentExistingActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
+    minutesSpentTpaHelpedActual: null,
   })
 
   const qc = new QueryClient({

@@ -17,6 +17,7 @@ export type ArchimedesTrendDialogProps = {
   valueLabel: string
   secondaryValueLabel?: string
   secondaryFormatTooltipValue?: (value: number) => string
+  secondarySharesLeftAxis?: boolean
 }
 
 export function ArchimedesTrendDialog({
@@ -28,6 +29,7 @@ export function ArchimedesTrendDialog({
   valueLabel,
   secondaryValueLabel,
   secondaryFormatTooltipValue,
+  secondarySharesLeftAxis,
 }: ArchimedesTrendDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -42,6 +44,7 @@ export function ArchimedesTrendDialog({
             valueLabel={valueLabel}
             secondaryValueLabel={secondaryValueLabel}
             secondaryFormatTooltipValue={secondaryFormatTooltipValue}
+            secondarySharesLeftAxis={secondarySharesLeftAxis}
           />
         </div>
         <DialogFooter showCloseButton className="mx-0 mb-0 shrink-0 border-t px-6 pb-6 pt-4" />

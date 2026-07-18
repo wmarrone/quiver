@@ -8,6 +8,7 @@ import {
   FEATURE_NAV_LINKS,
   FEATURE_NAV_EXTRA_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
+  FEE_MAPPING_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -100,6 +101,7 @@ function buildSectionLinks(
       canAccessFeature(ac, 'org-admin.locations.manage'))
   ) {
     links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
+    links.push(FEE_MAPPING_NAV_LINK)
   }
   return links
 }

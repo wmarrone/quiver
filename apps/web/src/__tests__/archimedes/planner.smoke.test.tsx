@@ -23,6 +23,7 @@ import { MemoryRouter } from 'react-router-dom'
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
   availableHours: 160,
+  usedHours: 120,
   closeRate: 55,
   atp: 4800,
   repurchaseRate: 1.2,
@@ -44,6 +45,7 @@ const HYDRATED: ArchimedesInputs = {
   ...DEFAULT_INPUTS,
   availNew: 10,
   availableHours: 140,
+  usedHours: 105,
   closeRate: 48,
   atp: 3200,
   activeDatabase: 1500,
@@ -111,6 +113,9 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
     wastedTpaNow: 0,
     revPerHourNow: 75,
     tpaRevShareNow: 0.2,
+    availNewResolved: 10,
+    tpaNewResolved: 0,
+    usedHoursResolved: 105,
   }
 }
 
@@ -132,6 +137,13 @@ const PULLED_KEYS: ArchimedesLeverKey[] = [
 
 const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
   base: minimalSim(),
+  fullUtilization: {
+    ...minimalSim(),
+    utilNow: 1,
+    finalUtil: 1,
+    usedHoursResolved: 140,
+    availNewResolved: 18,
+  },
   scenarios: [],
   sensitivity: {
     raw: [
@@ -155,8 +167,8 @@ const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
     tornadoPct: 10,
   },
   difficulty: { ...DEFAULT_DIFFICULTY },
-  hydratedBase: { ...HYDRATED },
-  pulledKeys: [...PULLED_KEYS],
+  hydratedBase: HYDRATED,
+  pulledKeys: PULLED_KEYS,
   periodStart: '2025-07-01',
   periodEnd: '2026-06-30',
   practiceOrgCount: 2,
@@ -170,21 +182,31 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   periodEnd: '2026-06-30',
   practiceOrgCount: 2,
   practiceOrgSlugs: ['a', 'b'],
-  revenueCents: 25000000,
-  revenueActual: 250000,
+  revenueCents: 12000000,
+  revenueActual: 120000,
   revenueMonthlySeries: [
-    { periodStart: '2025-07-01', periodEnd: '2025-07-31', revenueCents: 20000000, revenue: 200000 },
-    { periodStart: '2025-08-01', periodEnd: '2025-08-31', revenueCents: 5000000, revenue: 50000 },
+    {
+      periodStart: '2026-05-01',
+      periodEnd: '2026-05-31',
+      revenueCents: 1000000,
+      revenue: 10000,
+    },
+    {
+      periodStart: '2026-06-01',
+      periodEnd: '2026-06-30',
+      revenueCents: 1000000,
+      revenue: 10000,
+    },
   ],
-  totalUnitCountActual: null,
-  tpaUnitCountActual: null,
-  tpaUnitPercentActual: null,
+  totalUnitCountActual: 200,
+  tpaUnitCountActual: 40,
+  tpaUnitPercentActual: 20,
   averageTransactionPriceActual: 3200,
+  privateAverageTransactionPriceActual: 4100,
+  tpaFitFeeActual: 700,
+  tpaAddlRevenueActual: 125,
   activeDatabaseCountActual: 1500,
-  activeDatabaseMonthlySeries: [
-    { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 1480 },
-    { periodStart: '2026-06-01', periodEnd: '2026-06-30', count: 1500 },
-  ],
+  activeDatabaseMonthlySeries: null,
   activeDatabaseDeclineRateActual: null,
   activeDatabaseDeclineMonthlySeries: null,
   hoursAvailableActual: 1680,
@@ -192,6 +214,8 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 140 },
     { periodStart: '2026-06-01', periodEnd: '2026-06-30', hours: 140 },
   ],
+  usedProviderHoursActual: 1260,
+  utilizationActual: 75,
   revenuePerHourActual: null,
   patientOppScheduledCountActual: null,
   patientOppScheduledMonthlySeries: null,
@@ -199,6 +223,15 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   patientOpportunityMonthlySeries: null,
   patientOppCompletedRateActual: null,
   closeRateActual: 48,
+  newPatientTpaCountActual: null,
+  newPatientPrivateCountActual: null,
+  bookedTpaSoldPrivateCountActual: null,
+  bookedPrivateSoldTpaCountActual: null,
+  tpaCloseRateActual: null,
+  newPatientChannelMonthlySeries: [
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', privateCount: 7, tpaCount: 3 },
+    { periodStart: '2026-06-01', periodEnd: '2026-06-30', privateCount: 8, tpaCount: 2 },
+  ],
   repurchaseRateActual: null,
   patientTestedNotSoldCountActual: null,
   facts: {
@@ -212,6 +245,7 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   minutesSpentExistingActual: null,
   minutesSpentNewHelpedActual: null,
   minutesSpentNewNotHelpedActual: null,
+  minutesSpentTpaHelpedActual: null,
 }
 
 const archimedesMocks = vi.hoisted(() => ({
@@ -259,70 +293,81 @@ function renderPlanner() {
 }
 
 describe('Archimedes planner smoke', () => {
-  it('renders VCP Planner heading, org period, and a lever label', async () => {
+  it('renders Current Actuals with measured values by default', async () => {
     renderPlanner()
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
     })
     expect(screen.getByText(/2025-07-01 → 2026-06-30 · 2 practice orgs/i)).toBeInTheDocument()
-    expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Current Actuals/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Full Utilization/i })).toBeInTheDocument()
+
     await waitFor(() => {
-      expect(screen.getByText('Capacity used now')).toBeInTheDocument()
+      expect(screen.getByText('Current actuals')).toBeInTheDocument()
     })
+    // Read-only lever card (left) — same layout as the simulated tabs
+    expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('spinbutton', { name: 'New private-pay opportunities' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText('Provider hours used').length).toBeGreaterThanOrEqual(1)
+    expect(
+      screen.queryByRole('spinbutton', { name: 'Provider hours used' }),
+    ).not.toBeInTheDocument()
+    // Measured KPI cards (right) — same visual format as Full Utilization
+    expect(screen.getByText(/Revenue right now · Current Actuals/i)).toBeInTheDocument()
+    expect(screen.getByText('Capacity used now')).toBeInTheDocument()
+    expect(screen.getByText('New patients / mo')).toBeInTheDocument()
+    expect(screen.getByText('Private new patients / mo')).toBeInTheDocument()
+    expect(screen.getByText('TPA new patients / mo')).toBeInTheDocument()
+    expect(screen.getByText('Reverse referrals')).toBeInTheDocument()
+    expect(screen.getByText('TPA conversions')).toBeInTheDocument()
+    expect(screen.getByText('Scheduled opps / mo')).toBeInTheDocument()
+    expect(screen.getByText('Completed opps / mo')).toBeInTheDocument()
+    expect(screen.getByText('Show rate')).toBeInTheDocument()
+    expect(screen.getByText('Tested not sold / mo')).toBeInTheDocument()
+    // Non-pulled levers show —; pulled levers show hydrated numbers
+    expect(screen.getByLabelText('TPA fit rate')).toHaveTextContent('—')
+    expect(screen.getByLabelText('TPA fitting fee')).toHaveTextContent('—')
+    expect(screen.getByLabelText('Close rate')).toHaveTextContent('48')
+    expect(screen.getByLabelText('Avg transaction price')).toHaveTextContent('3,200')
+    // No simulation chrome on Current Actuals
+    expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
   })
 
-  it('locks pulled levers on Current Numbers, unlocks on scenario, and opens trend dialog', async () => {
+  it('shows Full Utilization as read-only and unlocks levers on scenarios', async () => {
     const user = userEvent.setup()
     renderPlanner()
 
     await waitFor(() => {
-      expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
+      expect(screen.getByText('Current actuals')).toBeInTheDocument()
     })
+
+    await user.click(screen.getByRole('button', { name: /Full Utilization/i }))
     await waitFor(() => {
+      expect(screen.getByText('Provider hours used')).toBeInTheDocument()
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     })
 
-    // Pulled levers hide the edit controls and just show the value on Current Numbers
+    // Full Utilization locks all levers (read-only display)
     expect(
       screen.queryByRole('spinbutton', { name: 'New private-pay opportunities' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByLabelText('New private-pay opportunities')).toHaveTextContent('10')
-    expect(screen.queryByRole('spinbutton', { name: 'Close rate' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Close rate')).toHaveTextContent('48')
-
-    // Non-pulled lever stays editable on Current Numbers
-    expect(screen.getByRole('spinbutton', { name: 'Database repurchase' })).not.toBeDisabled()
-
-    // Current Numbers tab has no manual TPA toggle — it is driven by org data
-    expect(screen.queryByRole('checkbox', { name: /See TPA patients/i })).not.toBeInTheDocument()
-
-    expect(screen.getByRole('button', { name: /View new patient trend/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /View revenue trend/i })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /View new patient trend/i }))
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /New patient trend/i })).toBeInTheDocument()
-    })
-    expect(screen.getByText(/Monthly new-patient cohort members/i)).toBeInTheDocument()
-
-    // Close dialog via Escape
-    await user.keyboard('{Escape}')
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: /New patient trend/i })).not.toBeInTheDocument()
-    })
+    expect(
+      screen.queryByRole('spinbutton', { name: 'Provider hours used' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Provider hours used')).toHaveTextContent('140')
 
     await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
     await waitFor(() => {
       expect(screen.getByDisplayValue('Scenario 1')).toBeInTheDocument()
     })
 
-    // Same pulled lever becomes editable (slider + numeric input) on a scenario tab
     expect(
       screen.getByRole('spinbutton', { name: 'New private-pay opportunities' }),
     ).not.toBeDisabled()
-
-    // Scenario tabs still expose the TPA toggle so users can model adding TPA
+    expect(screen.getByRole('spinbutton', { name: 'Provider hours used' })).not.toBeDisabled()
     expect(screen.getByRole('checkbox', { name: /See TPA patients/i })).toBeInTheDocument()
   })
 })

@@ -21,12 +21,17 @@ function fakeActuals(
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
     averageTransactionPriceActual: null,
+    privateAverageTransactionPriceActual: null,
+    tpaFitFeeActual: null,
+    tpaAddlRevenueActual: null,
     activeDatabaseCountActual: null,
     activeDatabaseMonthlySeries: null,
     activeDatabaseDeclineRateActual: null,
     activeDatabaseDeclineMonthlySeries: null,
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
+    usedProviderHoursActual: null,
+    utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
     patientOppScheduledMonthlySeries: null,
@@ -34,12 +39,19 @@ function fakeActuals(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    tpaCloseRateActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
     minutesSpentExistingActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
+    minutesSpentTpaHelpedActual: null,
     ...overrides,
   }
 }
@@ -54,7 +66,7 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(pulledKeys).toEqual([])
   })
 
-  it('maps T12 window totals to monthly rates and reports pulledKeys', () => {
+  it('maps T12 window totals to monthly rates and hydrates TPA economics', () => {
     const { inputs, pulledKeys } = hydrateArchimedesFromPlannerActuals(
       fakeActuals({
         horizon: 'T12',
@@ -63,8 +75,14 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
           newPatientCount: 120,
         },
         hoursAvailableActual: 1920,
+        usedProviderHoursActual: 1440,
         closeRateActual: 48,
+        newPatientTpaCountActual: null,
+        newPatientPrivateCountActual: null,
+        bookedTpaSoldPrivateCountActual: null,
+        bookedPrivateSoldTpaCountActual: null,
         averageTransactionPriceActual: 3200,
+        privateAverageTransactionPriceActual: 4100,
         activeDatabaseCountActual: 1500,
         activeDatabaseDeclineRateActual: 8.5,
         repurchaseRateActual: 24,
@@ -72,14 +90,22 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
         minutesSpentNewNotHelpedActual: 55,
         minutesSpentExistingActual: 40,
         tpaUnitPercentActual: 20,
+        tpaCloseRateActual: 72,
+        tpaFitFeeActual: 700,
+        tpaAddlRevenueActual: 125,
+        minutesSpentTpaHelpedActual: 240,
       }),
       DEFAULT_INPUTS,
     )
 
-    expect(inputs.availNew).toBe(10) // 120 / 12
+    // Total new-patient cohort (120 / 12 = 10) is conserved and split by unit mix.
+    expect(inputs.availNew).toBe(8) // 10 * (1 - 0.20)
+    expect(inputs.tpaNew).toBeCloseTo(2) // 10 * 0.20
+    expect(inputs.availNew + inputs.tpaNew).toBeCloseTo(10)
     expect(inputs.availableHours).toBe(160) // 1920 / 12
+    expect(inputs.usedHours).toBe(120) // 1440 / 12
     expect(inputs.closeRate).toBe(48)
-    expect(inputs.atp).toBe(3200)
+    expect(inputs.atp).toBe(4100) // prefers private ATP
     expect(inputs.activeDatabase).toBe(1500)
     expect(inputs.declineRate).toBe(8.5)
     expect(inputs.declineIsAnnual).toBe(true)
@@ -88,15 +114,14 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(inputs.timeNewNotHelped).toBe(55)
     expect(inputs.timeOnExisting).toBe(40)
     expect(inputs.tpaEnabled).toBe(true)
-    expect(inputs.tpaNew).toBeCloseTo(2.5) // 10 * (20/80)
-    // TPA fee/close/time levers stay at defaults
-    expect(inputs.tpaCloseRate).toBe(DEFAULT_INPUTS.tpaCloseRate)
-    expect(inputs.tpaFitFee).toBe(DEFAULT_INPUTS.tpaFitFee)
-    expect(inputs.tpaAddlRevenue).toBe(DEFAULT_INPUTS.tpaAddlRevenue)
-    expect(inputs.tpaTimeHelped).toBe(DEFAULT_INPUTS.tpaTimeHelped)
+    expect(inputs.tpaCloseRate).toBe(72)
+    expect(inputs.tpaFitFee).toBe(700)
+    expect(inputs.tpaAddlRevenue).toBe(125)
+    expect(inputs.tpaTimeHelped).toBe(240)
 
     expect(pulledKeys).toEqual([
       'availNew',
+      'tpaNew',
       'availableHours',
       'closeRate',
       'atp',
@@ -106,8 +131,46 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
       'timeNewHelped',
       'timeNewNotHelped',
       'timeOnExisting',
-      'tpaNew',
+      'tpaCloseRate',
+      'tpaFitFee',
+      'tpaAddlRevenue',
+      'tpaTimeHelped',
     ])
+  })
+
+  it('falls back to blended ATP when private ATP is null', () => {
+    const { inputs } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        averageTransactionPriceActual: 3200,
+        privateAverageTransactionPriceActual: null,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(inputs.atp).toBe(3200)
+  })
+
+  it('keeps TPA economics defaults when TPA is on but economics actuals are null', () => {
+    const { inputs, pulledKeys } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        facts: {
+          ...emptyVcpPlannerFacts(),
+          newPatientCount: 120,
+        },
+        tpaUnitPercentActual: 20,
+        tpaFitFeeActual: null,
+        tpaAddlRevenueActual: null,
+        minutesSpentTpaHelpedActual: null,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(inputs.tpaEnabled).toBe(true)
+    expect(inputs.availNew).toBe(8) // 10 * (1 - 0.20)
+    expect(inputs.tpaNew).toBeCloseTo(2) // 10 * 0.20 — total conserved
+    expect(inputs.tpaFitFee).toBe(DEFAULT_INPUTS.tpaFitFee)
+    expect(inputs.tpaAddlRevenue).toBe(DEFAULT_INPUTS.tpaAddlRevenue)
+    expect(inputs.tpaTimeHelped).toBe(DEFAULT_INPUTS.tpaTimeHelped)
+    expect(inputs.tpaCloseRate).toBe(DEFAULT_INPUTS.tpaCloseRate)
+    expect(pulledKeys).toEqual(['availNew', 'tpaNew'])
   })
 
   it('uses T3 month divisor and leaves TPA off when percent is null', () => {
@@ -141,5 +204,25 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(inputs.tpaEnabled).toBe(false)
     expect(inputs.tpaNew).toBe(DEFAULT_INPUTS.tpaNew)
     expect(pulledKeys).toEqual([])
+  })
+
+  it('prefers booked-channel share over HAID unit mix', () => {
+    const { inputs } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        facts: {
+          ...emptyVcpPlannerFacts(),
+          newPatientCount: 120,
+        },
+        // Unit mix says 20% TPA, but booked channel says 25% TPA (30/120).
+        tpaUnitPercentActual: 20,
+        newPatientTpaCountActual: 30,
+        newPatientPrivateCountActual: 90,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(inputs.availNew).toBe(7.5) // 10 * (1 - 0.25)
+    expect(inputs.tpaNew).toBeCloseTo(2.5) // 10 * 0.25
+    expect(inputs.availNew + inputs.tpaNew).toBeCloseTo(10)
+    expect(inputs.tpaEnabled).toBe(true)
   })
 })

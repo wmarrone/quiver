@@ -88,8 +88,34 @@ describe('VcpPlannerActualsService', () => {
             minutesSpentExisting: '50',
             minutesSpentNewHelped: '105',
             minutesSpentNewNotHelped: '45',
+            minutesSpentTpaHelped: '210',
           },
         ])
+      }
+      if (
+        typeof sql === 'string' &&
+        sql.includes('SUM(') &&
+        sql.includes('provider_ehr_user_id') &&
+        !sql.includes('patient_totals')
+      ) {
+        return Promise.resolve([{ totalMinutes: '7200' }])
+      }
+      if (typeof sql === 'string' && sql.includes('newPatientTpaCount')) {
+        return Promise.resolve([
+          {
+            newPatientTpaCount: '0',
+            newPatientPrivateCount: '0',
+            bookedTpaSoldPrivateCount: '0',
+            bookedPrivateSoldTpaCount: '0',
+          },
+        ])
+      }
+      if (
+        typeof sql === 'string' &&
+        sql.includes('window_new_patients') &&
+        sql.includes('AS privateCount')
+      ) {
+        return Promise.resolve([])
       }
       if (typeof sql === 'string' && sql.includes('window_new_patients')) {
         return Promise.resolve([{ newPatientCount: '0', closedCount: '0' }])
@@ -151,12 +177,17 @@ describe('VcpPlannerActualsService', () => {
     expect(result.tpaUnitCountActual).toBeNull()
     expect(result.tpaUnitPercentActual).toBeNull()
     expect(result.averageTransactionPriceActual).toBeNull()
+    expect(result.privateAverageTransactionPriceActual).toBeNull()
+    expect(result.tpaFitFeeActual).toBeNull()
+    expect(result.tpaAddlRevenueActual).toBeNull()
     expect(result.activeDatabaseCountActual).toBeNull()
     expect(result.activeDatabaseMonthlySeries).toBeNull()
     expect(result.activeDatabaseDeclineRateActual).toBeNull()
     expect(result.activeDatabaseDeclineMonthlySeries).toBeNull()
     expect(result.hoursAvailableActual).toBeNull()
     expect(result.hoursAvailableMonthlySeries).toBeNull()
+    expect(result.usedProviderHoursActual).toBeNull()
+    expect(result.utilizationActual).toBeNull()
     expect(result.revenuePerHourActual).toBeNull()
     expect(result.patientOppScheduledCountActual).toBeNull()
     expect(result.patientOppScheduledMonthlySeries).toBeNull()
@@ -164,11 +195,18 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityMonthlySeries).toBeNull()
     expect(result.patientOppCompletedRateActual).toBeNull()
     expect(result.closeRateActual).toBeNull()
+    expect(result.newPatientTpaCountActual).toBeNull()
+    expect(result.newPatientPrivateCountActual).toBeNull()
+    expect(result.bookedTpaSoldPrivateCountActual).toBeNull()
+    expect(result.bookedPrivateSoldTpaCountActual).toBeNull()
+    expect(result.tpaCloseRateActual).toBeNull()
+    expect(result.newPatientChannelMonthlySeries).toBeNull()
     expect(result.repurchaseRateActual).toBeNull()
     expect(result.patientTestedNotSoldCountActual).toBeNull()
     expect(result.minutesSpentExistingActual).toBeNull()
     expect(result.minutesSpentNewHelpedActual).toBeNull()
     expect(result.minutesSpentNewNotHelpedActual).toBeNull()
+    expect(result.minutesSpentTpaHelpedActual).toBeNull()
     expect(result.facts.newPatientCount).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
@@ -185,8 +223,20 @@ describe('VcpPlannerActualsService', () => {
       .mockResolvedValueOnce({ totalCents: '40000' })
       .mockResolvedValueOnce({ totalCents: '40000' })
       .mockResolvedValueOnce({ totalCents: '43450' })
-      .mockResolvedValueOnce({ totalCents: '600000', invoiceCount: '3' })
-    lineQb.getRawOne.mockResolvedValue({ totalUnits: '100.0', tpaUnits: '25.0' })
+      .mockResolvedValueOnce({
+        totalCents: '600000',
+        invoiceCount: '3',
+        privateTotalCents: '500000',
+        privateInvoiceCount: '2',
+      })
+    lineQb.getRawOne.mockResolvedValue({
+      totalUnits: '100.0',
+      tpaUnits: '25.0',
+      invoiceCount: '2',
+      fitCents: '130000',
+      fitCount: '2',
+      addlCents: '30000',
+    })
     locationRepo.find.mockResolvedValue([{ id: 1 }])
     assignmentRepo.find.mockResolvedValue([
       {
@@ -223,6 +273,9 @@ describe('VcpPlannerActualsService', () => {
     expect(result.tpaUnitCountActual).toBe(25)
     expect(result.tpaUnitPercentActual).toBe(25)
     expect(result.averageTransactionPriceActual).toBe(2000)
+    expect(result.privateAverageTransactionPriceActual).toBe(2500)
+    expect(result.tpaFitFeeActual).toBe(650)
+    expect(result.tpaAddlRevenueActual).toBe(150)
     expect(result.activeDatabaseCountActual).toBe(200)
     expect(result.activeDatabaseMonthlySeries).toHaveLength(3)
     expect(result.activeDatabaseMonthlySeries?.at(-1)?.count).toBe(200)
@@ -231,6 +284,8 @@ describe('VcpPlannerActualsService', () => {
     expect(result.activeDatabaseDeclineRateActual).toBe(0.8)
     expect(result.hoursAvailableMonthlySeries).toHaveLength(3)
     expect(result.hoursAvailableActual).toBeGreaterThan(0)
+    expect(result.usedProviderHoursActual).toBe(120)
+    expect(result.utilizationActual).toBe(Math.round((100 * 120) / result.hoursAvailableActual!))
     expect(result.revenuePerHourActual).toBe(Math.round(1235 / result.hoursAvailableActual!))
     expect(result.facts.newPatientCount).toBe(0)
     expect(result.facts.repurchaseOppCount).toBe(0)
@@ -239,11 +294,18 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityCountActual).toBe(0)
     expect(result.patientOppCompletedRateActual).toBeNull()
     expect(result.closeRateActual).toBeNull()
+    expect(result.newPatientTpaCountActual).toBe(0)
+    expect(result.newPatientPrivateCountActual).toBe(0)
+    expect(result.bookedTpaSoldPrivateCountActual).toBe(0)
+    expect(result.bookedPrivateSoldTpaCountActual).toBe(0)
+    expect(result.tpaCloseRateActual).toBeNull()
+    expect(result.newPatientChannelMonthlySeries).toHaveLength(3)
     expect(result.repurchaseRateActual).toBeNull()
     expect(result.patientTestedNotSoldCountActual).toBe(0)
     expect(result.minutesSpentExistingActual).toBe(50)
     expect(result.minutesSpentNewHelpedActual).toBe(105)
     expect(result.minutesSpentNewNotHelpedActual).toBe(45)
+    expect(result.minutesSpentTpaHelpedActual).toBe(210)
     expect(result.patientOppScheduledMonthlySeries).toHaveLength(3)
     expect(result.patientOpportunityMonthlySeries).toHaveLength(3)
     expect(result.practiceOrgCount).toBe(2)

@@ -96,8 +96,8 @@ function plannerTrendButton(
   }
   if (
     field === 'availableNewPatientCount' &&
-    actuals.facts.newPatientCohortMonthlySeries != null &&
-    actuals.facts.newPatientCohortMonthlySeries.length > 0
+    actuals.newPatientChannelMonthlySeries != null &&
+    actuals.newPatientChannelMonthlySeries.length > 0
   ) {
     return <VcpNewPatientTrendButton onClick={() => handlers.onNewPatientTrendOpen?.()} />
   }

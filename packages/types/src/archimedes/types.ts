@@ -4,8 +4,11 @@ export type ArchimedesScenarioInput = {
   id: string
   name: string
   color: string
-  vals: Partial<Record<ArchimedesLeverKey | 'tpaEnabled', number | boolean>>
+  vals: Partial<Record<ArchimedesLeverKey | 'tpaEnabled' | 'usedHours', number | boolean>>
 }
+
+/** Which control is the source of truth for the two-way hours↔demand link. */
+export type ArchimedesThroughputSource = 'hours' | 'demand'
 
 export type ArchimedesSimulateRequest = {
   base: ArchimedesInputs
@@ -19,6 +22,12 @@ export type ArchimedesSimulateRequest = {
   includeSensitivity?: boolean
   /** `'base'` or a scenario id — which tab sensitivity runs on */
   activeId?: string
+  /**
+   * Two-way throughput link source.
+   * - `'hours'` (default when `usedHours > 0`): scale demand to hit `usedHours`.
+   * - `'demand'`: leave demand as-is; echo utilization-derived used hours.
+   */
+  throughputSource?: ArchimedesThroughputSource
 }
 
 export type ArchimedesMonthPoint = {
@@ -54,6 +63,11 @@ export type ArchimedesSimResult = {
   wastedTpaNow: number
   revPerHourNow: number
   tpaRevShareNow: number
+  /** Demand after throughput resolution (equals input when mode is off). */
+  availNewResolved: number
+  tpaNewResolved: number
+  /** Hours used implied by the sim (`utilNow * availableHours`). */
+  usedHoursResolved: number
 }
 
 export type ArchimedesSensitivityRow = {
@@ -66,6 +80,8 @@ export type ArchimedesSensitivityRow = {
 
 export type ArchimedesSimulateResponse = {
   base: ArchimedesSimResult
+  /** Base inputs with `usedHours` pinned to `availableHours` (Full Utilization). */
+  fullUtilization: ArchimedesSimResult
   scenarios: Array<{ id: string; name: string; color: string; sim: ArchimedesSimResult }>
   sensitivity: {
     raw: ArchimedesSensitivityRow[]
@@ -89,8 +105,10 @@ export type ArchimedesPlannerSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
-  /** `'base'` or a scenario id — which tab sensitivity runs on */
+  /** `'base'`, `'full'`, `'actuals'`, or a scenario id — which tab sensitivity runs on */
   activeId?: string
+  /** Two-way throughput link source; see ArchimedesSimulateRequest. */
+  throughputSource?: ArchimedesThroughputSource
 }
 
 export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse & {

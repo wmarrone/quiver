@@ -24,14 +24,15 @@ const inputsSchema = z
     ...leverNumberFields,
     declineIsAnnual: z.boolean(),
     tpaEnabled: z.boolean(),
+    usedHours: z.number(),
   })
   .strict()
 
 const inputsPartialSchema = inputsSchema.partial()
 
-const scenarioValKeys = [...leverKeys, 'tpaEnabled'] as [
-  ArchimedesLeverKey | 'tpaEnabled',
-  ...(ArchimedesLeverKey | 'tpaEnabled')[],
+const scenarioValKeys = [...leverKeys, 'tpaEnabled', 'usedHours'] as [
+  ArchimedesLeverKey | 'tpaEnabled' | 'usedHours',
+  ...(ArchimedesLeverKey | 'tpaEnabled' | 'usedHours')[],
 ]
 
 const scenarioValsSchema = z.partialRecord(
@@ -58,6 +59,8 @@ const difficultyValueSchema = z.union([
 
 const projectionMonthsSchema = z.union([z.literal(12), z.literal(24), z.literal(36), z.literal(60)])
 
+const throughputSourceSchema = z.enum(['hours', 'demand'])
+
 const simulateBodySchema = z
   .object({
     base: inputsSchema,
@@ -67,6 +70,7 @@ const simulateBodySchema = z
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
     activeId: z.string().optional(),
+    throughputSource: throughputSourceSchema.optional(),
   })
   .strict()
 
@@ -80,6 +84,7 @@ const plannerSimulateBodySchema = z
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
     activeId: z.string().optional(),
+    throughputSource: throughputSourceSchema.optional(),
   })
   .strict()
 
@@ -126,6 +131,7 @@ export function createArchimedesController(dataSource: DataSource): {
         difficulty,
         includeSensitivity,
         activeId,
+        throughputSource,
       } = parsed.data
 
       const actuals = await actualsService.getActuals(p.effectiveOrgId, horizon)
@@ -143,6 +149,7 @@ export function createArchimedesController(dataSource: DataSource): {
         difficulty,
         includeSensitivity,
         activeId,
+        throughputSource,
       })
 
       res.json({

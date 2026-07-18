@@ -20,6 +20,7 @@ import { MemoryRouter } from 'react-router-dom'
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
   availableHours: 160,
+  usedHours: 120,
   closeRate: 55,
   atp: 4800,
   repurchaseRate: 1.2,
@@ -99,6 +100,9 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
     wastedTpaNow: 0,
     revPerHourNow: 75,
     tpaRevShareNow: 0.2,
+    availNewResolved: 25,
+    tpaNewResolved: 12,
+    usedHoursResolved: 120,
   }
 }
 
@@ -112,6 +116,7 @@ const META: ArchimedesMetaResponse = {
 
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
+  fullUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
   scenarios: [],
   sensitivity: {
     raw: [
@@ -178,12 +183,14 @@ describe('Archimedes calculator smoke', () => {
       expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
     })
     expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
+    expect(screen.getByText('Provider hours used')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     })
 
-    // Calculator keeps all levers editable and does not show actuals trend buttons
+    // Calculator keeps all levers editable (including throughput) and does not show actuals trend buttons
     expect(screen.getByLabelText('New private-pay opportunities')).not.toBeDisabled()
+    expect(screen.getByLabelText('Provider hours used')).not.toBeDisabled()
     expect(screen.getByLabelText('Close rate')).not.toBeDisabled()
     expect(
       screen.queryByRole('button', { name: /View new patient trend/i }),

@@ -4,6 +4,7 @@ import {
   Calendar,
   ClipboardList,
   Calculator,
+  CircleDollarSign,
   FlaskConical,
   Fingerprint,
   GitBranch,
@@ -30,6 +31,12 @@ export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
   title: 'Appointment types',
   url: '/appointment-types',
   icon: <Calendar className="size-4" />,
+}
+
+export const FEE_MAPPING_NAV_LINK: NavLinkDefinition = {
+  title: 'TPA fee mappings',
+  url: '/fee-mappings',
+  icon: <CircleDollarSign className="size-4" />,
 }
 
 /**

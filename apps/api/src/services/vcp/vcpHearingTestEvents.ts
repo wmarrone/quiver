@@ -25,7 +25,8 @@ const HEARING_TEST_STATUS_SQL = HEARING_TEST_VISIT_STATUSES.map((s) => `'${s}'`)
 export function sqlHearingTestEventsUnion(): string {
   const orgScope = ' AND visit.org_id IN (?)'
   return `
-    SELECT visit.org_id, visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
+    SELECT visit.org_id, visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at,
+      visit.appointment_type_id AS appointment_type_id
     FROM cdr_visit visit
     INNER JOIN cdr_patient_measure measure ON measure.visit_id = visit.id
       AND measure.org_id = visit.org_id
@@ -38,7 +39,8 @@ export function sqlHearingTestEventsUnion(): string {
 
     UNION ALL
 
-    SELECT visit.org_id, visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at
+    SELECT visit.org_id, visit.patient_id, ${VISIT_ANCHOR_SQL} AS test_at,
+      visit.appointment_type_id AS appointment_type_id
     FROM cdr_visit visit
     INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
       AND apt.org_id = visit.org_id

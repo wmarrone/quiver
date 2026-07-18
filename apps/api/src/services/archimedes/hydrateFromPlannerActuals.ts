@@ -23,10 +23,31 @@ export function hydrateArchimedesFromPlannerActuals(
   const out: ArchimedesInputs = { ...defaults }
   const pulledKeys: ArchimedesLeverKey[] = []
 
+  // Split the measured new-patient cohort into private vs TPA. Prefer the
+  // booked-channel share from appointment-type mapping; fall back to HAID
+  // unit mix when channel counts are unavailable. Total is ALWAYS conserved
+  // against facts.newPatientCount — `availNew` + `tpaNew` == total / months.
+  // Monthly rates may be fractional (e.g. 13.8 people/mo); TPA share % is
+  // derived by the engine/UI from these people counts, not stored as a %.
   const newPatientCount = actuals.facts.newPatientCount
+  const tpaUnitPct = actuals.tpaUnitPercentActual
+  const channelTpa = actuals.newPatientTpaCountActual
+  const channelPriv = actuals.newPatientPrivateCountActual
+  const channelTotal = channelTpa != null && channelPriv != null ? channelTpa + channelPriv : null
+  const tpaShare =
+    channelTotal != null && channelTotal > 0
+      ? channelTpa! / channelTotal
+      : tpaUnitPct != null
+        ? Math.min(Math.max(tpaUnitPct, 0), 100) / 100
+        : 0
   if (newPatientCount != null) {
-    out.availNew = newPatientCount / months
+    const totalNewPerMonth = newPatientCount / months
+    out.availNew = totalNewPerMonth * (1 - tpaShare)
     pulledKeys.push('availNew')
+    if (tpaShare > 0) {
+      out.tpaNew = totalNewPerMonth * tpaShare
+      pulledKeys.push('tpaNew')
+    }
   }
 
   if (actuals.hoursAvailableActual != null) {
@@ -34,13 +55,20 @@ export function hydrateArchimedesFromPlannerActuals(
     pulledKeys.push('availableHours')
   }
 
+  if (actuals.usedProviderHoursActual != null) {
+    out.usedHours = actuals.usedProviderHoursActual / months
+  }
+
   if (actuals.closeRateActual != null) {
     out.closeRate = actuals.closeRateActual
     pulledKeys.push('closeRate')
   }
 
-  if (actuals.averageTransactionPriceActual != null) {
-    out.atp = actuals.averageTransactionPriceActual
+  // Prefer private-pay ATP so managed-care sales do not dilute the private lever.
+  const atpActual =
+    actuals.privateAverageTransactionPriceActual ?? actuals.averageTransactionPriceActual
+  if (atpActual != null) {
+    out.atp = atpActual
     pulledKeys.push('atp')
   }
 
@@ -76,15 +104,27 @@ export function hydrateArchimedesFromPlannerActuals(
     pulledKeys.push('timeOnExisting')
   }
 
-  // TPA participation is driven entirely by org data: enabled only when the
-  // window has TPA patients. No data (null or 0%) means the section is off.
-  const tpaPct = actuals.tpaUnitPercentActual
-  if (tpaPct != null && tpaPct > 0) {
+  // TPA participation is driven entirely by org data: enabled when booked-channel
+  // or unit-mix share is positive. tpaCloseRate is hydrated from booked-TPA new
+  // patients with any HAID close within 90 days when that rate is available.
+  // `tpaNew` is split from the measured new-patient cohort above (conserving total).
+  if (tpaShare > 0) {
     out.tpaEnabled = true
-    if (tpaPct < 100) {
-      const privateAvail = out.availNew
-      out.tpaNew = privateAvail * (tpaPct / (100 - tpaPct))
-      pulledKeys.push('tpaNew')
+    if (actuals.tpaCloseRateActual != null) {
+      out.tpaCloseRate = actuals.tpaCloseRateActual
+      pulledKeys.push('tpaCloseRate')
+    }
+    if (actuals.tpaFitFeeActual != null) {
+      out.tpaFitFee = actuals.tpaFitFeeActual
+      pulledKeys.push('tpaFitFee')
+    }
+    if (actuals.tpaAddlRevenueActual != null) {
+      out.tpaAddlRevenue = actuals.tpaAddlRevenueActual
+      pulledKeys.push('tpaAddlRevenue')
+    }
+    if (actuals.minutesSpentTpaHelpedActual != null) {
+      out.tpaTimeHelped = actuals.minutesSpentTpaHelpedActual
+      pulledKeys.push('tpaTimeHelped')
     }
   } else {
     out.tpaEnabled = false

@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm'
 import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
 import { CdrLineItem } from '../../entities/CdrLineItem'
+import { managedCareInvoiceCondition } from './vcpManagedCare'
 import {
   applyVcpPlannerInvoiceWindow,
   type VcpPlannerInvoiceWindowParams,
@@ -25,16 +26,7 @@ export async function queryVcpPlannerUnitActuals(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<VcpPlannerUnitActuals> {
-  const managedCareCondition = `(
-    invoice.managed_care_plan IS NOT NULL
-    OR EXISTS (
-      SELECT 1 FROM cdr_payment payment
-      WHERE payment.invoice_id = invoice.id
-        AND payment.org_id = invoice.org_id
-        AND payment.deactivated_at IS NULL
-        AND payment.managed_care_plan IS NOT NULL
-    )
-  )`
+  const managedCareCondition = managedCareInvoiceCondition('invoice')
 
   const qb = dataSource
     .getRepository(CdrLineItem)

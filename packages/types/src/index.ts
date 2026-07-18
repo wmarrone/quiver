@@ -391,16 +391,23 @@ export type {
 } from './api/rptPatientCohorts.js'
 export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
+export { putCdrFeeMappingRequestSchema } from './schemas/cdrFeeMappings.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export type {
   CdrAppointmentTypeMappingListResponse,
   CdrAppointmentTypeMappingRow,
   PatchCdrAppointmentTypeMappingRequest,
 } from './api/cdrAppointmentTypes.js'
+export type {
+  CdrFeeMappingListResponse,
+  CdrFeeMappingRow,
+  PutCdrFeeMappingRequest,
+} from './api/cdrFeeMappings.js'
 export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
+  VcpNewPatientChannelMonthlySnapshot,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
   VcpRevenueMonthlySnapshot,
@@ -564,6 +571,7 @@ export {
   type ArchimedesPlannerSimulateResponse,
   type ArchimedesSimulateRequest,
   type ArchimedesSimulateResponse,
+  type ArchimedesThroughputSource,
 } from './archimedes/index.js'
 export {
   QUIVER_APPOINTMENT_TYPES,
@@ -574,6 +582,20 @@ export {
   type QuiverAppointmentTypeKey,
   type QuiverHearingTestAppointmentTypeKey,
 } from './quiverAppointmentTypes.js'
+export {
+  PAYER_CHANNELS,
+  PAYER_CHANNEL_BY_KEY,
+  isPayerChannelKey,
+  type PayerChannelDefinition,
+  type PayerChannelKey,
+} from './payerChannels.js'
+export {
+  TPA_FEE_ROLES,
+  TPA_FEE_ROLE_BY_KEY,
+  isTpaFeeRoleKey,
+  type TpaFeeRoleDefinition,
+  type TpaFeeRoleKey,
+} from './tpaFeeRoles.js'
 export {
   ASSUMPTION_CODES,
   ASSUMPTION_META,

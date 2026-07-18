@@ -26,6 +26,11 @@ export type LabeledSliderProps = {
   onReset?: () => void
   /** When true, slider and numeric input are disabled and muted; reset is hidden. */
   readOnly?: boolean
+  /**
+   * When true with readOnly, show an em dash instead of the numeric value
+   * (e.g. Current Actuals when the lever was not hydrated from measured data).
+   */
+  valueUnavailable?: boolean
   className?: string
 }
 
@@ -43,6 +48,7 @@ function LabeledSlider({
   changed = false,
   onReset,
   readOnly = false,
+  valueUnavailable = false,
   className,
 }: LabeledSliderProps) {
   const id = React.useId()
@@ -85,7 +91,7 @@ function LabeledSlider({
             aria-label={label}
             className="text-foreground h-8 w-[4.75rem] shrink-0 self-center text-right text-sm font-semibold tabular-nums leading-8"
           >
-            {value.toLocaleString()}
+            {valueUnavailable ? '—' : value.toLocaleString()}
           </output>
         </>
       ) : (
