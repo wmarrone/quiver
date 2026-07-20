@@ -15,6 +15,8 @@ import {
 } from '../../routes/authDomains'
 import { createUsersRouter } from '../../routes/users'
 import { createLocationsRouter } from '../../routes/locations'
+import { createContactsRouter } from '../../routes/contacts'
+import { createVendorsRouter } from '../../routes/vendors'
 import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
 import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
@@ -79,6 +81,20 @@ describe('admin route middleware is invoked (not factory reference)', () => {
     const app = express()
     mountNoPrincipal(app, '/api/locations', createLocationsRouter(thinDataSource()))
     const res = await request(app).get('/api/locations').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('contacts router: GET without principal returns 401 quickly', async () => {
+    const app = express()
+    mountNoPrincipal(app, '/api/contacts', createContactsRouter(thinDataSource()))
+    const res = await request(app).get('/api/contacts').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('vendors router: GET without principal returns 401 quickly', async () => {
+    const app = express()
+    mountNoPrincipal(app, '/api/vendors', createVendorsRouter(thinDataSource()))
+    const res = await request(app).get('/api/vendors').timeout(3000)
     expect(res.status).toBe(401)
   })
 

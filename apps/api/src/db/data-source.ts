@@ -29,6 +29,7 @@ import {
   OrgEhrConnection,
   ExpressSession,
   FeatureDefault,
+  Contact,
   Location,
   LocationEhrLink,
   Org,
@@ -37,6 +38,7 @@ import {
   User,
   UserLocation,
   UserOrgMembership,
+  Vendor,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -97,6 +99,7 @@ import { CdrFeeMapping1745645100039 } from '../migrations/1745645100039-CdrFeeMa
 import { CdrFeeMappingUnicodeCollation1745645100040 } from '../migrations/1745645100040-CdrFeeMappingUnicodeCollation'
 import { LocationEhrLink1745645100041 } from '../migrations/1745645100041-LocationEhrLink'
 import { LocationDropInlineEhrIdentity1745645100042 } from '../migrations/1745645100042-LocationDropInlineEhrIdentity'
+import { ContactsAndVendors1745645100043 } from '../migrations/1745645100043-ContactsAndVendors'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -138,8 +141,10 @@ export const AppDataSource = new DataSource({
     User,
     UserLocation,
     UserOrgMembership,
+    Contact,
     Location,
     LocationEhrLink,
+    Vendor,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -217,6 +222,7 @@ export const AppDataSource = new DataSource({
     CdrFeeMappingUnicodeCollation1745645100040,
     LocationEhrLink1745645100041,
     LocationDropInlineEhrIdentity1745645100042,
+    ContactsAndVendors1745645100043,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -12,6 +12,8 @@ import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Location } from '../../entities/Location'
 import { LocationEhrLink } from '../../entities/LocationEhrLink'
+import { Contact } from '../../entities/Contact'
+import { Vendor } from '../../entities/Vendor'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
@@ -507,6 +509,76 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     practice.slug = generateSlug()
     await orgRepo.save(practice)
     await expect(assertOrgEligibleForCdrWrite(AppDataSource, practice.id)).resolves.toBeUndefined()
+  })
+
+  it('contact and vendor: unique slugs; vendor.default_contact_id SET NULL on contact delete', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeOrg('Contact Vendor Org')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const contactRepo = AppDataSource.getRepository(Contact)
+    const c = new Contact()
+    c.slug = generateSlug()
+    c.orgId = o.id
+    c.name = 'Primary Contact'
+    c.email = null
+    c.phone = null
+    c.title = null
+    c.notes = null
+    c.deactivatedAt = null
+    await contactRepo.save(c)
+
+    const dupContact = new Contact()
+    dupContact.slug = c.slug
+    dupContact.orgId = o.id
+    dupContact.name = 'Dup'
+    dupContact.email = null
+    dupContact.phone = null
+    dupContact.title = null
+    dupContact.notes = null
+    dupContact.deactivatedAt = null
+    await expect(contactRepo.save(dupContact)).rejects.toThrow(QueryFailedError)
+
+    const vendorRepo = AppDataSource.getRepository(Vendor)
+    const v = new Vendor()
+    v.slug = generateSlug()
+    v.orgId = o.id
+    v.name = 'HVAC Co'
+    v.website = null
+    v.phone = null
+    v.addressLine1 = null
+    v.addressLine2 = null
+    v.city = null
+    v.state = null
+    v.postalCode = null
+    v.country = 'US'
+    v.notes = null
+    v.defaultContactId = c.id
+    v.deactivatedAt = null
+    await vendorRepo.save(v)
+
+    const dupVendor = new Vendor()
+    dupVendor.slug = v.slug
+    dupVendor.orgId = o.id
+    dupVendor.name = 'Dup Vendor'
+    dupVendor.website = null
+    dupVendor.phone = null
+    dupVendor.addressLine1 = null
+    dupVendor.addressLine2 = null
+    dupVendor.city = null
+    dupVendor.state = null
+    dupVendor.postalCode = null
+    dupVendor.country = 'US'
+    dupVendor.notes = null
+    dupVendor.defaultContactId = null
+    dupVendor.deactivatedAt = null
+    await expect(vendorRepo.save(dupVendor)).rejects.toThrow(QueryFailedError)
+
+    await contactRepo.delete({ id: c.id })
+    const reloaded = await vendorRepo.findOne({ where: { id: v.id } })
+    expect(reloaded).not.toBeNull()
+    expect(reloaded!.defaultContactId).toBeNull()
   })
 
   it('N-1: last migration reverts and reapplies (schema restored)', async () => {

@@ -26,6 +26,8 @@ import { createGuestRouter } from './routes/guest'
 import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
+import { createContactsRouter } from './routes/contacts'
+import { createVendorsRouter } from './routes/vendors'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
@@ -226,6 +228,8 @@ export async function createApp(
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
   app.use('/api/users', createUsersRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
+  app.use('/api/contacts', createContactsRouter(dataSource))
+  app.use('/api/vendors', createVendorsRouter(dataSource))
   app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))

@@ -25,6 +25,26 @@ export const locationPatchBodyLegacyKeys: Record<string, string> = {
   org_id: 'orgId cannot be changed via this API',
 }
 
+export const contactCreateBodyLegacyKeys: Record<string, string> = {
+  orgId: 'orgId is set by the server from organization context',
+  org_id: 'orgId is set by the server from organization context',
+}
+
+export const contactPatchBodyLegacyKeys: Record<string, string> = {
+  orgId: 'orgId cannot be changed via this API',
+  org_id: 'orgId cannot be changed via this API',
+}
+
+export const vendorCreateBodyLegacyKeys: Record<string, string> = {
+  orgId: 'orgId is set by the server from organization context',
+  org_id: 'orgId is set by the server from organization context',
+}
+
+export const vendorPatchBodyLegacyKeys: Record<string, string> = {
+  orgId: 'orgId cannot be changed via this API',
+  org_id: 'orgId cannot be changed via this API',
+}
+
 function isPlainObject(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === 'object' && !Array.isArray(x)
 }

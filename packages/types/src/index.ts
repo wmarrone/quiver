@@ -286,6 +286,8 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
+export type { ContactResponse, CreateContactRequest, PatchContactRequest } from './api/contacts.js'
+export type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from './api/vendors.js'
 export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
@@ -487,6 +489,16 @@ export {
   locationFormSchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
+export {
+  contactFormSchema,
+  createContactRequestSchema,
+  patchContactRequestSchema,
+} from './schemas/contacts.js'
+export {
+  createVendorRequestSchema,
+  patchVendorRequestSchema,
+  vendorFormSchema,
+} from './schemas/vendors.js'
 export {
   createOrgRelationshipRequestSchema,
   orgRelationshipListQuerySchema,

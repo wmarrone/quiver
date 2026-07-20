@@ -12,16 +12,16 @@ todos:
     content: "Enhance Location entity + migration: clinic_type, fax, website, tax_id, square_footage, treatment_room_count, internal_code, time_zone, tenure (leased/owned) + has_mortgage, occupied_since, operating_schedule, operational_status, acquired_date; add structured location_hours child table (day_of_week, opens_at, closes_at, is_closed) instead of a text block; NO brand (handled via practice groups). Update LocationController + schemas/DTOs + web LocationList."
     status: pending
   - id: master-data
-    content: "Build Contacts & Vendors master data as plain org-scoped CRUD entities (Contact, Vendor; org_id-owned, reusable within an org). DECIDED: no cross-org identity/sharing/dedup in first cut (disconnected orgs keep own copies naturally); leave room for an optional identity_id later. Land before/alongside OrgOperationalProfile and VendorContract so their contact/vendor FKs resolve."
-    status: pending
+    content: "Build Contacts & Vendors master data as org-owned CRUD entities (Contact, Vendor) with practice-group read-elevation (members read/assign Network-owned rows; writes stay on effectiveOrgId). No cross-org identity/dedup; optional identity_id deferred. No dedicated feature key — routers gated behind operational.facilities.manage / operational.equipment.manage (operators pass). API-only this session. Unblocks OrgOperationalProfile and VendorContract FKs."
+    status: completed
   - id: org-profile
-    content: Create OrgOperationalProfile 1:1 entity (org_id unique) for practice-level attributes (legal/DBA names, tax_id, entity_structure, year_founded, HQ address, acquisition_date, notes) + owner_contact_id / primary_contact_id FKs to Contact + migration + controller/routes behind operational.facilities.manage + web surface.
+    content: Create OrgOperationalProfile 1:1 entity (org_id unique) for practice-level attributes (legal/DBA names, tax_id, entity_structure, year_founded, HQ address, acquisition_date, notes) + owner_contact_id / primary_contact_id FKs to Contact + migration + controller/routes behind operational.facilities.manage + web surface. Contact FK validation must use resolveMasterDataScopeOrgIds (visible scope), not strict org_id equality.
     status: pending
   - id: equipment
     content: Create Equipment entity (org-scoped, category discriminator, shared columns incl. assigned_to_user_id for ANY category, audiology-only calibration fields) and equipment_location M:N join + migrations; controller/routes behind operational.equipment.manage; replace EquipmentManagementView placeholder with real CRUD.
     status: pending
   - id: contracts
-    content: "Create VendorContract (vendor_id -> Vendor, contact_id -> Contact, + vendor_contract_location join) and OpsLicense entities + migrations; controllers/routes behind operational.facilities.manage; replace FacilitiesManagementView placeholder with real CRUD. Skip OEM/vendor_account entirely in first cut."
+    content: "Create VendorContract (vendor_id -> Vendor, contact_id -> Contact, + vendor_contract_location join) and OpsLicense entities + migrations; controllers/routes behind operational.facilities.manage; replace FacilitiesManagementView placeholder with real CRUD. Skip OEM/vendor_account entirely in first cut. Vendor/contact FK validation must use resolveMasterDataScopeOrgIds."
     status: pending
   - id: ops-tasks
     content: "Build the standalone ops-task module: OpsTask (polymorphic host), OpsTaskAssignee, OpsTaskComment entities + migrations; per-record task panels + aggregated location/practice worklist queries; API + web. Unrelated to Workflow* system."
@@ -35,6 +35,19 @@ isProject: false
 # Operations data capture & management (IWMS)
 
 > **This is the umbrella / north-star plan.** It defines the overall scope, data model, and sequencing but is intentionally larger than one work session. Implementation happens across **multiple sessions**, and **each session gets its own focused sub-plan** (scoped to one todo/workstream below) rather than executing this document top-to-bottom in a single pass. Keep this plan as the durable reference; update it when scope or decisions change, and link each session's sub-plan back to the relevant workstream here.
+
+## Progress
+
+| Workstream | Status | Notes |
+| --- | --- | --- |
+| Location ↔ EHR link (`location-ehr-link`) | **Done** | Expand + harvest/CDR retarget + contract drop of inline `ehr_*` on `location`. Seed-then-operator field ownership. |
+| Contacts & Vendors (`master-data`) | **Done** | Entities, migration `1745645100043`, `/api/contacts` + `/api/vendors`, practice-group read-elevation via `resolveMasterDataScopeOrgIds`. API only (no web UI). No dedicated feature key — gated behind consuming `operational.facilities.manage` / `operational.equipment.manage`. |
+| Vocabularies + Location field enhancements (`vocab-types`, `location-enhance`) | Remaining | Next recommended session. |
+| OrgOperationalProfile (`org-profile`) | Remaining | Unblocked by Contacts; FKs must validate against visible master-data scope. |
+| Equipment (`equipment`) | Remaining | — |
+| Contracts family (`contracts`) | Remaining | Unblocked by Contacts & Vendors; same visible-scope FK rule. |
+| Ops-tasks (`ops-tasks`) | Remaining | — |
+| Documents (`documents-spec`) | Remaining | Separate design first. |
 
 ## Goal & framing
 
@@ -84,31 +97,19 @@ flowchart TB
   task -.-> contract
 ```
 
-## Location ↔ EHR location mapping (modeling fix — do this first)
+## Location ↔ EHR location mapping — DONE
 
-Today the EHR identity is inlined on `location` (`ehr_system`, `ehr_id`, `source_capture_id`) with a **unique** key `UQ_location_org_ehr (org_id, ehr_system, ehr_id)`, which hard-codes a **1:1** between a physical Location and an EHR clinic record. That is wrong: a single operational Location can correspond to **multiple** EHR clinic records (e.g. several part-time sites billed as one EHR clinic to cut EHR seat cost, or a merged/duplicated clinic in the EHR). We normalize the EHR identity out of `location` into its own child table.
+Shipped as `LocationEhrLink` / `location_ehr_link` with expand + contract migrations. Harvest and CDR location resolution go through the link table; descriptive Location fields are seeded on first create only (operator-owned thereafter). Inline `ehr_system` / `ehr_id` / `source_capture_id` have been dropped from `location`.
 
-### New entity: `LocationEhrLink` (`location_ehr_link`)
-- Columns: `id`, `slug`, `org_id`, `location_id` (FK → `location`), `ehr_system` (tinyint), `ehr_id` (varchar 128), `source_capture_id` (FK → `cdr_source_capture`, nullable), plus per-link EHR snapshot/provenance (`ehr_updated_at`, `ehr_created_at`, and the raw EHR-reported name/active flag for audit), `deactivated_at`, `created_at`, `updated_at`.
-- **`UNIQUE (org_id, ehr_system, ehr_id)`** — each EHR clinic record still resolves to exactly one link, so harvest and CDR-fact attribution stay deterministic.
-- **`INDEX (org_id, location_id)`** — a Location may own **many** links. This is the one-Location-to-many-EHR-records capability.
-- Net cardinality: `Location 1 ─── N LocationEhrLink` (EHR side unique). Reverse direction (many physical sites sharing one EHR clinic) is represented as a single operational Location holding that one link; splitting those into separate operator-managed Locations later leaves the EHR-less siblings simply carrying no link.
+### Entity: `LocationEhrLink` (`location_ehr_link`) — shipped
+- Columns: `id`, `slug`, `org_id`, `location_id` (FK → `location`), `ehr_system`, `ehr_id`, `source_capture_id` (FK → `cdr_source_capture`, nullable), per-link EHR snapshot (`ehr_name`, `ehr_updated_at`, `ehr_created_at`), `deactivated_at`, timestamps.
+- **`UNIQUE (org_id, ehr_system, ehr_id)`**; **`INDEX (org_id, location_id)`** → `Location 1 ─── N LocationEhrLink`.
 
-### Field ownership after the split
-- **Identity/provenance** (`ehr_system`, `ehr_id`, `source_capture_id`, EHR timestamps) moves to `location_ehr_link`.
-- **Descriptive** Location fields (name, address, phone, email, etc.) become **operator-owned** on `location`. **DECIDED policy:** the EHR projection **seeds** a Location's descriptive fields **only when auto-creating a brand-new Location** on first harvest of a previously-unseen EHR clinic; thereafter the operator owns those fields and no later harvest (including additional links onto an existing Location) overwrites them. The per-link EHR snapshot on `location_ehr_link` retains the raw EHR-reported values for provenance/diffing.
-
-### Migration (expand → contract, mirroring [1745645100006](apps/api/src/migrations/1745645100006-LocationEhrProjectionAndDropCdrClinic.ts))
-1. Create `location_ehr_link`; backfill one link per `location` row where `ehr_id IS NOT NULL` (copy `ehr_system`, `ehr_id`, `source_capture_id`, EHR timestamps; `location_id` = that row).
-2. Retarget code (dual-safe) to the link table:
-   - `upsertHarvestLocation` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) L1684) resolves an existing link by `(org, ehr_system, ehr_id)` → its `location`; else creates a Location **and** a link.
-   - CDR fact `location_id` resolution ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) L1524-1540) looks up `location_ehr_link` instead of `Location.ehrId`.
-   - Appointment-type iteration ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) L1002-1008) walks link `ehr_id`s.
-   - Retarget every other `Location.ehrId`/`ehrSystem` reader (rpt/asi/bullseye/orgEhrConnection per the earlier grep).
-3. Follow-up **contract** migration: drop `UQ_location_org_ehr`, `IX_location_org_source_capture`, the `FK_location_source_capture`, and columns `ehr_system` / `ehr_id` / `source_capture_id` from `location` once no code reads them.
+### Field ownership — DECIDED & implemented
+- Identity/provenance on the link; descriptive fields on `location` are **operator-owned** after first-create seed from EHR.
 
 ### Sequencing
-Do this **before** the Location field enhancements (`location-enhance`) so both Location migrations land in a clean order and the enhancement work builds on the corrected shape.
+Done **before** Location field enhancements (`location-enhance`) so enhancement work builds on the corrected shape.
 
 ## Conventions (all new entities)
 
@@ -151,19 +152,21 @@ Add nullable columns (safe for EHR-projected rows; backfill not required) drawn 
 
 - **The only exclusion is OEM (hearing-aid device manufacturers):** we are not building manufacturer-specific vendor tracking or workflows now. Concretely that means: no `vendor_account` noun and no OEM manufacturer ship-to/bill-to account-number handling. It does **not** narrow general vendor support in any way — ordinary service vendors are the primary use case here.
 
-## Master data: Contacts & Vendors
+## Master data: Contacts & Vendors — DONE
 
-People (owner/principal, primary contacts, vendor-side contacts) and vendor companies should be **reusable records within an org**, not re-typed strings scattered across profiles and contracts. Two new master-data entities:
+People (owner/principal, primary contacts, vendor-side contacts) and vendor companies are **reusable records**, not re-typed strings. Shipped as:
 
-- **`Contact`** — a person: `name`, `email`, `phone`, `title`, `notes`. Referenced by `org_operational_profile.owner_contact_id` / `primary_contact_id` and `vendor_contract.contact_id`.
-- **`Vendor`** — a vendor company (**core, first-class**): `name`, `website`, `phone`, `address`, `notes`, optional default `contact_id`. Every practice/location has real vendors we must store and manage — utilities, HVAC, commercial insurance, janitorial/cleaning, waste, security, telecom, equipment maintenance, landlords, etc. Referenced by `vendor_contract.vendor_id` (and future licenses).
+- **`Contact`** — `name`, `email`, `phone`, `title`, `notes`; org-owned; soft-delete. Referenced by future `org_operational_profile.owner_contact_id` / `primary_contact_id` and `vendor_contract.contact_id`.
+- **`Vendor`** — `name`, `website`, `phone`, discrete address fields, `notes`, optional `default_contact_id` → Contact (`ON DELETE SET NULL`). Referenced by future `vendor_contract.vendor_id`.
+- APIs: `/api/contacts`, `/api/vendors` (CRUD, slug-addressed). **No dedicated feature key** — routers use `requireAnyFeatureOrOperator` on `operational.facilities.manage` / `operational.equipment.manage` (operators pass). **No web UI** in this session.
+- Helper: [`resolveMasterDataScopeOrgIds`](apps/api/src/services/masterData/resolveMasterDataScope.ts) — reused by consuming FK validation.
 
-### Cross-org model — DECIDED: plain org-owned rows for the first cut
-- Each `Contact`/`Vendor` row is **owned by an org** (`org_id`); that is the isolation boundary. Reuse is **within a single org** — the same contact/vendor is picked from a dropdown rather than re-typed.
-- **No cross-org identity, sharing, dedup, or merge in the first cut.** Disconnected orgs naturally hold their own independent copies (which is the required behavior); connected orgs also keep separate rows for now. Visibility follows normal org scoping — no special graph resolution needed yet.
-- **Deferred (explicitly not now):** a future shared-identity layer (`contact_identity` / `vendor_identity` resolving through the org graph) so **connected** orgs can recognize one logical person/company. Design it later; the current schema just needs to not paint us into a corner (org-owned rows with their own PKs make adding an optional `identity_id` later additive).
+### Cross-org model — DECIDED (updated)
+- Each row is **owned by one org** (`org_id`). No cross-org identity, dedup, or merge. Optional `identity_id` deferred (additive later).
+- **Practice-group exception (read-elevation):** when the effective org is a member of a practice group (Network with `is_practice_group` + active `portfolio` edge), members can **list/get/assign** contacts and vendors owned by that Network. Writes (`create`/`patch`/`delete`) still only affect rows owned by `effectiveOrgId` — create shared rows by operating as the Network. Assignment/join rows stay member-owned and may reference Network-owned master rows (intentional cross-org FK).
+- Sibling sharing outside practice groups remains out of scope. Re-parenting/cleanup when an org leaves a practice group is deferred.
 
-Because there's no shared-identity sub-system to build first, this **no longer blocks** the contact/vendor FKs — Contacts & Vendors are a straightforward org-scoped CRUD workstream that simply needs to land before (or alongside) `OrgOperationalProfile` and `VendorContract` so their FKs resolve.
+Contacts & Vendors no longer block `OrgOperationalProfile` / `VendorContract` — those sessions should validate contact/vendor FKs against **visible scope**, not `org_id === effectiveOrgId`.
 
 ## Ops-task module (in v1, but after the core entities) — brand new, standalone
 
@@ -181,6 +184,8 @@ A polymorphic `attachment` record (host_type + host_id + backend + storage-ref +
 
 ## Sequencing & authorization notes
 
-- Ship order: (1) Location↔EHR link fix, (2) types/vocabularies + Location enhancements (structured hours, tenure+has_mortgage), (3) Contacts & Vendors master data, (4) OrgOperationalProfile (with contact FKs), (5) Equipment, (6) Contracts family (vendor/contact FKs; OEM out), (7) Ops-tasks, (8) Documents effort (separate spec).
-- All routes gated by the existing operational feature keys; all data access through `CrossOrgAccessResolver`/`X-Org-Context`; partner access via Support Service edges. Keep everything non-PHI/operational.
+- Ship order: (1) ~~Location↔EHR link fix~~ **done**, (2) ~~Contacts & Vendors master data~~ **done** (with practice-group read-elevation), (3) types/vocabularies + Location enhancements (structured hours, tenure+has_mortgage) — **next**, (4) OrgOperationalProfile (with contact FKs + visible-scope validation), (5) Equipment, (6) Contracts family (vendor/contact FKs; OEM out), (7) Ops-tasks, (8) Documents effort (separate spec).
+- Note: original sequencing put Contacts after Location enhancements; they were pulled forward because they unblock profile/contracts and are independent of Location field work. Location enhancements remain next for the facilities UI path.
+- Feature gating: facilities/equipment routes use existing `operational.*` keys. Contacts/Vendors have no dedicated key but are gated behind those same consuming features (`requireAnyFeatureOrOperator`); operators pass.
+- All data access through `CrossOrgAccessResolver`/`X-Org-Context` where applicable; partner access via Support Service edges. Keep everything non-PHI/operational.
 - HIPAA/workspace rules: us-east-2/us-west-2, S3 CMK, IAM roles only, no `_sandbox` in tests, synthetic fixtures only.
