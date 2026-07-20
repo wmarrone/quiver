@@ -7,7 +7,7 @@ todos:
     status: pending
   - id: location-ehr-link
     content: "Fix Location<->EHR coupling: create location_ehr_link entity (org_id, location_id, ehr_system, ehr_id, source_capture_id, ehr snapshot; unique on org+ehr_system+ehr_id, index on org+location_id) so one Location can map to many EHR clinic records. Backfill from location.ehr_* columns; retarget upsertHarvestLocation, CDR fact location resolution, appointment-type iteration, and all Location.ehrId/ehrSystem readers; contract-drop the inline ehr columns + UQ_location_org_ehr in a follow-up migration."
-    status: pending
+    status: completed
   - id: location-enhance
     content: "Enhance Location entity + migration: clinic_type, fax, website, tax_id, square_footage, treatment_room_count, internal_code, time_zone, tenure (leased/owned) + has_mortgage, occupied_since, operating_schedule, operational_status, acquired_date; add structured location_hours child table (day_of_week, opens_at, closes_at, is_closed) instead of a text block; NO brand (handled via practice groups). Update LocationController + schemas/DTOs + web LocationList."
     status: pending

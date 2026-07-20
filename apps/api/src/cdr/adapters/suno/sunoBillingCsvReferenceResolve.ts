@@ -1,7 +1,8 @@
 import type { EntityManager } from 'typeorm'
-import { IsNull } from 'typeorm'
+import { In, IsNull } from 'typeorm'
 import { CdrEhrUser } from '../../../entities/CdrEhrUser'
 import { Location } from '../../../entities/Location'
+import { LocationEhrLink } from '../../../entities/LocationEhrLink'
 
 function normalizeName(value: string | null | undefined): string | null {
   if (value == null) return null
@@ -24,10 +25,18 @@ export async function buildBillingCsvReferenceCache(
   orgId: number,
   ehrSystem: number,
 ): Promise<BillingCsvReferenceCache> {
-  const locations = await manager.getRepository(Location).find({
+  const links = await manager.getRepository(LocationEhrLink).find({
     where: { orgId, ehrSystem, deactivatedAt: IsNull() },
-    select: ['id', 'name'],
+    select: ['locationId'],
   })
+  const locationIds = [...new Set(links.map((l) => l.locationId))]
+  const locations =
+    locationIds.length > 0
+      ? await manager.getRepository(Location).find({
+          where: { id: In(locationIds), deactivatedAt: IsNull() },
+          select: ['id', 'name'],
+        })
+      : []
   const staff = await manager.getRepository(CdrEhrUser).find({
     where: { orgId, ehrSystem, deactivatedAt: IsNull() },
     select: ['id', 'fullName', 'givenName', 'familyName'],

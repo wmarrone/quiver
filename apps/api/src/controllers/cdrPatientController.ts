@@ -10,6 +10,7 @@ import {
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
+import { LocationEhrLink } from '../entities/LocationEhrLink'
 import { CdrInvoice } from '../entities/CdrInvoice'
 import { CdrLineItem } from '../entities/CdrLineItem'
 import { CdrPayment } from '../entities/CdrPayment'
@@ -270,15 +271,20 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
 
       let preferredClinic: { slug: string; name: string | null } | null = null
       if (patient.preferredClinicEhrId != null && patient.ehrSystem != null) {
-        const clinic = await dataSource.getRepository(Location).findOne({
+        const link = await dataSource.getRepository(LocationEhrLink).findOne({
           where: {
             orgId: p.effectiveOrgId,
             ehrSystem: patient.ehrSystem,
             ehrId: patient.preferredClinicEhrId,
           },
         })
-        if (clinic != null) {
-          preferredClinic = { slug: clinic.slug, name: clinic.name }
+        if (link != null) {
+          const clinic = await dataSource.getRepository(Location).findOne({
+            where: { id: link.locationId },
+          })
+          if (clinic != null) {
+            preferredClinic = { slug: clinic.slug, name: clinic.name }
+          }
         }
       }
 

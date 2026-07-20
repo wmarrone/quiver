@@ -3,18 +3,25 @@ import type { DataSource } from 'typeorm'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
 import { CdrHarvestService, HARVEST_ORDER, type KindCounts } from '../CdrHarvestService'
 import type { Location } from '../../../entities/Location'
+import type { LocationEhrLink } from '../../../entities/LocationEhrLink'
 import type { Org } from '../../../entities/Org'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { SunoClient } from '../../../cdr/adapters/suno/SunoClient'
+import type { SunoClinicProjection } from '../../../cdr/adapters/suno/sunoClinicProjections'
 import { getIncrementalUpdatedThrough, mergeIncrementalState } from '../harvestState'
 import * as appointmentHarvestWindows from '../appointmentHarvestWindows'
 
-type UpsertResult = { location: Location; isNew: boolean; deactivationTransition: boolean }
+type UpsertResult = {
+  location: Location
+  link: LocationEhrLink
+  isNew: boolean
+  deactivationTransition: boolean
+}
 type UpsertFn = (
-  m: { getRepository: () => unknown },
+  m: { getRepository: (entity: { name?: string }) => unknown },
   orgId: number,
   ehrSystem: number,
-  partial: Partial<Location>,
+  partial: SunoClinicProjection,
   captureId: string,
 ) => Promise<UpsertResult>
 
@@ -51,6 +58,80 @@ function makeService(dataSource: DataSource): CdrHarvestService {
 
 function makeServiceDefault(): CdrHarvestService {
   return makeService({} as DataSource)
+}
+
+function baseClinicPartial(overrides: Partial<SunoClinicProjection> = {}): SunoClinicProjection {
+  return {
+    ehrId: '42',
+    ehrName: 'Main',
+    ehrUpdatedAt: null,
+    ehrCreatedAt: null,
+    name: 'Main',
+    addressLine1: null,
+    addressLine2: null,
+    city: null,
+    state: null,
+    country: 'US',
+    postalCode: null,
+    phone: null,
+    phoneType: null,
+    email: null,
+    ...overrides,
+  }
+}
+
+function makeDualRepoManager(opts: {
+  existingLink?: LocationEhrLink | null
+  existingLocation?: Location | null
+}) {
+  const linkFindOne = vi.fn().mockResolvedValue(opts.existingLink ?? null)
+  const linkCreate = vi.fn((row: object) => row)
+  const linkSave = vi.fn(async (row: LocationEhrLink) => ({
+    ...row,
+    id: row.id ?? 7,
+    slug: row.slug ?? 'linkslug12345678901234567',
+  }))
+
+  const locationFindOneByOrFail = vi.fn().mockResolvedValue(
+    opts.existingLocation ?? {
+      id: 5,
+      name: 'Operator Name',
+      type: 'physical',
+      slug: 'locslug123456789012345678',
+    },
+  )
+  const locationCreate = vi.fn((row: object) => row)
+  const locationSave = vi.fn(async (row: Location) => ({
+    ...row,
+    id: 99,
+    slug: 'locslug123456789012345678',
+  }))
+
+  const manager = {
+    getRepository: (entity: { name?: string }) => {
+      if (entity.name === 'LocationEhrLink') {
+        return { findOne: linkFindOne, create: linkCreate, save: linkSave }
+      }
+      if (entity.name === 'Location') {
+        return {
+          findOneByOrFail: locationFindOneByOrFail,
+          create: locationCreate,
+          save: locationSave,
+        }
+      }
+      return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
+    },
+  }
+
+  return {
+    manager,
+    linkFindOne,
+    linkCreate,
+    linkSave,
+    locationCreate,
+    locationSave,
+    locationFindOneByOrFail,
+  }
 }
 
 const SALE_ITEM_PAYLOAD = {
@@ -123,73 +204,56 @@ describe('CdrHarvestService HARVEST_ORDER', () => {
 })
 
 describe('CdrHarvestService upsertHarvestLocation', () => {
-  it('sets type=physical and passes the projected partial through verbatim on insert', async () => {
-    const findOne = vi.fn().mockResolvedValue(null)
-    const create = vi.fn((row: object) => row)
-    const save = vi.fn(async (row: Location) => ({
-      ...row,
-      id: 99,
-      slug: 'locslug123456789012345678',
-    }))
-    const manager = { getRepository: () => ({ findOne, create, save }) }
+  it('creates Location + link and seeds descriptive fields on insert', async () => {
+    const { manager, locationCreate, linkCreate } = makeDualRepoManager({})
 
     const result = await (
       makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
-    ).upsertHarvestLocation(manager, 1, 1, { ehrId: '42', name: 'Main', country: 'US' }, '100')
+    ).upsertHarvestLocation(manager, 1, 1, baseClinicPartial({ country: 'US' }), '100')
 
     expect(result.isNew).toBe(true)
     expect(result.deactivationTransition).toBe(false)
-    expect(create).toHaveBeenCalledWith(
+    expect(locationCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'physical',
-        ehrId: '42',
-        sourceCaptureId: '100',
+        name: 'Main',
         country: 'US',
+        deactivatedAt: null,
+      }),
+    )
+    expect(linkCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ehrId: '42',
+        ehrSystem: 1,
+        sourceCaptureId: '100',
+        locationId: 99,
       }),
     )
   })
 
-  it('does not overwrite type on update', async () => {
-    const existing = {
-      id: 5,
+  it('updates link snapshot but preserves operator-owned Location fields on re-harvest', async () => {
+    const existingLink = {
+      id: 7,
       orgId: 1,
+      locationId: 5,
       ehrSystem: 1,
       ehrId: '42',
+      slug: 'linkslug12345678901234567',
+      deactivatedAt: null,
+      ehrName: 'Old',
+    } as LocationEhrLink
+    const existingLocation = {
+      id: 5,
+      name: 'Operator Renamed Clinic',
       type: 'virtual',
-      name: 'Old',
       slug: 'locslug123456789012345678',
-      deactivatedAt: null,
+      addressLine1: '1 Operator St',
     } as Location
-    const findOne = vi.fn().mockResolvedValue(existing)
-    const create = vi.fn()
-    const save = vi.fn(async (row: Location) => row)
-    const manager = { getRepository: () => ({ findOne, create, save }) }
 
-    const result = await (
-      makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
-    ).upsertHarvestLocation(manager, 1, 1, { ehrId: '42', name: 'Updated' }, '100')
-
-    expect(result.isNew).toBe(false)
-    expect(result.deactivationTransition).toBe(false)
-    expect(create).not.toHaveBeenCalled()
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ type: 'virtual' }))
-  })
-
-  it('flags deactivationTransition when an active row becomes inactive', async () => {
-    const existing = {
-      id: 5,
-      orgId: 1,
-      ehrSystem: 1,
-      ehrId: '42',
-      type: 'physical',
-      name: 'Old',
-      slug: 'locslug123456789012345678',
-      deactivatedAt: null,
-    } as Location
-    const findOne = vi.fn().mockResolvedValue(existing)
-    const create = vi.fn()
-    const save = vi.fn(async (row: Location) => row)
-    const manager = { getRepository: () => ({ findOne, create, save }) }
+    const { manager, locationCreate, locationSave, linkSave } = makeDualRepoManager({
+      existingLink,
+      existingLocation,
+    })
 
     const result = await (
       makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
@@ -197,7 +261,44 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
       manager,
       1,
       1,
-      { ehrId: '42', name: 'Old', deactivatedAt: new Date('2024-06-01T00:00:00.000Z') },
+      baseClinicPartial({ name: 'EHR Updated Name', ehrName: 'EHR Updated Name' }),
+      '100',
+    )
+
+    expect(result.isNew).toBe(false)
+    expect(result.deactivationTransition).toBe(false)
+    expect(locationCreate).not.toHaveBeenCalled()
+    expect(locationSave).not.toHaveBeenCalled()
+    expect(result.location.name).toBe('Operator Renamed Clinic')
+    expect(linkSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ehrName: 'EHR Updated Name',
+        sourceCaptureId: '100',
+      }),
+    )
+  })
+
+  it('flags deactivationTransition when an active link becomes inactive', async () => {
+    const existingLink = {
+      id: 7,
+      orgId: 1,
+      locationId: 5,
+      ehrSystem: 1,
+      ehrId: '42',
+      slug: 'linkslug12345678901234567',
+      deactivatedAt: null,
+    } as LocationEhrLink
+    const { manager } = makeDualRepoManager({ existingLink })
+
+    const result = await (
+      makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
+    ).upsertHarvestLocation(
+      manager,
+      1,
+      1,
+      baseClinicPartial({
+        ehrDeactivatedAt: new Date('2024-06-01T00:00:00.000Z'),
+      }),
       '100',
     )
 
@@ -205,21 +306,17 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
     expect(result.deactivationTransition).toBe(true)
   })
 
-  it('does not flag deactivationTransition when the row was already inactive', async () => {
-    const existing = {
-      id: 5,
+  it('does not flag deactivationTransition when the link was already inactive', async () => {
+    const existingLink = {
+      id: 7,
       orgId: 1,
+      locationId: 5,
       ehrSystem: 1,
       ehrId: '42',
-      type: 'physical',
-      name: 'Old',
-      slug: 'locslug123456789012345678',
+      slug: 'linkslug12345678901234567',
       deactivatedAt: new Date('2024-01-01T00:00:00.000Z'),
-    } as Location
-    const findOne = vi.fn().mockResolvedValue(existing)
-    const create = vi.fn()
-    const save = vi.fn(async (row: Location) => row)
-    const manager = { getRepository: () => ({ findOne, create, save }) }
+    } as LocationEhrLink
+    const { manager } = makeDualRepoManager({ existingLink })
 
     const result = await (
       makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
@@ -227,7 +324,9 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
       manager,
       1,
       1,
-      { ehrId: '42', name: 'Old', deactivatedAt: new Date('2024-06-01T00:00:00.000Z') },
+      baseClinicPartial({
+        ehrDeactivatedAt: new Date('2024-06-01T00:00:00.000Z'),
+      }),
       '100',
     )
 

@@ -10,12 +10,10 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import { CdrSourceCapture } from './CdrSourceCapture'
 import { Org } from './Org'
 
 @Entity('location')
 @Index('IX_location_org_deactivated', ['orgId', 'deactivatedAt'])
-@Index('UQ_location_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class Location {
   @PrimaryGeneratedColumn()
   id!: number
@@ -25,17 +23,6 @@ export class Location {
 
   @Column({ type: 'int', name: 'org_id' })
   orgId!: number
-
-  /** Code from `EHR_SYSTEMS` in `@quiver/types`; null for manually created locations. */
-  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_system' })
-  ehrSystem!: number | null
-
-  /** Vendor clinic id when projected from EHR harvest; null for manual locations. */
-  @Column({ type: 'varchar', length: 128, nullable: true, name: 'ehr_id' })
-  ehrId!: string | null
-
-  @Column({ type: 'bigint', nullable: true, name: 'source_capture_id' })
-  sourceCaptureId!: string | null
 
   @Column({ type: 'varchar', length: 255 })
   name!: string
@@ -92,10 +79,6 @@ export class Location {
   @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'org_id' })
   org!: Org
-
-  @ManyToOne(() => CdrSourceCapture, { onDelete: 'RESTRICT', nullable: true })
-  @JoinColumn({ name: 'source_capture_id' })
-  sourceCapture!: CdrSourceCapture | null
 
   @BeforeInsert()
   setSlugIfEmpty(): void {

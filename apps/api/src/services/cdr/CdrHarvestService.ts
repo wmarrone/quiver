@@ -33,12 +33,14 @@ import {
   extractSunoDevicePatientEhrId,
   projectCdrLineItemFromSunoSaleItemV1,
   sunoSaleIdToInvoiceEhrId,
+  type SunoClinicProjection,
 } from '../../cdr/adapters/suno'
 import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../../entities/CdrEhrUser'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { Location } from '../../entities/Location'
+import { LocationEhrLink } from '../../entities/LocationEhrLink'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
@@ -999,13 +1001,15 @@ export class CdrHarvestService {
   }
 
   private async *iterateAppointmentTypes(org: Org, client: SunoClient): AsyncIterable<unknown> {
-    const locations = await this.deps.dataSource.getRepository(Location).find({
+    const links = await this.deps.dataSource.getRepository(LocationEhrLink).find({
       where: { orgId: org.id, ehrSystem: org.ehrSystem!, deactivatedAt: IsNull() },
-      select: { id: true, ehrId: true },
+      select: { ehrId: true },
     })
-    for (const loc of locations) {
-      if (loc.ehrId == null) continue
-      const types = await client.listAppointmentTypesForClinic(loc.ehrId)
+    const seen = new Set<string>()
+    for (const link of links) {
+      if (seen.has(link.ehrId)) continue
+      seen.add(link.ehrId)
+      const types = await client.listAppointmentTypesForClinic(link.ehrId)
       for (const t of types) {
         yield t
       }
@@ -1354,7 +1358,7 @@ export class CdrHarvestService {
     switch (kind) {
       case 'clinic': {
         const partial = projectLocationFromSunoClinicV1(payload)
-        const { location, isNew, deactivationTransition } = await this.upsertHarvestLocation(
+        const { location, link, isNew, deactivationTransition } = await this.upsertHarvestLocation(
           manager,
           org.id,
           ehrSystem,
@@ -1366,6 +1370,7 @@ export class CdrHarvestService {
             org.id,
             run.actorUserId,
             location,
+            link,
             isNew,
             deactivationTransition,
           )
@@ -1524,19 +1529,23 @@ export class CdrHarvestService {
         let locationId: number | null = null
         const clinicEhrId = extractSunoAppointmentClinicEhrId(payload)
         if (clinicEhrId != null) {
-          let location = await manager.getRepository(Location).findOne({
+          let link = await manager.getRepository(LocationEhrLink).findOne({
             where: { orgId: org.id, ehrSystem, ehrId: clinicEhrId },
           })
-          if (location == null && isRecord(payload) && isRecord(payload.clinic)) {
+          if (link == null && isRecord(payload) && isRecord(payload.clinic)) {
             const clinicPartial = projectLocationFromSunoClinicV1(payload.clinic)
             if (clinicPartial.ehrId === clinicEhrId) {
-              await this.upsertHarvestLocation(manager, org.id, ehrSystem, clinicPartial, captureId)
-              location = await manager.getRepository(Location).findOne({
-                where: { orgId: org.id, ehrSystem, ehrId: clinicEhrId },
-              })
+              const upserted = await this.upsertHarvestLocation(
+                manager,
+                org.id,
+                ehrSystem,
+                clinicPartial,
+                captureId,
+              )
+              link = upserted.link
             }
           }
-          locationId = location?.id ?? null
+          locationId = link?.locationId ?? null
         }
 
         let providerEhrUserId: number | null = null
@@ -1685,40 +1694,79 @@ export class CdrHarvestService {
     manager: DataSource['manager'],
     orgId: number,
     ehrSystem: number,
-    partial: Partial<Location>,
+    partial: SunoClinicProjection,
     captureId: string,
-  ): Promise<{ location: Location; isNew: boolean; deactivationTransition: boolean }> {
-    const repo = manager.getRepository(Location)
-    let existing: Location | null = null
-    if (partial.ehrId != null) {
-      existing = await repo.findOne({
-        where: { orgId, ehrSystem, ehrId: partial.ehrId },
-      })
+  ): Promise<{
+    location: Location
+    link: LocationEhrLink
+    isNew: boolean
+    deactivationTransition: boolean
+  }> {
+    if (partial.ehrId == null) {
+      throw new Error('upsertHarvestLocation requires ehrId')
     }
 
-    if (existing != null) {
-      const wasActive = existing.deactivatedAt == null
-      Object.assign(existing, partial, {
-        orgId,
-        ehrSystem,
-        sourceCaptureId: captureId,
-      })
-      const saved = await repo.save(existing)
-      const row = Array.isArray(saved) ? saved[0]! : saved
-      const deactivationTransition = wasActive && row.deactivatedAt != null
-      return { location: row, isNew: false, deactivationTransition }
+    const linkRepo = manager.getRepository(LocationEhrLink)
+    const locationRepo = manager.getRepository(Location)
+
+    const existingLink = await linkRepo.findOne({
+      where: { orgId, ehrSystem, ehrId: partial.ehrId },
+    })
+
+    if (existingLink != null) {
+      const wasActive = existingLink.deactivatedAt == null
+      existingLink.sourceCaptureId = captureId
+      existingLink.ehrName = partial.ehrName
+      existingLink.ehrUpdatedAt = partial.ehrUpdatedAt
+      existingLink.ehrCreatedAt = partial.ehrCreatedAt
+      // Only update deactivation when the projection explicitly carries a value.
+      if ('ehrDeactivatedAt' in partial) {
+        existingLink.deactivatedAt = partial.ehrDeactivatedAt ?? null
+      }
+      const savedLink = await linkRepo.save(existingLink)
+      const link = Array.isArray(savedLink) ? savedLink[0]! : savedLink
+
+      const location = await locationRepo.findOneByOrFail({ id: link.locationId })
+      // Operator owns Location descriptive fields after first create — do not overwrite.
+      const deactivationTransition = wasActive && link.deactivatedAt != null
+      return { location, link, isNew: false, deactivationTransition }
     }
 
-    const created = repo.create({
-      ...(partial as object),
+    const createdLocation = locationRepo.create({
       orgId,
-      ehrSystem,
-      sourceCaptureId: captureId,
+      name: partial.name,
       type: 'physical',
-    } as never)
-    const saved = await repo.save(created)
-    const row = Array.isArray(saved) ? saved[0]! : saved
-    return { location: row, isNew: true, deactivationTransition: false }
+      addressLine1: partial.addressLine1,
+      addressLine2: partial.addressLine2,
+      city: partial.city,
+      state: partial.state,
+      country: partial.country,
+      postalCode: partial.postalCode,
+      phone: partial.phone,
+      phoneType: partial.phoneType,
+      email: partial.email,
+      ehrUpdatedAt: partial.ehrUpdatedAt,
+      ehrCreatedAt: partial.ehrCreatedAt,
+      deactivatedAt: null,
+    })
+    const savedLocation = await locationRepo.save(createdLocation)
+    const location = Array.isArray(savedLocation) ? savedLocation[0]! : savedLocation
+
+    const createdLink = linkRepo.create({
+      orgId,
+      locationId: location.id,
+      ehrSystem,
+      ehrId: partial.ehrId,
+      sourceCaptureId: captureId,
+      ehrName: partial.ehrName,
+      ehrUpdatedAt: partial.ehrUpdatedAt,
+      ehrCreatedAt: partial.ehrCreatedAt,
+      deactivatedAt: partial.ehrDeactivatedAt ?? null,
+    })
+    const savedLink = await linkRepo.save(createdLink)
+    const link = Array.isArray(savedLink) ? savedLink[0]! : savedLink
+
+    return { location, link, isNew: true, deactivationTransition: false }
   }
 
   private async auditHarvestCdrFact(
@@ -1752,6 +1800,7 @@ export class CdrHarvestService {
     orgId: number,
     actorUserId: number | null,
     location: Location,
+    link: LocationEhrLink,
     isNew: boolean,
     deactivationTransition: boolean,
   ): Promise<void> {
@@ -1769,8 +1818,9 @@ export class CdrHarvestService {
       resourceId: location.id,
       details: {
         slug: location.slug,
-        ehrSystem: location.ehrSystem,
-        ehrId: location.ehrId,
+        ehrSystem: link.ehrSystem,
+        ehrId: link.ehrId,
+        locationEhrLinkSlug: link.slug,
         source: 'harvest',
       },
       ipAddress: '127.0.0.1',
