@@ -107,8 +107,13 @@ describe('buildShellNav', () => {
         features: operationalFeatures,
       }),
     )
-    expect(practiceTitles).toContain('Facilities management')
-    expect(practiceTitles).toContain('Equipment management')
+    expect(practiceTitles).toContain('Contracts')
+    expect(practiceTitles).toContain('Licenses')
+    expect(practiceTitles).toContain('Audiology equipment')
+    expect(practiceTitles).toContain('Business equipment')
+    expect(practiceTitles).not.toContain('Facilities management')
+    expect(practiceTitles).not.toContain('Equipment management')
+    expect(practiceTitles).toContain('Practice profile')
 
     const portfolioLabels = groupLabels(
       'portfolio',
@@ -123,8 +128,11 @@ describe('buildShellNav', () => {
         features: operationalFeatures,
       }),
     )
-    expect(portfolioTitles).toContain('Facilities management')
-    expect(portfolioTitles).toContain('Equipment management')
+    expect(portfolioTitles).toContain('Contracts')
+    expect(portfolioTitles).toContain('Licenses')
+    expect(portfolioTitles).toContain('Audiology equipment')
+    expect(portfolioTitles).toContain('Business equipment')
+    expect(portfolioTitles).toContain('Practice profile')
   })
 
   it('includes operator admin under Admin with section subgroups', () => {

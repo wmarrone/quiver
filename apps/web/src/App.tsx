@@ -68,8 +68,11 @@ import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
-import FacilitiesManagementRoute from '@/routes/operational/facilities'
-import EquipmentManagementRoute from '@/routes/operational/equipment'
+import FacilitiesContractsRoute from '@/routes/operational/contracts'
+import FacilitiesLicensesRoute from '@/routes/operational/licenses'
+import AudiologyEquipmentRoute from '@/routes/operational/audiology'
+import BusinessEquipmentRoute from '@/routes/operational/business'
+import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from 'sonner'
@@ -145,10 +148,33 @@ export default function App() {
                   <Route path="/fee-mappings" element={<FeeMappingsRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
-                  <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
+                  <Route
+                    path="/operational/facilities"
+                    element={<Navigate to="/operational/facilities/contracts" replace />}
+                  />
+                  <Route
+                    path="/operational/facilities/contracts"
+                    element={<FacilitiesContractsRoute />}
+                  />
+                  <Route
+                    path="/operational/facilities/licenses"
+                    element={<FacilitiesLicensesRoute />}
+                  />
+                  <Route path="/org-profile" element={<PracticeProfileRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.equipment.manage" />}>
-                  <Route path="/operational/equipment" element={<EquipmentManagementRoute />} />
+                  <Route
+                    path="/operational/equipment"
+                    element={<Navigate to="/operational/equipment/audiology" replace />}
+                  />
+                  <Route
+                    path="/operational/equipment/audiology"
+                    element={<AudiologyEquipmentRoute />}
+                  />
+                  <Route
+                    path="/operational/equipment/business"
+                    element={<BusinessEquipmentRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                   <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>

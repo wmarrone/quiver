@@ -12,6 +12,8 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import {
@@ -171,279 +173,301 @@ export function OrgProfileForm() {
       onSubmit={(e) => {
         void form.handleSubmit(onSubmit)(e)
       }}
-      className="space-y-6"
+      className="space-y-8"
     >
-      <FieldGroup className="gap-4">
-        <div className="space-y-2">
-          <FieldLabel>Legal names</FieldLabel>
-          {legalNamesArray.fields.map((field, index) => (
-            <div key={field.id} className="flex gap-2">
-              <Input
-                {...form.register(`legalNames.${index}.value`)}
-                placeholder="Legal entity name"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={legalNamesArray.fields.length <= 1}
-                onClick={() => legalNamesArray.remove(index)}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => legalNamesArray.append({ value: '' })}
-          >
-            Add legal name
-          </Button>
-        </div>
-
-        <div className="space-y-2">
-          <FieldLabel>DBA names</FieldLabel>
-          {dbaNamesArray.fields.map((field, index) => (
-            <div key={field.id} className="flex gap-2">
-              <Input
-                {...form.register(`dbaNames.${index}.value`)}
-                placeholder="Doing-business-as name"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={dbaNamesArray.fields.length <= 1}
-                onClick={() => dbaNamesArray.remove(index)}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => dbaNamesArray.append({ value: '' })}
-          >
-            Add DBA name
-          </Button>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Controller
-            name="taxId"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="org-tax-id">Tax ID (EIN)</FieldLabel>
-                <Input {...field} id="org-tax-id" />
-                {fieldState.error ? (
-                  <FieldDescription className="text-destructive">
-                    {fieldState.error.message}
-                  </FieldDescription>
-                ) : null}
-              </Field>
-            )}
-          />
-
-          <Controller
-            name="entityStructure"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel>Entity structure</FieldLabel>
-                <Select
-                  value={field.value && field.value.length > 0 ? field.value : UNSET}
-                  onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Unset" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={UNSET}>Unset</SelectItem>
-                    {ENTITY_STRUCTURES.map((t) => (
-                      <SelectItem key={t.key} value={t.key}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
-          />
-
-          <Controller
-            name="yearFounded"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="org-year-founded">Year founded</FieldLabel>
+      <FieldSet>
+        <FieldLegend>Legal identity</FieldLegend>
+        <FieldDescription>
+          Registered names, tax identity, and entity structure for this practice.
+        </FieldDescription>
+        <FieldGroup className="gap-4">
+          <div className="space-y-2">
+            <FieldLabel>Legal names</FieldLabel>
+            {legalNamesArray.fields.map((field, index) => (
+              <div key={field.id} className="flex gap-2">
                 <Input
-                  {...field}
-                  id="org-year-founded"
-                  inputMode="numeric"
-                  placeholder="e.g. 2012"
+                  {...form.register(`legalNames.${index}.value`)}
+                  placeholder="Legal entity name"
                 />
-                {fieldState.error ? (
-                  <FieldDescription className="text-destructive">
-                    {fieldState.error.message}
-                  </FieldDescription>
-                ) : null}
-              </Field>
-            )}
-          />
-
-          <Controller
-            name="acquisitionDate"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="org-acquisition-date">Acquisition date</FieldLabel>
-                <Input {...field} id="org-acquisition-date" type="date" />
-              </Field>
-            )}
-          />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Controller
-            name="hqAddressLine1"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="org-hq-line1">HQ address line 1</FieldLabel>
-                <Input {...field} id="org-hq-line1" />
-              </Field>
-            )}
-          />
-          <Controller
-            name="hqAddressLine2"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="org-hq-line2">HQ address line 2</FieldLabel>
-                <Input {...field} id="org-hq-line2" />
-              </Field>
-            )}
-          />
-          <Controller
-            name="hqCity"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="org-hq-city">HQ city</FieldLabel>
-                <Input {...field} id="org-hq-city" />
-              </Field>
-            )}
-          />
-          <Controller
-            name="hqState"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="org-hq-state">HQ state / region</FieldLabel>
-                <Input {...field} id="org-hq-state" />
-              </Field>
-            )}
-          />
-          <Controller
-            name="hqPostalCode"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="org-hq-postal">HQ postal code</FieldLabel>
-                <Input {...field} id="org-hq-postal" />
-              </Field>
-            )}
-          />
-          <Controller
-            name="hqCountry"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="org-hq-country">HQ country</FieldLabel>
-                <Input {...field} id="org-hq-country" maxLength={2} />
-                {fieldState.error ? (
-                  <FieldDescription className="text-destructive">
-                    {fieldState.error.message}
-                  </FieldDescription>
-                ) : null}
-              </Field>
-            )}
-          />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Controller
-            name="ownerContactSlug"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel>Owner / principal contact</FieldLabel>
-                <Select
-                  value={field.value && field.value.length > 0 ? field.value : UNSET}
-                  onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={legalNamesArray.fields.length <= 1}
+                  onClick={() => legalNamesArray.remove(index)}
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Unset" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={UNSET}>Unset</SelectItem>
-                    {contacts.map((c) => (
-                      <SelectItem key={c.slug} value={c.slug}>
-                        {c.name}
-                        {c.title ? ` — ${c.title}` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FieldDescription>
-                  Contacts are managed via the contacts API; create them before assigning.
-                </FieldDescription>
-              </Field>
-            )}
-          />
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => legalNamesArray.append({ value: '' })}
+            >
+              Add legal name
+            </Button>
+          </div>
 
+          <div className="space-y-2">
+            <FieldLabel>DBA names</FieldLabel>
+            {dbaNamesArray.fields.map((field, index) => (
+              <div key={field.id} className="flex gap-2">
+                <Input
+                  {...form.register(`dbaNames.${index}.value`)}
+                  placeholder="Doing-business-as name"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={dbaNamesArray.fields.length <= 1}
+                  onClick={() => dbaNamesArray.remove(index)}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => dbaNamesArray.append({ value: '' })}
+            >
+              Add DBA name
+            </Button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Controller
+              name="taxId"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="org-tax-id">Tax ID (EIN)</FieldLabel>
+                  <Input {...field} id="org-tax-id" />
+                  {fieldState.error ? (
+                    <FieldDescription className="text-destructive">
+                      {fieldState.error.message}
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="entityStructure"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Entity structure</FieldLabel>
+                  <Select
+                    value={field.value && field.value.length > 0 ? field.value : UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Unset" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>Unset</SelectItem>
+                      {ENTITY_STRUCTURES.map((t) => (
+                        <SelectItem key={t.key} value={t.key}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="yearFounded"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="org-year-founded">Year founded</FieldLabel>
+                  <Input
+                    {...field}
+                    id="org-year-founded"
+                    inputMode="numeric"
+                    placeholder="e.g. 2012"
+                  />
+                  {fieldState.error ? (
+                    <FieldDescription className="text-destructive">
+                      {fieldState.error.message}
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="acquisitionDate"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor="org-acquisition-date">Acquisition date</FieldLabel>
+                  <Input {...field} id="org-acquisition-date" type="date" />
+                </Field>
+              )}
+            />
+          </div>
+        </FieldGroup>
+      </FieldSet>
+
+      <FieldSet>
+        <FieldLegend>Headquarters</FieldLegend>
+        <FieldDescription>Primary business address for the practice.</FieldDescription>
+        <FieldGroup className="gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Controller
+              name="hqAddressLine1"
+              control={form.control}
+              render={({ field }) => (
+                <Field className="sm:col-span-2">
+                  <FieldLabel htmlFor="org-hq-line1">Address line 1</FieldLabel>
+                  <Input {...field} id="org-hq-line1" />
+                </Field>
+              )}
+            />
+            <Controller
+              name="hqAddressLine2"
+              control={form.control}
+              render={({ field }) => (
+                <Field className="sm:col-span-2">
+                  <FieldLabel htmlFor="org-hq-line2">Address line 2</FieldLabel>
+                  <Input {...field} id="org-hq-line2" />
+                </Field>
+              )}
+            />
+            <Controller
+              name="hqCity"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor="org-hq-city">City</FieldLabel>
+                  <Input {...field} id="org-hq-city" />
+                </Field>
+              )}
+            />
+            <Controller
+              name="hqState"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor="org-hq-state">State / region</FieldLabel>
+                  <Input {...field} id="org-hq-state" />
+                </Field>
+              )}
+            />
+            <Controller
+              name="hqPostalCode"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor="org-hq-postal">Postal code</FieldLabel>
+                  <Input {...field} id="org-hq-postal" />
+                </Field>
+              )}
+            />
+            <Controller
+              name="hqCountry"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="org-hq-country">Country</FieldLabel>
+                  <Input {...field} id="org-hq-country" maxLength={2} />
+                  {fieldState.error ? (
+                    <FieldDescription className="text-destructive">
+                      {fieldState.error.message}
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              )}
+            />
+          </div>
+        </FieldGroup>
+      </FieldSet>
+
+      <FieldSet>
+        <FieldLegend>Contacts</FieldLegend>
+        <FieldDescription>
+          Owner and day-to-day contacts. Create contacts before assigning them here.
+        </FieldDescription>
+        <FieldGroup className="gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Controller
+              name="ownerContactSlug"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Owner / principal contact</FieldLabel>
+                  <Select
+                    value={field.value && field.value.length > 0 ? field.value : UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Unset" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>Unset</SelectItem>
+                      {contacts.map((c) => (
+                        <SelectItem key={c.slug} value={c.slug}>
+                          {c.name}
+                          {c.title ? ` — ${c.title}` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="primaryContactSlug"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Primary contact</FieldLabel>
+                  <Select
+                    value={field.value && field.value.length > 0 ? field.value : UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Unset" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>Unset</SelectItem>
+                      {contacts.map((c) => (
+                        <SelectItem key={c.slug} value={c.slug}>
+                          {c.name}
+                          {c.title ? ` — ${c.title}` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
+          </div>
+        </FieldGroup>
+      </FieldSet>
+
+      <FieldSet>
+        <FieldLegend>Notes</FieldLegend>
+        <FieldGroup className="gap-4">
           <Controller
-            name="primaryContactSlug"
+            name="notes"
             control={form.control}
             render={({ field }) => (
               <Field>
-                <FieldLabel>Primary contact</FieldLabel>
-                <Select
-                  value={field.value && field.value.length > 0 ? field.value : UNSET}
-                  onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Unset" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={UNSET}>Unset</SelectItem>
-                    {contacts.map((c) => (
-                      <SelectItem key={c.slug} value={c.slug}>
-                        {c.name}
-                        {c.title ? ` — ${c.title}` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <FieldLabel htmlFor="org-notes">Operational notes</FieldLabel>
+                <Textarea {...field} id="org-notes" rows={4} />
               </Field>
             )}
           />
-        </div>
-
-        <Controller
-          name="notes"
-          control={form.control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor="org-notes">Notes</FieldLabel>
-              <Textarea {...field} id="org-notes" rows={4} />
-            </Field>
-          )}
-        />
-      </FieldGroup>
+        </FieldGroup>
+      </FieldSet>
 
       <div className="flex justify-end">
         <Button type="submit" disabled={updateMut.isPending}>

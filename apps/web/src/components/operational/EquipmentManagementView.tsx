@@ -3,7 +3,7 @@ import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEq
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useSessionQuery } from '@/hooks/useSession'
-import type { EquipmentResponse } from '@quiver/types'
+import type { EquipmentCategoryKey, EquipmentResponse } from '@quiver/types'
 import {
   AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
   BUSINESS_EQUIPMENT_TYPE_BY_KEY,
@@ -48,9 +48,15 @@ function displayName(e: EquipmentResponse): string {
   return typeLabel(e)
 }
 
-export function EquipmentManagementView() {
+type EquipmentManagementViewProps = {
+  /** When set, locks the list/form to that category (hides category filter + column). */
+  category?: EquipmentCategoryKey
+}
+
+export function EquipmentManagementView({ category }: EquipmentManagementViewProps) {
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
   const principal = session?.principal
+  const lockedCategory = category != null
 
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL)
@@ -58,12 +64,30 @@ export function EquipmentManagementView() {
   const [editEquipment, setEditEquipment] = useState<EquipmentResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<EquipmentResponse | null>(null)
 
+  const effectiveCategory = lockedCategory
+    ? category
+    : categoryFilter !== ALL
+      ? categoryFilter
+      : undefined
+
   const listQuery = useEquipmentList({
     includeDeactivated: showDeactivated,
-    ...(categoryFilter !== ALL ? { category: categoryFilter } : {}),
+    ...(effectiveCategory != null ? { category: effectiveCategory } : {}),
   })
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+
+  const pageTitle = lockedCategory
+    ? category === 'audiology'
+      ? 'Audiology equipment'
+      : 'Business equipment'
+    : 'Equipment management'
+
+  const emptyDescription = lockedCategory
+    ? category === 'audiology'
+      ? 'Add audiology equipment for this practice.'
+      : 'Add business equipment for this practice.'
+    : 'Add audiology or business equipment for this practice.'
 
   if (sessionLoading || principal == null || listQuery.isLoading) {
     return (
@@ -85,28 +109,30 @@ export function EquipmentManagementView() {
   return (
     <div className="flex flex-col gap-4">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Equipment management</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{pageTitle}</h1>
         <p className="text-muted-foreground text-sm">Organization: {principal.orgSlug}</p>
       </div>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <div className="space-y-2">
-            <Label>Category</Label>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-full sm:w-44">
-                <SelectValue placeholder="Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All categories</SelectItem>
-                {EQUIPMENT_CATEGORIES.map((c) => (
-                  <SelectItem key={c.key} value={c.key}>
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!lockedCategory ? (
+            <div className="space-y-2">
+              <Label>Category</Label>
+              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                <SelectTrigger className="w-full sm:w-44">
+                  <SelectValue placeholder="Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All categories</SelectItem>
+                  {EQUIPMENT_CATEGORIES.map((c) => (
+                    <SelectItem key={c.key} value={c.key}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <div className="flex items-center gap-2 pb-2">
             <Switch
               id="show-deactivated-equipment"
@@ -133,18 +159,14 @@ export function EquipmentManagementView() {
       </div>
 
       {rows.length === 0 ? (
-        <EmptyState
-          title="No equipment yet"
-          description="Add audiology or business equipment for this practice."
-          icon={Wrench}
-        />
+        <EmptyState title="No equipment yet" description={emptyDescription} icon={Wrench} />
       ) : (
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Item</TableHead>
-                <TableHead>Category</TableHead>
+                {!lockedCategory ? <TableHead>Category</TableHead> : null}
                 <TableHead>Type</TableHead>
                 <TableHead>Locations</TableHead>
                 <TableHead>Status</TableHead>
@@ -162,11 +184,13 @@ export function EquipmentManagementView() {
                       </div>
                     ) : null}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">
-                      {EQUIPMENT_CATEGORY_BY_KEY.get(e.category)?.name ?? e.category}
-                    </Badge>
-                  </TableCell>
+                  {!lockedCategory ? (
+                    <TableCell>
+                      <Badge variant="secondary">
+                        {EQUIPMENT_CATEGORY_BY_KEY.get(e.category)?.name ?? e.category}
+                      </Badge>
+                    </TableCell>
+                  ) : null}
                   <TableCell className="text-muted-foreground text-sm">{typeLabel(e)}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">
                     {e.locationSlugs.length === 0 ? '—' : `${e.locationSlugs.length}`}
@@ -217,6 +241,7 @@ export function EquipmentManagementView() {
           if (!o) setEditEquipment(null)
         }}
         equipment={editEquipment}
+        lockedCategory={lockedCategory ? category : undefined}
       />
       {deactivateItem != null ? (
         <DeactivateEquipmentDialog

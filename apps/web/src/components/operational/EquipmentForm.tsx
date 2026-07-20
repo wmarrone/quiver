@@ -55,11 +55,13 @@ type EquipmentFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   equipment: EquipmentResponse | null
+  /** When set, category is preset and the category select is hidden. */
+  lockedCategory?: EquipmentCategoryKey
 }
 
-function emptyDefaults(): EquipmentFormValues {
+function emptyDefaults(lockedCategory?: EquipmentCategoryKey): EquipmentFormValues {
   return {
-    category: 'audiology',
+    category: lockedCategory ?? 'audiology',
     equipmentType: '',
     make: '',
     model: '',
@@ -160,14 +162,19 @@ function toPatchBody(values: EquipmentFormValues): PatchEquipmentRequest | null 
   return { ...create }
 }
 
-export function EquipmentForm({ open, onOpenChange, equipment }: EquipmentFormProps) {
+export function EquipmentForm({
+  open,
+  onOpenChange,
+  equipment,
+  lockedCategory,
+}: EquipmentFormProps) {
   const createMut = useCreateEquipmentMutation()
   const updateMut = useUpdateEquipmentMutation()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
 
   const form = useForm<EquipmentFormValues>({
     resolver: zodResolver(equipmentFormSchema),
-    defaultValues: emptyDefaults(),
+    defaultValues: emptyDefaults(lockedCategory),
   })
 
   const category = useWatch({ control: form.control, name: 'category' })
@@ -179,8 +186,8 @@ export function EquipmentForm({ open, onOpenChange, equipment }: EquipmentFormPr
 
   useEffect(() => {
     if (!open) return
-    form.reset(equipment != null ? fromEquipment(equipment) : emptyDefaults())
-  }, [open, equipment, form])
+    form.reset(equipment != null ? fromEquipment(equipment) : emptyDefaults(lockedCategory))
+  }, [open, equipment, form, lockedCategory])
 
   useEffect(() => {
     const current = form.getValues('equipmentType')
@@ -229,34 +236,36 @@ export function EquipmentForm({ open, onOpenChange, equipment }: EquipmentFormPr
         </DialogHeader>
         <form className="space-y-4" onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}>
           <FieldGroup>
-            <Field>
-              <FieldLabel>Category</FieldLabel>
-              <Controller
-                control={form.control}
-                name="category"
-                render={({ field }) => (
-                  <Select
-                    value={field.value}
-                    onValueChange={(v) => {
-                      if (isEquipmentCategoryKey(v)) {
-                        field.onChange(v as EquipmentCategoryKey)
-                      }
-                    }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {EQUIPMENT_CATEGORIES.map((c) => (
-                        <SelectItem key={c.key} value={c.key}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </Field>
+            {lockedCategory == null ? (
+              <Field>
+                <FieldLabel>Category</FieldLabel>
+                <Controller
+                  control={form.control}
+                  name="category"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value}
+                      onValueChange={(v) => {
+                        if (isEquipmentCategoryKey(v)) {
+                          field.onChange(v as EquipmentCategoryKey)
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {EQUIPMENT_CATEGORIES.map((c) => (
+                          <SelectItem key={c.key} value={c.key}>
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
             <Field>
               <FieldLabel>Type</FieldLabel>
               <Controller
