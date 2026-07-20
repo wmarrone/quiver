@@ -3,6 +3,7 @@ import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocat
 import { LocationForm } from '@/components/locations/LocationForm'
 import { useLocationsList } from '@/hooks/useLocations'
 import type { LocationResponse } from '@quiver/types'
+import { CLINIC_TYPE_BY_KEY, OPERATIONAL_STATUS_BY_KEY } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -37,6 +38,16 @@ type LocationListProps = {
 
 function typeLabel(t: string): string {
   return t === 'physical' ? 'Physical' : 'Virtual'
+}
+
+function clinicTypeLabel(key: string | null): string {
+  if (key == null) return '—'
+  return CLINIC_TYPE_BY_KEY.get(key)?.name ?? key
+}
+
+function operationalStatusLabel(key: string | null): string {
+  if (key == null) return '—'
+  return OPERATIONAL_STATUS_BY_KEY.get(key)?.name ?? key
 }
 
 export function LocationList({
@@ -171,6 +182,8 @@ export function LocationList({
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Clinic</TableHead>
+                <TableHead>Ops status</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -182,6 +195,12 @@ export function LocationList({
                   <TableCell className="font-medium">{loc.name}</TableCell>
                   <TableCell>
                     <Badge variant="secondary">{typeLabel(loc.type)}</Badge>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {clinicTypeLabel(loc.clinicType)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {operationalStatusLabel(loc.operationalStatus)}
                   </TableCell>
                   <TableCell>
                     {loc.deactivatedAt != null ? (

@@ -33,6 +33,54 @@ export {
 } from './relationshipTypeRules.js'
 export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
 export {
+  CLINIC_TYPES,
+  CLINIC_TYPE_BY_CODE,
+  CLINIC_TYPE_BY_KEY,
+  isClinicTypeKey,
+  type ClinicTypeDefinition,
+  type ClinicTypeKey,
+} from './clinicTypes.js'
+export {
+  LOCATION_TENURES,
+  LOCATION_TENURE_BY_CODE,
+  LOCATION_TENURE_BY_KEY,
+  isLocationTenureKey,
+  type LocationTenureDefinition,
+  type LocationTenureKey,
+} from './locationTenures.js'
+export {
+  OPERATING_SCHEDULES,
+  OPERATING_SCHEDULE_BY_CODE,
+  OPERATING_SCHEDULE_BY_KEY,
+  isOperatingScheduleKey,
+  type OperatingScheduleDefinition,
+  type OperatingScheduleKey,
+} from './operatingSchedules.js'
+export {
+  OPERATIONAL_STATUSES,
+  OPERATIONAL_STATUS_BY_CODE,
+  OPERATIONAL_STATUS_BY_KEY,
+  isOperationalStatusKey,
+  type OperationalStatusDefinition,
+  type OperationalStatusKey,
+} from './operationalStatuses.js'
+export {
+  DAYS_OF_WEEK,
+  DAY_OF_WEEK_BY_CODE,
+  DAY_OF_WEEK_BY_KEY,
+  isDayOfWeekCode,
+  isDayOfWeekKey,
+  type DayOfWeekDefinition,
+  type DayOfWeekKey,
+} from './daysOfWeek.js'
+export {
+  US_TIME_ZONES,
+  US_TIME_ZONE_BY_ID,
+  isUsTimeZoneId,
+  type UsTimeZoneDefinition,
+  type UsTimeZoneId,
+} from './timeZones.js'
+export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,
@@ -283,6 +331,7 @@ export type {
 } from './api/userOrgMemberships.js'
 export type {
   CreateLocationRequest,
+  LocationHoursEntry,
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
@@ -487,6 +536,7 @@ export {
 export {
   createLocationRequestSchema,
   locationFormSchema,
+  locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
 export {

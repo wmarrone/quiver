@@ -12,6 +12,7 @@ import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Location } from '../../entities/Location'
 import { LocationEhrLink } from '../../entities/LocationEhrLink'
+import { LocationHours } from '../../entities/LocationHours'
 import { Contact } from '../../entities/Contact'
 import { Vendor } from '../../entities/Vendor'
 import { Org } from '../../entities/Org'
@@ -579,6 +580,43 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     const reloaded = await vendorRepo.findOne({ where: { id: v.id } })
     expect(reloaded).not.toBeNull()
     expect(reloaded!.defaultContactId).toBeNull()
+  })
+
+  it('location_hours cascade-deletes when location is deleted', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeOrg('Hours cascade org')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const locRepo = AppDataSource.getRepository(Location)
+    const loc = new Location()
+    loc.orgId = o.id
+    loc.slug = generateSlug()
+    loc.name = 'Hours site'
+    loc.type = 'physical'
+    loc.country = 'US'
+    loc.clinicType = 1
+    loc.tenure = 2
+    loc.hasMortgage = true
+    loc.operationalStatus = 2
+    loc.deactivatedAt = null
+    await locRepo.save(loc)
+
+    const hoursRepo = AppDataSource.getRepository(LocationHours)
+    const h = new LocationHours()
+    h.locationId = loc.id
+    h.dayOfWeek = 1
+    h.opensAt = '09:00:00'
+    h.closesAt = '17:00:00'
+    h.isClosed = false
+    await hoursRepo.save(h)
+
+    const before = await hoursRepo.find({ where: { locationId: loc.id } })
+    expect(before).toHaveLength(1)
+
+    await locRepo.delete({ id: loc.id })
+    const after = await hoursRepo.find({ where: { locationId: loc.id } })
+    expect(after).toHaveLength(0)
   })
 
   it('N-1: last migration reverts and reapplies (schema restored)', async () => {
