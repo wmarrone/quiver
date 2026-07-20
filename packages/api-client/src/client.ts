@@ -12,6 +12,7 @@ import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
 import { createOrgProfileApi, type OrgProfileApi } from './orgProfile.js'
 import { createContactsApi, type ContactsApi } from './contacts.js'
+import { createEquipmentApi, type EquipmentApi } from './equipment.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
@@ -99,6 +100,7 @@ export class ApiClient implements ApiRequester {
   readonly locations: LocationsApi
   readonly orgProfile: OrgProfileApi
   readonly contacts: ContactsApi
+  readonly equipment: EquipmentApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
@@ -123,6 +125,7 @@ export class ApiClient implements ApiRequester {
     this.locations = createLocationsApi(this)
     this.orgProfile = createOrgProfileApi(this)
     this.contacts = createContactsApi(this)
+    this.equipment = createEquipmentApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)

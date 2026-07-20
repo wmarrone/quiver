@@ -16,10 +16,10 @@ todos:
     status: completed
   - id: org-profile
     content: Create OrgOperationalProfile 1:1 entity (org_id unique) for practice-level attributes (legal/DBA names, tax_id, entity_structure, year_founded, HQ address, acquisition_date, notes) + owner_contact_id / primary_contact_id FKs to Contact + migration + controller/routes behind operational.facilities.manage + web surface. Contact FK validation must use resolveMasterDataScopeOrgIds (visible scope), not strict org_id equality.
-    status: pending
+    status: completed
   - id: equipment
     content: Create Equipment entity (org-scoped, category discriminator, shared columns incl. assigned_to_user_id for ANY category, audiology-only calibration fields) and equipment_location M:N join + migrations; controller/routes behind operational.equipment.manage; replace EquipmentManagementView placeholder with real CRUD.
-    status: pending
+    status: completed
   - id: contracts
     content: "Create VendorContract (vendor_id -> Vendor, contact_id -> Contact, + vendor_contract_location join) and OpsLicense entities + migrations; controllers/routes behind operational.facilities.manage; replace FacilitiesManagementView placeholder with real CRUD. Skip OEM/vendor_account entirely in first cut. Vendor/contact FK validation must use resolveMasterDataScopeOrgIds."
     status: pending
@@ -43,9 +43,9 @@ isProject: false
 | Location ↔ EHR link (`location-ehr-link`) | **Done** | Expand + harvest/CDR retarget + contract drop of inline `ehr_*` on `location`. Seed-then-operator field ownership. |
 | Contacts & Vendors (`master-data`) | **Done** | Entities, migration `1745645100043`, `/api/contacts` + `/api/vendors`, practice-group read-elevation via `resolveMasterDataScopeOrgIds`. API only (no web UI). No dedicated feature key — gated behind consuming `operational.facilities.manage` / `operational.equipment.manage`. |
 | Vocabularies + Location field enhancements (`vocab-types`, `location-enhance`) | **Done** | Location-only vocabs + `US_TIME_ZONES`; Location columns + `location_hours`; migration `1745645100044`; API key↔code mapping; LocationForm/LocationList updated. Equipment/contract vocabs deferred. |
-| OrgOperationalProfile (`org-profile`) | Remaining | Next recommended session. Unblocked by Contacts; FKs must validate against visible master-data scope. |
-| Equipment (`equipment`) | Remaining | — |
-| Contracts family (`contracts`) | Remaining | Unblocked by Contacts & Vendors; same visible-scope FK rule. |
+| OrgOperationalProfile (`org-profile`) | **Done** | Entity + migration `1745645100045`; `/api/org-profile` behind `operational.facilities.manage`; contact FKs validated via `resolveMasterDataScopeOrgIds`; web form embedded in Facilities management. |
+| Equipment (`equipment`) | **Done** | Vocabs + entity + `equipment_location` M:N; migration `1745645100046`; `/api/equipment` behind `operational.equipment.manage`; web CRUD replaces placeholder. |
+| Contracts family (`contracts`) | Remaining | Next recommended session. Unblocked by Contacts & Vendors; same visible-scope FK rule. |
 | Ops-tasks (`ops-tasks`) | Remaining | — |
 | Documents (`documents-spec`) | Remaining | Separate design first. |
 
@@ -184,7 +184,7 @@ A polymorphic `attachment` record (host_type + host_id + backend + storage-ref +
 
 ## Sequencing & authorization notes
 
-- Ship order: (1) ~~Location↔EHR link fix~~ **done**, (2) ~~Contacts & Vendors master data~~ **done** (with practice-group read-elevation), (3) ~~types/vocabularies + Location enhancements~~ **done** (location-only vocabs; structured hours; tenure+has_mortgage), (4) OrgOperationalProfile (with contact FKs + visible-scope validation) — **next**, (5) Equipment, (6) Contracts family (vendor/contact FKs; OEM out), (7) Ops-tasks, (8) Documents effort (separate spec).
+- Ship order: (1) ~~Location↔EHR link fix~~ **done**, (2) ~~Contacts & Vendors master data~~ **done** (with practice-group read-elevation), (3) ~~types/vocabularies + Location enhancements~~ **done** (location-only vocabs; structured hours; tenure+has_mortgage), (4) ~~OrgOperationalProfile~~ **done** (with contact FKs + visible-scope validation), (5) ~~Equipment~~ **done**, (6) Contracts family (vendor/contact FKs; OEM out) — **next**, (7) Ops-tasks, (8) Documents effort (separate spec).
 - Note: original sequencing put Contacts after Location enhancements; they were pulled forward because they unblock profile/contracts and are independent of Location field work.
 - Feature gating: facilities/equipment routes use existing `operational.*` keys. Contacts/Vendors have no dedicated key but are gated behind those same consuming features (`requireAnyFeatureOrOperator`); operators pass.
 - All data access through `CrossOrgAccessResolver`/`X-Org-Context` where applicable; partner access via Support Service edges. Keep everything non-PHI/operational.

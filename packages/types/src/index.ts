@@ -89,6 +89,38 @@ export {
   type EntityStructureKey,
 } from './entityStructures.js'
 export {
+  EQUIPMENT_CATEGORIES,
+  EQUIPMENT_CATEGORY_BY_CODE,
+  EQUIPMENT_CATEGORY_BY_KEY,
+  isEquipmentCategoryKey,
+  type EquipmentCategoryDefinition,
+  type EquipmentCategoryKey,
+} from './equipmentCategories.js'
+export {
+  AUDIOLOGY_EQUIPMENT_TYPES,
+  AUDIOLOGY_EQUIPMENT_TYPE_BY_CODE,
+  AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
+  isAudiologyEquipmentTypeKey,
+  type AudiologyEquipmentTypeDefinition,
+  type AudiologyEquipmentTypeKey,
+} from './audiologyEquipmentTypes.js'
+export {
+  BUSINESS_EQUIPMENT_TYPES,
+  BUSINESS_EQUIPMENT_TYPE_BY_CODE,
+  BUSINESS_EQUIPMENT_TYPE_BY_KEY,
+  isBusinessEquipmentTypeKey,
+  type BusinessEquipmentTypeDefinition,
+  type BusinessEquipmentTypeKey,
+} from './businessEquipmentTypes.js'
+export {
+  EQUIPMENT_CONDITIONS,
+  EQUIPMENT_CONDITION_BY_CODE,
+  EQUIPMENT_CONDITION_BY_KEY,
+  isEquipmentConditionKey,
+  type EquipmentConditionDefinition,
+  type EquipmentConditionKey,
+} from './equipmentConditions.js'
+export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,
@@ -350,6 +382,11 @@ export type {
   PatchOrgOperationalProfileRequest,
 } from './api/orgProfile.js'
 export type {
+  CreateEquipmentRequest,
+  EquipmentResponse,
+  PatchEquipmentRequest,
+} from './api/equipment.js'
+export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
@@ -562,6 +599,11 @@ export {
   vendorFormSchema,
 } from './schemas/vendors.js'
 export { orgProfileFormSchema, patchOrgProfileRequestSchema } from './schemas/orgProfile.js'
+export {
+  createEquipmentRequestSchema,
+  equipmentFormSchema,
+  patchEquipmentRequestSchema,
+} from './schemas/equipment.js'
 export {
   createOrgRelationshipRequestSchema,
   orgRelationshipListQuerySchema,

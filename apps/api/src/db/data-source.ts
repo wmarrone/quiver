@@ -30,6 +30,8 @@ import {
   ExpressSession,
   FeatureDefault,
   Contact,
+  Equipment,
+  EquipmentLocation,
   Location,
   LocationEhrLink,
   LocationHours,
@@ -104,6 +106,7 @@ import { LocationDropInlineEhrIdentity1745645100042 } from '../migrations/174564
 import { ContactsAndVendors1745645100043 } from '../migrations/1745645100043-ContactsAndVendors'
 import { LocationEnhancementsAndHours1745645100044 } from '../migrations/1745645100044-LocationEnhancementsAndHours'
 import { OrgOperationalProfile1745645100045 } from '../migrations/1745645100045-OrgOperationalProfile'
+import { EquipmentAndEquipmentLocation1745645100046 } from '../migrations/1745645100046-EquipmentAndEquipmentLocation'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -147,6 +150,8 @@ export const AppDataSource = new DataSource({
     UserLocation,
     UserOrgMembership,
     Contact,
+    Equipment,
+    EquipmentLocation,
     Location,
     LocationEhrLink,
     LocationHours,
@@ -231,6 +236,7 @@ export const AppDataSource = new DataSource({
     ContactsAndVendors1745645100043,
     LocationEnhancementsAndHours1745645100044,
     OrgOperationalProfile1745645100045,
+    EquipmentAndEquipmentLocation1745645100046,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

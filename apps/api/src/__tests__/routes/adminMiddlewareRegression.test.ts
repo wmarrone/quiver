@@ -18,6 +18,7 @@ import { createLocationsRouter } from '../../routes/locations'
 import { createContactsRouter } from '../../routes/contacts'
 import { createVendorsRouter } from '../../routes/vendors'
 import { createOrgProfileRouter } from '../../routes/orgProfile'
+import { createEquipmentRouter } from '../../routes/equipment'
 import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
 import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
@@ -103,6 +104,13 @@ describe('admin route middleware is invoked (not factory reference)', () => {
     const app = express()
     mountNoPrincipal(app, '/api/org-profile', createOrgProfileRouter(thinDataSource()))
     const res = await request(app).get('/api/org-profile').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('equipment router: GET without principal returns 401 quickly', async () => {
+    const app = express()
+    mountNoPrincipal(app, '/api/equipment', createEquipmentRouter(thinDataSource()))
+    const res = await request(app).get('/api/equipment').timeout(3000)
     expect(res.status).toBe(401)
   })
 

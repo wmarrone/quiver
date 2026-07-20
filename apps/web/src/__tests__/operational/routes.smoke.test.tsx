@@ -27,10 +27,10 @@ const emptyProfile = {
   taxId: null,
   entityStructure: null,
   yearFounded: null,
-  hqAddress1: null,
-  hqAddress2: null,
+  hqAddressLine1: null,
+  hqAddressLine2: null,
   hqCity: null,
-  hqRegion: null,
+  hqState: null,
   hqPostalCode: null,
   hqCountry: 'US',
   acquisitionDate: null,
@@ -45,6 +45,8 @@ const emptyProfile = {
 const server = setupServer(
   http.get(`${testApiBase}/api/org-profile`, () => HttpResponse.json(emptyProfile)),
   http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -100,7 +102,7 @@ describe('operational routes smoke', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument())
   })
 
-  it('renders equipment management placeholder', () => {
+  it('renders equipment management list', async () => {
     mockSessionQuery.mockReturnValue({
       data: {
         principal: {
@@ -129,8 +131,11 @@ describe('operational routes smoke', () => {
 
     renderWithProviders(<EquipmentManagementView />)
 
-    expect(screen.getByRole('heading', { name: /Equipment management/i })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Equipment management/i })).toBeInTheDocument(),
+    )
     expect(screen.getByText(/Organization: network-org/i)).toBeInTheDocument()
-    expect(screen.getByText(/calibration, and certification — coming soon/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument()
+    expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
   })
 })
