@@ -1,0 +1,180 @@
+import { EmptyState } from '@/components/common/EmptyState'
+import { DeactivateVendorContractDialog } from '@/components/operational/DeactivateVendorContractDialog'
+import { VendorContractForm } from '@/components/operational/VendorContractForm'
+import { useVendorContractsList } from '@/hooks/useVendorContracts'
+import { useVendorsList } from '@/hooks/useVendors'
+import type { VendorContractResponse } from '@quiver/types'
+import { CONTRACT_STATUS_BY_KEY, CONTRACT_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { FileText } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+export function VendorContractList() {
+  const [showDeactivated, setShowDeactivated] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
+  const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
+
+  const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
+  const vendorsQuery = useVendorsList({ includeDeactivated: true })
+
+  const vendorNameBySlug = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const v of vendorsQuery.data ?? []) {
+      map.set(v.slug, v.name)
+    }
+    return map
+  }, [vendorsQuery.data])
+
+  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+
+  if (listQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    )
+  }
+
+  if (listQuery.isError) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Failed to load contracts.
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="flex items-center gap-2 pb-2">
+          <Switch
+            id="show-deactivated-contracts"
+            checked={showDeactivated}
+            onCheckedChange={setShowDeactivated}
+          />
+          <Label
+            htmlFor="show-deactivated-contracts"
+            className="cursor-pointer text-sm font-normal"
+          >
+            Load deactivated
+          </Label>
+        </div>
+        <Button
+          type="button"
+          onClick={() => {
+            setEditContract(null)
+            setFormOpen(true)
+          }}
+        >
+          Add contract
+        </Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="No contracts yet"
+          description="Add vendor contracts for leases, insurance, utilities, and facility services."
+        />
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Type</TableHead>
+              <TableHead>Vendor</TableHead>
+              <TableHead>Scope</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Active</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((c) => (
+              <TableRow key={c.slug}>
+                <TableCell className="font-medium">
+                  {CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType}
+                </TableCell>
+                <TableCell>{vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug}</TableCell>
+                <TableCell>{OPS_SCOPE_BY_KEY.get(c.scope)?.name ?? c.scope}</TableCell>
+                <TableCell>
+                  {c.status != null ? (
+                    <Badge variant="secondary">
+                      {CONTRACT_STATUS_BY_KEY.get(c.status)?.name ?? c.status}
+                    </Badge>
+                  ) : (
+                    '—'
+                  )}
+                </TableCell>
+                <TableCell>
+                  {c.deactivatedAt != null ? (
+                    <Badge variant="outline">Deactivated</Badge>
+                  ) : (
+                    <Badge>Active</Badge>
+                  )}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={c.deactivatedAt != null}
+                      onClick={() => {
+                        setEditContract(c)
+                        setFormOpen(true)
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={c.deactivatedAt != null}
+                      onClick={() => setDeactivateItem(c)}
+                    >
+                      Deactivate
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+
+      <VendorContractForm
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open)
+          if (!open) setEditContract(null)
+        }}
+        contract={editContract}
+      />
+
+      {deactivateItem != null ? (
+        <DeactivateVendorContractDialog
+          contract={deactivateItem}
+          open={deactivateItem != null}
+          onOpenChange={(open) => {
+            if (!open) setDeactivateItem(null)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

@@ -30,6 +30,8 @@ import { createContactsRouter } from './routes/contacts'
 import { createVendorsRouter } from './routes/vendors'
 import { createOrgProfileRouter } from './routes/orgProfile'
 import { createEquipmentRouter } from './routes/equipment'
+import { createVendorContractsRouter } from './routes/vendorContracts'
+import { createOpsLicensesRouter } from './routes/opsLicenses'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
@@ -234,6 +236,8 @@ export async function createApp(
   app.use('/api/vendors', createVendorsRouter(dataSource))
   app.use('/api/org-profile', createOrgProfileRouter(dataSource))
   app.use('/api/equipment', createEquipmentRouter(dataSource))
+  app.use('/api/vendor-contracts', createVendorContractsRouter(dataSource))
+  app.use('/api/ops-licenses', createOpsLicensesRouter(dataSource))
   app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))

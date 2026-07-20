@@ -19,6 +19,8 @@ import { createContactsRouter } from '../../routes/contacts'
 import { createVendorsRouter } from '../../routes/vendors'
 import { createOrgProfileRouter } from '../../routes/orgProfile'
 import { createEquipmentRouter } from '../../routes/equipment'
+import { createVendorContractsRouter } from '../../routes/vendorContracts'
+import { createOpsLicensesRouter } from '../../routes/opsLicenses'
 import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
 import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
@@ -111,6 +113,20 @@ describe('admin route middleware is invoked (not factory reference)', () => {
     const app = express()
     mountNoPrincipal(app, '/api/equipment', createEquipmentRouter(thinDataSource()))
     const res = await request(app).get('/api/equipment').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('vendor-contracts router: GET without principal returns 401 quickly', async () => {
+    const app = express()
+    mountNoPrincipal(app, '/api/vendor-contracts', createVendorContractsRouter(thinDataSource()))
+    const res = await request(app).get('/api/vendor-contracts').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('ops-licenses router: GET without principal returns 401 quickly', async () => {
+    const app = express()
+    mountNoPrincipal(app, '/api/ops-licenses', createOpsLicensesRouter(thinDataSource()))
+    const res = await request(app).get('/api/ops-licenses').timeout(3000)
     expect(res.status).toBe(401)
   })
 

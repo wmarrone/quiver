@@ -121,6 +121,62 @@ export {
   type EquipmentConditionKey,
 } from './equipmentConditions.js'
 export {
+  CONTRACT_TYPES,
+  CONTRACT_TYPE_BY_CODE,
+  CONTRACT_TYPE_BY_KEY,
+  isContractTypeKey,
+  type ContractTypeDefinition,
+  type ContractTypeKey,
+} from './contractTypes.js'
+export {
+  INSURANCE_TYPES,
+  INSURANCE_TYPE_BY_CODE,
+  INSURANCE_TYPE_BY_KEY,
+  isInsuranceTypeKey,
+  type InsuranceTypeDefinition,
+  type InsuranceTypeKey,
+} from './insuranceTypes.js'
+export {
+  BILLING_FREQUENCIES,
+  BILLING_FREQUENCY_BY_CODE,
+  BILLING_FREQUENCY_BY_KEY,
+  isBillingFrequencyKey,
+  type BillingFrequencyDefinition,
+  type BillingFrequencyKey,
+} from './billingFrequencies.js'
+export {
+  CONTRACT_STATUSES,
+  CONTRACT_STATUS_BY_CODE,
+  CONTRACT_STATUS_BY_KEY,
+  isContractStatusKey,
+  type ContractStatusDefinition,
+  type ContractStatusKey,
+} from './contractStatuses.js'
+export {
+  OPS_SCOPES,
+  OPS_SCOPE_BY_CODE,
+  OPS_SCOPE_BY_KEY,
+  isOpsScopeKey,
+  type OpsScopeDefinition,
+  type OpsScopeKey,
+} from './opsScopes.js'
+export {
+  LICENSE_TYPES,
+  LICENSE_TYPE_BY_CODE,
+  LICENSE_TYPE_BY_KEY,
+  isLicenseTypeKey,
+  type LicenseTypeDefinition,
+  type LicenseTypeKey,
+} from './licenseTypes.js'
+export {
+  LICENSE_STATUSES,
+  LICENSE_STATUS_BY_CODE,
+  LICENSE_STATUS_BY_KEY,
+  isLicenseStatusKey,
+  type LicenseStatusDefinition,
+  type LicenseStatusKey,
+} from './licenseStatuses.js'
+export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,
@@ -387,6 +443,16 @@ export type {
   PatchEquipmentRequest,
 } from './api/equipment.js'
 export type {
+  CreateVendorContractRequest,
+  PatchVendorContractRequest,
+  VendorContractResponse,
+} from './api/vendorContract.js'
+export type {
+  CreateOpsLicenseRequest,
+  OpsLicenseResponse,
+  PatchOpsLicenseRequest,
+} from './api/opsLicense.js'
+export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
@@ -604,6 +670,16 @@ export {
   equipmentFormSchema,
   patchEquipmentRequestSchema,
 } from './schemas/equipment.js'
+export {
+  createVendorContractRequestSchema,
+  patchVendorContractRequestSchema,
+  vendorContractFormSchema,
+} from './schemas/vendorContract.js'
+export {
+  createOpsLicenseRequestSchema,
+  opsLicenseFormSchema,
+  patchOpsLicenseRequestSchema,
+} from './schemas/opsLicense.js'
 export {
   createOrgRelationshipRequestSchema,
   orgRelationshipListQuerySchema,

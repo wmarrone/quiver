@@ -32,6 +32,8 @@ import {
   Contact,
   Equipment,
   EquipmentLocation,
+  OpsLicense,
+  OpsLicenseLocation,
   Location,
   LocationEhrLink,
   LocationHours,
@@ -43,6 +45,8 @@ import {
   UserLocation,
   UserOrgMembership,
   Vendor,
+  VendorContract,
+  VendorContractLocation,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -107,6 +111,7 @@ import { ContactsAndVendors1745645100043 } from '../migrations/1745645100043-Con
 import { LocationEnhancementsAndHours1745645100044 } from '../migrations/1745645100044-LocationEnhancementsAndHours'
 import { OrgOperationalProfile1745645100045 } from '../migrations/1745645100045-OrgOperationalProfile'
 import { EquipmentAndEquipmentLocation1745645100046 } from '../migrations/1745645100046-EquipmentAndEquipmentLocation'
+import { VendorContractAndOpsLicense1745645100047 } from '../migrations/1745645100047-VendorContractAndOpsLicense'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -152,10 +157,14 @@ export const AppDataSource = new DataSource({
     Contact,
     Equipment,
     EquipmentLocation,
+    OpsLicense,
+    OpsLicenseLocation,
     Location,
     LocationEhrLink,
     LocationHours,
     Vendor,
+    VendorContract,
+    VendorContractLocation,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -237,6 +246,7 @@ export const AppDataSource = new DataSource({
     LocationEnhancementsAndHours1745645100044,
     OrgOperationalProfile1745645100045,
     EquipmentAndEquipmentLocation1745645100046,
+    VendorContractAndOpsLicense1745645100047,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -1,0 +1,571 @@
+import { useContactsList } from '@/hooks/useContacts'
+import { useLocationsList } from '@/hooks/useLocations'
+import {
+  useCreateVendorContractMutation,
+  useUpdateVendorContractMutation,
+} from '@/hooks/useVendorContracts'
+import { useVendorsList } from '@/hooks/useVendors'
+import type {
+  BillingFrequencyKey,
+  ContractStatusKey,
+  ContractTypeKey,
+  CreateVendorContractRequest,
+  InsuranceTypeKey,
+  OpsScopeKey,
+  PatchVendorContractRequest,
+  VendorContractResponse,
+} from '@quiver/types'
+import {
+  BILLING_FREQUENCIES,
+  CONTRACT_STATUSES,
+  CONTRACT_TYPES,
+  INSURANCE_TYPES,
+  OPS_SCOPES,
+  isBillingFrequencyKey,
+  isContractStatusKey,
+  isContractTypeKey,
+  isInsuranceTypeKey,
+  isOpsScopeKey,
+  vendorContractFormSchema,
+} from '@quiver/types'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import { Field, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import { Textarea } from '@quiver/core-ui/components/ui/textarea'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { toast } from 'sonner'
+import { useEffect } from 'react'
+import type { z } from 'zod'
+
+type FormValues = z.infer<typeof vendorContractFormSchema>
+
+const UNSET = '__unset__'
+
+type VendorContractFormProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  contract: VendorContractResponse | null
+}
+
+function emptyDefaults(): FormValues {
+  return {
+    scope: 'practice',
+    locationSlug: '',
+    vendorSlug: '',
+    contractType: '',
+    insuranceType: '',
+    description: '',
+    amount: '',
+    billingFrequency: '',
+    startDate: '',
+    endDate: '',
+    renewalDate: '',
+    autoRenew: false,
+    cancellationNoticeDays: '',
+    accountNumber: '',
+    contactSlug: '',
+    portalUrl: '',
+    status: '',
+    notes: '',
+    appliesToLocationSlugs: [],
+  }
+}
+
+function fromContract(c: VendorContractResponse): FormValues {
+  return {
+    scope: c.scope,
+    locationSlug: c.locationSlug ?? '',
+    vendorSlug: c.vendorSlug,
+    contractType: c.contractType,
+    insuranceType: c.insuranceType ?? '',
+    description: c.description ?? '',
+    amount: c.amount != null ? String(c.amount) : '',
+    billingFrequency: c.billingFrequency ?? '',
+    startDate: c.startDate ?? '',
+    endDate: c.endDate ?? '',
+    renewalDate: c.renewalDate ?? '',
+    autoRenew: c.autoRenew,
+    cancellationNoticeDays:
+      c.cancellationNoticeDays != null ? String(c.cancellationNoticeDays) : '',
+    accountNumber: c.accountNumber ?? '',
+    contactSlug: c.contactSlug ?? '',
+    portalUrl: c.portalUrl ?? '',
+    status: c.status ?? '',
+    notes: c.notes ?? '',
+    appliesToLocationSlugs: c.appliesToLocationSlugs,
+  }
+}
+
+function parseOptionalString(raw: string | undefined): string | null {
+  const t = raw?.trim() ?? ''
+  return t.length > 0 ? t : null
+}
+
+function parseOptionalMoney(raw: string | undefined): number | null {
+  const t = raw?.trim() ?? ''
+  if (t.length === 0) return null
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
+function parseOptionalInt(raw: string | undefined): number | null {
+  const t = raw?.trim() ?? ''
+  if (t.length === 0) return null
+  const n = Number.parseInt(t, 10)
+  return Number.isFinite(n) ? n : null
+}
+
+function toCreateBody(values: FormValues): CreateVendorContractRequest | null {
+  if (!isOpsScopeKey(values.scope) || !isContractTypeKey(values.contractType)) return null
+  if (values.vendorSlug.trim().length === 0) return null
+
+  const body: CreateVendorContractRequest = {
+    scope: values.scope as OpsScopeKey,
+    vendorSlug: values.vendorSlug,
+    contractType: values.contractType as ContractTypeKey,
+    description: parseOptionalString(values.description),
+    amount: parseOptionalMoney(values.amount),
+    billingFrequency: isBillingFrequencyKey(values.billingFrequency ?? '')
+      ? (values.billingFrequency as BillingFrequencyKey)
+      : null,
+    startDate: parseOptionalString(values.startDate),
+    endDate: parseOptionalString(values.endDate),
+    renewalDate: parseOptionalString(values.renewalDate),
+    autoRenew: values.autoRenew,
+    cancellationNoticeDays: parseOptionalInt(values.cancellationNoticeDays),
+    accountNumber: parseOptionalString(values.accountNumber),
+    contactSlug: parseOptionalString(values.contactSlug),
+    portalUrl: parseOptionalString(values.portalUrl),
+    status: isContractStatusKey(values.status ?? '') ? (values.status as ContractStatusKey) : null,
+    notes: parseOptionalString(values.notes),
+  }
+
+  if (values.scope === 'location') {
+    const loc = parseOptionalString(values.locationSlug)
+    if (loc == null) return null
+    body.locationSlug = loc
+    body.appliesToLocationSlugs = []
+  } else {
+    body.locationSlug = null
+    body.appliesToLocationSlugs = values.appliesToLocationSlugs
+  }
+
+  if (values.contractType === 'insurance') {
+    body.insuranceType = isInsuranceTypeKey(values.insuranceType ?? '')
+      ? (values.insuranceType as InsuranceTypeKey)
+      : null
+  } else {
+    body.insuranceType = null
+  }
+
+  return body
+}
+
+function toPatchBody(values: FormValues): PatchVendorContractRequest | null {
+  const create = toCreateBody(values)
+  if (create == null) return null
+  return { ...create }
+}
+
+export function VendorContractForm({ open, onOpenChange, contract }: VendorContractFormProps) {
+  const createMut = useCreateVendorContractMutation()
+  const updateMut = useUpdateVendorContractMutation()
+  const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const vendorsQuery = useVendorsList({ includeDeactivated: false })
+  const contactsQuery = useContactsList({ includeDeactivated: false })
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(vendorContractFormSchema),
+    defaultValues: emptyDefaults(),
+  })
+
+  const scope = useWatch({ control: form.control, name: 'scope' })
+  const contractType = useWatch({ control: form.control, name: 'contractType' })
+  const appliesTo = useWatch({ control: form.control, name: 'appliesToLocationSlugs' }) ?? []
+
+  useEffect(() => {
+    if (!open) return
+    form.reset(contract != null ? fromContract(contract) : emptyDefaults())
+  }, [open, contract, form])
+
+  async function onSubmit(values: FormValues) {
+    try {
+      if (contract == null) {
+        const body = toCreateBody(values)
+        if (body == null) {
+          toast.error('Scope, vendor, and contract type are required.')
+          return
+        }
+        await createMut.mutateAsync(body)
+        toast.success('Contract created.')
+      } else {
+        const body = toPatchBody(values)
+        if (body == null) {
+          toast.error('Scope, vendor, and contract type are required.')
+          return
+        }
+        await updateMut.mutateAsync({ slug: contract.slug, body })
+        toast.success('Contract updated.')
+      }
+      onOpenChange(false)
+    } catch {
+      toast.error(contract == null ? 'Could not create contract.' : 'Could not update contract.')
+    }
+  }
+
+  const pending = createMut.isPending || updateMut.isPending
+  const locations = locationsQuery.data ?? []
+  const vendors = vendorsQuery.data ?? []
+  const contacts = contactsQuery.data ?? []
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{contract == null ? 'Add contract' : 'Edit contract'}</DialogTitle>
+          <DialogDescription>
+            Vendor contracts for facilities, utilities, insurance, and related services.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} className="space-y-4">
+          <FieldGroup>
+            <Field>
+              <FieldLabel>Scope</FieldLabel>
+              <Controller
+                control={form.control}
+                name="scope"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Scope" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {OPS_SCOPES.map((s) => (
+                        <SelectItem key={s.key} value={s.key}>
+                          {s.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+
+            {scope === 'location' ? (
+              <Field>
+                <FieldLabel>Location</FieldLabel>
+                <Controller
+                  control={form.control}
+                  name="locationSlug"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select location" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Select location</SelectItem>
+                        {locations.map((l) => (
+                          <SelectItem key={l.slug} value={l.slug}>
+                            {l.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : (
+              <Field>
+                <FieldLabel>Applies to locations (empty = all)</FieldLabel>
+                <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                  {locations.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">No locations available.</p>
+                  ) : (
+                    locations.map((l) => {
+                      const checked = appliesTo.includes(l.slug)
+                      return (
+                        <div key={l.slug} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`vc-loc-${l.slug}`}
+                            checked={checked}
+                            onCheckedChange={(v) => {
+                              const next =
+                                v === true
+                                  ? [...appliesTo, l.slug]
+                                  : appliesTo.filter((s) => s !== l.slug)
+                              form.setValue('appliesToLocationSlugs', next)
+                            }}
+                          />
+                          <Label htmlFor={`vc-loc-${l.slug}`} className="font-normal">
+                            {l.name}
+                          </Label>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </Field>
+            )}
+
+            <Field>
+              <FieldLabel>Vendor</FieldLabel>
+              <Controller
+                control={form.control}
+                name="vendorSlug"
+                render={({ field }) => (
+                  <Select
+                    value={field.value || UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select vendor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>Select vendor</SelectItem>
+                      {vendors.map((v) => (
+                        <SelectItem key={v.slug} value={v.slug}>
+                          {v.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel>Contract type</FieldLabel>
+              <Controller
+                control={form.control}
+                name="contractType"
+                render={({ field }) => (
+                  <Select
+                    value={field.value || UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>Select type</SelectItem>
+                      {CONTRACT_TYPES.map((t) => (
+                        <SelectItem key={t.key} value={t.key}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+
+            {contractType === 'insurance' ? (
+              <Field>
+                <FieldLabel>Insurance type</FieldLabel>
+                <Controller
+                  control={form.control}
+                  name="insuranceType"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Insurance type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Select insurance type</SelectItem>
+                        {INSURANCE_TYPES.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
+
+            <Field>
+              <FieldLabel>Description</FieldLabel>
+              <Input {...form.register('description')} />
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel>Amount</FieldLabel>
+                <Input type="number" step="0.01" min="0" {...form.register('amount')} />
+              </Field>
+              <Field>
+                <FieldLabel>Billing frequency</FieldLabel>
+                <Controller
+                  control={form.control}
+                  name="billingFrequency"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Frequency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>None</SelectItem>
+                        {BILLING_FREQUENCIES.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field>
+                <FieldLabel>Start date</FieldLabel>
+                <Input type="date" {...form.register('startDate')} />
+              </Field>
+              <Field>
+                <FieldLabel>End date</FieldLabel>
+                <Input type="date" {...form.register('endDate')} />
+              </Field>
+              <Field>
+                <FieldLabel>Renewal date</FieldLabel>
+                <Input type="date" {...form.register('renewalDate')} />
+              </Field>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Controller
+                control={form.control}
+                name="autoRenew"
+                render={({ field }) => (
+                  <Checkbox
+                    id="vc-auto-renew"
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(v === true)}
+                  />
+                )}
+              />
+              <Label htmlFor="vc-auto-renew" className="font-normal">
+                Auto-renew
+              </Label>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel>Cancellation notice (days)</FieldLabel>
+                <Input type="number" min="0" {...form.register('cancellationNoticeDays')} />
+              </Field>
+              <Field>
+                <FieldLabel>Account number</FieldLabel>
+                <Input {...form.register('accountNumber')} />
+              </Field>
+            </div>
+
+            <Field>
+              <FieldLabel>Contact</FieldLabel>
+              <Controller
+                control={form.control}
+                name="contactSlug"
+                render={({ field }) => (
+                  <Select
+                    value={field.value || UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Optional contact" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>None</SelectItem>
+                      {contacts.map((c) => (
+                        <SelectItem key={c.slug} value={c.slug}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel>Portal URL</FieldLabel>
+              <Input {...form.register('portalUrl')} />
+            </Field>
+
+            <Field>
+              <FieldLabel>Status</FieldLabel>
+              <Controller
+                control={form.control}
+                name="status"
+                render={({ field }) => (
+                  <Select
+                    value={field.value || UNSET}
+                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSET}>None</SelectItem>
+                      {CONTRACT_STATUSES.map((t) => (
+                        <SelectItem key={t.key} value={t.key}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel>Notes</FieldLabel>
+              <Textarea rows={3} {...form.register('notes')} />
+            </Field>
+          </FieldGroup>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? 'Saving…' : contract == null ? 'Create contract' : 'Save changes'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

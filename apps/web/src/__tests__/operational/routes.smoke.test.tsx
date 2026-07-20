@@ -4,6 +4,7 @@ import { EquipmentManagementView } from '@/components/operational/EquipmentManag
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import type { ReactNode } from 'react'
@@ -45,8 +46,11 @@ const emptyProfile = {
 const server = setupServer(
   http.get(`${testApiBase}/api/org-profile`, () => HttpResponse.json(emptyProfile)),
   http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/vendors`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -98,8 +102,47 @@ describe('operational routes smoke', () => {
 
     expect(screen.getByRole('heading', { name: /Facilities management/i })).toBeInTheDocument()
     expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Profile/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Contracts/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Licenses/i })).toBeInTheDocument()
     expect(screen.getByText(/Practice operational profile/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument())
+  })
+
+  it('renders facilities contracts tab empty state', async () => {
+    const user = userEvent.setup()
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<FacilitiesManagementView />)
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Contracts/i })).toBeInTheDocument())
+    await user.click(screen.getByRole('tab', { name: /Contracts/i }))
+    await waitFor(() => expect(screen.getByText(/No contracts yet/i)).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Add contract/i })).toBeInTheDocument()
   })
 
   it('renders equipment management list', async () => {
