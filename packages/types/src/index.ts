@@ -81,6 +81,14 @@ export {
   type UsTimeZoneId,
 } from './timeZones.js'
 export {
+  ENTITY_STRUCTURES,
+  ENTITY_STRUCTURE_BY_CODE,
+  ENTITY_STRUCTURE_BY_KEY,
+  isEntityStructureKey,
+  type EntityStructureDefinition,
+  type EntityStructureKey,
+} from './entityStructures.js'
+export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,
@@ -338,6 +346,10 @@ export type {
 export type { ContactResponse, CreateContactRequest, PatchContactRequest } from './api/contacts.js'
 export type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from './api/vendors.js'
 export type {
+  OrgOperationalProfileResponse,
+  PatchOrgOperationalProfileRequest,
+} from './api/orgProfile.js'
+export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
   CdrIngestionRunKindError,
@@ -549,6 +561,7 @@ export {
   patchVendorRequestSchema,
   vendorFormSchema,
 } from './schemas/vendors.js'
+export { orgProfileFormSchema, patchOrgProfileRequestSchema } from './schemas/orgProfile.js'
 export {
   createOrgRelationshipRequestSchema,
   orgRelationshipListQuerySchema,

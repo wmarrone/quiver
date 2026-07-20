@@ -45,6 +45,11 @@ export const vendorPatchBodyLegacyKeys: Record<string, string> = {
   org_id: 'orgId cannot be changed via this API',
 }
 
+export const orgProfilePatchBodyLegacyKeys: Record<string, string> = {
+  orgId: 'orgId cannot be changed via this API',
+  org_id: 'orgId cannot be changed via this API',
+}
+
 function isPlainObject(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === 'object' && !Array.isArray(x)
 }

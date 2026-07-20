@@ -27,6 +27,8 @@ export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelatio
 export type { AuthDomainsApi } from './authDomains.js'
 export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
 export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'
+export type { OrgProfileApi } from './orgProfile.js'
+export type { ContactsApi, ContactListQuery } from './contacts.js'
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
 export type {
   CdrApi,
