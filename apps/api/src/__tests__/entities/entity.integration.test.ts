@@ -11,6 +11,7 @@ import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Location } from '../../entities/Location'
+import { LocationEhrLink } from '../../entities/LocationEhrLink'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
@@ -253,7 +254,7 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     await expect(capRepo.save(c2)).rejects.toThrow(QueryFailedError)
   })
 
-  it('location allows manual row and EHR-projected row in same org', async () => {
+  it('location allows manual row; location_ehr_link enforces unique EHR identity and many links per location', async () => {
     const orgRepo = AppDataSource.getRepository(Org)
     const o = makeAudPracticeOrg('Loc EHR')
     o.slug = generateSlug()
@@ -300,24 +301,42 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     harvested.slug = generateSlug()
     harvested.name = 'Suno clinic'
     harvested.type = 'physical'
-    harvested.ehrSystem = 1
-    harvested.ehrId = '99'
-    harvested.sourceCaptureId = cap.id
     harvested.country = 'US'
     harvested.deactivatedAt = null
     await locRepo.save(harvested)
 
-    const dup = new Location()
+    const linkRepo = AppDataSource.getRepository(LocationEhrLink)
+    const link = new LocationEhrLink()
+    link.orgId = o.id
+    link.slug = generateSlug()
+    link.locationId = harvested.id
+    link.ehrSystem = 1
+    link.ehrId = '99'
+    link.sourceCaptureId = cap.id
+    link.ehrName = 'Suno clinic'
+    link.deactivatedAt = null
+    await linkRepo.save(link)
+
+    const secondLink = new LocationEhrLink()
+    secondLink.orgId = o.id
+    secondLink.slug = generateSlug()
+    secondLink.locationId = harvested.id
+    secondLink.ehrSystem = 1
+    secondLink.ehrId = '100'
+    secondLink.sourceCaptureId = cap.id
+    secondLink.ehrName = 'Same site alternate EHR id'
+    secondLink.deactivatedAt = null
+    await linkRepo.save(secondLink)
+
+    const dup = new LocationEhrLink()
     dup.orgId = o.id
     dup.slug = generateSlug()
-    dup.name = 'Dup'
-    dup.type = 'physical'
+    dup.locationId = manual.id
     dup.ehrSystem = 1
     dup.ehrId = '99'
     dup.sourceCaptureId = cap.id
-    dup.country = 'US'
     dup.deactivatedAt = null
-    await expect(locRepo.save(dup)).rejects.toThrow(QueryFailedError)
+    await expect(linkRepo.save(dup)).rejects.toThrow(QueryFailedError)
   })
 
   it('user_org_membership.cdr_ehr_user_id clears on ehr user delete', async () => {
