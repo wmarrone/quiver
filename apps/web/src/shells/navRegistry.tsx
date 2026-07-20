@@ -25,6 +25,8 @@ export type NavLinkDefinition = {
   title: string
   url: string
   icon: ReactNode
+  /** When true, sidebar highlights only on exact path match. */
+  matchEnd?: boolean
 }
 
 export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
@@ -152,6 +154,7 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
       title: 'Organizations',
       url: '/admin/orgs',
       icon: <Building2 className="size-4" />,
+      matchEnd: true,
     },
   ],
   identity: [

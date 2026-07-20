@@ -6,7 +6,14 @@ import { AppQueryClientProvider } from '@/providers/AppQueryClientProvider'
 import { AdminGate } from '@/routes/admin/AdminGate'
 import AdminAuthDomainDetailRoute from '@/routes/admin/auth-domains/[slug]'
 import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
-import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
+import AdminOrgDetailOutlet from '@/routes/admin/orgs/[slug]/layout'
+import AdminOrgOverviewRoute from '@/routes/admin/orgs/[slug]/index'
+import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
+import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
+import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
+import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
+import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
+import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
 import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
 import AdminOrgFeeMappingsRoute from '@/routes/admin/orgs/[slug]/fee-mappings'
@@ -168,43 +175,42 @@ export default function App() {
                   <Route index element={<Navigate to="orgs" replace />} />
                   <Route path="orgs" element={<AdminOrgsListRoute />} />
                   <Route path="orgs/new" element={<AdminOrgNewRoute />} />
-                  <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
-                  <Route path="orgs/:slug/users" element={<AdminOrgUsersRoute />} />
-                  <Route path="orgs/:slug/users/:userSlug" element={<AdminOrgUserDetailRoute />} />
-                  <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
-                  <Route
-                    path="orgs/:slug/reporting-hours"
-                    element={<AdminOrgReportingHoursRoute />}
-                  />
-                  <Route
-                    path="orgs/:slug/appointment-types"
-                    element={<AdminOrgAppointmentTypesRoute />}
-                  />
-                  <Route path="orgs/:slug/fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
-                  <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
-                    <Route index element={<AdminClinicalReviewRoute />} />
-                    <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
-                    <Route
-                      path="invoices/:invoiceSlug"
-                      element={<AdminClinicalReviewInvoiceDetailRoute />}
-                    />
-                    <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
-                    <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
-                    <Route
-                      path="payments/:paymentSlug"
-                      element={<AdminClinicalReviewPaymentDetailRoute />}
-                    />
-                    <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
-                  </Route>
-                  <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
-                    <Route path="orgs/:slug/bullseye" element={<BullseyeRoute />} />
-                  </Route>
-                  <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
-                    <Route path="orgs/:slug/vcp/planner" element={<VcpPlannerRoute />} />
-                    <Route
-                      path="orgs/:slug/vcp/legacy/planner"
-                      element={<VcpLegacyPlannerRoute />}
-                    />
+                  <Route path="orgs/:slug" element={<AdminOrgDetailOutlet />}>
+                    <Route index element={<AdminOrgOverviewRoute />} />
+                    <Route path="network" element={<AdminOrgNetworkPanelRoute />} />
+                    <Route path="relationships" element={<AdminOrgRelationshipsRoute />} />
+                    <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
+                    <Route path="ehr" element={<AdminOrgEhrRoute />} />
+                    <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
+                    <Route path="cohort-cache" element={<AdminOrgCohortCacheRoute />} />
+                    <Route path="users" element={<AdminOrgUsersRoute />} />
+                    <Route path="users/:userSlug" element={<AdminOrgUserDetailRoute />} />
+                    <Route path="locations" element={<AdminOrgLocationsRoute />} />
+                    <Route path="reporting-hours" element={<AdminOrgReportingHoursRoute />} />
+                    <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
+                    <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
+                    <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
+                      <Route index element={<AdminClinicalReviewRoute />} />
+                      <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
+                      <Route
+                        path="invoices/:invoiceSlug"
+                        element={<AdminClinicalReviewInvoiceDetailRoute />}
+                      />
+                      <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                      <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
+                      <Route
+                        path="payments/:paymentSlug"
+                        element={<AdminClinicalReviewPaymentDetailRoute />}
+                      />
+                      <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                    </Route>
+                    <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                      <Route path="bullseye" element={<BullseyeRoute />} />
+                    </Route>
+                    <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
+                      <Route path="vcp/planner" element={<VcpPlannerRoute />} />
+                      <Route path="vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
+                    </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />

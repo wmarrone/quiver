@@ -22,7 +22,12 @@ export type BuildFeatureNavGroupsOptions = {
 }
 
 function linkToNavItem(link: NavLinkDefinition): NavMainItem {
-  return { title: link.title, url: link.url, icon: link.icon }
+  return {
+    title: link.title,
+    url: link.url,
+    icon: link.icon,
+    ...(link.matchEnd === true ? { matchEnd: true } : {}),
+  }
 }
 
 function linksToSubItems(links: NavLinkDefinition[]): NavSubItem[] {

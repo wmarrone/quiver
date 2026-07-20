@@ -1,6 +1,7 @@
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
+import { useOrg } from '@/hooks/useOrg'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
 import { isOperatorSession } from '@/lib/platformAdmin'
@@ -14,6 +15,7 @@ import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/
 import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide-white.svg?raw'
 import { useMemo, useCallback } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
+import { buildOrgDetailNav } from './buildOrgDetailNav'
 import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
 import { pickShell } from './pickShell'
 
@@ -24,17 +26,16 @@ function membershipRoleDescription(orgType: number, isAdmin: boolean, isProvider
   return typeName != null ? `${typeName} · ${rolePart}` : rolePart
 }
 
-function buildShellConfig(
-  shell: NonNullable<ReturnType<typeof pickShell>>,
-  principal: SessionPrincipal,
-  features: string[],
-): AppShellConfig {
-  const displayName =
-    [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
-
-  return {
-    navGroups: buildShellNav({ shell, principal, features }),
-    user: { name: displayName, email: principal.email, avatar: '' },
+function parseAdminOrgSlug(pathname: string): string | undefined {
+  const m = pathname.match(/^\/admin\/orgs\/([^/]+)(?:\/|$)/)
+  const raw = m?.[1]
+  if (raw == null || raw === 'new') {
+    return undefined
+  }
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
   }
 }
 
@@ -57,10 +58,41 @@ export function ShellSelector() {
 
   const featureList = access?.features ?? []
 
+  const orgDetailSlug = isOperator ? parseAdminOrgSlug(location.pathname) : undefined
+  const orgDetailQuery = useOrg(orgDetailSlug)
+
   const shellConfig: AppShellConfig | null = useMemo(() => {
     if (principal == null || shell == null) return null
-    return buildShellConfig(shell, principal, featureList)
-  }, [principal, shell, featureList])
+    const displayName =
+      [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
+    const baseNav = buildShellNav({ shell, principal, features: featureList })
+    const orgNav =
+      orgDetailSlug != null
+        ? buildOrgDetailNav({
+            orgSlug: orgDetailSlug,
+            orgName: orgDetailQuery.data?.name ?? orgDetailSlug,
+            orgType: orgDetailQuery.data?.type,
+            features: featureList,
+          })
+        : []
+    const navGroups =
+      orgNav.length > 0 && baseNav.length > 0
+        ? [...orgNav, { ...baseNav[0]!, separatorBefore: true }, ...baseNav.slice(1)]
+        : orgNav.length > 0
+          ? orgNav
+          : baseNav
+    return {
+      navGroups,
+      user: { name: displayName, email: principal.email, avatar: '' },
+    }
+  }, [
+    principal,
+    shell,
+    featureList,
+    orgDetailSlug,
+    orgDetailQuery.data?.name,
+    orgDetailQuery.data?.type,
+  ])
 
   const onSelectOrg = useCallback(
     (slug: string) => {

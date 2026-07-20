@@ -3,9 +3,12 @@ import { FacilitiesManagementView } from '@/components/operational/FacilitiesMan
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const { mockSessionQuery } = vi.hoisted(() => ({
   mockSessionQuery: vi.fn(),
@@ -15,19 +18,54 @@ vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => mockSessionQuery(),
 }))
 
+const emptyProfile = {
+  id: null,
+  slug: null,
+  orgId: 10,
+  legalNames: [],
+  dbaNames: [],
+  taxId: null,
+  entityStructure: null,
+  yearFounded: null,
+  hqAddress1: null,
+  hqAddress2: null,
+  hqCity: null,
+  hqRegion: null,
+  hqPostalCode: null,
+  hqCountry: 'US',
+  acquisitionDate: null,
+  notes: null,
+  ownerContactSlug: null,
+  primaryContactSlug: null,
+  deactivatedAt: null,
+  createdAt: null,
+  updatedAt: null,
+}
+
+const server = setupServer(
+  http.get(`${testApiBase}/api/org-profile`, () => HttpResponse.json(emptyProfile)),
+  http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => server.resetHandlers())
+afterAll(() => server.close())
+
 function renderWithProviders(ui: ReactNode) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <ApiClientProvider baseUrl={testApiBase}>
-      <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>
     </ApiClientProvider>,
   )
 }
 
 describe('operational routes smoke', () => {
-  it('renders facilities management placeholder', () => {
+  it('renders facilities management with org operational profile', async () => {
     mockSessionQuery.mockReturnValue({
       data: {
         principal: {
@@ -58,9 +96,8 @@ describe('operational routes smoke', () => {
 
     expect(screen.getByRole('heading', { name: /Facilities management/i })).toBeInTheDocument()
     expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/Track ownership, lease, and maintenance for practice locations/i),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Practice operational profile/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument())
   })
 
   it('renders equipment management placeholder', () => {
