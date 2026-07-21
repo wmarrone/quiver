@@ -1,6 +1,10 @@
 /**
+ * @migration-contract: iwms_audit_remediation
+ * @migration-phase: contract
  * Corrective: join-table location FKs CASCADE → RESTRICT; drop duplicate
  * `location.ehr_updated_at` / `ehr_created_at` (canonical on `location_ehr_link`).
+ * The `DROP COLUMN` is intentional contract-phase DDL — these columns are
+ * redundant now that the canonical values live on `location_ehr_link`.
  *
  * Note: MySQL rejects CHECK constraints on columns that participate in FK
  * referential actions (errno 3823), so scope ↔ location_id consistency stays
