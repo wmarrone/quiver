@@ -36,7 +36,9 @@ export function ContactSelect({
   placeholder = 'Select contact',
   disabled = false,
 }: ContactSelectProps) {
-  const contactsQuery = useContactsList({ includeDeactivated: false })
+  // Include deactivated so a current value can resolve to a display name;
+  // selectable items stay active-only below.
+  const contactsQuery = useContactsList({ includeDeactivated: true })
   const [query, setQuery] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [createInitialName, setCreateInitialName] = useState('')
@@ -44,12 +46,18 @@ export function ContactSelect({
 
   const items = useMemo((): ContactItem[] => {
     const contacts = contactsQuery.data ?? []
-    const mapped = contacts.map((c) => ({
-      value: c.slug,
-      label: contactLabel(c.displayName, c.title),
-    }))
+    const mapped = contacts
+      .filter((c) => c.deactivatedAt == null)
+      .map((c) => ({
+        value: c.slug,
+        label: contactLabel(c.displayName, c.title),
+      }))
     if (value.length > 0 && !mapped.some((i) => i.value === value)) {
-      mapped.push({ value, label: value })
+      const current = contacts.find((c) => c.slug === value)
+      mapped.push({
+        value,
+        label: current != null ? contactLabel(current.displayName, current.title) : value,
+      })
     }
     return mapped
   }, [contactsQuery.data, value])

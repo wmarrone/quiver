@@ -12,6 +12,7 @@ import {
   FEE_MAPPING_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
   CONTACTS_NAV_LINK,
+  VENDORS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -128,6 +129,7 @@ function buildSectionLinks(
       canAccessFeature(ac, 'operational.equipment.manage'))
   ) {
     links.push(CONTACTS_NAV_LINK)
+    links.push(VENDORS_NAV_LINK)
   }
   return links
 }

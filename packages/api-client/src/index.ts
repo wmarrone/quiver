@@ -29,7 +29,7 @@ export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
 export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'
 export type { OrgProfileApi } from './orgProfile.js'
 export type { ContactsApi, ContactGetQuery, ContactListQuery } from './contacts.js'
-export type { VendorsApi, VendorListQuery } from './vendors.js'
+export type { VendorsApi, VendorGetQuery, VendorListQuery } from './vendors.js'
 export type { EquipmentApi, EquipmentGetQuery, EquipmentListQuery } from './equipment.js'
 export type {
   VendorContractsApi,

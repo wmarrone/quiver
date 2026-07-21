@@ -106,7 +106,7 @@ describe('buildFeatureNavGroups', () => {
     expect(groups).toEqual([])
   })
 
-  it('emits flat Contacts under facilities for facilities or equipment grants', () => {
+  it('emits flat Contacts and Vendors under facilities for facilities or equipment grants', () => {
     const withFacilities = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),
@@ -115,7 +115,7 @@ describe('buildFeatureNavGroups', () => {
     })
     const facilitiesTitles = withFacilities.flatMap((g) => g.items).map((i) => i.title)
     expect(facilitiesTitles).toEqual(
-      expect.arrayContaining(['Contracts', 'Licenses', 'Contacts', 'Practice profile']),
+      expect.arrayContaining(['Contracts', 'Licenses', 'Contacts', 'Vendors', 'Practice profile']),
     )
 
     const equipmentOnly = buildFeatureNavGroups({
@@ -126,6 +126,7 @@ describe('buildFeatureNavGroups', () => {
     })
     const equipmentTitles = equipmentOnly.flatMap((g) => g.items).map((i) => i.title)
     expect(equipmentTitles).toContain('Contacts')
+    expect(equipmentTitles).toContain('Vendors')
     expect(equipmentTitles).toContain('Audiology equipment')
     expect(equipmentTitles).not.toContain('Contracts')
   })

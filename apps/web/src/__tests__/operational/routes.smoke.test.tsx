@@ -4,6 +4,7 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import ContactsRoute from '@/routes/operational/contacts'
 import ContractsRoute from '@/routes/operational/contracts'
 import LicensesRoute from '@/routes/operational/licenses'
+import VendorsRoute from '@/routes/operational/vendors'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -133,6 +134,20 @@ describe('operational routes smoke', () => {
 
     await user.click(screen.getByRole('button', { name: /Add contact/i }))
     expect(await screen.findByRole('heading', { name: /Add contact/i })).toBeInTheDocument()
+  })
+
+  it('renders vendors page empty state and opens add form', async () => {
+    const user = userEvent.setup()
+    mockPracticeSession()
+    renderWithProviders(<VendorsRoute />)
+
+    expect(screen.getByRole('heading', { name: /^Vendors$/i })).toBeInTheDocument()
+    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/No vendors yet/i)).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Add vendor/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Add vendor/i }))
+    expect(await screen.findByRole('heading', { name: /Add vendor/i })).toBeInTheDocument()
   })
 
   it('renders practice profile page', async () => {

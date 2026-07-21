@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   MapPin,
   Settings2,
+  Store,
   Stethoscope,
   Table2,
   Target,
@@ -57,6 +58,12 @@ export const CONTACTS_NAV_LINK: NavLinkDefinition = {
   title: 'Contacts',
   url: '/operational/facilities/contacts',
   icon: <Contact className="size-4" />,
+}
+
+export const VENDORS_NAV_LINK: NavLinkDefinition = {
+  title: 'Vendors',
+  url: '/operational/facilities/vendors',
+  icon: <Store className="size-4" />,
 }
 
 /**

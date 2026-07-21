@@ -1,10 +1,10 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import { VendorSelect } from '@/components/operational/VendorSelect'
 import { useLocationsList } from '@/hooks/useLocations'
 import {
   useCreateVendorContractMutation,
   useUpdateVendorContractMutation,
 } from '@/hooks/useVendorContracts'
-import { useVendorsList } from '@/hooks/useVendors'
 import type {
   BillingFrequencyKey,
   ContractStatusKey,
@@ -189,7 +189,6 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
   const createMut = useCreateVendorContractMutation()
   const updateMut = useUpdateVendorContractMutation()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
-  const vendorsQuery = useVendorsList({ includeDeactivated: false })
 
   const form = useForm<FormValues>({
     resolver: zodResolver(vendorContractFormSchema),
@@ -232,7 +231,6 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
 
   const pending = createMut.isPending || updateMut.isPending
   const locations = locationsQuery.data ?? []
-  const vendors = vendorsQuery.data ?? []
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -332,22 +330,11 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
                 control={form.control}
                 name="vendorSlug"
                 render={({ field }) => (
-                  <Select
-                    value={field.value || UNSET}
-                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select vendor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={UNSET}>Select vendor</SelectItem>
-                      {vendors.map((v) => (
-                        <SelectItem key={v.slug} value={v.slug}>
-                          {v.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <VendorSelect
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    placeholder="Select vendor"
+                  />
                 )}
               />
             </Field>

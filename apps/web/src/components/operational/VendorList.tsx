@@ -1,0 +1,180 @@
+import { EmptyState } from '@/components/common/EmptyState'
+import { DeactivateVendorDialog } from '@/components/operational/DeactivateVendorDialog'
+import { VendorForm } from '@/components/operational/VendorForm'
+import { useContactsList } from '@/hooks/useContacts'
+import { useVendorsList } from '@/hooks/useVendors'
+import type { VendorResponse } from '@quiver/types'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { Store } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+function locationLabel(v: VendorResponse): string {
+  const parts = [v.city, v.state].filter((p): p is string => p != null && p.length > 0)
+  return parts.length > 0 ? parts.join(', ') : '—'
+}
+
+export function VendorList() {
+  const [showDeactivated, setShowDeactivated] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editVendor, setEditVendor] = useState<VendorResponse | null>(null)
+  const [deactivateItem, setDeactivateItem] = useState<VendorResponse | null>(null)
+
+  const listQuery = useVendorsList({ includeDeactivated: showDeactivated })
+  const contactsQuery = useContactsList({ includeDeactivated: true })
+
+  const contactNameBySlug = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const c of contactsQuery.data ?? []) {
+      map.set(c.slug, c.displayName)
+    }
+    return map
+  }, [contactsQuery.data])
+
+  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+
+  if (listQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    )
+  }
+
+  if (listQuery.isError) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Failed to load vendors.
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="flex items-center gap-2 pb-2">
+          <Switch
+            id="show-deactivated-vendors"
+            checked={showDeactivated}
+            onCheckedChange={setShowDeactivated}
+          />
+          <Label htmlFor="show-deactivated-vendors" className="cursor-pointer text-sm font-normal">
+            Load deactivated
+          </Label>
+        </div>
+        <Button
+          type="button"
+          onClick={() => {
+            setEditVendor(null)
+            setFormOpen(true)
+          }}
+        >
+          Add vendor
+        </Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={Store}
+          title="No vendors yet"
+          description="Add vendors to assign on facility contracts and related operational records."
+        />
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Website / Phone</TableHead>
+              <TableHead>Location</TableHead>
+              <TableHead>Default contact</TableHead>
+              <TableHead>Active</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((v) => (
+              <TableRow key={v.slug}>
+                <TableCell className="font-medium">{v.name}</TableCell>
+                <TableCell>
+                  {v.website ?? '—'}
+                  {v.phone != null ? (
+                    <span className="text-muted-foreground block text-xs">{v.phone}</span>
+                  ) : null}
+                </TableCell>
+                <TableCell>{locationLabel(v)}</TableCell>
+                <TableCell>
+                  {v.defaultContactSlug != null
+                    ? (contactNameBySlug.get(v.defaultContactSlug) ?? v.defaultContactSlug)
+                    : '—'}
+                </TableCell>
+                <TableCell>
+                  {v.deactivatedAt != null ? (
+                    <Badge variant="outline">Deactivated</Badge>
+                  ) : (
+                    <Badge>Active</Badge>
+                  )}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={v.deactivatedAt != null}
+                      onClick={() => {
+                        setEditVendor(v)
+                        setFormOpen(true)
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={v.deactivatedAt != null}
+                      onClick={() => setDeactivateItem(v)}
+                    >
+                      Deactivate
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+
+      <VendorForm
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open)
+          if (!open) setEditVendor(null)
+        }}
+        vendor={editVendor}
+      />
+
+      {deactivateItem != null ? (
+        <DeactivateVendorDialog
+          vendor={deactivateItem}
+          open={deactivateItem != null}
+          onOpenChange={(open) => {
+            if (!open) setDeactivateItem(null)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
