@@ -127,13 +127,15 @@ export function EditUserDialog({
               <FieldLabel htmlFor="edit-user-email">Email</FieldLabel>
               <Input
                 id="edit-user-email"
-                value={user.email}
+                value={user.email ?? ''}
                 readOnly
                 disabled
                 className="font-mono"
               />
               <FieldDescription>
-                Email is tied to sign-in identity for this release.
+                {user.email == null
+                  ? 'No email yet (EHR-imported; invite by adding an email).'
+                  : 'Email is tied to sign-in identity for this release.'}
               </FieldDescription>
             </Field>
             <Controller

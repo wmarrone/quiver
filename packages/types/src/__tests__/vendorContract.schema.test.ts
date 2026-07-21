@@ -56,6 +56,15 @@ describe('vendorContract schemas', () => {
     expect(r.success).toBe(false)
   })
 
+  it('rejects insurance contract without insuranceType', () => {
+    const r = createVendorContractRequestSchema.safeParse({
+      scope: 'practice',
+      vendorSlug: 'vend01',
+      contractType: 'insurance',
+    })
+    expect(r.success).toBe(false)
+  })
+
   it('rejects appliesTo when scope is location', () => {
     const r = createVendorContractRequestSchema.safeParse({
       scope: 'location',

@@ -2,6 +2,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { ContactForm } from '@/components/operational/ContactForm'
 import { DeactivateContactDialog } from '@/components/operational/DeactivateContactDialog'
 import { useContactsList } from '@/hooks/useContacts'
+import { useSessionQuery } from '@/hooks/useSession'
 import type { ContactResponse } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -20,6 +21,8 @@ import { Contact } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 export function ContactList() {
+  const { data: session } = useSessionQuery()
+  const effectiveOrgId = session?.principal.orgId
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editContact, setEditContact] = useState<ContactResponse | null>(null)
@@ -89,46 +92,65 @@ export function ContactList() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((c) => (
-              <TableRow key={c.slug}>
-                <TableCell className="font-medium">{c.displayName}</TableCell>
-                <TableCell>{c.title ?? '—'}</TableCell>
-                <TableCell>{c.email ?? '—'}</TableCell>
-                <TableCell>{c.phone ?? '—'}</TableCell>
-                <TableCell>
-                  {c.deactivatedAt != null ? (
-                    <Badge variant="outline">Deactivated</Badge>
-                  ) : (
-                    <Badge>Active</Badge>
-                  )}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={c.deactivatedAt != null}
-                      onClick={() => {
-                        setEditContact(c)
-                        setFormOpen(true)
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={c.deactivatedAt != null}
-                      onClick={() => setDeactivateItem(c)}
-                    >
-                      Deactivate
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+            {rows.map((c) => {
+              const owned = effectiveOrgId == null || c.orgId === effectiveOrgId
+              const writeDisabled = !owned || c.deactivatedAt != null
+              return (
+                <TableRow key={c.slug}>
+                  <TableCell className="font-medium">
+                    <span className="inline-flex items-center gap-2">
+                      {c.displayName}
+                      {!owned ? <Badge variant="outline">Shared</Badge> : null}
+                    </span>
+                  </TableCell>
+                  <TableCell>{c.title ?? '—'}</TableCell>
+                  <TableCell>{c.email ?? '—'}</TableCell>
+                  <TableCell>{c.phone ?? '—'}</TableCell>
+                  <TableCell>
+                    {c.deactivatedAt != null ? (
+                      <Badge variant="outline">Deactivated</Badge>
+                    ) : (
+                      <Badge>Active</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={writeDisabled}
+                        title={
+                          !owned
+                            ? 'Shared contacts can only be edited in their owning org'
+                            : undefined
+                        }
+                        onClick={() => {
+                          setEditContact(c)
+                          setFormOpen(true)
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={writeDisabled}
+                        title={
+                          !owned
+                            ? 'Shared contacts can only be deactivated in their owning org'
+                            : undefined
+                        }
+                        onClick={() => setDeactivateItem(c)}
+                      >
+                        Deactivate
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       )}

@@ -180,7 +180,7 @@ export const locationFormSchema = z.object({
   operatingSchedule: z.string().optional(),
   operationalStatus: z.string().optional(),
   acquiredDate: z.string().optional(),
-  /** Per-day form rows (always 7); mapped to API `hours[]` on submit. */
+  /** Weekly hours rows (1–3 intervals per day); mapped to API `hours[]` on submit. */
   hours: z
     .array(
       z.object({
@@ -190,5 +190,6 @@ export const locationFormSchema = z.object({
         isClosed: z.boolean(),
       }),
     )
+    .max(21)
     .optional(),
 })

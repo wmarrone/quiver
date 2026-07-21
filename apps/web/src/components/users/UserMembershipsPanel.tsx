@@ -98,7 +98,7 @@ function MembershipRoleFlags({
 
 type UserMembershipsPanelProps = {
   userSlug: string
-  userEmail: string
+  userEmail: string | null
 }
 
 export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPanelProps) {
@@ -117,7 +117,11 @@ export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPan
   const activeMemberships = memberships.filter((m) => m.deactivatedAt == null)
   const existingOrgIds = activeMemberships.map((m) => m.orgId)
   const orgDirectory: OrgResponse[] = orgDirectoryQuery.data ?? []
-  const { canAdd, isLoading: eligibleLoading } = useCanAddUserMembership(userEmail, existingOrgIds)
+  const { canAdd, isLoading: eligibleLoading } = useCanAddUserMembership(
+    userEmail ?? undefined,
+    existingOrgIds,
+  )
+
   const showAddMembership = query.isSuccess && !eligibleLoading && canAdd
 
   async function confirmRemove() {

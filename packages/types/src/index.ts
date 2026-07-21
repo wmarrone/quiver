@@ -185,6 +185,14 @@ export {
   type RoleKey,
 } from './userRoles.js'
 export {
+  USER_PROVISIONING_STATUSES,
+  USER_PROVISIONING_STATUS_BY_CODE,
+  USER_PROVISIONING_STATUS_BY_KEY,
+  isUserProvisioningStatusKey,
+  type UserProvisioningStatusDefinition,
+  type UserProvisioningStatusKey,
+} from './userProvisioningStatuses.js'
+export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
   EHR_SYSTEM_BY_KEY,
@@ -415,7 +423,12 @@ export type {
   CreateAuthDomainMembershipRequest,
   PatchAuthDomainMembershipRequest,
 } from './api/authDomainMemberships.js'
-export type { CreateUserRequest, PatchUserRequest, UserResponse } from './api/users.js'
+export type {
+  CreateUserRequest,
+  EnsureUserFromEhrUserRequest,
+  PatchUserRequest,
+  UserResponse,
+} from './api/users.js'
 export type {
   CreateUserOrgMembershipRequest,
   MyOrgMembershipResponse,
@@ -653,6 +666,7 @@ export {
   addUserFormSchema,
   createUserRequestSchema,
   editUserFormSchema,
+  ensureUserFromEhrUserRequestSchema,
   patchUserRequestSchema,
 } from './schemas/users.js'
 export {

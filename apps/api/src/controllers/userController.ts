@@ -3,14 +3,21 @@ import { In, IsNull, type DataSource } from 'typeorm'
 import type { AuthDomainEligibleOrgsResponse, UserResponse } from '@quiver/types'
 import {
   createUserRequestSchema,
+  ensureUserFromEhrUserRequestSchema,
   isPracticeOrgTypeCode,
   patchUserRequestSchema,
+  USER_PROVISIONING_STATUS_BY_KEY,
 } from '@quiver/types'
+import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserLocation } from '../entities/UserLocation'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
+import {
+  ensurePlatformUserForEhrUser,
+  userToResponseWithMeta,
+} from '../services/cdr/ensurePlatformUserForEhrUser'
 import {
   seedMembershipForUser,
   syncMembershipFlagsForOrg,
@@ -92,22 +99,73 @@ async function replaceUserLocations(
   })
 }
 
-function userToResponse(u: User, locationIds: number[]): UserResponse {
-  return {
-    id: u.id,
-    slug: u.slug,
-    email: u.email,
-    firstName: u.firstName,
-    lastName: u.lastName,
-    orgId: u.orgId,
-    isAdmin: u.isAdmin,
-    isProvider: u.isProvider,
-    cognitoSub: u.cognitoSub,
-    deactivatedAt: u.deactivatedAt != null ? u.deactivatedAt.toISOString() : null,
-    createdAt: u.createdAt.toISOString(),
-    updatedAt: u.updatedAt.toISOString(),
-    locationIds,
+async function loadEhrUserSlugMap(
+  dataSource: DataSource,
+  orgId: number,
+  userIds: readonly number[],
+): Promise<Map<number, string>> {
+  const unique = [...new Set(userIds)]
+  if (unique.length === 0) {
+    return new Map()
   }
+  const rows = await dataSource
+    .getRepository(UserOrgMembership)
+    .createQueryBuilder('m')
+    .innerJoin(CdrEhrUser, 'e', 'e.id = m.cdrEhrUserId AND e.deactivatedAt IS NULL')
+    .select('m.userId', 'userId')
+    .addSelect('e.slug', 'ehrUserSlug')
+    .where('m.orgId = :orgId', { orgId })
+    .andWhere('m.userId IN (:...userIds)', { userIds: unique })
+    .andWhere('m.deactivatedAt IS NULL')
+    .andWhere('m.cdrEhrUserId IS NOT NULL')
+    .getRawMany<{ userId: number; ehrUserSlug: string }>()
+  return new Map(rows.map((r) => [r.userId, r.ehrUserSlug]))
+}
+
+async function findExistingPlatformUserForEhrUser(
+  dataSource: DataSource,
+  orgId: number,
+  ehrUserSlug: string,
+): Promise<User | null> {
+  const ehr = await dataSource.getRepository(CdrEhrUser).findOne({
+    where: { orgId, slug: ehrUserSlug, deactivatedAt: IsNull() },
+  })
+  if (ehr == null) {
+    return null
+  }
+
+  const linkedMembership = await dataSource.getRepository(UserOrgMembership).findOne({
+    where: { orgId, cdrEhrUserId: ehr.id, deactivatedAt: IsNull() },
+  })
+  if (linkedMembership != null) {
+    const linkedUser = await dataSource.getRepository(User).findOne({
+      where: { id: linkedMembership.userId, deactivatedAt: IsNull() },
+    })
+    if (linkedUser != null) {
+      return linkedUser
+    }
+  }
+
+  const email = ehr.email?.trim().toLowerCase() ?? null
+  if (email != null && email.length > 0) {
+    const byEmail = await dataSource
+      .getRepository(User)
+      .createQueryBuilder('u')
+      .innerJoin(
+        UserOrgMembership,
+        'm',
+        'm.userId = u.id AND m.orgId = :orgId AND m.deactivatedAt IS NULL',
+        { orgId },
+      )
+      .where('LOWER(u.email) = :email', { email })
+      .andWhere('u.deactivatedAt IS NULL')
+      .getOne()
+    if (byEmail != null) {
+      return byEmail
+    }
+  }
+
+  return null
 }
 
 export function createUserController(dataSource: DataSource): {
@@ -117,6 +175,7 @@ export function createUserController(dataSource: DataSource): {
   create: RequestHandler
   update: RequestHandler
   remove: RequestHandler
+  ensureFromEhrUser: RequestHandler
 } {
   return {
     inviteEligibleOrgs: async (req: Request, res: Response) => {
@@ -195,10 +254,15 @@ export function createUserController(dataSource: DataSource): {
       }
 
       const users = await qb.getMany()
+      const ehrSlugByUserId = await loadEhrUserSlugMap(
+        dataSource,
+        orgId,
+        users.map((u) => u.id),
+      )
       const out: UserResponse[] = []
       for (const u of users) {
         const lids = await loadActiveLocationIds(dataSource, u.id)
-        out.push(userToResponse(u, lids))
+        out.push(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null))
       }
       res.json(out)
     },
@@ -233,7 +297,8 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const lids = await loadActiveLocationIds(dataSource, u.id)
-      res.json(userToResponse(u, lids))
+      const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, p.effectiveOrgId, [u.id])
+      res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null))
     },
 
     create: async (req: Request, res: Response) => {
@@ -279,6 +344,7 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
+      const invitedCode = USER_PROVISIONING_STATUS_BY_KEY.get('invited')!.code
       const userRepo = dataSource.getRepository(User)
       const u = userRepo.create({
         email: parsed.value.email,
@@ -288,6 +354,7 @@ export function createUserController(dataSource: DataSource): {
         isAdmin: parsed.value.isAdmin,
         isProvider: parsed.value.isProvider,
         cognitoSub: null,
+        provisioningStatus: invitedCode,
         deactivatedAt: null,
         lastLoginAt: null,
       })
@@ -327,7 +394,7 @@ export function createUserController(dataSource: DataSource): {
         )
       }
       const lids = await loadActiveLocationIds(dataSource, u.id)
-      res.status(201).json(userToResponse(u, lids))
+      res.status(201).json(userToResponseWithMeta(u, lids, null))
     },
 
     update: async (req: Request, res: Response) => {
@@ -374,6 +441,8 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
+      const ehrImportedCode = USER_PROVISIONING_STATUS_BY_KEY.get('ehr_imported')!.code
+      const invitedCode = USER_PROVISIONING_STATUS_BY_KEY.get('invited')!.code
       const changed: string[] = []
       if (parsed.value.email != null && parsed.value.email !== u.email) {
         try {
@@ -387,6 +456,10 @@ export function createUserController(dataSource: DataSource): {
         }
         u.email = parsed.value.email
         changed.push('email')
+        if (u.provisioningStatus === ehrImportedCode) {
+          u.provisioningStatus = invitedCode
+          changed.push('provisioningStatus')
+        }
       }
       const isDefaultOrgContext = orgId === u.orgId
       if (
@@ -455,7 +528,60 @@ export function createUserController(dataSource: DataSource): {
         )
       }
       const lids = await loadActiveLocationIds(dataSource, u.id)
-      res.json(userToResponse(u, lids))
+      const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, orgId, [u.id])
+      res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null))
+    },
+
+    ensureFromEhrUser: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const orgId = p.effectiveOrgId
+      const parsed = parseBody(req.body, ensureUserFromEhrUserRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const ehrUserSlug = parsed.value.ehrUserSlug
+      const existingBefore = await findExistingPlatformUserForEhrUser(
+        dataSource,
+        orgId,
+        ehrUserSlug,
+      )
+      const result = await dataSource.transaction(async (em) =>
+        ensurePlatformUserForEhrUser(em, orgId, ehrUserSlug),
+      )
+      if ('error' in result) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'EHR user not found')
+        return
+      }
+
+      const { user: u } = result
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'USER_ENSURED_FROM_EHR',
+            resourceType: 'user',
+            resourceId: u.id,
+            details: { ehrUserSlug, created: existingBefore == null },
+          },
+          p,
+        )
+      }
+
+      const lids = await loadActiveLocationIds(dataSource, u.id)
+      const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, orgId, [u.id])
+      const body = userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? ehrUserSlug)
+      if (existingBefore == null) {
+        res.status(201).json(body)
+      } else {
+        res.status(200).json(body)
+      }
     },
 
     remove: async (req: Request, res: Response) => {

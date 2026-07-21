@@ -1745,8 +1745,6 @@ export class CdrHarvestService {
       phone: partial.phone,
       phoneType: partial.phoneType,
       email: partial.email,
-      ehrUpdatedAt: partial.ehrUpdatedAt,
-      ehrCreatedAt: partial.ehrCreatedAt,
       deactivatedAt: null,
     })
     const savedLocation = await locationRepo.save(createdLocation)

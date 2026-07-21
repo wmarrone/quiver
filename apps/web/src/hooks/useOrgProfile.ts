@@ -24,6 +24,18 @@ export function useUpdateOrgProfileMutation() {
   })
 }
 
+export function useDeactivateOrgProfileMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: () => client.orgProfile.remove(xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['org-profile'] })
+    },
+  })
+}
+
 export function useContactsList() {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()

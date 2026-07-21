@@ -1,5 +1,7 @@
+import { AssigneeSelect, parseAssigneeSelection } from '@/components/operational/AssigneeSelect'
 import { useCreateEquipmentMutation, useUpdateEquipmentMutation } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
+import { useEnsureUserFromEhrUserMutation } from '@/hooks/useUsers'
 import type {
   AudiologyEquipmentTypeKey,
   BusinessEquipmentTypeKey,
@@ -149,10 +151,7 @@ function toCreateBody(values: EquipmentFormValues): CreateEquipmentRequest | nul
     body.calibrationDate = parseOptionalDate(values.calibrationDate)
     body.calibrationDueDate = parseOptionalDate(values.calibrationDueDate)
   }
-  const assigned = parseOptionalString(values.assignedToUserSlug)
-  if (assigned != null) {
-    body.assignedToUserSlug = assigned
-  }
+  // assignedToUserSlug resolved by submit handler (may need EHR provisioning first)
   return body
 }
 
@@ -170,6 +169,7 @@ export function EquipmentForm({
 }: EquipmentFormProps) {
   const createMut = useCreateEquipmentMutation()
   const updateMut = useUpdateEquipmentMutation()
+  const ensureUserMut = useEnsureUserFromEhrUserMutation()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
 
   const form = useForm<EquipmentFormValues>({
@@ -197,14 +197,24 @@ export function EquipmentForm({
     }
   }, [category, typeOptions, form])
 
+  async function resolveAssignedUserSlug(raw: string | undefined): Promise<string | null> {
+    const parsed = parseAssigneeSelection(raw?.trim() ?? '')
+    if (parsed.kind === 'none') return null
+    if (parsed.kind === 'user') return parsed.slug
+    const created = await ensureUserMut.mutateAsync({ ehrUserSlug: parsed.slug })
+    return created.slug
+  }
+
   async function onSubmit(values: EquipmentFormValues) {
     try {
+      const assignedToUserSlug = await resolveAssignedUserSlug(values.assignedToUserSlug)
       if (equipment == null) {
         const body = toCreateBody(values)
         if (body == null) {
           toast.error('Category and type are required.')
           return
         }
+        body.assignedToUserSlug = assignedToUserSlug
         await createMut.mutateAsync(body)
         toast.success('Equipment created.')
       } else {
@@ -213,6 +223,7 @@ export function EquipmentForm({
           toast.error('Category and type are required.')
           return
         }
+        body.assignedToUserSlug = assignedToUserSlug
         await updateMut.mutateAsync({ slug: equipment.slug, body })
         toast.success('Equipment updated.')
       }
@@ -222,7 +233,7 @@ export function EquipmentForm({
     }
   }
 
-  const pending = createMut.isPending || updateMut.isPending
+  const pending = createMut.isPending || updateMut.isPending || ensureUserMut.isPending
   const locations = locationsQuery.data ?? []
 
   return (
@@ -378,6 +389,21 @@ export function EquipmentForm({
                 Spare
               </Label>
             </div>
+            <Field>
+              <FieldLabel htmlFor="equip-assignee">Assigned to</FieldLabel>
+              <Controller
+                control={form.control}
+                name="assignedToUserSlug"
+                render={({ field }) => (
+                  <AssigneeSelect
+                    id="equip-assignee"
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    placeholder="Optional staff assignee"
+                  />
+                )}
+              />
+            </Field>
             <Field>
               <FieldLabel>Locations</FieldLabel>
               <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">

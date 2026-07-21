@@ -2,6 +2,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateVendorDialog } from '@/components/operational/DeactivateVendorDialog'
 import { VendorForm } from '@/components/operational/VendorForm'
 import { useContactsList } from '@/hooks/useContacts'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorResponse } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -26,6 +27,8 @@ function locationLabel(v: VendorResponse): string {
 }
 
 export function VendorList() {
+  const { data: session } = useSessionQuery()
+  const effectiveOrgId = session?.principal.orgId
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editVendor, setEditVendor] = useState<VendorResponse | null>(null)
@@ -104,55 +107,74 @@ export function VendorList() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((v) => (
-              <TableRow key={v.slug}>
-                <TableCell className="font-medium">{v.name}</TableCell>
-                <TableCell>
-                  {v.website ?? '—'}
-                  {v.phone != null ? (
-                    <span className="text-muted-foreground block text-xs">{v.phone}</span>
-                  ) : null}
-                </TableCell>
-                <TableCell>{locationLabel(v)}</TableCell>
-                <TableCell>
-                  {v.defaultContactSlug != null
-                    ? (contactNameBySlug.get(v.defaultContactSlug) ?? v.defaultContactSlug)
-                    : '—'}
-                </TableCell>
-                <TableCell>
-                  {v.deactivatedAt != null ? (
-                    <Badge variant="outline">Deactivated</Badge>
-                  ) : (
-                    <Badge>Active</Badge>
-                  )}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={v.deactivatedAt != null}
-                      onClick={() => {
-                        setEditVendor(v)
-                        setFormOpen(true)
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={v.deactivatedAt != null}
-                      onClick={() => setDeactivateItem(v)}
-                    >
-                      Deactivate
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+            {rows.map((v) => {
+              const owned = effectiveOrgId == null || v.orgId === effectiveOrgId
+              const writeDisabled = !owned || v.deactivatedAt != null
+              return (
+                <TableRow key={v.slug}>
+                  <TableCell className="font-medium">
+                    <span className="inline-flex items-center gap-2">
+                      {v.name}
+                      {!owned ? <Badge variant="outline">Shared</Badge> : null}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {v.website ?? '—'}
+                    {v.phone != null ? (
+                      <span className="text-muted-foreground block text-xs">{v.phone}</span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>{locationLabel(v)}</TableCell>
+                  <TableCell>
+                    {v.defaultContactSlug != null
+                      ? (contactNameBySlug.get(v.defaultContactSlug) ?? v.defaultContactSlug)
+                      : '—'}
+                  </TableCell>
+                  <TableCell>
+                    {v.deactivatedAt != null ? (
+                      <Badge variant="outline">Deactivated</Badge>
+                    ) : (
+                      <Badge>Active</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={writeDisabled}
+                        title={
+                          !owned
+                            ? 'Shared vendors can only be edited in their owning org'
+                            : undefined
+                        }
+                        onClick={() => {
+                          setEditVendor(v)
+                          setFormOpen(true)
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={writeDisabled}
+                        title={
+                          !owned
+                            ? 'Shared vendors can only be deactivated in their owning org'
+                            : undefined
+                        }
+                        onClick={() => setDeactivateItem(v)}
+                      >
+                        Deactivate
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       )}

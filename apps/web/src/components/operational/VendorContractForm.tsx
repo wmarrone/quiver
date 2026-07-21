@@ -390,6 +390,11 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
                     </Select>
                   )}
                 />
+                {form.formState.errors.insuranceType != null ? (
+                  <p className="text-destructive text-sm">
+                    {form.formState.errors.insuranceType.message}
+                  </p>
+                ) : null}
               </Field>
             ) : null}
 

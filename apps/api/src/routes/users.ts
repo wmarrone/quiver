@@ -2,12 +2,23 @@ import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createUserController } from '../controllers/userController'
 import { createUserOrgMembershipController } from '../controllers/userOrgMembershipController'
-import { requireFeatureOrOperator } from '../services/authz/featureGuards'
+import {
+  requireAnyFeatureOrOperator,
+  requireFeatureOrOperator,
+} from '../services/authz/featureGuards'
 
 export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const c = createUserController(dataSource)
   const m = createUserOrgMembershipController(dataSource)
+  r.post(
+    '/from-ehr-user',
+    requireAnyFeatureOrOperator(dataSource, [
+      'operational.equipment.manage',
+      'org-admin.users.manage',
+    ]),
+    c.ensureFromEhrUser,
+  )
   r.use(requireFeatureOrOperator(dataSource, 'org-admin.users.manage'))
   r.get('/', c.list)
   r.get('/invite-eligible-orgs', c.inviteEligibleOrgs)

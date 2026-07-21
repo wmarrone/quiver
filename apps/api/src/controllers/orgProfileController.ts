@@ -137,6 +137,7 @@ function stringArraysEqual(a: string[] | null, b: string[] | null): boolean {
 export function createOrgProfileController(dataSource: DataSource): {
   get: RequestHandler
   update: RequestHandler
+  remove: RequestHandler
 } {
   return {
     get: async (req: Request, res: Response) => {
@@ -372,6 +373,37 @@ export function createOrgProfileController(dataSource: DataSource): {
             : null
 
       res.status(isCreate ? 201 : 200).json(profileToResponse(profile, ownerSlug, primarySlug))
+    },
+
+    remove: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const repo = dataSource.getRepository(OrgOperationalProfile)
+      const row = await repo.findOne({ where: { orgId: p.effectiveOrgId } })
+      if (row == null || row.deactivatedAt != null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Operational profile not found')
+        return
+      }
+      row.deactivatedAt = new Date()
+      await repo.save(row)
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'ORG_OPERATIONAL_PROFILE_DEACTIVATED',
+            resourceType: 'org_operational_profile',
+            resourceId: row.id,
+            details: { slug: row.slug },
+          },
+          p,
+        )
+      }
+      res.status(204).send()
     },
   }
 }

@@ -14,6 +14,7 @@ export type OrgProfileApi = {
     body: PatchOrgOperationalProfileRequest,
     xOrgContext?: string,
   ): Promise<OrgOperationalProfileResponse>
+  remove(xOrgContext?: string): Promise<void>
 }
 
 export function createOrgProfileApi(client: ApiRequester): OrgProfileApi {
@@ -31,6 +32,10 @@ export function createOrgProfileApi(client: ApiRequester): OrgProfileApi {
         ...ctx(xOrgContext),
         body,
       })
+    },
+
+    remove(xOrgContext) {
+      return client.request<undefined>('DELETE', '/api/org-profile', ctx(xOrgContext))
     },
   }
 }

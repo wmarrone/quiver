@@ -52,7 +52,7 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { z } from 'zod'
 
 type LocationFormValues = z.infer<typeof locationFormSchema>
@@ -99,29 +99,34 @@ function emptyDefaults(): LocationFormValues {
 }
 
 function hoursFromLocation(loc: LocationResponse): NonNullable<LocationFormValues['hours']> {
-  const byDay = new Map<number, LocationHoursEntry>()
+  const byDay = new Map<number, LocationHoursEntry[]>()
   for (const h of loc.hours) {
-    if (!byDay.has(h.dayOfWeek)) {
-      byDay.set(h.dayOfWeek, h)
-    }
+    const list = byDay.get(h.dayOfWeek) ?? []
+    list.push(h)
+    byDay.set(h.dayOfWeek, list)
   }
-  return DAYS_OF_WEEK.map((d) => {
+  const rows: NonNullable<LocationFormValues['hours']> = []
+  for (const d of DAYS_OF_WEEK) {
     const existing = byDay.get(d.code)
-    if (existing == null) {
-      return {
+    if (existing == null || existing.length === 0) {
+      rows.push({
         dayOfWeek: d.code,
         opensAt: '09:00',
         closesAt: '17:00',
         isClosed: true,
-      }
+      })
+      continue
     }
-    return {
-      dayOfWeek: d.code,
-      opensAt: existing.opensAt ?? '09:00',
-      closesAt: existing.closesAt ?? '17:00',
-      isClosed: existing.isClosed,
+    for (const h of existing) {
+      rows.push({
+        dayOfWeek: d.code,
+        opensAt: h.opensAt ?? '09:00',
+        closesAt: h.closesAt ?? '17:00',
+        isClosed: h.isClosed,
+      })
     }
-  })
+  }
+  return rows
 }
 
 function fromLocation(loc: LocationResponse): LocationFormValues {
@@ -194,10 +199,77 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
     defaultValues: emptyDefaults(),
   })
 
-  const { fields: hourFields } = useFieldArray({
+  const {
+    fields: hourFields,
+    append,
+    remove,
+    replace,
+  } = useFieldArray({
     control: form.control,
     name: 'hours',
   })
+
+  const hoursWatch = useWatch({ control: form.control, name: 'hours' })
+
+  const hoursByDay = useMemo(() => {
+    const map = new Map<number, { fieldIndex: number; isClosed: boolean }[]>()
+    ;(hoursWatch ?? []).forEach((h, fieldIndex) => {
+      const list = map.get(h.dayOfWeek) ?? []
+      list.push({ fieldIndex, isClosed: h.isClosed })
+      map.set(h.dayOfWeek, list)
+    })
+    return map
+  }, [hoursWatch])
+
+  function setDayClosed(dayOfWeek: number, closed: boolean) {
+    const current = form.getValues('hours') ?? []
+    const without = current.filter((h) => h.dayOfWeek !== dayOfWeek)
+    if (closed) {
+      replace(
+        [
+          ...without,
+          {
+            dayOfWeek,
+            opensAt: '09:00',
+            closesAt: '17:00',
+            isClosed: true,
+          },
+        ].sort((a, b) => a.dayOfWeek - b.dayOfWeek),
+      )
+      return
+    }
+    replace(
+      [
+        ...without,
+        {
+          dayOfWeek,
+          opensAt: '09:00',
+          closesAt: '17:00',
+          isClosed: false,
+        },
+      ].sort((a, b) => a.dayOfWeek - b.dayOfWeek),
+    )
+  }
+
+  function addInterval(dayOfWeek: number) {
+    const dayRows = (form.getValues('hours') ?? []).filter((h) => h.dayOfWeek === dayOfWeek)
+    if (dayRows.length >= 3 || dayRows.some((h) => h.isClosed)) return
+    append({
+      dayOfWeek,
+      opensAt: '13:00',
+      closesAt: '17:00',
+      isClosed: false,
+    })
+  }
+
+  function removeInterval(fieldIndex: number, dayOfWeek: number) {
+    const dayRows = (form.getValues('hours') ?? []).filter((h) => h.dayOfWeek === dayOfWeek)
+    if (dayRows.length <= 1) {
+      setDayClosed(dayOfWeek, true)
+      return
+    }
+    remove(fieldIndex)
+  }
 
   const tenureValue = useWatch({ control: form.control, name: 'tenure' })
   const isOwned = tenureValue === 'owned'
@@ -623,46 +695,78 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
             <Field>
               <FieldLabel>Hours of operation</FieldLabel>
               <FieldDescription>
-                Weekly schedule. Closed days ignore open/close times. Split shifts can be managed
-                later via the API.
+                Weekly schedule. Add up to three intervals per day for split shifts. Closed days
+                ignore open/close times.
               </FieldDescription>
-              <div className="mt-2 space-y-2">
-                {hourFields.map((row, index) => {
-                  const day = DAYS_OF_WEEK.find((d) => d.code === row.dayOfWeek)
-                  const closed = form.watch(`hours.${index}.isClosed`)
+              <div className="mt-2 space-y-3">
+                {DAYS_OF_WEEK.map((day) => {
+                  const dayEntries = hoursByDay.get(day.code) ?? []
+                  const isClosed = dayEntries.length === 0 || dayEntries.every((e) => e.isClosed)
+                  const openEntries = dayEntries.filter((e) => !e.isClosed)
                   return (
-                    <div
-                      key={row.id}
-                      className="grid grid-cols-[5rem_auto_1fr_1fr] items-center gap-2"
-                    >
-                      <span className="text-sm font-medium">{day?.shortName ?? row.dayOfWeek}</span>
-                      <Controller
-                        name={`hours.${index}.isClosed`}
-                        control={form.control}
-                        render={({ field }) => (
-                          <label className="flex items-center gap-1.5 text-sm">
-                            <Checkbox
-                              checked={field.value === true}
-                              onCheckedChange={(c) => field.onChange(c === true)}
-                            />
-                            Closed
-                          </label>
-                        )}
-                      />
-                      <Controller
-                        name={`hours.${index}.opensAt`}
-                        control={form.control}
-                        render={({ field }) => (
-                          <Input {...field} type="time" disabled={closed} aria-label="Opens at" />
-                        )}
-                      />
-                      <Controller
-                        name={`hours.${index}.closesAt`}
-                        control={form.control}
-                        render={({ field }) => (
-                          <Input {...field} type="time" disabled={closed} aria-label="Closes at" />
-                        )}
-                      />
+                    <div key={day.code} className="space-y-2 rounded-md border p-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="w-12 text-sm font-medium">{day.shortName}</span>
+                        <label className="flex items-center gap-1.5 text-sm">
+                          <Checkbox
+                            checked={isClosed}
+                            onCheckedChange={(c) => setDayClosed(day.code, c === true)}
+                          />
+                          Closed
+                        </label>
+                        {!isClosed && openEntries.length < 3 ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2"
+                            onClick={() => addInterval(day.code)}
+                          >
+                            Add interval
+                          </Button>
+                        ) : null}
+                      </div>
+                      {!isClosed
+                        ? openEntries.map((entry) => {
+                            const index = entry.fieldIndex
+                            const field = hourFields[index]
+                            if (field == null) return null
+                            return (
+                              <div
+                                key={field.id}
+                                className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pl-12"
+                              >
+                                <Controller
+                                  name={`hours.${index}.opensAt`}
+                                  control={form.control}
+                                  render={({ field: f }) => (
+                                    <Input {...f} type="time" aria-label={`${day.name} opens at`} />
+                                  )}
+                                />
+                                <Controller
+                                  name={`hours.${index}.closesAt`}
+                                  control={form.control}
+                                  render={({ field: f }) => (
+                                    <Input
+                                      {...f}
+                                      type="time"
+                                      aria-label={`${day.name} closes at`}
+                                    />
+                                  )}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 px-2"
+                                  onClick={() => removeInterval(index, day.code)}
+                                >
+                                  Remove
+                                </Button>
+                              </div>
+                            )
+                          })
+                        : null}
                     </div>
                   )
                 })}

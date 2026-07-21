@@ -41,11 +41,11 @@ isProject: false
 | Workstream | Status | Notes |
 | --- | --- | --- |
 | Location ↔ EHR link (`location-ehr-link`) | **Done** | Expand + harvest/CDR retarget + contract drop of inline `ehr_*` on `location`. Seed-then-operator field ownership. |
-| Contacts & Vendors (`master-data`) | **Done** | Entities, migration `1745645100043`, `/api/contacts` + `/api/vendors`, practice-group read-elevation via `resolveMasterDataScopeOrgIds`. API only (no web UI). No dedicated feature key — gated behind consuming `operational.facilities.manage` / `operational.equipment.manage`. |
-| Vocabularies + Location field enhancements (`vocab-types`, `location-enhance`) | **Done** | Location-only vocabs + `US_TIME_ZONES`; Location columns + `location_hours`; migration `1745645100044`; API key↔code mapping; LocationForm/LocationList updated. Equipment/contract vocabs deferred. |
-| OrgOperationalProfile (`org-profile`) | **Done** | Entity + migration `1745645100045`; `/api/org-profile` behind `operational.facilities.manage`; contact FKs validated via `resolveMasterDataScopeOrgIds`; web form embedded in Facilities management. |
-| Equipment (`equipment`) | **Done** | Vocabs + entity + `equipment_location` M:N; migration `1745645100046`; `/api/equipment` behind `operational.equipment.manage`; web CRUD replaces placeholder. |
-| Contracts family (`contracts`) | **Done** | Vocabs + `vendor_contract` / `ops_license` + applies-to joins; migration `1745645100047`; `/api/vendor-contracts` + `/api/ops-licenses` behind `operational.facilities.manage`; vendor/contact FKs via visible scope; tabbed Facilities view (Profile / Contracts / Licenses). |
+| Contacts & Vendors (`master-data`) | **Done** | Entities, migration `1745645100043`, `/api/contacts` + `/api/vendors`, practice-group read-elevation via `resolveMasterDataScopeOrgIds`. Web UI under flat Facilities nav (`/operational/facilities/contacts`, `/operational/facilities/vendors`). Contact multipart name (`prefix`/`firstName`/`lastName`/`suffix` + `displayName`). No dedicated feature key — gated behind consuming `operational.facilities.manage` / `operational.equipment.manage`. |
+| Vocabularies + Location field enhancements (`vocab-types`, `location-enhance`) | **Done** | Location-only vocabs + `US_TIME_ZONES`; Location columns + `location_hours`; migration `1745645100044`; API key↔code mapping; LocationForm/LocationList updated (incl. tenure/hours/sq ft columns; split-shift hours in form). Equipment/contract vocabs deferred to their sessions. |
+| OrgOperationalProfile (`org-profile`) | **Done** | Entity + migration `1745645100045`; `/api/org-profile` behind `operational.facilities.manage`; contact FKs validated via `resolveMasterDataScopeOrgIds`; web form at `/org-profile` (Practice profile nav under org-admin, not a Facilities tab). Soft-delete via `DELETE /api/org-profile`. |
+| Equipment (`equipment`) | **Done** | Vocabs + entity + `equipment_location` M:N; migration `1745645100046`; `/api/equipment` behind `operational.equipment.manage`; web CRUD. Assignee picker uses unified Users+EHR roster; EHR-only picks provision a platform User via `POST /api/users/from-ehr-user`. |
+| Contracts family (`contracts`) | **Done** | Vocabs + `vendor_contract` / `ops_license` + applies-to joins; migration `1745645100047`; `/api/vendor-contracts` + `/api/ops-licenses` behind `operational.facilities.manage`; vendor/contact FKs via visible scope; flat Facilities nav (Contracts / Licenses / Contacts / Vendors) rather than a tabbed Facilities view. |
 | Ops-tasks (`ops-tasks`) | Remaining | Next recommended session. |
 | Documents (`documents-spec`) | Remaining | Separate design first. |
 
@@ -156,9 +156,9 @@ Add nullable columns (safe for EHR-projected rows; backfill not required) drawn 
 
 People (owner/principal, primary contacts, vendor-side contacts) and vendor companies are **reusable records**, not re-typed strings. Shipped as:
 
-- **`Contact`** — `name`, `email`, `phone`, `title`, `notes`; org-owned; soft-delete. Referenced by future `org_operational_profile.owner_contact_id` / `primary_contact_id` and `vendor_contract.contact_id`.
-- **`Vendor`** — `name`, `website`, `phone`, discrete address fields, `notes`, optional `default_contact_id` → Contact (`ON DELETE SET NULL`). Referenced by future `vendor_contract.vendor_id`.
-- APIs: `/api/contacts`, `/api/vendors` (CRUD, slug-addressed). **No dedicated feature key** — routers use `requireAnyFeatureOrOperator` on `operational.facilities.manage` / `operational.equipment.manage` (operators pass). **No web UI** in this session.
+- **`Contact`** — multipart name (`prefix`/`firstName`/`lastName`/`suffix`) with computed `displayName`, plus `email`, `phone`, `title`, `notes`; org-owned; soft-delete. Referenced by `org_operational_profile.owner_contact_id` / `primary_contact_id` and `vendor_contract.contact_id`.
+- **`Vendor`** — `name`, `website`, `phone`, discrete address fields, `notes`, optional `default_contact_id` → Contact (`ON DELETE SET NULL`). Referenced by `vendor_contract.vendor_id`.
+- APIs: `/api/contacts`, `/api/vendors` (CRUD, slug-addressed). **No dedicated feature key** — routers use `requireAnyFeatureOrOperator` on `operational.facilities.manage` / `operational.equipment.manage` (operators pass). **Web UI shipped** under flat Facilities nav.
 - Helper: [`resolveMasterDataScopeOrgIds`](apps/api/src/services/masterData/resolveMasterDataScope.ts) — reused by consuming FK validation.
 
 ### Cross-org model — DECIDED (updated)

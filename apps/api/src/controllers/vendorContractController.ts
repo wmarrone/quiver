@@ -448,6 +448,16 @@ export function createVendorContractController(dataSource: DataSource): {
         v.contractType === 'insurance' && v.insuranceType != null
           ? (INSURANCE_TYPE_BY_KEY.get(v.insuranceType)?.code ?? null)
           : null
+      if (v.contractType === 'insurance' && insuranceCode == null) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'insuranceType is required when contractType is insurance',
+        )
+        return
+      }
       const billingCode =
         v.billingFrequency != null
           ? (BILLING_FREQUENCY_BY_KEY.get(v.billingFrequency)?.code ?? null)
@@ -592,6 +602,28 @@ export function createVendorContractController(dataSource: DataSource): {
           PROBLEM_TYPES.badRequest,
           'Invalid request',
           'insuranceType is only allowed when contractType is insurance',
+        )
+        return
+      }
+
+      const nextInsuranceForCheck =
+        nextContractType === 'insurance'
+          ? 'insuranceType' in v
+            ? v.insuranceType
+            : existing.insuranceType != null
+              ? insuranceTypeKey(existing.insuranceType)
+              : null
+          : null
+      if (
+        nextContractType === 'insurance' &&
+        (nextInsuranceForCheck == null || nextInsuranceForCheck === '')
+      ) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'insuranceType is required when contractType is insurance',
         )
         return
       }

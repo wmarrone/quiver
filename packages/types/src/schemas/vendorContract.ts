@@ -103,6 +103,13 @@ function refineScopeAndInsurance<
       path: ['insuranceType'],
     })
   }
+  if (contractType === 'insurance' && (v.insuranceType == null || v.insuranceType === '')) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'insuranceType is required when contractType is insurance',
+      path: ['insuranceType'],
+    })
+  }
 }
 
 const createVendorContractShape = {
@@ -202,6 +209,16 @@ export const vendorContractFormSchema = z
         code: 'custom',
         message: 'Location is required when scope is a single location',
         path: ['locationSlug'],
+      })
+    }
+    if (
+      v.contractType === 'insurance' &&
+      (v.insuranceType == null || v.insuranceType.trim() === '')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Insurance type is required when contract type is insurance',
+        path: ['insuranceType'],
       })
     }
   })

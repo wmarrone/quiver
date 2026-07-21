@@ -9,5 +9,6 @@ export function createOrgProfileRouter(dataSource: DataSource): ReturnType<typeo
   r.use(requireFeatureOrOperator(dataSource, 'operational.facilities.manage'))
   r.get('/', c.get)
   r.patch('/', c.update)
+  r.delete('/', c.remove)
   return r
 }

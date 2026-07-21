@@ -82,6 +82,7 @@ export function ContactSelect({
           onChange(item?.value ?? '')
         }}
         onInputValueChange={(next) => setQuery(next)}
+        itemToStringLabel={(item) => item.label}
         isItemEqualToValue={(a, b) => a.value === b.value}
         open={comboboxOpen}
         onOpenChange={setComboboxOpen}
