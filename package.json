@@ -52,10 +52,5 @@
   "lint-staged": {
     "*.{ts,tsx,js,mjs,cjs,json,md,css}": "prettier --write",
     "*.{ts,tsx,js,mjs,cjs}": "eslint --fix"
-  },
-  "pnpm": {
-    "overrides": {
-      "prismjs": "^1.30.0"
-    }
   }
 }

@@ -1,3 +1,4 @@
+import { notifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgResponse } from '@quiver/types'
 import { EHR_SYSTEMS, ehrBindingFormSchema, type EhrBindingFormValues } from '@quiver/types'
@@ -94,7 +95,7 @@ export function EhrBindingDialog({ org, open, onOpenChange }: EhrBindingDialogPr
       <DialogContent>
         <form
           className="flex flex-col gap-4"
-          onSubmit={form.handleSubmit((values) => saveMut.mutate(values))}
+          onSubmit={form.handleSubmit((values) => saveMut.mutate(values), notifyFormErrors)}
         >
           <DialogHeader>
             <DialogTitle>EHR binding</DialogTitle>

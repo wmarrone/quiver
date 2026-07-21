@@ -2,7 +2,7 @@
 
 S3 backing for Quiver operational documents (contracts, licenses, equipment manuals, photos, etc.). Content is **non-PHI**; buckets still use the same HIPAA baseline as every other workload bucket (central CMK, TLS-only, no public access, least-privilege IAM).
 
-App-layer feature (entity, API, web): see the operational-documents plan. This doc covers infra and operator posture only.
+App-layer feature (entity, API, web): polymorphic `document` at `/api/documents`, per-record `DocumentsPanel`, and org registry at `/operational/documents`. Infra and operator posture only below.
 
 | Env  | Bucket name                          | Account / region                  | CORS origins                                     |
 | ---- | ------------------------------------ | --------------------------------- | ------------------------------------------------ |

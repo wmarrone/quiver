@@ -74,6 +74,7 @@ import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
 import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
+import OperationalDocumentsRoute from '@/routes/operational/documents'
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
 import PracticeProfileRoute from '@/routes/org-profile/index'
@@ -164,6 +165,7 @@ export default function App() {
                     path="/operational/facilities/licenses"
                     element={<FacilitiesLicensesRoute />}
                   />
+                  <Route path="/operational/documents" element={<OperationalDocumentsRoute />} />
                   <Route path="/org-profile" element={<PracticeProfileRoute />} />
                 </Route>
                 <Route

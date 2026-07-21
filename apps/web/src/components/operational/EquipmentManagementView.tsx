@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
+import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useSessionQuery } from '@/hooks/useSession'
@@ -63,6 +64,7 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
   const [formOpen, setFormOpen] = useState(false)
   const [editEquipment, setEditEquipment] = useState<EquipmentResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<EquipmentResponse | null>(null)
+  const [docsHost, setDocsHost] = useState<EquipmentResponse | null>(null)
 
   const effectiveCategory = lockedCategory
     ? category
@@ -209,6 +211,15 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
                         variant="outline"
                         size="sm"
                         disabled={e.deactivatedAt != null}
+                        onClick={() => setDocsHost(e)}
+                      >
+                        Docs
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={e.deactivatedAt != null}
                         onClick={() => {
                           setEditEquipment(e)
                           setFormOpen(true)
@@ -249,6 +260,17 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
           open
           onOpenChange={(o) => {
             if (!o) setDeactivateItem(null)
+          }}
+        />
+      ) : null}
+      {docsHost != null ? (
+        <DocumentsPanel
+          hostType="equipment"
+          hostSlug={docsHost.slug}
+          hostLabel={displayName(docsHost)}
+          open={docsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setDocsHost(null)
           }}
         />
       ) : null}

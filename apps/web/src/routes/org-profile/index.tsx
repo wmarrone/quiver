@@ -1,4 +1,5 @@
 import { OrgProfileForm } from '@/components/operational/OrgProfileForm'
+import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
@@ -25,6 +26,12 @@ export default function PracticeProfileRoute() {
         </p>
       </div>
       <OrgProfileForm />
+      <DocumentsPanel
+        inline
+        hostType="org"
+        hostSlug={principal.orgSlug}
+        hostLabel={principal.orgSlug}
+      />
     </div>
   )
 }

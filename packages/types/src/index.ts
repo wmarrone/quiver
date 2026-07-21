@@ -97,6 +97,37 @@ export {
   type EquipmentCategoryKey,
 } from './equipmentCategories.js'
 export {
+  DOCUMENT_HOST_TYPES,
+  DOCUMENT_HOST_TYPE_BY_CODE,
+  DOCUMENT_HOST_TYPE_BY_KEY,
+  isDocumentHostTypeKey,
+  type DocumentHostTypeDefinition,
+  type DocumentHostTypeKey,
+} from './documentHostTypes.js'
+export {
+  DOCUMENT_TYPES,
+  DOCUMENT_TYPE_BY_CODE,
+  DOCUMENT_TYPE_BY_KEY,
+  isDocumentTypeKey,
+  type DocumentTypeDefinition,
+  type DocumentTypeKey,
+} from './documentTypes.js'
+export {
+  DOCUMENT_STATUSES,
+  DOCUMENT_STATUS_BY_CODE,
+  DOCUMENT_STATUS_BY_KEY,
+  isDocumentStatusKey,
+  type DocumentStatusDefinition,
+  type DocumentStatusKey,
+} from './documentStatuses.js'
+export {
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENT_CONTENT_TYPE_SET,
+  DOCUMENT_MAX_BYTES,
+  isDocumentContentType,
+  type DocumentContentType,
+} from './documents.js'
+export {
   AUDIOLOGY_EQUIPMENT_TYPES,
   AUDIOLOGY_EQUIPMENT_TYPE_BY_CODE,
   AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
@@ -457,6 +488,13 @@ export type {
   PatchEquipmentRequest,
 } from './api/equipment.js'
 export type {
+  CreateDocumentRequest,
+  CreateDocumentResponse,
+  DocumentResponse,
+  DownloadUrlResponse,
+  PatchDocumentRequest,
+} from './api/document.js'
+export type {
   CreateVendorContractRequest,
   PatchVendorContractRequest,
   VendorContractResponse,
@@ -691,6 +729,12 @@ export {
   equipmentFormSchema,
   patchEquipmentRequestSchema,
 } from './schemas/equipment.js'
+export {
+  confirmDocumentRequestSchema,
+  createDocumentRequestSchema,
+  documentFormSchema,
+  patchDocumentRequestSchema,
+} from './schemas/document.js'
 export {
   createVendorContractRequestSchema,
   patchVendorContractRequestSchema,

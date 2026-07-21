@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { LocationForm } from '@/components/locations/LocationForm'
+import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { useLocationsList } from '@/hooks/useLocations'
 import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
 import {
@@ -92,6 +93,7 @@ export function LocationList({
   const [formOpen, setFormOpen] = useState(false)
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
+  const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
 
   const listQuery = useLocationsList({
     includeDeactivated: showDeactivated,
@@ -265,6 +267,15 @@ export function LocationList({
                         variant="outline"
                         size="sm"
                         disabled={loc.deactivatedAt != null}
+                        onClick={() => setDocsHost(loc)}
+                      >
+                        Docs
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loc.deactivatedAt != null}
                         onClick={() => {
                           setEditLocation(loc)
                           setFormOpen(true)
@@ -308,6 +319,17 @@ export function LocationList({
             if (!o) {
               setDeactivateLoc(null)
             }
+          }}
+        />
+      ) : null}
+      {docsHost != null ? (
+        <DocumentsPanel
+          hostType="location"
+          hostSlug={docsHost.slug}
+          hostLabel={docsHost.name}
+          open={docsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setDocsHost(null)
           }}
         />
       ) : null}

@@ -1,5 +1,6 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
 import { useOrgProfile, useUpdateOrgProfileMutation } from '@/hooks/useOrgProfile'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type {
   EntityStructureKey,
   OrgOperationalProfileResponse,
@@ -169,7 +170,7 @@ export function OrgProfileForm() {
   return (
     <form
       onSubmit={(e) => {
-        void form.handleSubmit(onSubmit)(e)
+        void form.handleSubmit(onSubmit, notifyFormErrors)(e)
       }}
       className="space-y-8"
     >

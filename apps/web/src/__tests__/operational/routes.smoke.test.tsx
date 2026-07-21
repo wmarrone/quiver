@@ -55,6 +55,7 @@ const server = setupServer(
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/documents`, () => HttpResponse.json([])),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))

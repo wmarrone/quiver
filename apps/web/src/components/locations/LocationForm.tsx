@@ -1,4 +1,7 @@
+import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type {
   ClinicTypeKey,
   LocationHoursEntry,
@@ -52,7 +55,7 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 
 type LocationFormValues = z.infer<typeof locationFormSchema>
@@ -192,7 +195,10 @@ function optionalNonNegInt(s: string | undefined): number | null {
 export function LocationForm({ open, onOpenChange, location }: LocationFormProps) {
   const createMut = useCreateLocationMutation()
   const updateMut = useUpdateLocationMutation()
+  const uploadStaged = useUploadStagedDocuments()
   const isEdit = location != null
+  const [staged, setStaged] = useState<StagedDocument[]>([])
+  const [uploadingDocs, setUploadingDocs] = useState(false)
 
   const form = useForm<LocationFormValues>({
     resolver: zodResolver(locationFormSchema),
@@ -277,6 +283,7 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
   useEffect(() => {
     if (open) {
       form.reset(location != null ? fromLocation(location) : emptyDefaults())
+      setStaged([])
     }
   }, [open, location, form])
 
@@ -335,14 +342,32 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         })
         toast.success('Location updated.')
       } else {
-        await createMut.mutateAsync(bodyBase)
-        toast.success('Location created.')
+        const created = await createMut.mutateAsync(bodyBase)
+        if (staged.length > 0) {
+          setUploadingDocs(true)
+          try {
+            const { failures } = await uploadStaged('location', created.slug, staged)
+            if (failures > 0) {
+              toast.warning(
+                `Location saved, but ${failures} document(s) failed to upload. Re-add them via Docs.`,
+              )
+            } else {
+              toast.success('Location created.')
+            }
+          } finally {
+            setUploadingDocs(false)
+          }
+        } else {
+          toast.success('Location created.')
+        }
       }
       onOpenChange(false)
     } catch {
       toast.error(isEdit ? 'Could not update location.' : 'Could not create location.')
     }
   }
+
+  const pending = createMut.isPending || updateMut.isPending || uploadingDocs
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -355,7 +380,7 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit)(e)
+            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
           }}
         >
           <FieldGroup className="max-h-[70vh] gap-4 overflow-y-auto py-2 pr-1">
@@ -772,17 +797,32 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
                 })}
               </div>
             </Field>
+            {!isEdit ? (
+              <DocumentsStager
+                value={staged}
+                onChange={setStaged}
+                disabled={pending}
+                defaultDocumentType="other"
+              />
+            ) : null}
           </FieldGroup>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={pending}
+            >
               Cancel
             </Button>
-            <Button type="submit" disabled={createMut.isPending || updateMut.isPending}>
-              {createMut.isPending || updateMut.isPending
-                ? 'Saving…'
-                : isEdit
-                  ? 'Save changes'
-                  : 'Create location'}
+            <Button type="submit" disabled={pending}>
+              {uploadingDocs
+                ? 'Uploading documents…'
+                : pending
+                  ? 'Saving…'
+                  : isEdit
+                    ? 'Save changes'
+                    : 'Create location'}
             </Button>
           </DialogFooter>
         </form>

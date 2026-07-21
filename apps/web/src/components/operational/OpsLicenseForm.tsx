@@ -1,6 +1,9 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import { useLocationsList } from '@/hooks/useLocations'
+import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateOpsLicenseMutation, useUpdateOpsLicenseMutation } from '@/hooks/useOpsLicenses'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type {
   CreateOpsLicenseRequest,
   LicenseStatusKey,
@@ -42,7 +45,7 @@ import {
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { z } from 'zod'
 
 type FormValues = z.infer<typeof opsLicenseFormSchema>
@@ -137,7 +140,10 @@ function toPatchBody(values: FormValues): PatchOpsLicenseRequest | null {
 export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormProps) {
   const createMut = useCreateOpsLicenseMutation()
   const updateMut = useUpdateOpsLicenseMutation()
+  const uploadStaged = useUploadStagedDocuments()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const [staged, setStaged] = useState<StagedDocument[]>([])
+  const [uploadingDocs, setUploadingDocs] = useState(false)
 
   const form = useForm<FormValues>({
     resolver: zodResolver(opsLicenseFormSchema),
@@ -150,6 +156,7 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
   useEffect(() => {
     if (!open) return
     form.reset(license != null ? fromLicense(license) : emptyDefaults())
+    setStaged([])
   }, [open, license, form])
 
   async function onSubmit(values: FormValues) {
@@ -160,8 +167,24 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
           toast.error('Scope, license type, and license number are required.')
           return
         }
-        await createMut.mutateAsync(body)
-        toast.success('License created.')
+        const created = await createMut.mutateAsync(body)
+        if (staged.length > 0) {
+          setUploadingDocs(true)
+          try {
+            const { failures } = await uploadStaged('ops_license', created.slug, staged)
+            if (failures > 0) {
+              toast.warning(
+                `License saved, but ${failures} document(s) failed to upload. Re-add them via Docs.`,
+              )
+            } else {
+              toast.success('License created.')
+            }
+          } finally {
+            setUploadingDocs(false)
+          }
+        } else {
+          toast.success('License created.')
+        }
       } else {
         const body = toPatchBody(values)
         if (body == null) {
@@ -177,7 +200,7 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
     }
   }
 
-  const pending = createMut.isPending || updateMut.isPending
+  const pending = createMut.isPending || updateMut.isPending || uploadingDocs
   const locations = locationsQuery.data ?? []
 
   return (
@@ -189,7 +212,10 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
             Business and facility operating permits, registrations, and related licenses.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          className="space-y-4"
+        >
           <FieldGroup>
             <Field>
               <FieldLabel>Scope</FieldLabel>
@@ -238,6 +264,11 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
                     </Select>
                   )}
                 />
+                {form.formState.errors.locationSlug != null ? (
+                  <p className="text-destructive text-sm">
+                    {form.formState.errors.locationSlug.message}
+                  </p>
+                ) : null}
               </Field>
             ) : (
               <Field>
@@ -296,11 +327,21 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
                   </Select>
                 )}
               />
+              {form.formState.errors.licenseType != null ? (
+                <p className="text-destructive text-sm">
+                  {form.formState.errors.licenseType.message}
+                </p>
+              ) : null}
             </Field>
 
             <Field>
               <FieldLabel>License number</FieldLabel>
               <Input {...form.register('licenseNumber')} />
+              {form.formState.errors.licenseNumber != null ? (
+                <p className="text-destructive text-sm">
+                  {form.formState.errors.licenseNumber.message}
+                </p>
+              ) : null}
             </Field>
 
             <Field>
@@ -373,6 +414,15 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
               <FieldLabel>Notes</FieldLabel>
               <Textarea rows={3} {...form.register('notes')} />
             </Field>
+
+            {license == null ? (
+              <DocumentsStager
+                value={staged}
+                onChange={setStaged}
+                disabled={pending}
+                defaultDocumentType="license"
+              />
+            ) : null}
           </FieldGroup>
 
           <DialogFooter>
@@ -385,7 +435,13 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : license == null ? 'Create license' : 'Save changes'}
+              {uploadingDocs
+                ? 'Uploading documents…'
+                : pending
+                  ? 'Saving…'
+                  : license == null
+                    ? 'Create license'
+                    : 'Save changes'}
             </Button>
           </DialogFooter>
         </form>

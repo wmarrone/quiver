@@ -1,4 +1,5 @@
 import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type { CdrEhrUserResponse } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -84,7 +85,7 @@ export function EditEhrUserDialog({ ehrUser, open, onOpenChange }: EditEhrUserDi
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit)(e)
+            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
           }}
         >
           <FieldGroup className="gap-4 py-2">

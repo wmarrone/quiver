@@ -10,6 +10,7 @@ import {
   Contact,
   Ear,
   FileSignature,
+  FolderOpen,
   FlaskConical,
   Fingerprint,
   GitBranch,
@@ -103,6 +104,11 @@ export const FEATURE_NAV_FLAT_LINKS: Partial<Record<FeatureKey, readonly NavLink
       title: 'Licenses',
       url: '/operational/facilities/licenses',
       icon: <BadgeCheck className="size-4" />,
+    },
+    {
+      title: 'Documents',
+      url: '/operational/documents',
+      icon: <FolderOpen className="size-4" />,
     },
   ],
   'operational.equipment.manage': [

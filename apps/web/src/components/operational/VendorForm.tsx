@@ -1,5 +1,6 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
 import { useCreateVendorMutation, useUpdateVendorMutation } from '@/hooks/useVendors'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from '@quiver/types'
 import { vendorFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -136,7 +137,10 @@ export function VendorForm({
             Vendors used on facility contracts and related operational records.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          className="space-y-4"
+        >
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="vendor-name">Name</FieldLabel>

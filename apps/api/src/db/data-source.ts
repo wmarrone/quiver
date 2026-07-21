@@ -30,6 +30,7 @@ import {
   ExpressSession,
   FeatureDefault,
   Contact,
+  Document,
   Equipment,
   EquipmentLocation,
   OpsLicense,
@@ -115,6 +116,7 @@ import { VendorContractAndOpsLicense1745645100047 } from '../migrations/17456451
 import { ContactMultipartName1745645100048 } from '../migrations/1745645100048-ContactMultipartName'
 import { IwmsAuditRemediationSchema1745645100049 } from '../migrations/1745645100049-IwmsAuditRemediationSchema'
 import { UserEmailNullableProvisioningStatus1745645100050 } from '../migrations/1745645100050-UserEmailNullableProvisioningStatus'
+import { Document1745645100051 } from '../migrations/1745645100051-Document'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -158,6 +160,7 @@ export const AppDataSource = new DataSource({
     UserLocation,
     UserOrgMembership,
     Contact,
+    Document,
     Equipment,
     EquipmentLocation,
     OpsLicense,
@@ -253,6 +256,7 @@ export const AppDataSource = new DataSource({
     ContactMultipartName1745645100048,
     IwmsAuditRemediationSchema1745645100049,
     UserEmailNullableProvisioningStatus1745645100050,
+    Document1745645100051,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

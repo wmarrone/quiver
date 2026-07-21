@@ -1,5 +1,6 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
 import { getAppEnv } from '@/lib/env'
+import { notifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
   AuthDomainProviderTypeValue,
@@ -168,7 +169,7 @@ export function AuthDomainCreateWizard({
   }
 
   return (
-    <form className="flex flex-col gap-6" onSubmit={form.handleSubmit(onSubmit)}>
+    <form className="flex flex-col gap-6" onSubmit={form.handleSubmit(onSubmit, notifyFormErrors)}>
       {step === 'meta' ? (
         <>
           <StepHeader step={1} total={3} title="Organization, domain, and provider" />
@@ -358,7 +359,7 @@ export function AuthDomainCreateWizard({
                     return
                   }
                   if (impersonationPath) {
-                    void form.handleSubmit(onSubmit)()
+                    void form.handleSubmit(onSubmit, notifyFormErrors)()
                     return
                   }
                   setStep('provider')

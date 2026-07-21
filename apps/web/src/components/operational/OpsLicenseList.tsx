@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateOpsLicenseDialog } from '@/components/operational/DeactivateOpsLicenseDialog'
+import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
@@ -25,6 +26,7 @@ export function OpsLicenseList() {
   const [formOpen, setFormOpen] = useState(false)
   const [editLicense, setEditLicense] = useState<OpsLicenseResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<OpsLicenseResponse | null>(null)
+  const [docsHost, setDocsHost] = useState<OpsLicenseResponse | null>(null)
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
@@ -119,6 +121,15 @@ export function OpsLicenseList() {
                       variant="outline"
                       size="sm"
                       disabled={l.deactivatedAt != null}
+                      onClick={() => setDocsHost(l)}
+                    >
+                      Docs
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={l.deactivatedAt != null}
                       onClick={() => {
                         setEditLicense(l)
                         setFormOpen(true)
@@ -158,6 +169,18 @@ export function OpsLicenseList() {
           open={deactivateItem != null}
           onOpenChange={(open) => {
             if (!open) setDeactivateItem(null)
+          }}
+        />
+      ) : null}
+
+      {docsHost != null ? (
+        <DocumentsPanel
+          hostType="ops_license"
+          hostSlug={docsHost.slug}
+          hostLabel={docsHost.licenseNumber}
+          open={docsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setDocsHost(null)
           }}
         />
       ) : null}

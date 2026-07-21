@@ -1,0 +1,337 @@
+import {
+  useDeactivateDocumentMutation,
+  useDocumentsForHost,
+  useDownloadDocument,
+  useUploadDocumentMutation,
+} from '@/hooks/useDocuments'
+import type { DocumentHostTypeKey, DocumentResponse, DocumentTypeKey } from '@quiver/types'
+import { DOCUMENT_TYPES, isDocumentContentType } from '@quiver/types'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@quiver/core-ui/components/ui/sheet'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { Textarea } from '@quiver/core-ui/components/ui/textarea'
+import { FileUp, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
+
+function formatBytes(n: number | null): string {
+  if (n == null) return '—'
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function documentTypeLabel(key: string): string {
+  return DOCUMENT_TYPES.find((t) => t.key === key)?.name ?? key
+}
+
+type DocumentsPanelProps = {
+  hostType: DocumentHostTypeKey
+  hostSlug: string
+  hostLabel: string
+  /** When true, render inline (no sheet). Default false uses sheet controlled by open/onOpenChange. */
+  inline?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}
+
+function DocumentsListBody({
+  hostType,
+  hostSlug,
+}: {
+  hostType: DocumentHostTypeKey
+  hostSlug: string
+}) {
+  const listQuery = useDocumentsForHost(hostType, hostSlug)
+  const uploadMut = useUploadDocumentMutation()
+  const deactivateMut = useDeactivateDocumentMutation()
+  const download = useDownloadDocument()
+
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+  const [title, setTitle] = useState('')
+  const [documentType, setDocumentType] = useState<DocumentTypeKey>('other')
+  const [notes, setNotes] = useState('')
+
+  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+
+  function resetUploadForm() {
+    setFile(null)
+    setTitle('')
+    setDocumentType('other')
+    setNotes('')
+  }
+
+  async function onUpload() {
+    if (file == null) {
+      toast.error('Choose a file.')
+      return
+    }
+    if (!isDocumentContentType(file.type)) {
+      toast.error('File type not allowed. Use PDF, Word, JPEG, or PNG.')
+      return
+    }
+    const effectiveTitle = title.trim().length > 0 ? title.trim() : file.name
+    try {
+      await uploadMut.mutateAsync({
+        body: {
+          hostType,
+          hostSlug,
+          documentType,
+          title: effectiveTitle,
+          notes: notes.trim().length > 0 ? notes.trim() : null,
+        },
+        file,
+      })
+      toast.success('Document uploaded.')
+      setUploadOpen(false)
+      resetUploadForm()
+    } catch {
+      toast.error('Could not upload document.')
+    }
+  }
+
+  async function onDelete(doc: DocumentResponse) {
+    try {
+      await deactivateMut.mutateAsync(doc.slug)
+      toast.success('Document removed.')
+    } catch {
+      toast.error('Could not remove document.')
+    }
+  }
+
+  async function onDownload(doc: DocumentResponse) {
+    try {
+      await download(doc)
+    } catch {
+      toast.error('Could not download document.')
+    }
+  }
+
+  if (listQuery.isLoading) {
+    return <Skeleton className="h-32 w-full" />
+  }
+
+  if (listQuery.isError) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Failed to load documents.
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => {
+            resetUploadForm()
+            setUploadOpen(true)
+          }}
+        >
+          <FileUp className="mr-2 size-4" />
+          Upload
+        </Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">No documents yet.</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Title</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Size</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((d) => (
+              <TableRow key={d.slug}>
+                <TableCell>
+                  <div className="font-medium">{d.title}</div>
+                  <div className="text-muted-foreground text-xs">{d.fileName}</div>
+                </TableCell>
+                <TableCell>
+                  <Badge variant="secondary">{documentTypeLabel(d.documentType)}</Badge>
+                </TableCell>
+                <TableCell className="text-muted-foreground text-sm">
+                  {formatBytes(d.byteSize)}
+                  {d.status === 'pending' ? (
+                    <Badge variant="outline" className="ml-2">
+                      Pending
+                    </Badge>
+                  ) : null}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={d.status !== 'stored'}
+                      onClick={() => void onDownload(d)}
+                    >
+                      Download
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void onDelete(d)}
+                      aria-label={`Remove ${d.title}`}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+
+      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Upload document</DialogTitle>
+            <DialogDescription>PDF, Word, JPEG, or PNG. Max 25 MB.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="grid gap-2">
+              <Label htmlFor="doc-file">File</Label>
+              <Input
+                id="doc-file"
+                type="file"
+                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null
+                  setFile(f)
+                  if (f != null && title.trim().length === 0) {
+                    setTitle(f.name.replace(/\.[^.]+$/, ''))
+                  }
+                }}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="doc-title">Title</Label>
+              <Input id="doc-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+            <div className="grid gap-2">
+              <Label>Document type</Label>
+              <Select
+                value={documentType}
+                onValueChange={(v) => setDocumentType(v as DocumentTypeKey)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DOCUMENT_TYPES.map((t) => (
+                    <SelectItem key={t.key} value={t.key}>
+                      {t.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="doc-notes">Notes</Label>
+              <Textarea
+                id="doc-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={uploadMut.isPending || file == null}
+              onClick={() => void onUpload()}
+            >
+              {uploadMut.isPending ? 'Uploading…' : 'Upload'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+/**
+ * Per-host document management. Use `inline` on practice profile; otherwise open as a sheet.
+ */
+export function DocumentsPanel({
+  hostType,
+  hostSlug,
+  hostLabel,
+  inline = false,
+  open = false,
+  onOpenChange,
+}: DocumentsPanelProps) {
+  if (inline) {
+    return (
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Documents</h2>
+          <p className="text-muted-foreground text-sm">Reference files for {hostLabel}.</p>
+        </div>
+        <DocumentsListBody hostType={hostType} hostSlug={hostSlug} />
+      </div>
+    )
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>Documents</SheetTitle>
+          <SheetDescription>Reference files for {hostLabel}.</SheetDescription>
+        </SheetHeader>
+        <div className="mt-4">
+          {open ? <DocumentsListBody hostType={hostType} hostSlug={hostSlug} /> : null}
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}

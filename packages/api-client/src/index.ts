@@ -37,6 +37,7 @@ export type {
   VendorContractListQuery,
 } from './vendorContracts.js'
 export type { OpsLicensesApi, OpsLicenseGetQuery, OpsLicenseListQuery } from './opsLicenses.js'
+export type { DocumentsApi, DocumentGetQuery, DocumentListQuery } from './documents.js'
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
 export type {
   CdrApi,

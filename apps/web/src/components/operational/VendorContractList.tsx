@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateVendorContractDialog } from '@/components/operational/DeactivateVendorContractDialog'
+import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
@@ -26,6 +27,7 @@ export function VendorContractList() {
   const [formOpen, setFormOpen] = useState(false)
   const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
+  const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
 
   const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
   const vendorsQuery = useVendorsList({ includeDeactivated: true })
@@ -133,6 +135,15 @@ export function VendorContractList() {
                       variant="outline"
                       size="sm"
                       disabled={c.deactivatedAt != null}
+                      onClick={() => setDocsHost(c)}
+                    >
+                      Docs
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={c.deactivatedAt != null}
                       onClick={() => {
                         setEditContract(c)
                         setFormOpen(true)
@@ -172,6 +183,22 @@ export function VendorContractList() {
           open={deactivateItem != null}
           onOpenChange={(open) => {
             if (!open) setDeactivateItem(null)
+          }}
+        />
+      ) : null}
+
+      {docsHost != null ? (
+        <DocumentsPanel
+          hostType="vendor_contract"
+          hostSlug={docsHost.slug}
+          hostLabel={
+            docsHost.description != null && docsHost.description.trim().length > 0
+              ? docsHost.description.trim().slice(0, 80)
+              : docsHost.slug
+          }
+          open={docsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setDocsHost(null)
           }}
         />
       ) : null}

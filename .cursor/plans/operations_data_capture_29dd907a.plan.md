@@ -27,8 +27,8 @@ todos:
     content: "Build the standalone ops-task module: OpsTask (polymorphic host), OpsTaskAssignee, OpsTaskComment entities + migrations; per-record task panels + aggregated location/practice worklist queries; API + web. Unrelated to Workflow* system."
     status: pending
   - id: documents-spec
-    content: Author a separate design spec for the documents/attachments system with pluggable backends (locked S3 with CMK vs SharePoint-exposed references) and a polymorphic attachment model; implement after approval.
-    status: pending
+    content: "Operational documents (S3): polymorphic Document entity + presigned upload/download API + DocumentsPanel + org registry. Infra in docs/operational-documents-storage.md. SharePoint/CRM path deferred."
+    status: completed
 isProject: false
 ---
 
@@ -47,7 +47,7 @@ isProject: false
 | Equipment (`equipment`) | **Done** | Vocabs + entity + `equipment_location` M:N; migration `1745645100046`; `/api/equipment` behind `operational.equipment.manage`; web CRUD. Assignee picker uses unified Users+EHR roster; EHR-only picks provision a platform User via `POST /api/users/from-ehr-user`. |
 | Contracts family (`contracts`) | **Done** | Vocabs + `vendor_contract` / `ops_license` + applies-to joins; migration `1745645100047`; `/api/vendor-contracts` + `/api/ops-licenses` behind `operational.facilities.manage`; vendor/contact FKs via visible scope; flat Facilities nav (Contracts / Licenses / Contacts / Vendors) rather than a tabbed Facilities view. |
 | Ops-tasks (`ops-tasks`) | Remaining | Next recommended session. |
-| Documents (`documents-spec`) | Remaining | Separate design first. |
+| Documents (`documents-spec`) | **Done** (S3 app-layer) | Polymorphic `document` + migration `1745645100051`; `/api/documents` (presigned PUT/GET); `DocumentsPanel` on practice/location/equipment/contract/license; org registry at `/operational/documents`. Infra: [docs/operational-documents-storage.md](../../docs/operational-documents-storage.md). SharePoint/CRM path still deferred. |
 
 ## Goal & framing
 
@@ -175,16 +175,15 @@ A **new** operational task/worklist system, explicitly unrelated to the existing
 - `ops_task_assignee` (M:N to `user`) and `ops_task_comment` (author user, body, created_at).
 - Per-record task panels plus aggregated location/practice worklist queries (renewal dates, calibration-due, license expirations become task sources later). Assignment respects the same feature gate + org context.
 
-## Documents / attachments — a separate, deliberately-scoped effort (last)
+## Documents / attachments — S3 app-layer shipped; SharePoint deferred
 
-Per your guidance this is **complex and its own workstream**, not bundled with tasks. There is no file-storage infra in the API today. Design a pluggable attachment abstraction with (at least) two backends:
-- **Locked/private storage:** S3 with the mandated CMK `arn:aws:kms:us-east-2:...` in us-east-2, IAM roles only, presigned access, full audit — for sensitive/controlled documents.
-- **SharePoint-exposed references:** link/register documents that should live in a SharePoint site rather than be locked in S3.
-A polymorphic `attachment` record (host_type + host_id + backend + storage-ref + document_type) sits over both. This deserves its own design spec before implementation; treat the entities above as ready to receive attachments once it lands.
+S3 operational documents are implemented (polymorphic `document` entity, presigned upload/download, per-record panels + org registry). Infra posture: [docs/operational-documents-storage.md](../../docs/operational-documents-storage.md). Session plan: `.cursor/plans/operational_documents_s3_*.plan.md`.
+
+Still deferred: SharePoint-exposed references for CRM/deal-pipeline documents, soft-delete hard purge / lifecycle, S3 additional checksums (SHA-256) on confirm.
 
 ## Sequencing & authorization notes
 
-- Ship order: (1) ~~Location↔EHR link fix~~ **done**, (2) ~~Contacts & Vendors master data~~ **done** (with practice-group read-elevation), (3) ~~types/vocabularies + Location enhancements~~ **done** (location-only vocabs; structured hours; tenure+has_mortgage), (4) ~~OrgOperationalProfile~~ **done** (with contact FKs + visible-scope validation), (5) ~~Equipment~~ **done**, (6) ~~Contracts family~~ **done** (vendor/contact FKs; OEM out), (7) Ops-tasks — **next**, (8) Documents effort (separate spec).
+- Ship order: (1) ~~Location↔EHR link fix~~ **done**, (2) ~~Contacts & Vendors master data~~ **done** (with practice-group read-elevation), (3) ~~types/vocabularies + Location enhancements~~ **done** (location-only vocabs; structured hours; tenure+has_mortgage), (4) ~~OrgOperationalProfile~~ **done** (with contact FKs + visible-scope validation), (5) ~~Equipment~~ **done**, (6) ~~Contracts family~~ **done** (vendor/contact FKs; OEM out), (7) Ops-tasks — **next**, (8) ~~Documents (S3)~~ **done** (SharePoint/CRM still deferred).
 - Note: original sequencing put Contacts after Location enhancements; they were pulled forward because they unblock profile/contracts and are independent of Location field work.
 - Feature gating: facilities/equipment routes use existing `operational.*` keys. Contacts/Vendors have no dedicated key but are gated behind those same consuming features (`requireAnyFeatureOrOperator`); operators pass.
 - All data access through `CrossOrgAccessResolver`/`X-Org-Context` where applicable; partner access via Support Service edges. Keep everything non-PHI/operational.

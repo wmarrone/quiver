@@ -1,5 +1,8 @@
 import { AssigneeSelect, parseAssigneeSelection } from '@/components/operational/AssigneeSelect'
+import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateEquipmentMutation, useUpdateEquipmentMutation } from '@/hooks/useEquipment'
+import { notifyFormErrors } from '@/lib/formErrors'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useEnsureUserFromEhrUserMutation } from '@/hooks/useUsers'
 import type {
@@ -46,7 +49,7 @@ import {
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 
 type EquipmentFormValues = z.infer<typeof equipmentFormSchema>
@@ -170,7 +173,10 @@ export function EquipmentForm({
   const createMut = useCreateEquipmentMutation()
   const updateMut = useUpdateEquipmentMutation()
   const ensureUserMut = useEnsureUserFromEhrUserMutation()
+  const uploadStaged = useUploadStagedDocuments()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const [staged, setStaged] = useState<StagedDocument[]>([])
+  const [uploadingDocs, setUploadingDocs] = useState(false)
 
   const form = useForm<EquipmentFormValues>({
     resolver: zodResolver(equipmentFormSchema),
@@ -187,6 +193,7 @@ export function EquipmentForm({
   useEffect(() => {
     if (!open) return
     form.reset(equipment != null ? fromEquipment(equipment) : emptyDefaults(lockedCategory))
+    setStaged([])
   }, [open, equipment, form, lockedCategory])
 
   useEffect(() => {
@@ -215,8 +222,24 @@ export function EquipmentForm({
           return
         }
         body.assignedToUserSlug = assignedToUserSlug
-        await createMut.mutateAsync(body)
-        toast.success('Equipment created.')
+        const created = await createMut.mutateAsync(body)
+        if (staged.length > 0) {
+          setUploadingDocs(true)
+          try {
+            const { failures } = await uploadStaged('equipment', created.slug, staged)
+            if (failures > 0) {
+              toast.warning(
+                `Equipment saved, but ${failures} document(s) failed to upload. Re-add them via Docs.`,
+              )
+            } else {
+              toast.success('Equipment created.')
+            }
+          } finally {
+            setUploadingDocs(false)
+          }
+        } else {
+          toast.success('Equipment created.')
+        }
       } else {
         const body = toPatchBody(values)
         if (body == null) {
@@ -233,7 +256,8 @@ export function EquipmentForm({
     }
   }
 
-  const pending = createMut.isPending || updateMut.isPending || ensureUserMut.isPending
+  const pending =
+    createMut.isPending || updateMut.isPending || ensureUserMut.isPending || uploadingDocs
   const locations = locationsQuery.data ?? []
 
   return (
@@ -245,7 +269,10 @@ export function EquipmentForm({
             Practice-owned equipment allocated to one or more locations.
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+        >
           <FieldGroup>
             {lockedCategory == null ? (
               <Field>
@@ -301,6 +328,11 @@ export function EquipmentForm({
                   </Select>
                 )}
               />
+              {form.formState.errors.equipmentType != null ? (
+                <p className="text-destructive text-sm">
+                  {form.formState.errors.equipmentType.message}
+                </p>
+              ) : null}
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
@@ -440,6 +472,15 @@ export function EquipmentForm({
               <FieldLabel>Notes</FieldLabel>
               <Textarea rows={3} {...form.register('notes')} />
             </Field>
+
+            {equipment == null ? (
+              <DocumentsStager
+                value={staged}
+                onChange={setStaged}
+                disabled={pending}
+                defaultDocumentType="manual"
+              />
+            ) : null}
           </FieldGroup>
           <DialogFooter>
             <Button
@@ -451,7 +492,13 @@ export function EquipmentForm({
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : equipment == null ? 'Create' : 'Save'}
+              {uploadingDocs
+                ? 'Uploading documents…'
+                : pending
+                  ? 'Saving…'
+                  : equipment == null
+                    ? 'Create'
+                    : 'Save'}
             </Button>
           </DialogFooter>
         </form>

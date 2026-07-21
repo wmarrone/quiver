@@ -1,4 +1,5 @@
 import { useCreateContactMutation, useUpdateContactMutation } from '@/hooks/useContacts'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type { ContactResponse, CreateContactRequest, PatchContactRequest } from '@quiver/types'
 import { contactFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -126,7 +127,10 @@ export function ContactForm({
             People used as owners, primary contacts, and assignees on contracts and licenses.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          className="space-y-4"
+        >
           <FieldGroup>
             <div className="grid gap-4 sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_minmax(0,0.7fr)]">
               <Field>

@@ -1,5 +1,8 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import { VendorSelect } from '@/components/operational/VendorSelect'
+import { useUploadStagedDocuments } from '@/hooks/useDocuments'
+import { notifyFormErrors } from '@/lib/formErrors'
 import { useLocationsList } from '@/hooks/useLocations'
 import {
   useCreateVendorContractMutation,
@@ -52,7 +55,7 @@ import {
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { z } from 'zod'
 
 type FormValues = z.infer<typeof vendorContractFormSchema>
@@ -188,7 +191,10 @@ function toPatchBody(values: FormValues): PatchVendorContractRequest | null {
 export function VendorContractForm({ open, onOpenChange, contract }: VendorContractFormProps) {
   const createMut = useCreateVendorContractMutation()
   const updateMut = useUpdateVendorContractMutation()
+  const uploadStaged = useUploadStagedDocuments()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const [staged, setStaged] = useState<StagedDocument[]>([])
+  const [uploadingDocs, setUploadingDocs] = useState(false)
 
   const form = useForm<FormValues>({
     resolver: zodResolver(vendorContractFormSchema),
@@ -202,6 +208,7 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
   useEffect(() => {
     if (!open) return
     form.reset(contract != null ? fromContract(contract) : emptyDefaults())
+    setStaged([])
   }, [open, contract, form])
 
   async function onSubmit(values: FormValues) {
@@ -212,8 +219,24 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
           toast.error('Scope, vendor, and contract type are required.')
           return
         }
-        await createMut.mutateAsync(body)
-        toast.success('Contract created.')
+        const created = await createMut.mutateAsync(body)
+        if (staged.length > 0) {
+          setUploadingDocs(true)
+          try {
+            const { failures } = await uploadStaged('vendor_contract', created.slug, staged)
+            if (failures > 0) {
+              toast.warning(
+                `Contract saved, but ${failures} document(s) failed to upload. Re-add them via Docs.`,
+              )
+            } else {
+              toast.success('Contract created.')
+            }
+          } finally {
+            setUploadingDocs(false)
+          }
+        } else {
+          toast.success('Contract created.')
+        }
       } else {
         const body = toPatchBody(values)
         if (body == null) {
@@ -229,7 +252,7 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
     }
   }
 
-  const pending = createMut.isPending || updateMut.isPending
+  const pending = createMut.isPending || updateMut.isPending || uploadingDocs
   const locations = locationsQuery.data ?? []
 
   return (
@@ -241,7 +264,10 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
             Vendor contracts for facilities, utilities, insurance, and related services.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          className="space-y-4"
+        >
           <FieldGroup>
             <Field>
               <FieldLabel>Scope</FieldLabel>
@@ -290,6 +316,11 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
                     </Select>
                   )}
                 />
+                {form.formState.errors.locationSlug != null ? (
+                  <p className="text-destructive text-sm">
+                    {form.formState.errors.locationSlug.message}
+                  </p>
+                ) : null}
               </Field>
             ) : (
               <Field>
@@ -337,6 +368,11 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
                   />
                 )}
               />
+              {form.formState.errors.vendorSlug != null ? (
+                <p className="text-destructive text-sm">
+                  {form.formState.errors.vendorSlug.message}
+                </p>
+              ) : null}
             </Field>
 
             <Field>
@@ -363,6 +399,11 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
                   </Select>
                 )}
               />
+              {form.formState.errors.contractType != null ? (
+                <p className="text-destructive text-sm">
+                  {form.formState.errors.contractType.message}
+                </p>
+              ) : null}
             </Field>
 
             {contractType === 'insurance' ? (
@@ -528,6 +569,15 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
               <FieldLabel>Notes</FieldLabel>
               <Textarea rows={3} {...form.register('notes')} />
             </Field>
+
+            {contract == null ? (
+              <DocumentsStager
+                value={staged}
+                onChange={setStaged}
+                disabled={pending}
+                defaultDocumentType="contract"
+              />
+            ) : null}
           </FieldGroup>
 
           <DialogFooter>
@@ -540,7 +590,13 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : contract == null ? 'Create contract' : 'Save changes'}
+              {uploadingDocs
+                ? 'Uploading documents…'
+                : pending
+                  ? 'Saving…'
+                  : contract == null
+                    ? 'Create contract'
+                    : 'Save changes'}
             </Button>
           </DialogFooter>
         </form>

@@ -1,4 +1,5 @@
 import { DiffList, type DiffEntry } from '@/components/common/DiffList'
+import { notifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
   AuthDomainProviderTypeValue,
@@ -174,7 +175,7 @@ export function AuthDomainEditDialog({
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
-          onSubmit={form.handleSubmit((values) => editMut.mutate(values))}
+          onSubmit={form.handleSubmit((values) => editMut.mutate(values), notifyFormErrors)}
         >
           <ProviderConfigFields
             providerType={watched.providerType}
