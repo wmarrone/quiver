@@ -1,0 +1,154 @@
+import type { OperatorDocGroup } from '@quiver/types'
+
+/**
+ * Explicit allowlist of repo docs exposed to platform operators via
+ * `GET /api/operator-docs`. Adding a doc requires a deliberate entry here
+ * (and a `pnpm docs:sync` to copy content into `apps/api/content/operator-docs/`).
+ *
+ * Subfolders under `docs/` (`dev/`, `iam/`, `registry/`) are never listed.
+ */
+export type { OperatorDocGroup }
+
+export type OperatorDocManifestEntry = {
+  /** URL/API slug (kebab-case, no path separators). */
+  readonly slug: string
+  readonly title: string
+  /** Path relative to the repo `docs/` directory (root-level `.md` only). */
+  readonly sourceFile: string
+  readonly group: OperatorDocGroup
+}
+
+export const OPERATOR_DOC_GROUPS: readonly {
+  readonly key: OperatorDocGroup
+  readonly label: string
+}[] = [
+  { key: 'platform', label: 'Platform' },
+  { key: 'identity', label: 'Identity & access' },
+  { key: 'clinical', label: 'Clinical' },
+  { key: 'integrations', label: 'Integrations & CDR' },
+  { key: 'operations', label: 'Operations' },
+  { key: 'reference', label: 'Reference' },
+] as const
+
+export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
+  {
+    slug: 'persona-capabilities',
+    title: 'Capabilities by persona',
+    sourceFile: 'persona-capabilities.md',
+    group: 'platform',
+  },
+  {
+    slug: 'features-roles-and-shells',
+    title: 'Features, roles, and shells',
+    sourceFile: 'features-roles-and-shells.md',
+    group: 'platform',
+  },
+  {
+    slug: 'org-multi-capacity-and-lifecycle',
+    title: 'Org multi-capacity and lifecycle',
+    sourceFile: 'org-multi-capacity-and-lifecycle.md',
+    group: 'platform',
+  },
+  {
+    slug: 'guest-workflow-platform',
+    title: 'Guest workflow platform',
+    sourceFile: 'guest-workflow-platform.md',
+    group: 'platform',
+  },
+  {
+    slug: 'questionnaire-platform',
+    title: 'Questionnaire platform',
+    sourceFile: 'questionnaire-platform.md',
+    group: 'platform',
+  },
+  {
+    slug: 'identity-and-auth-architecture',
+    title: 'Identity & auth — architecture',
+    sourceFile: 'identity-and-auth-architecture.md',
+    group: 'identity',
+  },
+  {
+    slug: 'identity-and-auth-operations',
+    title: 'Identity & auth — operations',
+    sourceFile: 'identity-and-auth-operations.md',
+    group: 'identity',
+  },
+  {
+    slug: 'bullseye-clinical',
+    title: 'Bullseye — clinical',
+    sourceFile: 'bullseye-clinical.md',
+    group: 'clinical',
+  },
+  {
+    slug: 'bullseye-engineering',
+    title: 'Bullseye — engineering',
+    sourceFile: 'bullseye-engineering.md',
+    group: 'clinical',
+  },
+  {
+    slug: 'arrow-speech-index-clinical',
+    title: 'Arrow Speech Index — clinical',
+    sourceFile: 'arrow-speech-index-clinical.md',
+    group: 'clinical',
+  },
+  {
+    slug: 'arrow-speech-index-engineering',
+    title: 'Arrow Speech Index — engineering',
+    sourceFile: 'arrow-speech-index-engineering.md',
+    group: 'clinical',
+  },
+  {
+    slug: 'clinical-data-repository-architecture',
+    title: 'CDR — architecture',
+    sourceFile: 'clinical-data-repository-architecture.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'clinical-data-repository-operations',
+    title: 'CDR — operations',
+    sourceFile: 'clinical-data-repository-operations.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'cdr-ingest-and-clinical-review-operations',
+    title: 'CDR ingest & clinical review — operations',
+    sourceFile: 'cdr-ingest-and-clinical-review-operations.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'suno-cdr-patient-sync',
+    title: 'Suno CDR patient sync',
+    sourceFile: 'suno-cdr-patient-sync.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'noah-kb-export-import',
+    title: 'NOAH KB export/import',
+    sourceFile: 'noah-kb-export-import.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'noah-suno-data-fidelity',
+    title: 'NOAH ↔ Suno data fidelity',
+    sourceFile: 'noah-suno-data-fidelity.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'sftp-relay-operations',
+    title: 'SFTP file relay — operations',
+    sourceFile: 'sftp-relay-operations.md',
+    group: 'operations',
+  },
+  {
+    slug: 'valuation-legacy-localstorage-reference',
+    title: 'Valuation legacy localStorage reference',
+    sourceFile: 'valuation-legacy-localstorage-reference.md',
+    group: 'reference',
+  },
+] as const
+
+const BY_SLUG = new Map(OPERATOR_DOCS_MANIFEST.map((e) => [e.slug, e]))
+
+export function getOperatorDocBySlug(slug: string): OperatorDocManifestEntry | undefined {
+  return BY_SLUG.get(slug)
+}

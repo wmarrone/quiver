@@ -48,6 +48,16 @@
   },
   {
     "Effect": "Allow",
+    "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+    "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>"
+  },
+  {
+    "Effect": "Allow",
+    "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+    "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>/*"
+  },
+  {
+    "Effect": "Allow",
     "Action": ["kms:Decrypt", "kms:GenerateDataKey"],
     "Resource": "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
   }

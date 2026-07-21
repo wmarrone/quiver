@@ -15,6 +15,8 @@ const quiverAlice: UserResponse = {
   isAdmin: true,
   isProvider: false,
   cognitoSub: null,
+  provisioningStatus: 'active',
+  ehrUserSlug: 'e1',
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -81,6 +83,24 @@ describe('buildUnifiedUserRoster', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]?.kind).toBe('ehr_only')
     expect(rows[0]?.email).toBeNull()
+  })
+
+  it('prefers explicit ehrUserSlug over email when linking', () => {
+    const emaillessImported: UserResponse = {
+      ...quiverAlice,
+      id: 99,
+      slug: 'u99',
+      email: null,
+      firstName: 'No',
+      lastName: 'Email',
+      provisioningStatus: 'ehr_imported',
+      ehrUserSlug: 'e3',
+    }
+    const rows = buildUnifiedUserRoster([emaillessImported], [ehrNoEmail, ehrBob])
+    const linked = rows.find((r) => r.quiverUser?.id === 99)
+    expect(linked?.kind).toBe('linked')
+    expect(linked?.ehrUser?.slug).toBe('e3')
+    expect(rows.filter((r) => r.kind === 'ehr_only' && r.ehrUser?.slug === 'e3')).toHaveLength(0)
   })
 })
 

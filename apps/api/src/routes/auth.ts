@@ -23,9 +23,11 @@ import {
 import { createSignedOAuthState, parseSignedOAuthState } from '../services/auth/oauthState'
 import {
   getDefaultPostLoginPath,
+  getSessionCookieDomain,
   getSessionCookieName,
   getAuthSystemAuditOrgId,
 } from '../config/env'
+import { sessionCookieConfig } from '../app'
 import { getSafeNextUrl } from '../services/auth/safeNextUrl'
 import type { CognitoIdTokenVerifier } from '../services/cognito/tokenVerifier'
 import { verifyCognitoIdToken } from '../services/cognito/tokenVerifier'
@@ -451,8 +453,11 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         if (err) {
           return res.status(500).json({ error: 'session_destroy' })
         }
+        const cookieDomain = getSessionCookieDomain()
         res.clearCookie(getSessionCookieName(), {
+          ...sessionCookieConfig,
           path: '/',
+          ...(cookieDomain != null ? { domain: cookieDomain } : {}),
         })
         res.status(204).end()
       },

@@ -66,3 +66,17 @@ export function useDeactivateUserMutation() {
     },
   })
 }
+
+export function useEnsureUserFromEhrUserMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: (body: { ehrUserSlug: string }) =>
+      client.users.ensureFromEhrUser(body, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] })
+      void qc.invalidateQueries({ queryKey: ['cdr-ehr-users'] })
+    },
+  })
+}

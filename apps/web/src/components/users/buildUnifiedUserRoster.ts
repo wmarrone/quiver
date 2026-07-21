@@ -21,7 +21,7 @@ function normalizeEmail(email: string | null | undefined): string | null {
 
 function displayNameFromQuiver(user: UserResponse): string {
   const composed = [user.firstName, user.lastName].filter(Boolean).join(' ')
-  return composed || user.email
+  return composed || user.email || '—'
 }
 
 function displayNameFromEhr(user: CdrEhrUserResponse): string {
@@ -33,10 +33,12 @@ export function buildUnifiedUserRoster(
   quiverUsers: UserResponse[],
   ehrUsers: CdrEhrUserResponse[],
 ): UnifiedRosterRow[] {
+  const ehrBySlug = new Map<string, CdrEhrUserResponse>()
   const ehrByEmail = new Map<string, CdrEhrUserResponse[]>()
   const unmatchedEhr: CdrEhrUserResponse[] = []
 
   for (const ehrUser of ehrUsers) {
+    ehrBySlug.set(ehrUser.slug, ehrUser)
     const email = normalizeEmail(ehrUser.email)
     if (email == null) {
       unmatchedEhr.push(ehrUser)
@@ -51,13 +53,19 @@ export function buildUnifiedUserRoster(
   const matchedEhrIds = new Set<number>()
 
   for (const quiverUser of quiverUsers) {
-    const email = normalizeEmail(quiverUser.email)
-    const ehrMatches = email != null ? (ehrByEmail.get(email) ?? []) : []
-    const ehrUser = ehrMatches[0] ?? null
+    // Prefer explicit membership link (works for emailless EHR-derived users).
+    let ehrUser: CdrEhrUserResponse | null =
+      quiverUser.ehrUserSlug != null ? (ehrBySlug.get(quiverUser.ehrUserSlug) ?? null) : null
+    if (ehrUser == null) {
+      const email = normalizeEmail(quiverUser.email)
+      const ehrMatches = email != null ? (ehrByEmail.get(email) ?? []) : []
+      ehrUser = ehrMatches[0] ?? null
+    }
     if (ehrUser != null) {
       matchedEhrIds.add(ehrUser.id)
     }
 
+    const email = normalizeEmail(quiverUser.email) ?? normalizeEmail(ehrUser?.email)
     rows.push({
       key: ehrUser != null ? `linked-${quiverUser.id}-${ehrUser.id}` : `quiver-${quiverUser.id}`,
       email: email ?? quiverUser.email,
@@ -88,6 +96,9 @@ export function buildUnifiedUserRoster(
   }
 
   for (const ehrUser of unmatchedEhr) {
+    if (matchedEhrIds.has(ehrUser.id)) {
+      continue
+    }
     rows.push({
       key: `ehr-${ehrUser.slug}`,
       email: null,

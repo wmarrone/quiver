@@ -1,5 +1,6 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
+import { notifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { AuthDomainEligibleOrgResponse, LocationResponse } from '@quiver/types'
 import { addUserFormSchema } from '@quiver/types'
@@ -80,7 +81,10 @@ export function AddUserForm({
     enabled: open && emailValue.includes('@') && emailValue.trim().length > 3,
     queryFn: () => client.users.inviteEligibleOrgs(emailValue.trim().toLowerCase(), xOrgContext),
   })
-  const eligibleOrgs: AuthDomainEligibleOrgResponse[] = eligibleOrgsQuery.data?.orgs ?? []
+  const eligibleOrgs: AuthDomainEligibleOrgResponse[] = useMemo(
+    () => eligibleOrgsQuery.data?.orgs ?? [],
+    [eligibleOrgsQuery.data],
+  )
   const showOrgPicker = eligibleOrgs.length > 1
 
   useEffect(() => {
@@ -137,7 +141,7 @@ export function AddUserForm({
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit)(e)
+            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
           }}
         >
           <FieldGroup className="gap-4 py-2">

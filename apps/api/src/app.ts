@@ -1,4 +1,5 @@
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { S3Client } from '@aws-sdk/client-s3'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import type { RequestHandler } from 'express'
@@ -26,6 +27,13 @@ import { createGuestRouter } from './routes/guest'
 import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
+import { createContactsRouter } from './routes/contacts'
+import { createVendorsRouter } from './routes/vendors'
+import { createOrgProfileRouter } from './routes/orgProfile'
+import { createEquipmentRouter } from './routes/equipment'
+import { createVendorContractsRouter } from './routes/vendorContracts'
+import { createOpsLicensesRouter } from './routes/opsLicenses'
+import { createDocumentsRouter } from './routes/documents'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
@@ -37,6 +45,7 @@ import { createOrgsRouter } from './routes/orgs'
 import { createMeRouter } from './routes/me'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
+import { createOperatorDocsRouter } from './routes/operatorDocs'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
@@ -53,6 +62,7 @@ import { createAuditContextMiddleware } from './middleware/auditContext'
 import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createImpersonationMiddleware } from './middleware/impersonation'
 import { createPrincipalMiddleware } from './middleware/principal'
+import { createDocumentStorageService } from './services/documents/DocumentStorageService'
 
 /** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
 export const sessionCookieConfig = {
@@ -74,6 +84,8 @@ export type CreateAppOptions = {
     idTokenVerifier: CognitoIdTokenVerifier
     cognitoProvisioning: CognitoProvisioningService
   }
+  /** Optional override for tests; otherwise constructed from AWS default credential chain. */
+  documentStorage?: ReturnType<typeof createDocumentStorageService>
 }
 
 /**
@@ -226,6 +238,15 @@ export async function createApp(
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
   app.use('/api/users', createUsersRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
+  app.use('/api/contacts', createContactsRouter(dataSource))
+  app.use('/api/vendors', createVendorsRouter(dataSource))
+  app.use('/api/org-profile', createOrgProfileRouter(dataSource))
+  app.use('/api/equipment', createEquipmentRouter(dataSource))
+  app.use('/api/vendor-contracts', createVendorContractsRouter(dataSource))
+  app.use('/api/ops-licenses', createOpsLicensesRouter(dataSource))
+  const documentStorage =
+    opts.documentStorage ?? createDocumentStorageService(new S3Client({ region: getAwsRegion() }))
+  app.use('/api/documents', createDocumentsRouter(dataSource, documentStorage))
   app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
@@ -234,6 +255,7 @@ export async function createApp(
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
+  app.use('/api/operator-docs', createOperatorDocsRouter())
 
   const authDeps: AuthRoutesDeps = {
     dataSource,

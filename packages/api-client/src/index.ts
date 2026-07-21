@@ -27,6 +27,17 @@ export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelatio
 export type { AuthDomainsApi } from './authDomains.js'
 export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
 export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'
+export type { OrgProfileApi } from './orgProfile.js'
+export type { ContactsApi, ContactGetQuery, ContactListQuery } from './contacts.js'
+export type { VendorsApi, VendorGetQuery, VendorListQuery } from './vendors.js'
+export type { EquipmentApi, EquipmentGetQuery, EquipmentListQuery } from './equipment.js'
+export type {
+  VendorContractsApi,
+  VendorContractGetQuery,
+  VendorContractListQuery,
+} from './vendorContracts.js'
+export type { OpsLicensesApi, OpsLicenseGetQuery, OpsLicenseListQuery } from './opsLicenses.js'
+export type { DocumentsApi, DocumentGetQuery, DocumentListQuery } from './documents.js'
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
 export type {
   CdrApi,
@@ -43,6 +54,7 @@ export type { ArchimedesApi } from './archimedes.js'
 export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'
 export type { WorkflowsApi } from './workflows.js'
 export type { QuestionnairesApi } from './questionnaires.js'
+export type { OperatorDocsApi } from './operatorDocs.js'
 export {
   createGuestApi,
   GuestApiError,

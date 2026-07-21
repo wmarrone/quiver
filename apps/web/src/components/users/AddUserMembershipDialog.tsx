@@ -46,7 +46,7 @@ function membershipErrorMessage(err: unknown): string {
 
 type AddUserMembershipDialogProps = {
   userSlug: string
-  userEmail: string
+  userEmail: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Used to resolve org type for Admin/Provider controls. */
@@ -67,7 +67,7 @@ export function AddUserMembershipDialog({
   const [isAdmin, setIsAdmin] = useState(false)
   const [isProvider, setIsProvider] = useState(false)
 
-  const email = userEmail.trim().toLowerCase()
+  const email = (userEmail ?? '').trim().toLowerCase()
   const eligibleQuery = useInviteEligibleOrgs(open ? email : undefined)
 
   const orgById = useMemo(() => new Map(orgDirectory.map((o) => [o.id, o])), [orgDirectory])

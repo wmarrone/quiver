@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { emailField, locationIdsField } from './_fields.js'
+import { emailField, locationIdsField, slugField } from './_fields.js'
 
 const FIRST_LAST_MAX = 100
 
@@ -41,6 +41,15 @@ export const patchUserRequestSchema = patchUserFields.refine((v) => Object.keys(
   message:
     'At least one of email, firstName, lastName, isAdmin, isProvider, or locationIds is required',
 })
+
+/**
+ * POST /api/users/from-ehr-user — materialize/link a platform User for an EHR staff row.
+ */
+export const ensureUserFromEhrUserRequestSchema = z
+  .object({
+    ehrUserSlug: slugField,
+  })
+  .strict()
 
 /**
  * org-admin "add user" form (convenience: `.email()` for UX, server uses stricter `emailField`).

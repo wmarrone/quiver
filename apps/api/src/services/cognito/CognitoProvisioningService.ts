@@ -32,18 +32,43 @@ function isSamlLike(providerType: string): boolean {
   return providerType === 'saml_generic'
 }
 
+/**
+ * Cognito reserved provider-name keywords. A user-pool IdP `ProviderName` may not start with any of
+ * these (they are reserved for the native/social providers). Compared case-insensitively for safety.
+ */
+const RESERVED_PROVIDER_NAME_PREFIXES = [
+  'Cognito',
+  'Google',
+  'Facebook',
+  'LoginWithAmazon',
+  'SignInWithApple',
+] as const
+
+/**
+ * Derives the Cognito IdP `ProviderName`. This value is what the hosted / Managed Login UI renders as
+ * "Continue with <name>", so we base it on the email domain (e.g. `dev.arwaud.com`) to be
+ * human-readable rather than an opaque slug. Cognito constraints: 1-32 chars, first char not `_`,
+ * and must not start with a reserved provider keyword. Falls back to `idp-<slug>` when no usable
+ * domain is available.
+ */
 function toProviderName(auth: AuthDomainCognitoInput): string {
+  // Preserve an already-provisioned name so updates target the existing IdP.
   if (auth.cognitoIdpName != null && auth.cognitoIdpName.length > 0) {
     return auth.cognitoIdpName
   }
-  const s = `idp-${auth.slug}`.replace(/[^a-zA-Z0-9._-]/g, '-')
-  if (s.length > 20) {
-    return s.slice(0, 20)
-  }
-  if (s.length < 1) {
-    return 'idp'
-  }
-  return s
+  const fromDomain = auth.domain
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]/g, '-')
+    .replace(/^[-_]+/, '')
+  const base =
+    fromDomain.length > 0 ? fromDomain : `idp-${auth.slug}`.replace(/[^a-zA-Z0-9._-]/g, '-')
+  const startsWithReserved = RESERVED_PROVIDER_NAME_PREFIXES.some((p) =>
+    base.toLowerCase().startsWith(p.toLowerCase()),
+  )
+  const safe = startsWithReserved ? `idp-${base}` : base
+  const trimmed = safe.slice(0, 32)
+  return trimmed.length > 0 ? trimmed : 'idp'
 }
 
 function str(env: Readonly<Record<string, unknown>>, key: string): string {

@@ -29,13 +29,25 @@ import {
   OrgEhrConnection,
   ExpressSession,
   FeatureDefault,
+  Contact,
+  Document,
+  Equipment,
+  EquipmentLocation,
+  OpsLicense,
+  OpsLicenseLocation,
   Location,
+  LocationEhrLink,
+  LocationHours,
   Org,
   OrgFeatureOverride,
+  OrgOperationalProfile,
   OrgRelationship,
   User,
   UserLocation,
   UserOrgMembership,
+  Vendor,
+  VendorContract,
+  VendorContractLocation,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -94,6 +106,17 @@ import { RetireArrowSpeechIndexFeature1745645100037 } from '../migrations/174564
 import { CdrAppointmentTypePayerChannel1745645100038 } from '../migrations/1745645100038-CdrAppointmentTypePayerChannel'
 import { CdrFeeMapping1745645100039 } from '../migrations/1745645100039-CdrFeeMapping'
 import { CdrFeeMappingUnicodeCollation1745645100040 } from '../migrations/1745645100040-CdrFeeMappingUnicodeCollation'
+import { LocationEhrLink1745645100041 } from '../migrations/1745645100041-LocationEhrLink'
+import { LocationDropInlineEhrIdentity1745645100042 } from '../migrations/1745645100042-LocationDropInlineEhrIdentity'
+import { ContactsAndVendors1745645100043 } from '../migrations/1745645100043-ContactsAndVendors'
+import { LocationEnhancementsAndHours1745645100044 } from '../migrations/1745645100044-LocationEnhancementsAndHours'
+import { OrgOperationalProfile1745645100045 } from '../migrations/1745645100045-OrgOperationalProfile'
+import { EquipmentAndEquipmentLocation1745645100046 } from '../migrations/1745645100046-EquipmentAndEquipmentLocation'
+import { VendorContractAndOpsLicense1745645100047 } from '../migrations/1745645100047-VendorContractAndOpsLicense'
+import { ContactMultipartName1745645100048 } from '../migrations/1745645100048-ContactMultipartName'
+import { IwmsAuditRemediationSchema1745645100049 } from '../migrations/1745645100049-IwmsAuditRemediationSchema'
+import { UserEmailNullableProvisioningStatus1745645100050 } from '../migrations/1745645100050-UserEmailNullableProvisioningStatus'
+import { Document1745645100051 } from '../migrations/1745645100051-Document'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -120,6 +143,7 @@ export const AppDataSource = new DataSource({
   logging: process.env.TYPEORM_LOG_QUERIES === 'true',
   entities: [
     Org,
+    OrgOperationalProfile,
     OrgRelationship,
     FeatureDefault,
     OrgFeatureOverride,
@@ -135,7 +159,18 @@ export const AppDataSource = new DataSource({
     User,
     UserLocation,
     UserOrgMembership,
+    Contact,
+    Document,
+    Equipment,
+    EquipmentLocation,
+    OpsLicense,
+    OpsLicenseLocation,
     Location,
+    LocationEhrLink,
+    LocationHours,
+    Vendor,
+    VendorContract,
+    VendorContractLocation,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -211,6 +246,17 @@ export const AppDataSource = new DataSource({
     CdrAppointmentTypePayerChannel1745645100038,
     CdrFeeMapping1745645100039,
     CdrFeeMappingUnicodeCollation1745645100040,
+    LocationEhrLink1745645100041,
+    LocationDropInlineEhrIdentity1745645100042,
+    ContactsAndVendors1745645100043,
+    LocationEnhancementsAndHours1745645100044,
+    OrgOperationalProfile1745645100045,
+    EquipmentAndEquipmentLocation1745645100046,
+    VendorContractAndOpsLicense1745645100047,
+    ContactMultipartName1745645100048,
+    IwmsAuditRemediationSchema1745645100049,
+    UserEmailNullableProvisioningStatus1745645100050,
+    Document1745645100051,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

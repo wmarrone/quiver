@@ -15,9 +15,43 @@ function numIdToString(v: unknown): string | null {
   return null
 }
 
+/** Descriptive Location fields seeded from an EHR clinic on first create only. */
+export type SunoClinicLocationSeed = Pick<
+  Location,
+  | 'name'
+  | 'addressLine1'
+  | 'addressLine2'
+  | 'city'
+  | 'state'
+  | 'country'
+  | 'postalCode'
+  | 'phone'
+  | 'phoneType'
+  | 'email'
+>
+
 /**
- * Maps a Suno `/v1/clinics/` clinic object into `location` discrete fields (EHR-projected row).
- * Caller sets `type = 'physical'` on insert only.
+ * Full clinic projection: EHR identity/snapshot for `location_ehr_link` plus
+ * descriptive fields for seeding a new operational Location.
+ */
+export type SunoClinicProjection = SunoClinicLocationSeed & {
+  ehrId: string | null
+  /** Raw EHR-reported name for the link snapshot. */
+  ehrName: string | null
+  ehrUpdatedAt: Date | null
+  ehrCreatedAt: Date | null
+  /**
+   * Soft-deactivation of the EHR clinic record — drives
+   * `location_ehr_link.deactivated_at`, not `location.deactivated_at`.
+   * Omitted when the payload does not include `is_active`.
+   */
+  ehrDeactivatedAt?: Date | null
+}
+
+/**
+ * Maps a Suno `/v1/clinics/` clinic object into harvest projection fields.
+ * Caller seeds a Location from the descriptive fields on insert only, and
+ * always upserts a `location_ehr_link` from the EHR identity/snapshot fields.
  *
  * `country` defaults to `'US'`: Suno ships free-form strings like
  * "United States of America" that cannot be safely truncated to a 2-letter code,
@@ -25,12 +59,33 @@ function numIdToString(v: unknown): string | null {
  * that ships ISO-3166 alpha-2 codes (or non-US clinics), extend this to map
  * `payload.country` through a normalizer instead.
  */
-export function projectLocationFromSunoClinicV1(payload: unknown): Partial<Location> {
-  if (!isRecord(payload)) return {}
+export function projectLocationFromSunoClinicV1(payload: unknown): SunoClinicProjection {
+  if (!isRecord(payload)) {
+    return {
+      ehrId: null,
+      ehrName: null,
+      ehrUpdatedAt: null,
+      ehrCreatedAt: null,
+      name: 'Clinic',
+      addressLine1: null,
+      addressLine2: null,
+      city: null,
+      state: null,
+      country: 'US',
+      postalCode: null,
+      phone: null,
+      phoneType: null,
+      email: null,
+    }
+  }
 
-  const out: Partial<Location> = {
+  const name = trim(payload.display_name) ?? trim(payload.name) ?? 'Clinic'
+  const out: SunoClinicProjection = {
     ehrId: numIdToString(payload.id),
-    name: trim(payload.display_name) ?? trim(payload.name) ?? 'Clinic',
+    ehrName: name,
+    ehrUpdatedAt: null,
+    ehrCreatedAt: null,
+    name,
     addressLine1: trim(payload.street_address_1) ?? trim(payload.address_line1),
     addressLine2: trim(payload.street_address_2) ?? trim(payload.address_line2),
     city: trim(payload.city),
@@ -42,12 +97,15 @@ export function projectLocationFromSunoClinicV1(payload: unknown): Partial<Locat
     email: trim(payload.email),
   }
 
-  applyEhrTimestamps(payload, out)
+  const timestamps: { ehrUpdatedAt?: Date | null; ehrCreatedAt?: Date | null } = {}
+  applyEhrTimestamps(payload, timestamps)
+  out.ehrUpdatedAt = timestamps.ehrUpdatedAt ?? null
+  out.ehrCreatedAt = timestamps.ehrCreatedAt ?? null
 
   if (payload.is_active === false) {
-    out.deactivatedAt = out.ehrUpdatedAt ?? new Date()
+    out.ehrDeactivatedAt = out.ehrUpdatedAt ?? new Date()
   } else if (payload.is_active === true) {
-    out.deactivatedAt = null
+    out.ehrDeactivatedAt = null
   }
 
   return out

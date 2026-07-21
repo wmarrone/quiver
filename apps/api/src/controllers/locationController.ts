@@ -1,9 +1,27 @@
 import type { Request, RequestHandler, Response } from 'express'
-import type { DataSource } from 'typeorm'
-import type { LocationResponse } from '@quiver/types'
-import { createLocationRequestSchema, patchLocationRequestSchema } from '@quiver/types'
-import { isLocationType } from '@quiver/types'
+import type { DataSource, EntityManager } from 'typeorm'
+import { In } from 'typeorm'
+import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
+import {
+  CLINIC_TYPE_BY_CODE,
+  CLINIC_TYPE_BY_KEY,
+  createLocationRequestSchema,
+  isLocationType,
+  LOCATION_TENURE_BY_CODE,
+  LOCATION_TENURE_BY_KEY,
+  OPERATING_SCHEDULE_BY_CODE,
+  OPERATING_SCHEDULE_BY_KEY,
+  OPERATIONAL_STATUS_BY_CODE,
+  OPERATIONAL_STATUS_BY_KEY,
+  patchLocationRequestSchema,
+  type ClinicTypeKey,
+  type LocationTenureKey,
+  type OperatingScheduleKey,
+  type OperationalStatusKey,
+  type UsTimeZoneId,
+} from '@quiver/types'
 import { Location } from '../entities/Location'
+import { LocationHours } from '../entities/LocationHours'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   locationCreateBodyLegacyKeys,
@@ -16,7 +34,31 @@ import { parseBoolQuery } from '../util/requestQuery'
 import { applyPatchFields } from '../util/patch'
 import type { Principal } from '../types/principal'
 
-function locationToResponse(l: Location): LocationResponse {
+/** MySQL TIME may come back as `HH:MM:SS` or `HH:MM:SS.ffffff`; API exposes `HH:MM`. */
+function formatTimeToHhMm(value: string | null): string | null {
+  if (value == null || value === '') return null
+  const m = /^(\d{2}):(\d{2})/.exec(value)
+  return m != null ? `${m[1]}:${m[2]}` : null
+}
+
+function hhMmToMysqlTime(value: string | null): string | null {
+  if (value == null) return null
+  return `${value}:00`
+}
+
+function hoursToEntries(rows: LocationHours[]): LocationHoursEntry[] {
+  return rows
+    .slice()
+    .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.id - b.id)
+    .map((h) => ({
+      dayOfWeek: h.dayOfWeek,
+      opensAt: formatTimeToHhMm(h.opensAt),
+      closesAt: formatTimeToHhMm(h.closesAt),
+      isClosed: Boolean(h.isClosed),
+    }))
+}
+
+function locationToResponse(l: Location, hours: LocationHoursEntry[]): LocationResponse {
   return {
     id: l.id,
     slug: l.slug,
@@ -30,12 +72,127 @@ function locationToResponse(l: Location): LocationResponse {
     postalCode: l.postalCode,
     country: l.country ?? 'US',
     phone: l.phone,
+    clinicType:
+      l.clinicType != null
+        ? ((CLINIC_TYPE_BY_CODE.get(l.clinicType)?.key as ClinicTypeKey | undefined) ?? null)
+        : null,
+    fax: l.fax,
+    website: l.website,
+    taxId: l.taxId,
+    squareFootage: l.squareFootage,
+    treatmentRoomCount: l.treatmentRoomCount,
+    internalCode: l.internalCode,
+    timeZone: (l.timeZone as UsTimeZoneId | null) ?? null,
+    tenure:
+      l.tenure != null
+        ? ((LOCATION_TENURE_BY_CODE.get(l.tenure)?.key as LocationTenureKey | undefined) ?? null)
+        : null,
+    hasMortgage: l.hasMortgage,
+    occupiedSince: l.occupiedSince,
+    operatingSchedule:
+      l.operatingSchedule != null
+        ? ((OPERATING_SCHEDULE_BY_CODE.get(l.operatingSchedule)?.key as
+            | OperatingScheduleKey
+            | undefined) ?? null)
+        : null,
+    operationalStatus:
+      l.operationalStatus != null
+        ? ((OPERATIONAL_STATUS_BY_CODE.get(l.operationalStatus)?.key as
+            | OperationalStatusKey
+            | undefined) ?? null)
+        : null,
+    acquiredDate: l.acquiredDate,
+    hours,
     openedOn: l.openedOn,
     deactivatedAt: l.deactivatedAt != null ? l.deactivatedAt.toISOString() : null,
     createdAt: l.createdAt.toISOString(),
     updatedAt: l.updatedAt.toISOString(),
   }
 }
+
+async function loadHoursByLocationIds(
+  dataSource: DataSource | EntityManager,
+  locationIds: number[],
+): Promise<Map<number, LocationHours[]>> {
+  const map = new Map<number, LocationHours[]>()
+  if (locationIds.length === 0) return map
+  const rows = await dataSource.getRepository(LocationHours).find({
+    where: { locationId: In(locationIds) },
+    order: { dayOfWeek: 'ASC', id: 'ASC' },
+  })
+  for (const row of rows) {
+    const list = map.get(row.locationId)
+    if (list != null) {
+      list.push(row)
+    } else {
+      map.set(row.locationId, [row])
+    }
+  }
+  return map
+}
+
+async function replaceHours(
+  em: EntityManager,
+  locationId: number,
+  hours: LocationHoursEntry[],
+): Promise<void> {
+  await em.getRepository(LocationHours).delete({ locationId })
+  if (hours.length === 0) return
+  const repo = em.getRepository(LocationHours)
+  const entities = hours.map((h) =>
+    repo.create({
+      locationId,
+      dayOfWeek: h.dayOfWeek,
+      opensAt: h.isClosed ? null : hhMmToMysqlTime(h.opensAt),
+      closesAt: h.isClosed ? null : hhMmToMysqlTime(h.closesAt),
+      isClosed: h.isClosed,
+    }),
+  )
+  await repo.save(entities)
+}
+
+/** Stable fingerprint for order-insensitive hours comparison. */
+function hoursFingerprint(entries: LocationHoursEntry[]): string {
+  return entries
+    .map((h) =>
+      [
+        h.dayOfWeek,
+        h.isClosed ? 1 : 0,
+        h.isClosed ? '' : (h.opensAt ?? ''),
+        h.isClosed ? '' : (h.closesAt ?? ''),
+      ].join('|'),
+    )
+    .sort()
+    .join(';')
+}
+
+function hoursEntriesEqual(a: LocationHoursEntry[], b: LocationHoursEntry[]): boolean {
+  return hoursFingerprint(a) === hoursFingerprint(b)
+}
+
+function enumKeyToCode(
+  key: string | null | undefined,
+  byKey: ReadonlyMap<string, { code: number }>,
+): number | null | undefined {
+  if (key === undefined) return undefined
+  if (key === null) return null
+  return byKey.get(key)?.code ?? null
+}
+
+const STRING_PATCH_FIELDS = [
+  'addressLine1',
+  'addressLine2',
+  'city',
+  'state',
+  'postalCode',
+  'country',
+  'phone',
+  'fax',
+  'website',
+  'taxId',
+  'internalCode',
+  'timeZone',
+] as const
 
 export function createLocationController(dataSource: DataSource): {
   list: RequestHandler
@@ -73,7 +230,11 @@ export function createLocationController(dataSource: DataSource): {
         qb.andWhere('l.type = :t', { t: req.query.type })
       }
       const rows = await qb.getMany()
-      res.json(rows.map(locationToResponse))
+      const hoursMap = await loadHoursByLocationIds(
+        dataSource,
+        rows.map((r) => r.id),
+      )
+      res.json(rows.map((l) => locationToResponse(l, hoursToEntries(hoursMap.get(l.id) ?? []))))
     },
 
     get: async (req: Request, res: Response) => {
@@ -97,7 +258,8 @@ export function createLocationController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
       }
-      res.json(locationToResponse(l))
+      const hoursMap = await loadHoursByLocationIds(dataSource, [l.id])
+      res.json(locationToResponse(l, hoursToEntries(hoursMap.get(l.id) ?? [])))
     },
 
     create: async (req: Request, res: Response) => {
@@ -113,23 +275,47 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const orgId = p.effectiveOrgId
-      const repo = dataSource.getRepository(Location)
-      const l = repo.create({
-        orgId,
-        name: parsed.value.name,
-        type: parsed.value.type,
-        addressLine1: parsed.value.addressLine1,
-        addressLine2: parsed.value.addressLine2,
-        city: parsed.value.city,
-        state: parsed.value.state,
-        postalCode: parsed.value.postalCode,
-        country: parsed.value.country,
-        phone: parsed.value.phone,
-        openedOn: parsed.value.openedOn ?? null,
-        deactivatedAt: null,
-      })
+      const v = parsed.value
+      let saved: Location
       try {
-        await repo.save(l)
+        saved = await dataSource.transaction(async (em) => {
+          const repo = em.getRepository(Location)
+          const l = repo.create({
+            orgId,
+            name: v.name,
+            type: v.type,
+            addressLine1: v.addressLine1,
+            addressLine2: v.addressLine2,
+            city: v.city,
+            state: v.state,
+            postalCode: v.postalCode,
+            country: v.country,
+            phone: v.phone,
+            clinicType: enumKeyToCode(v.clinicType, CLINIC_TYPE_BY_KEY) ?? null,
+            fax: v.fax ?? null,
+            website: v.website ?? null,
+            taxId: v.taxId ?? null,
+            squareFootage: v.squareFootage ?? null,
+            treatmentRoomCount: v.treatmentRoomCount ?? null,
+            internalCode: v.internalCode ?? null,
+            timeZone: v.timeZone ?? null,
+            tenure: enumKeyToCode(v.tenure, LOCATION_TENURE_BY_KEY) ?? null,
+            hasMortgage: v.hasMortgage ?? null,
+            occupiedSince: v.occupiedSince ?? null,
+            operatingSchedule:
+              enumKeyToCode(v.operatingSchedule, OPERATING_SCHEDULE_BY_KEY) ?? null,
+            operationalStatus:
+              enumKeyToCode(v.operationalStatus, OPERATIONAL_STATUS_BY_KEY) ?? null,
+            acquiredDate: v.acquiredDate ?? null,
+            openedOn: v.openedOn ?? null,
+            deactivatedAt: null,
+          })
+          const row = await repo.save(l)
+          if (v.hours != null) {
+            await replaceHours(em, row.id, v.hours)
+          }
+          return row
+        })
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -151,13 +337,14 @@ export function createLocationController(dataSource: DataSource): {
           {
             action: 'LOCATION_CREATED',
             resourceType: 'location',
-            resourceId: l.id,
-            details: { name: l.name, type: l.type, slug: l.slug },
+            resourceId: saved.id,
+            details: { name: saved.name, type: saved.type, slug: saved.slug },
           },
           p,
         )
       }
-      res.status(201).json(locationToResponse(l))
+      const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
+      res.status(201).json(locationToResponse(saved, hoursToEntries(hoursMap.get(saved.id) ?? [])))
     },
 
     update: async (req: Request, res: Response) => {
@@ -176,34 +363,85 @@ export function createLocationController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const repo = dataSource.getRepository(Location)
-      const l = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
-      if (l == null || l.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
-        return
-      }
-      const changed: string[] = []
-      if (parsed.value.name != null) {
-        l.name = parsed.value.name
-        changed.push('name')
-      }
-      if (parsed.value.type != null) {
-        l.type = parsed.value.type
-        changed.push('type')
-      }
-      applyPatchFields(
-        l,
-        parsed.value,
-        ['addressLine1', 'addressLine2', 'city', 'state', 'postalCode', 'country', 'phone'],
-        'ifKeyInSource',
-        changed,
-      )
-      if ('openedOn' in parsed.value) {
-        l.openedOn = parsed.value.openedOn ?? null
-        changed.push('openedOn')
-      }
+      const v = parsed.value
+      let saved: Location
+      let changed: string[] = []
       try {
-        await repo.save(l)
+        const result = await dataSource.transaction(async (em) => {
+          const repo = em.getRepository(Location)
+          const l = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
+          if (l == null || l.deactivatedAt != null) {
+            return null
+          }
+          const ch: string[] = []
+          if (v.name != null) {
+            l.name = v.name
+            ch.push('name')
+          }
+          if (v.type != null) {
+            l.type = v.type
+            ch.push('type')
+          }
+          applyPatchFields(l, v, STRING_PATCH_FIELDS, 'ifKeyInSource', ch)
+          if ('openedOn' in v) {
+            l.openedOn = v.openedOn ?? null
+            ch.push('openedOn')
+          }
+          if ('clinicType' in v) {
+            l.clinicType = enumKeyToCode(v.clinicType, CLINIC_TYPE_BY_KEY) ?? null
+            ch.push('clinicType')
+          }
+          if ('squareFootage' in v) {
+            l.squareFootage = v.squareFootage ?? null
+            ch.push('squareFootage')
+          }
+          if ('treatmentRoomCount' in v) {
+            l.treatmentRoomCount = v.treatmentRoomCount ?? null
+            ch.push('treatmentRoomCount')
+          }
+          if ('tenure' in v) {
+            l.tenure = enumKeyToCode(v.tenure, LOCATION_TENURE_BY_KEY) ?? null
+            ch.push('tenure')
+          }
+          if ('hasMortgage' in v) {
+            l.hasMortgage = v.hasMortgage ?? null
+            ch.push('hasMortgage')
+          }
+          if ('occupiedSince' in v) {
+            l.occupiedSince = v.occupiedSince ?? null
+            ch.push('occupiedSince')
+          }
+          if ('operatingSchedule' in v) {
+            l.operatingSchedule =
+              enumKeyToCode(v.operatingSchedule, OPERATING_SCHEDULE_BY_KEY) ?? null
+            ch.push('operatingSchedule')
+          }
+          if ('operationalStatus' in v) {
+            l.operationalStatus =
+              enumKeyToCode(v.operationalStatus, OPERATIONAL_STATUS_BY_KEY) ?? null
+            ch.push('operationalStatus')
+          }
+          if ('acquiredDate' in v) {
+            l.acquiredDate = v.acquiredDate ?? null
+            ch.push('acquiredDate')
+          }
+          const row = await repo.save(l)
+          if (v.hours != null) {
+            const existingMap = await loadHoursByLocationIds(em, [row.id])
+            const existing = hoursToEntries(existingMap.get(row.id) ?? [])
+            if (!hoursEntriesEqual(existing, v.hours)) {
+              await replaceHours(em, row.id, v.hours)
+              ch.push('hours')
+            }
+          }
+          return { row, ch }
+        })
+        if (result == null) {
+          sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
+          return
+        }
+        saved = result.row
+        changed = result.ch
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -225,13 +463,14 @@ export function createLocationController(dataSource: DataSource): {
           {
             action: 'LOCATION_UPDATED',
             resourceType: 'location',
-            resourceId: l.id,
+            resourceId: saved.id,
             details: { changed },
           },
           p,
         )
       }
-      res.json(locationToResponse(l))
+      const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
+      res.json(locationToResponse(saved, hoursToEntries(hoursMap.get(saved.id) ?? [])))
     },
 
     remove: async (req: Request, res: Response) => {

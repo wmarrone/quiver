@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm'
+import { USER_PROVISIONING_STATUS_BY_KEY } from '@quiver/types'
 import type { VerifiedCognitoIdToken } from '../cognito/types'
 import { User } from '../../entities/User'
 import { seedMembershipForUser } from '../users/UserOrgMembershipService'
@@ -256,9 +257,13 @@ export async function onAuthSuccess(
   }
 
   const cognitoUsername = pickCognitoUsername(token.claims as Readonly<Record<string, unknown>>)
+  const activeProvisioningCode = USER_PROVISIONING_STATUS_BY_KEY.get('active')!.code
   let linkedSub = false
   if (user.cognitoSub == null) {
     user.cognitoSub = token.cognitoSub
+    if (user.provisioningStatus !== activeProvisioningCode) {
+      user.provisioningStatus = activeProvisioningCode
+    }
     await recordAuditEvent(auditDeps, {
       action: 'COGNITO_SUB_LINKED',
       actorUserId: user.id,
