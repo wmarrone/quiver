@@ -1,4 +1,5 @@
-import { useContactsList, useOrgProfile, useUpdateOrgProfileMutation } from '@/hooks/useOrgProfile'
+import { ContactSelect } from '@/components/operational/ContactSelect'
+import { useOrgProfile, useUpdateOrgProfileMutation } from '@/hooks/useOrgProfile'
 import type {
   EntityStructureKey,
   OrgOperationalProfileResponse,
@@ -92,7 +93,6 @@ function emptyDefaults(): OrgProfileFormValues {
 
 export function OrgProfileForm() {
   const profileQuery = useOrgProfile()
-  const contactsQuery = useContactsList()
   const updateMut = useUpdateOrgProfileMutation()
 
   const form = useForm<OrgProfileFormValues>({
@@ -165,8 +165,6 @@ export function OrgProfileForm() {
   if (profileQuery.isError) {
     return <p className="text-destructive text-sm">Could not load practice operational profile.</p>
   }
-
-  const contacts = contactsQuery.data ?? []
 
   return (
     <form
@@ -392,7 +390,7 @@ export function OrgProfileForm() {
       <FieldSet>
         <FieldLegend>Contacts</FieldLegend>
         <FieldDescription>
-          Owner and day-to-day contacts. Create contacts before assigning them here.
+          Owner and day-to-day contacts. Search existing contacts or add a new one on the fly.
         </FieldDescription>
         <FieldGroup className="gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -402,23 +400,11 @@ export function OrgProfileForm() {
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Owner / principal contact</FieldLabel>
-                  <Select
-                    value={field.value && field.value.length > 0 ? field.value : UNSET}
-                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Unset" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={UNSET}>Unset</SelectItem>
-                      {contacts.map((c) => (
-                        <SelectItem key={c.slug} value={c.slug}>
-                          {c.name}
-                          {c.title ? ` — ${c.title}` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <ContactSelect
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    placeholder="Unset"
+                  />
                 </Field>
               )}
             />
@@ -429,23 +415,11 @@ export function OrgProfileForm() {
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Primary contact</FieldLabel>
-                  <Select
-                    value={field.value && field.value.length > 0 ? field.value : UNSET}
-                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Unset" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={UNSET}>Unset</SelectItem>
-                      {contacts.map((c) => (
-                        <SelectItem key={c.slug} value={c.slug}>
-                          {c.name}
-                          {c.title ? ` — ${c.title}` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <ContactSelect
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    placeholder="Unset"
+                  />
                 </Field>
               )}
             />

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Calculator,
   CircleDollarSign,
+  Contact,
   Ear,
   FileSignature,
   FlaskConical,
@@ -50,6 +51,12 @@ export const PRACTICE_PROFILE_NAV_LINK: NavLinkDefinition = {
   title: 'Practice profile',
   url: '/org-profile',
   icon: <Landmark className="size-4" />,
+}
+
+export const CONTACTS_NAV_LINK: NavLinkDefinition = {
+  title: 'Contacts',
+  url: '/operational/facilities/contacts',
+  icon: <Contact className="size-4" />,
 }
 
 /**

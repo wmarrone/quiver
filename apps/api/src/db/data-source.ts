@@ -112,6 +112,7 @@ import { LocationEnhancementsAndHours1745645100044 } from '../migrations/1745645
 import { OrgOperationalProfile1745645100045 } from '../migrations/1745645100045-OrgOperationalProfile'
 import { EquipmentAndEquipmentLocation1745645100046 } from '../migrations/1745645100046-EquipmentAndEquipmentLocation'
 import { VendorContractAndOpsLicense1745645100047 } from '../migrations/1745645100047-VendorContractAndOpsLicense'
+import { ContactMultipartName1745645100048 } from '../migrations/1745645100048-ContactMultipartName'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -247,6 +248,7 @@ export const AppDataSource = new DataSource({
     OrgOperationalProfile1745645100045,
     EquipmentAndEquipmentLocation1745645100046,
     VendorContractAndOpsLicense1745645100047,
+    ContactMultipartName1745645100048,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

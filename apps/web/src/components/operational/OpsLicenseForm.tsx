@@ -1,4 +1,4 @@
-import { useContactsList } from '@/hooks/useContacts'
+import { ContactSelect } from '@/components/operational/ContactSelect'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useCreateOpsLicenseMutation, useUpdateOpsLicenseMutation } from '@/hooks/useOpsLicenses'
 import type {
@@ -138,7 +138,6 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
   const createMut = useCreateOpsLicenseMutation()
   const updateMut = useUpdateOpsLicenseMutation()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
-  const contactsQuery = useContactsList({ includeDeactivated: false })
 
   const form = useForm<FormValues>({
     resolver: zodResolver(opsLicenseFormSchema),
@@ -180,7 +179,6 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
 
   const pending = createMut.isPending || updateMut.isPending
   const locations = locationsQuery.data ?? []
-  const contacts = contactsQuery.data ?? []
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -357,22 +355,11 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
                 control={form.control}
                 name="contactSlug"
                 render={({ field }) => (
-                  <Select
-                    value={field.value || UNSET}
-                    onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Optional contact" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={UNSET}>None</SelectItem>
-                      {contacts.map((c) => (
-                        <SelectItem key={c.slug} value={c.slug}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <ContactSelect
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    placeholder="Optional contact"
+                  />
                 )}
               />
             </Field>

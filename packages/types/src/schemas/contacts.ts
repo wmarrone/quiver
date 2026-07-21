@@ -4,9 +4,14 @@ import { addressPartFieldWithDefaultNull, emailField, nameField } from './_field
 const optionalNullableString = z.union([z.string(), z.null()]).optional()
 const optionalNullableEmail = z.union([emailField, z.null()]).optional()
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
+const optionalNullablePrefix = z.union([z.string().max(50), z.null()]).optional()
+const optionalNullableSuffix = z.union([z.string().max(50), z.null()]).optional()
 
 const createContactShape = {
-  name: nameField(255, 'name is required'),
+  prefix: optionalNullablePrefix.default(null),
+  firstName: nameField(120, 'first name is required'),
+  lastName: nameField(120, 'last name is required'),
+  suffix: optionalNullableSuffix.default(null),
   email: optionalNullableEmail.default(null),
   phone: addressPartFieldWithDefaultNull,
   title: addressPartFieldWithDefaultNull,
@@ -19,7 +24,10 @@ const createContactShape = {
 export const createContactRequestSchema = z.object(createContactShape).strict()
 
 const patchContactShape = {
-  name: nameField(255).optional(),
+  prefix: optionalNullablePrefix,
+  firstName: nameField(120).optional(),
+  lastName: nameField(120).optional(),
+  suffix: optionalNullableSuffix,
   email: optionalNullableEmail,
   phone: optionalNullableString,
   title: optionalNullableString,
@@ -35,7 +43,10 @@ export const patchContactRequestSchema = z
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
 
 export const contactFormSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
+  prefix: z.string().optional(),
+  firstName: z.string().min(1, 'First name is required'),
+  lastName: z.string().min(1, 'Last name is required'),
+  suffix: z.string().optional(),
   email: z.string().optional(),
   phone: z.string().optional(),
   title: z.string().optional(),

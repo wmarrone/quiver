@@ -432,6 +432,7 @@ export type {
   PatchLocationRequest,
 } from './api/locations.js'
 export type { ContactResponse, CreateContactRequest, PatchContactRequest } from './api/contacts.js'
+export { formatContactName, type ContactNameParts } from './contactName.js'
 export type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from './api/vendors.js'
 export type {
   OrgOperationalProfileResponse,

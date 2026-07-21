@@ -3,7 +3,12 @@ export type ContactResponse = {
   id: number
   slug: string
   orgId: number
-  name: string
+  prefix: string | null
+  firstName: string
+  lastName: string
+  suffix: string | null
+  /** Computed from prefix/firstName/lastName/suffix. */
+  displayName: string
   email: string | null
   phone: string | null
   title: string | null
@@ -14,7 +19,10 @@ export type ContactResponse = {
 }
 
 export type CreateContactRequest = {
-  name: string
+  prefix?: string | null
+  firstName: string
+  lastName: string
+  suffix?: string | null
   email?: string | null
   phone?: string | null
   title?: string | null
@@ -23,7 +31,10 @@ export type CreateContactRequest = {
 }
 
 export type PatchContactRequest = {
-  name?: string
+  prefix?: string | null
+  firstName?: string
+  lastName?: string
+  suffix?: string | null
   email?: string | null
   phone?: string | null
   title?: string | null

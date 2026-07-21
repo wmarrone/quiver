@@ -11,6 +11,7 @@ import {
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
+  CONTACTS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -120,6 +121,13 @@ function buildSectionLinks(
   }
   if (sectionKey === 'org-admin' && canAccessFeature(ac, 'operational.facilities.manage')) {
     links.push(PRACTICE_PROFILE_NAV_LINK)
+  }
+  if (
+    sectionKey === 'facilities' &&
+    (canAccessFeature(ac, 'operational.facilities.manage') ||
+      canAccessFeature(ac, 'operational.equipment.manage'))
+  ) {
+    links.push(CONTACTS_NAV_LINK)
   }
   return links
 }

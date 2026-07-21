@@ -4,17 +4,20 @@ import { createVendorRequestSchema, patchVendorRequestSchema } from '../schemas/
 
 describe('createContactRequestSchema', () => {
   it('accepts minimal valid body', () => {
-    const r = createContactRequestSchema.safeParse({ name: 'Jane Doe' })
+    const r = createContactRequestSchema.safeParse({ firstName: 'Jane', lastName: 'Doe' })
     expect(r.success).toBe(true)
     if (r.success) {
       expect(r.data.email).toBeNull()
       expect(r.data.phone).toBeNull()
+      expect(r.data.prefix).toBeNull()
+      expect(r.data.suffix).toBeNull()
     }
   })
 
   it('normalizes email to lowercase', () => {
     const r = createContactRequestSchema.safeParse({
-      name: 'Jane',
+      firstName: 'Jane',
+      lastName: 'Doe',
       email: 'Jane.Doe@Example.COM',
     })
     expect(r.success).toBe(true)
@@ -23,12 +26,23 @@ describe('createContactRequestSchema', () => {
     }
   })
 
-  it('rejects empty name', () => {
-    expect(createContactRequestSchema.safeParse({ name: '  ' }).success).toBe(false)
+  it('rejects empty firstName', () => {
+    expect(createContactRequestSchema.safeParse({ firstName: '  ', lastName: 'Doe' }).success).toBe(
+      false,
+    )
+  })
+
+  it('rejects empty lastName', () => {
+    expect(
+      createContactRequestSchema.safeParse({ firstName: 'Jane', lastName: '  ' }).success,
+    ).toBe(false)
   })
 
   it('rejects orgId', () => {
-    expect(createContactRequestSchema.safeParse({ name: 'Jane', orgId: 1 }).success).toBe(false)
+    expect(
+      createContactRequestSchema.safeParse({ firstName: 'Jane', lastName: 'Doe', orgId: 1 })
+        .success,
+    ).toBe(false)
   })
 })
 

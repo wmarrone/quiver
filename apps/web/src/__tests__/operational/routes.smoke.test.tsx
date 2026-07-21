@@ -1,11 +1,13 @@
 import { testApiBase } from '@/__tests__/test-utils'
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import ContactsRoute from '@/routes/operational/contacts'
 import ContractsRoute from '@/routes/operational/contracts'
 import LicensesRoute from '@/routes/operational/licenses'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import type { ReactNode } from 'react'
@@ -117,6 +119,20 @@ describe('operational routes smoke', () => {
     expect(screen.getByRole('heading', { name: /^Licenses$/i })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No licenses yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add license/i })).toBeInTheDocument()
+  })
+
+  it('renders contacts page empty state and opens add form', async () => {
+    const user = userEvent.setup()
+    mockPracticeSession()
+    renderWithProviders(<ContactsRoute />)
+
+    expect(screen.getByRole('heading', { name: /^Contacts$/i })).toBeInTheDocument()
+    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/No contacts yet/i)).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Add contact/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Add contact/i }))
+    expect(await screen.findByRole('heading', { name: /Add contact/i })).toBeInTheDocument()
   })
 
   it('renders practice profile page', async () => {

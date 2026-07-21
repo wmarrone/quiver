@@ -24,8 +24,17 @@ export class Contact {
   @Column({ type: 'int', name: 'org_id' })
   orgId!: number
 
-  @Column({ type: 'varchar', length: 255 })
-  name!: string
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  prefix!: string | null
+
+  @Column({ type: 'varchar', length: 120, name: 'first_name' })
+  firstName!: string
+
+  @Column({ type: 'varchar', length: 120, name: 'last_name' })
+  lastName!: string
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  suffix!: string | null
 
   @Column({ type: 'varchar', length: 320, nullable: true })
   email!: string | null

@@ -109,6 +109,7 @@ describe('buildShellNav', () => {
     )
     expect(practiceTitles).toContain('Contracts')
     expect(practiceTitles).toContain('Licenses')
+    expect(practiceTitles).toContain('Contacts')
     expect(practiceTitles).toContain('Audiology equipment')
     expect(practiceTitles).toContain('Business equipment')
     expect(practiceTitles).not.toContain('Facilities management')
@@ -130,9 +131,26 @@ describe('buildShellNav', () => {
     )
     expect(portfolioTitles).toContain('Contracts')
     expect(portfolioTitles).toContain('Licenses')
+    expect(portfolioTitles).toContain('Contacts')
     expect(portfolioTitles).toContain('Audiology equipment')
     expect(portfolioTitles).toContain('Business equipment')
     expect(portfolioTitles).toContain('Practice profile')
+  })
+
+  it('shows Contacts for equipment-only grant without Contracts/Licenses', () => {
+    const titles = flattenNavTitles(
+      buildShellNav({
+        shell: 'practice',
+        principal: principal({ orgType: 2, homeOrgType: 2 }),
+        features: ['operational.equipment.manage'],
+      }),
+    )
+    expect(titles).toContain('Contacts')
+    expect(titles).toContain('Audiology equipment')
+    expect(titles).toContain('Business equipment')
+    expect(titles).not.toContain('Contracts')
+    expect(titles).not.toContain('Licenses')
+    expect(titles).not.toContain('Practice profile')
   })
 
   it('includes operator admin under Admin with section subgroups', () => {

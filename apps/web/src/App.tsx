@@ -72,6 +72,7 @@ import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
+import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
 import PracticeProfileRoute from '@/routes/org-profile/index'
@@ -163,6 +164,18 @@ export default function App() {
                     element={<FacilitiesLicensesRoute />}
                   />
                   <Route path="/org-profile" element={<PracticeProfileRoute />} />
+                </Route>
+                <Route
+                  element={
+                    <RequireAnyFeatureLayout
+                      features={['operational.facilities.manage', 'operational.equipment.manage']}
+                    />
+                  }
+                >
+                  <Route
+                    path="/operational/facilities/contacts"
+                    element={<FacilitiesContactsRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.equipment.manage" />}>
                   <Route

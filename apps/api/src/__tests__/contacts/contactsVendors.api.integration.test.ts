@@ -124,9 +124,10 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
 
     const createContact = await request(app)
       .post('/api/contacts')
-      .send({ name: 'Jane Contact', email: 'jane@example.com' })
+      .send({ firstName: 'Jane', lastName: 'Contact', email: 'jane@example.com' })
     expect(createContact.status).toBe(201)
     expect(createContact.body.slug).toBeTruthy()
+    expect(createContact.body.displayName).toBe('Jane Contact')
     const contactSlug = createContact.body.slug as string
 
     const createVendor = await request(app)
@@ -176,7 +177,10 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
     const groupContact = new Contact()
     groupContact.slug = generateSlug()
     groupContact.orgId = network.id
-    groupContact.name = 'Group Contact'
+    groupContact.prefix = null
+    groupContact.firstName = 'Group'
+    groupContact.lastName = 'Contact'
+    groupContact.suffix = null
     groupContact.email = null
     groupContact.phone = null
     groupContact.title = null
@@ -249,7 +253,10 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
     const contactB = new Contact()
     contactB.slug = generateSlug()
     contactB.orgId = b.id
-    contactB.name = 'B Only'
+    contactB.prefix = null
+    contactB.firstName = 'B'
+    contactB.lastName = 'Only'
+    contactB.suffix = null
     contactB.email = null
     contactB.phone = null
     contactB.title = null

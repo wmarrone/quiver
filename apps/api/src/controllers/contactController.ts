@@ -1,7 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource } from 'typeorm'
 import type { ContactResponse } from '@quiver/types'
-import { createContactRequestSchema, patchContactRequestSchema } from '@quiver/types'
+import {
+  createContactRequestSchema,
+  formatContactName,
+  patchContactRequestSchema,
+} from '@quiver/types'
 import { Contact } from '../entities/Contact'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
@@ -17,7 +21,11 @@ function contactToResponse(c: Contact): ContactResponse {
     id: c.id,
     slug: c.slug,
     orgId: c.orgId,
-    name: c.name,
+    prefix: c.prefix,
+    firstName: c.firstName,
+    lastName: c.lastName,
+    suffix: c.suffix,
+    displayName: formatContactName(c),
     email: c.email,
     phone: c.phone,
     title: c.title,
@@ -47,7 +55,8 @@ export function createContactController(dataSource: DataSource): {
         .getRepository(Contact)
         .createQueryBuilder('c')
         .where('c.orgId IN (:...scopeOrgIds)', { scopeOrgIds })
-        .orderBy('c.name', 'ASC')
+        .orderBy('c.lastName', 'ASC')
+        .addOrderBy('c.firstName', 'ASC')
       if (!includeDeactivated) {
         qb.andWhere('c.deactivatedAt IS NULL')
       }
@@ -96,7 +105,10 @@ export function createContactController(dataSource: DataSource): {
       const repo = dataSource.getRepository(Contact)
       const c = repo.create({
         orgId,
-        name: parsed.value.name,
+        prefix: parsed.value.prefix ?? null,
+        firstName: parsed.value.firstName,
+        lastName: parsed.value.lastName,
+        suffix: parsed.value.suffix ?? null,
         email: parsed.value.email ?? null,
         phone: parsed.value.phone,
         title: parsed.value.title,
@@ -127,7 +139,12 @@ export function createContactController(dataSource: DataSource): {
             action: 'CONTACT_CREATED',
             resourceType: 'contact',
             resourceId: c.id,
-            details: { name: c.name, slug: c.slug },
+            details: {
+              firstName: c.firstName,
+              lastName: c.lastName,
+              displayName: formatContactName(c),
+              slug: c.slug,
+            },
           },
           p,
         )
@@ -158,14 +175,18 @@ export function createContactController(dataSource: DataSource): {
         return
       }
       const changed: string[] = []
-      if (parsed.value.name != null) {
-        c.name = parsed.value.name
-        changed.push('name')
+      if (parsed.value.firstName != null) {
+        c.firstName = parsed.value.firstName
+        changed.push('firstName')
+      }
+      if (parsed.value.lastName != null) {
+        c.lastName = parsed.value.lastName
+        changed.push('lastName')
       }
       applyPatchFields(
         c,
         parsed.value,
-        ['email', 'phone', 'title', 'notes'],
+        ['prefix', 'suffix', 'email', 'phone', 'title', 'notes'],
         'ifKeyInSource',
         changed,
       )
