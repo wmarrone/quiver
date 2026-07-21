@@ -97,6 +97,10 @@ module "ecs_service" {
     # it when DB_SSL_CA_PATH is set. Unsetting this var would fall back to
     # plaintext — which Aurora would refuse anyway.
     DB_SSL_CA_PATH = "/opt/aws-rds/global-bundle.pem"
+
+    # Operational documents bucket (presigned PUT/GET). See
+    # docs/operational-documents-storage.md.
+    DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
   }
 
   # ECS injects each JSON key from the db-credentials secret as the named env

@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (gitignored) and fill in with your local AWS_PROFILE
+# name. Must be an IAM Identity Center profile with an active SSO session
+# (`aws sso login --profile <name>`) before terraform plan/apply.
+
+# Profile with permissions in AA-HIPAA-Production (419022575367). The default
+# provider uses this to create the documents bucket.
+hipaa_aws_profile = "REPLACE-ME-hipaa-prod-sso"

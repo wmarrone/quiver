@@ -1,0 +1,72 @@
+# Operational documents storage
+
+S3 backing for Quiver operational documents (contracts, licenses, equipment manuals, photos, etc.). Content is **non-PHI**; buckets still use the same HIPAA baseline as every other workload bucket (central CMK, TLS-only, no public access, least-privilege IAM).
+
+App-layer feature (entity, API, web): see the operational-documents plan. This doc covers infra and operator posture only.
+
+| Env  | Bucket name                          | Account / region                  | CORS origins                                     |
+| ---- | ------------------------------------ | --------------------------------- | ------------------------------------------------ |
+| dev  | `quiver-dev-documents-419022575367`  | AA-HIPAA-Production / `us-east-2` | `http://localhost:3001`, `http://localhost:5173` |
+| test | `quiver-test-documents-419022575367` | AA-HIPAA-Production / `us-east-2` | `https://app.arwaud.com`                         |
+| prod | `quiver-prod-documents-419022575367` | AA-HIPAA-Production / `us-east-2` | `https://app.arrowaud.io`                        |
+
+Terraform module: [`infra/modules/documents_bucket/`](../infra/modules/documents_bucket/). Wired in [`infra/envs/dev/`](../infra/envs/dev/), [`infra/envs/test/documents.tf`](../infra/envs/test/documents.tf), [`infra/envs/prod/documents.tf`](../infra/envs/prod/documents.tf).
+
+## Account topology
+
+The org has **four** AWS accounts:
+
+| Account             | ID             | Role                                                         |
+| ------------------- | -------------- | ------------------------------------------------------------ |
+| Management          | `183992491952` | Org root, Terraform state, Route53 zones                     |
+| AA-HIPAA-Production | `419022575367` | Quiver API / SPA / Aurora / documents buckets (even regions) |
+| AA-Security-Audit   | `828078129782` | Central CMK                                                  |
+| AA-Standard-App     | `368003222942` | Non-PHI apps; odd regions (`us-east-1` / `us-west-1`)        |
+
+Full account/SCP topology is in [`AWS_ARCHITECTURE.md`](../AWS_ARCHITECTURE.md). Documents buckets live in AA-HIPAA-Production even though the objects are non-PHI — see [Why not the non-HIPAA account?](#why-not-the-non-hipaa-account).
+
+## Why not the non-HIPAA account?
+
+HIPAA-grade controls on non-PHI data are harmless over-protection. Splitting into `AA-Standard-App` would be actively worse because that account runs in the **odd regions** (`us-east-1` / `us-west-1`, per [`AWS_ARCHITECTURE.md`](../AWS_ARCHITECTURE.md) §4) — exactly the regions the HIPAA account is SCP-denied:
+
+1. **Region-lock SCP.** [`infra/management/scp-hipaa-region-lock.json`](../infra/management/scp-hipaa-region-lock.json) denies `us-east-1` / `us-west-1` for the HIPAA account, and `s3` is not carved out. Presigning is local crypto (fine), but the API's confirm flow calls `HeadObject` from the HIPAA task role — a real S3 API call the SCP would deny against a bucket in `AA-Standard-App`'s odd regions.
+2. **KMS is regional.** The central CMK is `us-east-2`; a cross-region bucket cannot use it (would need a second CMK or SSE-S3, which we forbid).
+3. **Cross-account plumbing.** A non-HIPAA bucket needs an explicit bucket policy for the HIPAA task role plus a region-specific S3 client.
+
+Revisit only if the API itself moves, or the non-HIPAA account gains a `us-east-2` presigning service.
+
+## Security posture
+
+| Control               | Implementation                                                              |
+| --------------------- | --------------------------------------------------------------------------- |
+| Encryption at rest    | SSE-KMS with central CMK; `bucket_key_enabled = true`. Never SSE-S3.        |
+| Encryption in transit | Bucket policy `DenyUnencryptedTransport` (`aws:SecureTransport = false`)    |
+| Public access         | All four public-access-block flags `true`                                   |
+| CORS                  | Locked to concrete SPA origins per env — never `*`                          |
+| Versioning            | Enabled; all versions retained indefinitely                                 |
+| Lifecycle             | Abort incomplete multipart uploads after 7 days only (no object expiration) |
+| IAM                   | Task-role S3 actions scoped to the exact bucket ARN; IAM Roles only         |
+| Region                | `us-east-2` only                                                            |
+
+Presigned PUTs do **not** carry KMS headers; they rely on the bucket default encryption configuration. Deliberately no deny-if-not-SSE-KMS statement.
+
+## API wiring
+
+- Env var: `DOCUMENTS_BUCKET_NAME` (injected by Terraform into the ECS task for test/prod; set in `.env` for local).
+- Task-role IAM: statements in [`docs/iam/api-task-role.policy.json`](./iam/api-task-role.policy.json) — `ListBucket` / `GetBucketLocation` on the bucket, `PutObject` / `GetObject` / `DeleteObject` on objects. Existing `kms:Decrypt` / `GenerateDataKey` on the central CMK covers SSE-KMS.
+  - **Naming lockstep:** that policy hardcodes the bucket name as `quiver-<env>-documents-<account>`, which must match the module's `${name_prefix}-documents-${account_id}` in [`infra/modules/documents_bucket/main.tf`](../infra/modules/documents_bucket/main.tf). Change both in the same commit, or the API gets AccessDenied on presign/HeadObject.
+- Soft-delete in the app retains the S3 object; hard purge / lifecycle of deactivated docs is a later follow-up.
+
+## Local development
+
+1. Apply [`infra/envs/dev/`](../infra/envs/dev/) (SSO only; no CI). See that README for the walkthrough.
+2. Set `DOCUMENTS_BUCKET_NAME=quiver-dev-documents-419022575367` in `apps/api/.env` (already in `.env.example`).
+3. Authenticate with `aws sso login --profile <hipaa-prod-sso>` before starting the API. The SDK picks up the SSO session; no static keys.
+
+**SSO permission set (out of band):** the developer Identity Center permission set must grant the same scoped S3 object/bucket actions plus `kms:Decrypt` / `GenerateDataKey` / `DescribeKey` on the central CMK for the dev bucket. That grant lives in IAM Identity Center, not in this repo.
+
+## Apply order
+
+1. `infra/envs/dev` (new state key `envs/dev/terraform.tfstate`).
+2. `infra/envs/test` then `infra/envs/prod` (bucket + task-role + `DOCUMENTS_BUCKET_NAME` env).
+3. Confirm developer SSO can reach the dev bucket for local runs.
