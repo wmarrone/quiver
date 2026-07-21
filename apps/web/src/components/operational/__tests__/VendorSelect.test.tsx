@@ -1,0 +1,231 @@
+import { testApiBase } from '@/__tests__/test-utils'
+import { VendorSelect } from '@/components/operational/VendorSelect'
+import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import type { VendorResponse } from '@quiver/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { useState, type ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+const existingVendors: VendorResponse[] = [
+  {
+    id: 1,
+    slug: 'vd-acme',
+    orgId: 10,
+    name: 'Acme HVAC',
+    website: null,
+    phone: null,
+    addressLine1: null,
+    addressLine2: null,
+    city: null,
+    state: null,
+    postalCode: null,
+    country: 'US',
+    notes: null,
+    defaultContactSlug: null,
+    deactivatedAt: null,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  },
+  {
+    id: 2,
+    slug: 'vd-beta',
+    orgId: 10,
+    name: 'Beta Utilities',
+    website: null,
+    phone: null,
+    addressLine1: null,
+    addressLine2: null,
+    city: null,
+    state: null,
+    postalCode: null,
+    country: 'US',
+    notes: null,
+    defaultContactSlug: null,
+    deactivatedAt: null,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  },
+]
+
+let vendorsState = [...existingVendors]
+
+const server = setupServer(
+  http.get(`${testApiBase}/api/vendors`, () => HttpResponse.json(vendorsState)),
+  http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
+  http.post(`${testApiBase}/api/vendors`, async ({ request }) => {
+    const body = (await request.json()) as { name: string }
+    const created: VendorResponse = {
+      id: 99,
+      slug: 'vd-new',
+      orgId: 10,
+      name: body.name,
+      website: null,
+      phone: null,
+      addressLine1: null,
+      addressLine2: null,
+      city: null,
+      state: null,
+      postalCode: null,
+      country: 'US',
+      notes: null,
+      defaultContactSlug: null,
+      deactivatedAt: null,
+      createdAt: '2025-06-01T00:00:00.000Z',
+      updatedAt: '2025-06-01T00:00:00.000Z',
+    }
+    vendorsState = [...vendorsState, created]
+    return HttpResponse.json(created, { status: 201 })
+  }),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  vendorsState = [...existingVendors]
+})
+afterAll(() => server.close())
+
+function Harness({ onChange }: { onChange?: (slug: string) => void }) {
+  const [value, setValue] = useState('')
+  return (
+    <VendorSelect
+      value={value}
+      onChange={(slug) => {
+        setValue(slug)
+        onChange?.(slug)
+      }}
+      placeholder="Select vendor"
+    />
+  )
+}
+
+function renderSelect(ui: ReactNode) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <ApiClientProvider baseUrl={testApiBase}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>
+    </ApiClientProvider>,
+  )
+}
+
+describe('VendorSelect', () => {
+  it('filters vendors by typed query', async () => {
+    const user = userEvent.setup()
+    renderSelect(<Harness />)
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await user.click(input)
+
+    expect(await screen.findByText('Acme HVAC')).toBeInTheDocument()
+    expect(screen.getByText('Beta Utilities')).toBeInTheDocument()
+
+    await user.type(input, 'Acme')
+    await waitFor(() => {
+      expect(screen.getByText('Acme HVAC')).toBeInTheDocument()
+      expect(screen.queryByText('Beta Utilities')).not.toBeInTheDocument()
+    })
+  })
+
+  it('shows the name for a deactivated current value', async () => {
+    vendorsState = [
+      ...existingVendors,
+      {
+        id: 3,
+        slug: 'vd-old',
+        orgId: 10,
+        name: 'Old Vendor Co',
+        website: null,
+        phone: null,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        postalCode: null,
+        country: 'US',
+        notes: null,
+        defaultContactSlug: null,
+        deactivatedAt: '2025-03-01T00:00:00.000Z',
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-03-01T00:00:00.000Z',
+      },
+    ]
+
+    function Preselected() {
+      const [value, setValue] = useState('vd-old')
+      return <VendorSelect value={value} onChange={setValue} placeholder="Select vendor" />
+    }
+
+    renderSelect(<Preselected />)
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => {
+      expect(input).toHaveValue('Old Vendor Co')
+    })
+    expect(input).not.toHaveValue('vd-old')
+  })
+
+  it('does not offer deactivated vendors as new selections', async () => {
+    const user = userEvent.setup()
+    vendorsState = [
+      ...existingVendors,
+      {
+        id: 3,
+        slug: 'vd-old',
+        orgId: 10,
+        name: 'Old Vendor Co',
+        website: null,
+        phone: null,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        postalCode: null,
+        country: 'US',
+        notes: null,
+        defaultContactSlug: null,
+        deactivatedAt: '2025-03-01T00:00:00.000Z',
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-03-01T00:00:00.000Z',
+      },
+    ]
+
+    renderSelect(<Harness />)
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await user.click(input)
+
+    expect(await screen.findByText('Acme HVAC')).toBeInTheDocument()
+    expect(screen.queryByText('Old Vendor Co')).not.toBeInTheDocument()
+  })
+
+  it('creates a vendor inline and selects the new slug', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    renderSelect(<Harness onChange={onChange} />)
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await user.click(input)
+    await user.type(input, 'Gamma Power')
+
+    await user.click(screen.getByRole('button', { name: /Add new vendor/i }))
+
+    expect(await screen.findByRole('heading', { name: /Add vendor/i })).toBeInTheDocument()
+    const nameInput = screen.getByLabelText(/^Name$/i)
+    expect(nameInput).toHaveValue('Gamma Power')
+
+    await user.click(screen.getByRole('button', { name: /Create vendor/i }))
+
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith('vd-new')
+    })
+  })
+})

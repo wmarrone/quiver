@@ -1,8 +1,34 @@
+import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
-import type { LocationResponse, LocationType } from '@quiver/types'
-import { locationFormSchema } from '@quiver/types'
+import { notifyFormErrors } from '@/lib/formErrors'
+import type {
+  ClinicTypeKey,
+  LocationHoursEntry,
+  LocationResponse,
+  LocationTenureKey,
+  LocationType,
+  OperatingScheduleKey,
+  OperationalStatusKey,
+  UsTimeZoneId,
+} from '@quiver/types'
+import {
+  CLINIC_TYPES,
+  DAYS_OF_WEEK,
+  LOCATION_TENURES,
+  OPERATING_SCHEDULES,
+  OPERATIONAL_STATUSES,
+  US_TIME_ZONES,
+  isClinicTypeKey,
+  isLocationTenureKey,
+  isOperatingScheduleKey,
+  isOperationalStatusKey,
+  isUsTimeZoneId,
+  locationFormSchema,
+} from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -20,12 +46,30 @@ import {
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@quiver/core-ui/components/ui/radio-group'
-import { Controller, useForm } from 'react-hook-form'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 
 type LocationFormValues = z.infer<typeof locationFormSchema>
+
+const UNSET = '__unset__'
+
+function emptyHours(): NonNullable<LocationFormValues['hours']> {
+  return DAYS_OF_WEEK.map((d) => ({
+    dayOfWeek: d.code,
+    opensAt: '09:00',
+    closesAt: '17:00',
+    isClosed: d.code === 0 || d.code === 6,
+  }))
+}
 
 function emptyDefaults(): LocationFormValues {
   return {
@@ -39,7 +83,53 @@ function emptyDefaults(): LocationFormValues {
     country: 'US',
     phone: '',
     openedOn: '',
+    clinicType: '',
+    fax: '',
+    website: '',
+    taxId: '',
+    squareFootage: '',
+    treatmentRoomCount: '',
+    internalCode: '',
+    timeZone: '',
+    tenure: '',
+    hasMortgage: false,
+    occupiedSince: '',
+    operatingSchedule: '',
+    operationalStatus: '',
+    acquiredDate: '',
+    hours: emptyHours(),
   }
+}
+
+function hoursFromLocation(loc: LocationResponse): NonNullable<LocationFormValues['hours']> {
+  const byDay = new Map<number, LocationHoursEntry[]>()
+  for (const h of loc.hours) {
+    const list = byDay.get(h.dayOfWeek) ?? []
+    list.push(h)
+    byDay.set(h.dayOfWeek, list)
+  }
+  const rows: NonNullable<LocationFormValues['hours']> = []
+  for (const d of DAYS_OF_WEEK) {
+    const existing = byDay.get(d.code)
+    if (existing == null || existing.length === 0) {
+      rows.push({
+        dayOfWeek: d.code,
+        opensAt: '09:00',
+        closesAt: '17:00',
+        isClosed: true,
+      })
+      continue
+    }
+    for (const h of existing) {
+      rows.push({
+        dayOfWeek: d.code,
+        opensAt: h.opensAt ?? '09:00',
+        closesAt: h.closesAt ?? '17:00',
+        isClosed: h.isClosed,
+      })
+    }
+  }
+  return rows
 }
 
 function fromLocation(loc: LocationResponse): LocationFormValues {
@@ -54,6 +144,21 @@ function fromLocation(loc: LocationResponse): LocationFormValues {
     country: loc.country,
     phone: loc.phone ?? '',
     openedOn: loc.openedOn ?? '',
+    clinicType: loc.clinicType ?? '',
+    fax: loc.fax ?? '',
+    website: loc.website ?? '',
+    taxId: loc.taxId ?? '',
+    squareFootage: loc.squareFootage != null ? String(loc.squareFootage) : '',
+    treatmentRoomCount: loc.treatmentRoomCount != null ? String(loc.treatmentRoomCount) : '',
+    internalCode: loc.internalCode ?? '',
+    timeZone: loc.timeZone ?? '',
+    tenure: loc.tenure ?? '',
+    hasMortgage: loc.hasMortgage === true,
+    occupiedSince: loc.occupiedSince ?? '',
+    operatingSchedule: loc.operatingSchedule ?? '',
+    operationalStatus: loc.operationalStatus ?? '',
+    acquiredDate: loc.acquiredDate ?? '',
+    hours: hoursFromLocation(loc),
   }
 }
 
@@ -72,23 +177,130 @@ function trimOrNull(s: string | undefined): string | null | undefined {
   return t.length === 0 ? null : t
 }
 
+function optionalEnumOrNull<T extends string>(
+  value: string | undefined,
+  guard: (v: string) => v is T,
+): T | null {
+  if (value == null || value.trim() === '') return null
+  return guard(value) ? value : null
+}
+
+function optionalNonNegInt(s: string | undefined): number | null {
+  if (s == null || s.trim() === '') return null
+  const n = Number(s)
+  if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) return null
+  return n
+}
+
 export function LocationForm({ open, onOpenChange, location }: LocationFormProps) {
   const createMut = useCreateLocationMutation()
   const updateMut = useUpdateLocationMutation()
+  const uploadStaged = useUploadStagedDocuments()
   const isEdit = location != null
+  const [staged, setStaged] = useState<StagedDocument[]>([])
+  const [uploadingDocs, setUploadingDocs] = useState(false)
 
   const form = useForm<LocationFormValues>({
     resolver: zodResolver(locationFormSchema),
     defaultValues: emptyDefaults(),
   })
 
+  const {
+    fields: hourFields,
+    append,
+    remove,
+    replace,
+  } = useFieldArray({
+    control: form.control,
+    name: 'hours',
+  })
+
+  const hoursWatch = useWatch({ control: form.control, name: 'hours' })
+
+  const hoursByDay = useMemo(() => {
+    const map = new Map<number, { fieldIndex: number; isClosed: boolean }[]>()
+    ;(hoursWatch ?? []).forEach((h, fieldIndex) => {
+      const list = map.get(h.dayOfWeek) ?? []
+      list.push({ fieldIndex, isClosed: h.isClosed })
+      map.set(h.dayOfWeek, list)
+    })
+    return map
+  }, [hoursWatch])
+
+  function setDayClosed(dayOfWeek: number, closed: boolean) {
+    const current = form.getValues('hours') ?? []
+    const without = current.filter((h) => h.dayOfWeek !== dayOfWeek)
+    if (closed) {
+      replace(
+        [
+          ...without,
+          {
+            dayOfWeek,
+            opensAt: '09:00',
+            closesAt: '17:00',
+            isClosed: true,
+          },
+        ].sort((a, b) => a.dayOfWeek - b.dayOfWeek),
+      )
+      return
+    }
+    replace(
+      [
+        ...without,
+        {
+          dayOfWeek,
+          opensAt: '09:00',
+          closesAt: '17:00',
+          isClosed: false,
+        },
+      ].sort((a, b) => a.dayOfWeek - b.dayOfWeek),
+    )
+  }
+
+  function addInterval(dayOfWeek: number) {
+    const dayRows = (form.getValues('hours') ?? []).filter((h) => h.dayOfWeek === dayOfWeek)
+    if (dayRows.length >= 3 || dayRows.some((h) => h.isClosed)) return
+    append({
+      dayOfWeek,
+      opensAt: '13:00',
+      closesAt: '17:00',
+      isClosed: false,
+    })
+  }
+
+  function removeInterval(fieldIndex: number, dayOfWeek: number) {
+    const dayRows = (form.getValues('hours') ?? []).filter((h) => h.dayOfWeek === dayOfWeek)
+    if (dayRows.length <= 1) {
+      setDayClosed(dayOfWeek, true)
+      return
+    }
+    remove(fieldIndex)
+  }
+
+  const tenureValue = useWatch({ control: form.control, name: 'tenure' })
+  const isOwned = tenureValue === 'owned'
+
   useEffect(() => {
     if (open) {
       form.reset(location != null ? fromLocation(location) : emptyDefaults())
+      setStaged([])
     }
   }, [open, location, form])
 
+  useEffect(() => {
+    if (!isOwned) {
+      form.setValue('hasMortgage', false)
+    }
+  }, [isOwned, form])
+
   async function onSubmit(values: LocationFormValues) {
+    const hoursPayload: LocationHoursEntry[] = (values.hours ?? emptyHours()).map((h) => ({
+      dayOfWeek: h.dayOfWeek,
+      opensAt: h.isClosed ? null : h.opensAt || null,
+      closesAt: h.isClosed ? null : h.closesAt || null,
+      isClosed: h.isClosed,
+    }))
+
     const bodyBase = {
       name: values.name.trim(),
       type: values.type as LocationType,
@@ -100,6 +312,27 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
       country: values.country.trim().toUpperCase(),
       phone: trimOrNull(values.phone),
       openedOn: trimOrNull(values.openedOn),
+      clinicType: optionalEnumOrNull(values.clinicType, isClinicTypeKey) as ClinicTypeKey | null,
+      fax: trimOrNull(values.fax),
+      website: trimOrNull(values.website),
+      taxId: trimOrNull(values.taxId),
+      squareFootage: optionalNonNegInt(values.squareFootage),
+      treatmentRoomCount: optionalNonNegInt(values.treatmentRoomCount),
+      internalCode: trimOrNull(values.internalCode),
+      timeZone: optionalEnumOrNull(values.timeZone, isUsTimeZoneId) as UsTimeZoneId | null,
+      tenure: optionalEnumOrNull(values.tenure, isLocationTenureKey) as LocationTenureKey | null,
+      hasMortgage: values.tenure === 'owned' ? values.hasMortgage === true : null,
+      occupiedSince: trimOrNull(values.occupiedSince),
+      operatingSchedule: optionalEnumOrNull(
+        values.operatingSchedule,
+        isOperatingScheduleKey,
+      ) as OperatingScheduleKey | null,
+      operationalStatus: optionalEnumOrNull(
+        values.operationalStatus,
+        isOperationalStatusKey,
+      ) as OperationalStatusKey | null,
+      acquiredDate: trimOrNull(values.acquiredDate),
+      hours: hoursPayload,
     }
     try {
       if (isEdit) {
@@ -109,8 +342,24 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         })
         toast.success('Location updated.')
       } else {
-        await createMut.mutateAsync(bodyBase)
-        toast.success('Location created.')
+        const created = await createMut.mutateAsync(bodyBase)
+        if (staged.length > 0) {
+          setUploadingDocs(true)
+          try {
+            const { failures } = await uploadStaged('location', created.slug, staged)
+            if (failures > 0) {
+              toast.warning(
+                `Location saved, but ${failures} document(s) failed to upload. Re-add them via Docs.`,
+              )
+            } else {
+              toast.success('Location created.')
+            }
+          } finally {
+            setUploadingDocs(false)
+          }
+        } else {
+          toast.success('Location created.')
+        }
       }
       onOpenChange(false)
     } catch {
@@ -118,9 +367,11 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
     }
   }
 
+  const pending = createMut.isPending || updateMut.isPending || uploadingDocs
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-5xl sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Edit location' : 'Add location'}</DialogTitle>
           <DialogDescription>
@@ -129,7 +380,7 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit)(e)
+            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
           }}
         >
           <FieldGroup className="max-h-[70vh] gap-4 overflow-y-auto py-2 pr-1">
@@ -189,6 +440,235 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
                 </Field>
               )}
             />
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Controller
+                name="clinicType"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Clinic type</FieldLabel>
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Unset" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Unset</SelectItem>
+                        {CLINIC_TYPES.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+              <Controller
+                name="operationalStatus"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Operational status</FieldLabel>
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Unset" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Unset</SelectItem>
+                        {OPERATIONAL_STATUSES.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+              <Controller
+                name="operatingSchedule"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Operating schedule</FieldLabel>
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Unset" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Unset</SelectItem>
+                        {OPERATING_SCHEDULES.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+              <Controller
+                name="timeZone"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Time zone</FieldLabel>
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Unset" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Unset</SelectItem>
+                        {US_TIME_ZONES.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+              <Controller
+                name="tenure"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Tenure</FieldLabel>
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Unset" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Unset</SelectItem>
+                        {LOCATION_TENURES.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+              <Field orientation="horizontal" className="items-center pt-6">
+                <Controller
+                  name="hasMortgage"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Checkbox
+                      id="loc-has-mortgage"
+                      checked={field.value === true}
+                      disabled={!isOwned}
+                      onCheckedChange={(c) => field.onChange(c === true)}
+                    />
+                  )}
+                />
+                <FieldLabel htmlFor="loc-has-mortgage" className="font-normal">
+                  Has mortgage
+                </FieldLabel>
+              </Field>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Controller
+                name="occupiedSince"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-occupied-since">Occupied since</FieldLabel>
+                    <Input {...field} id="loc-occupied-since" type="date" />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="acquiredDate"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-acquired-date">Acquired on</FieldLabel>
+                    <Input {...field} id="loc-acquired-date" type="date" />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="squareFootage"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-sqft">Square footage</FieldLabel>
+                    <Input {...field} id="loc-sqft" type="number" min={0} step={1} />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="treatmentRoomCount"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-rooms">Treatment rooms</FieldLabel>
+                    <Input {...field} id="loc-rooms" type="number" min={0} step={1} />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="internalCode"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-internal-code">Internal code</FieldLabel>
+                    <Input {...field} id="loc-internal-code" />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="taxId"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-tax-id">Location tax ID</FieldLabel>
+                    <Input {...field} id="loc-tax-id" />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="fax"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-fax">Fax</FieldLabel>
+                    <Input {...field} id="loc-fax" type="tel" />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="website"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-website">Website</FieldLabel>
+                    <Input {...field} id="loc-website" type="url" placeholder="https://" />
+                  </Field>
+                )}
+              />
+            </div>
+
             <Field>
               <FieldLabel>Address details</FieldLabel>
               <FieldDescription>Optional metadata for this location.</FieldDescription>
@@ -236,17 +716,113 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
                 />
               </div>
             </Field>
+
+            <Field>
+              <FieldLabel>Hours of operation</FieldLabel>
+              <FieldDescription>
+                Weekly schedule. Add up to three intervals per day for split shifts. Closed days
+                ignore open/close times.
+              </FieldDescription>
+              <div className="mt-2 space-y-3">
+                {DAYS_OF_WEEK.map((day) => {
+                  const dayEntries = hoursByDay.get(day.code) ?? []
+                  const isClosed = dayEntries.length === 0 || dayEntries.every((e) => e.isClosed)
+                  const openEntries = dayEntries.filter((e) => !e.isClosed)
+                  return (
+                    <div key={day.code} className="space-y-2 rounded-md border p-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="w-12 text-sm font-medium">{day.shortName}</span>
+                        <label className="flex items-center gap-1.5 text-sm">
+                          <Checkbox
+                            checked={isClosed}
+                            onCheckedChange={(c) => setDayClosed(day.code, c === true)}
+                          />
+                          Closed
+                        </label>
+                        {!isClosed && openEntries.length < 3 ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2"
+                            onClick={() => addInterval(day.code)}
+                          >
+                            Add interval
+                          </Button>
+                        ) : null}
+                      </div>
+                      {!isClosed
+                        ? openEntries.map((entry) => {
+                            const index = entry.fieldIndex
+                            const field = hourFields[index]
+                            if (field == null) return null
+                            return (
+                              <div
+                                key={field.id}
+                                className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pl-12"
+                              >
+                                <Controller
+                                  name={`hours.${index}.opensAt`}
+                                  control={form.control}
+                                  render={({ field: f }) => (
+                                    <Input {...f} type="time" aria-label={`${day.name} opens at`} />
+                                  )}
+                                />
+                                <Controller
+                                  name={`hours.${index}.closesAt`}
+                                  control={form.control}
+                                  render={({ field: f }) => (
+                                    <Input
+                                      {...f}
+                                      type="time"
+                                      aria-label={`${day.name} closes at`}
+                                    />
+                                  )}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 px-2"
+                                  onClick={() => removeInterval(index, day.code)}
+                                >
+                                  Remove
+                                </Button>
+                              </div>
+                            )
+                          })
+                        : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </Field>
+            {!isEdit ? (
+              <DocumentsStager
+                value={staged}
+                onChange={setStaged}
+                disabled={pending}
+                defaultDocumentType="other"
+              />
+            ) : null}
           </FieldGroup>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={pending}
+            >
               Cancel
             </Button>
-            <Button type="submit" disabled={createMut.isPending || updateMut.isPending}>
-              {createMut.isPending || updateMut.isPending
-                ? 'Saving…'
-                : isEdit
-                  ? 'Save changes'
-                  : 'Create location'}
+            <Button type="submit" disabled={pending}>
+              {uploadingDocs
+                ? 'Uploading documents…'
+                : pending
+                  ? 'Saving…'
+                  : isEdit
+                    ? 'Save changes'
+                    : 'Create location'}
             </Button>
           </DialogFooter>
         </form>

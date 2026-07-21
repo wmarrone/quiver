@@ -1,0 +1,173 @@
+import type { StagedDocument } from '@/components/operational/DocumentsStager'
+import { useOrgContext } from '@/hooks/useOrgContext'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type { DocumentsApi, DocumentListQuery } from '@quiver/api-client'
+import type {
+  CreateDocumentRequest,
+  DocumentHostTypeKey,
+  DocumentResponse,
+  PatchDocumentRequest,
+} from '@quiver/types'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
+
+export function useDocumentsList(query: DocumentListQuery = {}) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: ['documents', { ...query, xOrgContext: xOrgContext ?? null }],
+    queryFn: () => client.documents.list(query, xOrgContext),
+  })
+}
+
+export function useDocumentsForHost(hostType: DocumentHostTypeKey, hostSlug: string | undefined) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const enabled = hostSlug != null && hostSlug.length > 0
+  return useQuery({
+    queryKey: [
+      'documents',
+      { hostType, hostSlug: hostSlug ?? null, xOrgContext: xOrgContext ?? null },
+    ],
+    queryFn: () => client.documents.list({ hostType, hostSlug: hostSlug! }, xOrgContext),
+    enabled,
+  })
+}
+
+export function useOrgDocuments(includeDeactivated = false) {
+  return useDocumentsList({ scope: 'org', includeDeactivated })
+}
+
+type UploadBody = Omit<CreateDocumentRequest, 'fileName' | 'contentType' | 'byteSize'> & {
+  fileName?: string
+  contentType?: string
+  byteSize?: number
+}
+
+/**
+ * Single-file create → PUT → confirm. Shared by the mutation hook and staged uploads.
+ */
+export async function performDocumentUpload(
+  documents: DocumentsApi,
+  xOrgContext: string | undefined,
+  body: UploadBody,
+  file: File,
+): Promise<DocumentResponse> {
+  const createBody: CreateDocumentRequest = {
+    hostType: body.hostType,
+    hostSlug: body.hostSlug,
+    documentType: body.documentType,
+    title: body.title,
+    fileName: body.fileName ?? file.name,
+    contentType: body.contentType ?? file.type,
+    byteSize: body.byteSize ?? file.size,
+    notes: body.notes ?? null,
+  }
+  const { document, uploadUrl } = await documents.create(createBody, xOrgContext)
+  const putRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': createBody.contentType },
+    body: file,
+  })
+  if (!putRes.ok) {
+    throw new Error(`Upload failed (${putRes.status})`)
+  }
+  return documents.confirm(document.slug, xOrgContext)
+}
+
+export function useUploadDocumentMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: async ({ body, file }: { body: UploadBody; file: File }) => {
+      return performDocumentUpload(client.documents, xOrgContext, body, file)
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
+}
+
+export type StagedUploadResult = {
+  uploaded: number
+  failures: number
+}
+
+/**
+ * Upload staged files against a newly created host. Per-file errors are caught;
+ * the host record is never rolled back.
+ */
+export function useUploadStagedDocuments() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+
+  return useCallback(
+    async (
+      hostType: DocumentHostTypeKey,
+      hostSlug: string,
+      staged: StagedDocument[],
+    ): Promise<StagedUploadResult> => {
+      let uploaded = 0
+      let failures = 0
+      for (const row of staged) {
+        try {
+          const title = row.title.trim().length > 0 ? row.title.trim() : row.file.name
+          await performDocumentUpload(
+            client.documents,
+            xOrgContext,
+            {
+              hostType,
+              hostSlug,
+              documentType: row.documentType,
+              title,
+              notes: row.notes.trim().length > 0 ? row.notes.trim() : null,
+            },
+            row.file,
+          )
+          uploaded += 1
+        } catch {
+          failures += 1
+        }
+      }
+      void qc.invalidateQueries({ queryKey: ['documents'] })
+      return { uploaded, failures }
+    },
+    [client.documents, qc, xOrgContext],
+  )
+}
+
+export function useUpdateDocumentMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: ({ slug, body }: { slug: string; body: PatchDocumentRequest }) =>
+      client.documents.update(slug, body, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
+}
+
+export function useDeactivateDocumentMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: (slug: string) => client.documents.remove(slug, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
+}
+
+export function useDownloadDocument() {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return async (doc: DocumentResponse) => {
+    const { downloadUrl } = await client.documents.downloadUrl(doc.slug, xOrgContext)
+    window.location.assign(downloadUrl)
+  }
+}

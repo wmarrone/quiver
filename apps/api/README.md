@@ -16,13 +16,30 @@ Requires `DB_*` env vars (see `.env.example`).
 ## Tests
 
 - **Unit / default:** `pnpm test` — no database required (integration block is skipped).
-- **Entity + constraint tests:** start test MySQL, then:
+- **Entity + constraint / integration tests:** start test MySQL, then:
 
   ```bash
   docker compose -f docker-compose.test.yml up -d
   cp .env.test.example .env.test   # adjust if needed
   set -a && source .env.test && set +a   # or export vars manually
   QUIVER_INTEGRATION_DB=1 pnpm test
+  ```
+
+  > **Guardrail:** integration suites create/mutate real rows. A setup guard
+  > (`src/__tests__/support/integrationDbGuard.ts`) refuses to run when
+  > `QUIVER_INTEGRATION_DB=1` unless `DB_NAME` looks like a dedicated test
+  > database (name contains `test`/`integration`, e.g. `quiver_test` here or
+  > `quiver_integration` in CI). This prevents accidentally polluting
+  > `quiver_dev` when `.env.test` isn't sourced. Teardown is just tearing down
+  > the disposable DB: `docker compose -f docker-compose.test.yml down -v`.
+
+- **Cleaning up test-org pollution:** if integration tests ever ran against a
+  non-test DB and left behind orgs (`OP …`, `Loc …`, `Test`, `X`, …), remove
+  them with the cleanup script. It is dry-run by default:
+
+  ```bash
+  pnpm --filter @quiver/api cleanup:test-orgs            # list candidates only
+  pnpm --filter @quiver/api cleanup:test-orgs --confirm  # delete them + dependents
   ```
 
 ## Identity & CDR schema

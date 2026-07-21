@@ -12,6 +12,9 @@ import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Location } from '../../entities/Location'
 import { LocationEhrLink } from '../../entities/LocationEhrLink'
+import { LocationHours } from '../../entities/LocationHours'
+import { Contact } from '../../entities/Contact'
+import { Vendor } from '../../entities/Vendor'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
@@ -507,6 +510,119 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     practice.slug = generateSlug()
     await orgRepo.save(practice)
     await expect(assertOrgEligibleForCdrWrite(AppDataSource, practice.id)).resolves.toBeUndefined()
+  })
+
+  it('contact and vendor: unique slugs; vendor.default_contact_id SET NULL on contact delete', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeOrg('Contact Vendor Org')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const contactRepo = AppDataSource.getRepository(Contact)
+    const c = new Contact()
+    c.slug = generateSlug()
+    c.orgId = o.id
+    c.prefix = null
+    c.firstName = 'Primary'
+    c.lastName = 'Contact'
+    c.suffix = null
+    c.email = null
+    c.phone = null
+    c.title = null
+    c.notes = null
+    c.deactivatedAt = null
+    await contactRepo.save(c)
+
+    const dupContact = new Contact()
+    dupContact.slug = c.slug
+    dupContact.orgId = o.id
+    dupContact.prefix = null
+    dupContact.firstName = 'Dup'
+    dupContact.lastName = 'Contact'
+    dupContact.suffix = null
+    dupContact.email = null
+    dupContact.phone = null
+    dupContact.title = null
+    dupContact.notes = null
+    dupContact.deactivatedAt = null
+    await expect(contactRepo.save(dupContact)).rejects.toThrow(QueryFailedError)
+
+    const vendorRepo = AppDataSource.getRepository(Vendor)
+    const v = new Vendor()
+    v.slug = generateSlug()
+    v.orgId = o.id
+    v.name = 'HVAC Co'
+    v.website = null
+    v.phone = null
+    v.addressLine1 = null
+    v.addressLine2 = null
+    v.city = null
+    v.state = null
+    v.postalCode = null
+    v.country = 'US'
+    v.notes = null
+    v.defaultContactId = c.id
+    v.deactivatedAt = null
+    await vendorRepo.save(v)
+
+    const dupVendor = new Vendor()
+    dupVendor.slug = v.slug
+    dupVendor.orgId = o.id
+    dupVendor.name = 'Dup Vendor'
+    dupVendor.website = null
+    dupVendor.phone = null
+    dupVendor.addressLine1 = null
+    dupVendor.addressLine2 = null
+    dupVendor.city = null
+    dupVendor.state = null
+    dupVendor.postalCode = null
+    dupVendor.country = 'US'
+    dupVendor.notes = null
+    dupVendor.defaultContactId = null
+    dupVendor.deactivatedAt = null
+    await expect(vendorRepo.save(dupVendor)).rejects.toThrow(QueryFailedError)
+
+    await contactRepo.delete({ id: c.id })
+    const reloaded = await vendorRepo.findOne({ where: { id: v.id } })
+    expect(reloaded).not.toBeNull()
+    expect(reloaded!.defaultContactId).toBeNull()
+  })
+
+  it('location_hours cascade-deletes when location is deleted', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const o = makeOrg('Hours cascade org')
+    o.slug = generateSlug()
+    await orgRepo.save(o)
+
+    const locRepo = AppDataSource.getRepository(Location)
+    const loc = new Location()
+    loc.orgId = o.id
+    loc.slug = generateSlug()
+    loc.name = 'Hours site'
+    loc.type = 'physical'
+    loc.country = 'US'
+    loc.clinicType = 1
+    loc.tenure = 2
+    loc.hasMortgage = true
+    loc.operationalStatus = 2
+    loc.deactivatedAt = null
+    await locRepo.save(loc)
+
+    const hoursRepo = AppDataSource.getRepository(LocationHours)
+    const h = new LocationHours()
+    h.locationId = loc.id
+    h.dayOfWeek = 1
+    h.opensAt = '09:00:00'
+    h.closesAt = '17:00:00'
+    h.isClosed = false
+    await hoursRepo.save(h)
+
+    const before = await hoursRepo.find({ where: { locationId: loc.id } })
+    expect(before).toHaveLength(1)
+
+    await locRepo.delete({ id: loc.id })
+    const after = await hoursRepo.find({ where: { locationId: loc.id } })
+    expect(after).toHaveLength(0)
   })
 
   it('N-1: last migration reverts and reapplies (schema restored)', async () => {

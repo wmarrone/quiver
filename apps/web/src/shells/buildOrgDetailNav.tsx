@@ -1,0 +1,166 @@
+import { canAccessFeature } from '@/lib/featureAccess'
+import type { NavGroup, NavMainItem } from '@quiver/core-ui/layouts'
+import type { FeatureAccessResponse } from '@quiver/types'
+import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import {
+  Calculator,
+  Calendar,
+  CircleDollarSign,
+  Clock,
+  Database,
+  FileUp,
+  Fingerprint,
+  GitBranch,
+  LayoutDashboard,
+  MapPin,
+  Network,
+  RefreshCw,
+  Stethoscope,
+  Target,
+  Users,
+} from 'lucide-react'
+
+export type BuildOrgDetailNavOptions = {
+  orgSlug: string
+  orgName: string
+  orgType: number | undefined
+  features: string[]
+}
+
+function isPracticeOrg(orgType: number | undefined): boolean {
+  const key = orgType != null ? ORG_TYPE_BY_CODE.get(orgType)?.key : undefined
+  return key === 'aud_practice' || key === 'ent_practice'
+}
+
+function truncateLabel(name: string, max = 28): string {
+  const trimmed = name.trim()
+  if (trimmed.length <= max) {
+    return trimmed
+  }
+  return `${trimmed.slice(0, max - 1)}…`
+}
+
+function basePath(orgSlug: string): string {
+  return `/admin/orgs/${encodeURIComponent(orgSlug)}`
+}
+
+/**
+ * Org-scoped nav groups prepended above the global operator nav while a
+ * platform operator is inside `/admin/orgs/:slug`.
+ */
+export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
+  const { orgSlug, orgName, orgType, features } = opts
+  const base = basePath(orgSlug)
+  const practice = isPracticeOrg(orgType)
+  const ac: FeatureAccessResponse = { features }
+
+  const overviewGroup: NavGroup = {
+    label: truncateLabel(orgName.length > 0 ? orgName : orgSlug),
+    items: [
+      {
+        title: 'Overview',
+        url: base,
+        icon: <LayoutDashboard className="size-4" />,
+        matchEnd: true,
+      },
+      {
+        title: 'Relationships',
+        url: `${base}/relationships`,
+        icon: <Network className="size-4" />,
+      },
+      {
+        title: 'Network',
+        url: `${base}/network`,
+        icon: <GitBranch className="size-4" />,
+      },
+      {
+        title: 'Auth domains',
+        url: `${base}/auth-domains`,
+        icon: <Fingerprint className="size-4" />,
+      },
+    ],
+  }
+
+  const adminItems: NavMainItem[] = [
+    {
+      title: 'Users',
+      url: `${base}/users`,
+      icon: <Users className="size-4" />,
+    },
+  ]
+  if (practice) {
+    adminItems.push(
+      {
+        title: 'Locations',
+        url: `${base}/locations`,
+        icon: <MapPin className="size-4" />,
+      },
+      {
+        title: 'Appointment types',
+        url: `${base}/appointment-types`,
+        icon: <Calendar className="size-4" />,
+      },
+      {
+        title: 'TPA fee mappings',
+        url: `${base}/fee-mappings`,
+        icon: <CircleDollarSign className="size-4" />,
+      },
+      {
+        title: 'Reporting hours',
+        url: `${base}/reporting-hours`,
+        icon: <Clock className="size-4" />,
+      },
+    )
+  }
+
+  const groups: NavGroup[] = [overviewGroup, { label: 'Administration', items: adminItems }]
+
+  if (practice) {
+    groups.push({
+      label: 'Clinical data',
+      items: [
+        {
+          title: 'EHR connection',
+          url: `${base}/ehr`,
+          icon: <Database className="size-4" />,
+        },
+        {
+          title: 'Data imports',
+          url: `${base}/data-imports`,
+          icon: <FileUp className="size-4" />,
+        },
+        {
+          title: 'Clinical review',
+          url: `${base}/clinical-review`,
+          icon: <Stethoscope className="size-4" />,
+        },
+        {
+          title: 'Patient cohort cache',
+          url: `${base}/cohort-cache`,
+          icon: <RefreshCw className="size-4" />,
+        },
+      ],
+    })
+
+    const analyticsItems: NavMainItem[] = []
+    if (canAccessFeature(ac, 'bullseye.viewer')) {
+      analyticsItems.push({
+        title: 'Bullseye',
+        url: `${base}/bullseye`,
+        icon: <Target className="size-4" />,
+      })
+    }
+    if (canAccessFeature(ac, 'vcp.planner')) {
+      analyticsItems.push({
+        title: 'VCP planner',
+        url: `${base}/vcp/planner`,
+        icon: <Calculator className="size-4" />,
+      })
+    }
+    if (analyticsItems.length > 0) {
+      groups.push({ label: 'Analytics', items: analyticsItems })
+    }
+  }
+
+  return groups
+}

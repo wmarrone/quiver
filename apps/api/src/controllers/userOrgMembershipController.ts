@@ -139,7 +139,9 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         return
       }
       try {
-        await assertEmailMatchesOrgAuthDomain(dataSource, org.id, user.email)
+        if (user.email != null) {
+          await assertEmailMatchesOrgAuthDomain(dataSource, org.id, user.email)
+        }
       } catch (e) {
         if (e instanceof DomainNotAllowedError) {
           problems.domainNotAllowed(res)

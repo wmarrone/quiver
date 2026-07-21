@@ -1,0 +1,155 @@
+import { z } from 'zod'
+import { isLicenseStatusKey } from '../licenseStatuses.js'
+import { isLicenseTypeKey } from '../licenseTypes.js'
+import { isOpsScopeKey } from '../opsScopes.js'
+import { slugField } from './_fields.js'
+
+const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+
+const scopeField = z.string().refine((v) => isOpsScopeKey(v), {
+  message: 'scope is not a valid ops scope',
+})
+
+const licenseTypeField = z.string().refine((v) => isLicenseTypeKey(v), {
+  message: 'licenseType is not a valid license type',
+})
+
+const licenseStatusField = z.string().refine((v) => isLicenseStatusKey(v), {
+  message: 'status is not a valid license status',
+})
+
+const optionalNullableString = z.union([z.string().max(255), z.null()]).optional()
+const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
+const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
+const optionalNullablePortalUrl = z.union([z.string().max(2048), z.null()]).optional()
+const optionalNullableSlug = z.union([slugField, z.null()]).optional()
+const optionalNullableStatus = z.union([licenseStatusField, z.null()]).optional()
+const appliesToLocationSlugsField = z.array(slugField).max(100)
+
+function refineScope<
+  T extends {
+    scope?: string
+    locationSlug?: string | null
+    appliesToLocationSlugs?: string[]
+  },
+>(
+  v: T,
+  ctx: z.RefinementCtx,
+  effectiveScope: string | undefined,
+  /**
+   * Require `locationSlug` for scope=location. True for create; false for patch,
+   * where the controller resolves the location against the existing row when the
+   * field is omitted.
+   */
+  requireLocation: boolean,
+): void {
+  const scope = effectiveScope
+  if (scope === 'location') {
+    if (requireLocation && (v.locationSlug == null || v.locationSlug === '')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'locationSlug is required when scope is location',
+        path: ['locationSlug'],
+      })
+    }
+    if (v.appliesToLocationSlugs != null && v.appliesToLocationSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToLocationSlugs is only allowed when scope is practice',
+        path: ['appliesToLocationSlugs'],
+      })
+    }
+  }
+  if (scope === 'practice') {
+    if (v.locationSlug != null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'locationSlug is only allowed when scope is location',
+        path: ['locationSlug'],
+      })
+    }
+  }
+}
+
+const createOpsLicenseShape = {
+  scope: scopeField,
+  locationSlug: optionalNullableSlug.default(null),
+  licenseType: licenseTypeField,
+  issuingAuthority: optionalNullableString.default(null),
+  licenseNumber: z.string().trim().min(1, 'licenseNumber is required').max(255),
+  issuedDate: optionalNullableDate.default(null),
+  expirationDate: optionalNullableDate.default(null),
+  renewalDate: optionalNullableDate.default(null),
+  status: optionalNullableStatus.default(null),
+  contactSlug: optionalNullableSlug.default(null),
+  portalUrl: optionalNullablePortalUrl.default(null),
+  notes: optionalNullableNotes.default(null),
+  appliesToLocationSlugs: appliesToLocationSlugsField.default([]),
+}
+
+/**
+ * POST /api/ops-licenses — strict; orgId is set from organization context.
+ */
+export const createOpsLicenseRequestSchema = z
+  .object(createOpsLicenseShape)
+  .strict()
+  .superRefine((v, ctx) => {
+    refineScope(v, ctx, v.scope, true)
+  })
+
+const patchOpsLicenseShape = {
+  scope: scopeField.optional(),
+  locationSlug: optionalNullableSlug,
+  licenseType: licenseTypeField.optional(),
+  issuingAuthority: optionalNullableString,
+  licenseNumber: z.string().trim().min(1).max(255).optional(),
+  issuedDate: optionalNullableDate,
+  expirationDate: optionalNullableDate,
+  renewalDate: optionalNullableDate,
+  status: optionalNullableStatus,
+  contactSlug: optionalNullableSlug,
+  portalUrl: optionalNullablePortalUrl,
+  notes: optionalNullableNotes,
+  appliesToLocationSlugs: appliesToLocationSlugsField.optional(),
+}
+
+/**
+ * PATCH /api/ops-licenses/:slug — at least one field; strict.
+ * Cross-field scope checks that need the existing row are enforced in the
+ * controller when only one side of the pair is patched.
+ */
+export const patchOpsLicenseRequestSchema = z
+  .object(patchOpsLicenseShape)
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
+  .superRefine((v, ctx) => {
+    if (v.scope != null) {
+      refineScope(v, ctx, v.scope, false)
+    }
+  })
+
+export const opsLicenseFormSchema = z
+  .object({
+    scope: z.string().min(1, 'Scope is required'),
+    locationSlug: z.string().optional(),
+    licenseType: z.string().min(1, 'License type is required'),
+    issuingAuthority: z.string().optional(),
+    licenseNumber: z.string().min(1, 'License number is required'),
+    issuedDate: z.string().optional(),
+    expirationDate: z.string().optional(),
+    renewalDate: z.string().optional(),
+    status: z.string().optional(),
+    contactSlug: z.string().optional(),
+    portalUrl: z.string().optional(),
+    notes: z.string().optional(),
+    appliesToLocationSlugs: z.array(z.string()),
+  })
+  .superRefine((v, ctx) => {
+    if (v.scope === 'location' && (v.locationSlug == null || v.locationSlug.trim() === '')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Location is required when scope is a single location',
+        path: ['locationSlug'],
+      })
+    }
+  })

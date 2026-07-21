@@ -1,0 +1,478 @@
+# Clinical Data Repository (CDR) — Architectural Reference
+
+> Last reviewed against code: 2026-05-12
+>
+> Audience: engineers, architects, and security reviewers who need a faithful description of the CDR schema and conventions.
+>
+> Related: [Clinical Data Repository — Operations & Admin Guide](clinical-data-repository-operations.md), [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [../README.md](../README.md).
+
+This document describes the Clinical Data Repository **as implemented in the repository**. If the code disagrees with the prose, the code wins.
+
+### Implementation status
+
+| Phase         | Tables                                                                                                                                                                                    | Migration / entities                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1 (live)**  | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy`, `cdr_ehr_user`; Suno clinics → **`location`** via **`location_ehr_link`** (N EHR clinic IDs per location) | [`1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts) + [`1745645100004-CdrClinicAndEhrUser.ts`](../apps/api/src/migrations/1745645100004-CdrClinicAndEhrUser.ts) + [`1745645100006-LocationEhrProjectionAndDropCdrClinic.ts`](../apps/api/src/migrations/1745645100006-LocationEhrProjectionAndDropCdrClinic.ts) + [`1745645100041-LocationEhrLink.ts`](../apps/api/src/migrations/1745645100041-LocationEhrLink.ts) + [`1745645100042-LocationDropInlineEhrIdentity.ts`](../apps/api/src/migrations/1745645100042-LocationDropInlineEhrIdentity.ts); active `Cdr*` + `LocationEhrLink` entities in [`entities/`](../apps/api/src/entities/) |
+| **2a (live)** | `cdr_appointment_type`, `cdr_visit`                                                                                                                                                       | Migrations `1745645100008`, `1745645100009`; entities in [`entities/`](../apps/api/src/entities/)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **2b (live)** | `cdr_patient_device`, `cdr_patient_measure`                                                                                                                                               | Migrations `1745645100010`, `1745645100011`; Suno `/v1/devices/` + NOAH sessions harvest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **2c (live)** | `cdr_invoice`, `cdr_line_item`                                                                                                                                                            | Migration [`1745645100014-CdrInvoiceAndLineItem.ts`](../apps/api/src/migrations/1745645100014-CdrInvoiceAndLineItem.ts); Suno Line Items CSV via `batch_file` — see [§ Billing import (CSV v1)](#billing-import-csv-v1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **2d (live)** | `cdr_payment`                                                                                                                                                                             | Migration [`1745645100016-CdrPayment.ts`](../apps/api/src/migrations/1745645100016-CdrPayment.ts); Suno Payments CSV via `batch_file`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+All phase-2 CDR fact tables are live. Phase rollout:
+
+| Phase  | Tables                                                                         |
+| ------ | ------------------------------------------------------------------------------ |
+| **1**  | `cdr_ingestion_run`, `cdr_source_capture`, `cdr_patient`, `cdr_patient_policy` |
+| **2a** | `cdr_appointment_type`, `cdr_visit`                                            |
+| **2b** | `cdr_patient_device`, `cdr_patient_measure`                                    |
+| **2c** | `cdr_invoice`, `cdr_line_item`                                                 |
+| **2d** | `cdr_payment`                                                                  |
+
+Sections below describe the **full target model** including live billing tables.
+
+---
+
+## Table of contents
+
+1. [Overview & system context](#1-overview--system-context)
+2. [Data model](#2-data-model)
+3. [Provenance: ingestion run vs source capture](#3-provenance-ingestion-run-vs-source-capture)
+4. [Ingest-time deduplication](#4-ingest-time-deduplication)
+5. [Archival lifecycle (future)](#5-archival-lifecycle-future)
+6. [Patient measures: class, type, and JSON](#6-patient-measures-class-type-and-json)
+7. [Type & enum vocabulary](#7-type--enum-vocabulary)
+8. [Identifiers & naming](#8-identifiers--naming)
+9. [Org scoping & practice-only writes](#9-org-scoping--practice-only-writes)
+10. [Cross-row org consistency](#10-cross-row-org-consistency)
+11. [Audit logging](#11-audit-logging)
+12. [HIPAA, encryption, and region](#12-hipaa-encryption-and-region)
+13. [Known limitations](#13-known-limitations)
+
+---
+
+## 1. Overview & system context
+
+The CDR stores **org-scoped clinical and billing facts** (patients, visits, invoices, devices, policies, audiologic measures) plus a **two-level provenance** model for external ingestion: an ingestion **run** (one file, one API sync, or one manual session) and many **source captures** (one row per unique payload version of a vendor record).
+
+- **Database:** MySQL-compatible (Aurora MySQL in production), accessed via TypeORM ([`apps/api/src/db/data-source.ts`](../apps/api/src/db/data-source.ts)).
+- **Tables:** All clinical repository tables are prefixed `cdr_`. Phase 1: [`1745645100001-CdrInitialSchema.ts`](../apps/api/src/migrations/1745645100001-CdrInitialSchema.ts).
+- **Entities:** [`apps/api/src/entities/`](../apps/api/src/entities/) — all active `Cdr*` classes including billing (`CdrInvoice`, `CdrLineItem`).
+
+```mermaid
+flowchart TB
+  subgraph provenance [Provenance]
+    Run[cdr_ingestion_run]
+    Cap[cdr_source_capture]
+  end
+  subgraph facts [Clinical facts]
+    Pat[cdr_patient]
+    Pol[cdr_patient_policy]
+    Ehu[cdr_ehr_user]
+    Dev[cdr_patient_device]
+    Vis[cdr_visit]
+    Inv[cdr_invoice]
+    Li[cdr_line_item]
+    Mea[cdr_patient_measure]
+  end
+  Org[(org)]
+  Loc[(location<br/>hybrid: manual + EHR-projected)]
+  Usr[(user)]
+  Mem[(user_org_membership)]
+  Org --> Run
+  Org --> Cap
+  Run --> Cap
+  Cap --> Pat
+  Cap --> Ehu
+  Cap -.harvest projection.-> Loc
+  Pat --> Pol
+  Pat --> Dev
+  Pat --> Vis
+  Pat --> Inv
+  Inv --> Li
+  Pat --> Mea
+  Vis --> Mea
+  Loc --> Vis
+  Org --> Loc
+  Org --> Mem
+  Usr --> Mem
+  Ehu -.optional link.-> Mem
+```
+
+**Reading the diagram:** the CDR proper is everything prefixed `cdr_` plus the two-level provenance backbone. Two Quiver-native tables interact with CDR data without being moved into it:
+
+- **`location`** is hybrid. Manual sites and Suno-harvested clinics share the same table; harvested rows additionally point at the `cdr_source_capture` that produced them. See §9 for the rule.
+- **`user_org_membership`** can optionally point at a `cdr_ehr_user` row, linking a Quiver login to its vendor staff identity inside one org. The platform `user` table stays untouched by ingest.
+
+---
+
+## 2. Data model
+
+### 2.1 `cdr_ingestion_run`
+
+One logical import or harvest session per org.
+
+| Column             | Type             | Notes                                                               |
+| ------------------ | ---------------- | ------------------------------------------------------------------- |
+| `id`               | bigint PK        | Internal only                                                       |
+| `slug`             | varchar(24) UQ   | Public identifier                                                   |
+| `org_id`           | int FK → `org`   | Tenant                                                              |
+| `ehr_system`       | tinyint unsigned | Nullable when session is not vendor-scoped (e.g. some manual flows) |
+| `import_mechanism` | tinyint unsigned | Code from `CDR_IMPORT_MECHANISMS` in `@quiver/types`                |
+| `source_ref`       | varchar(1024)    | File name, URL, or UI context                                       |
+| `actor_user_id`    | int FK → `user`  | Nullable; who triggered manual imports                              |
+| `started_at`       | datetime(3)      |                                                                     |
+| `finished_at`      | datetime(3)      | Nullable while running                                              |
+| `status`           | varchar(16)      | e.g. `running`, `succeeded`, `failed`                               |
+| `records_seen`     | int              | Count of source records observed                                    |
+| `records_written`  | int              | New `cdr_source_capture` rows only (dedup hits do not increment)    |
+| `records_skipped`  | int              |                                                                     |
+| `errors_summary`   | json             | Nullable aggregate errors                                           |
+| `archived_at`      | datetime(3)      | Reserved for cold storage workflow                                  |
+| `archive_uri`      | varchar(1024)    | Reserved S3 pointer                                                 |
+| `created_at`       | datetime(3)      |                                                                     |
+| `updated_at`       | datetime(3)      |                                                                     |
+
+**Source:** [`apps/api/src/entities/CdrIngestionRun.ts`](../apps/api/src/entities/CdrIngestionRun.ts).
+
+### 2.2 `cdr_source_capture`
+
+One row per **unique payload version** of a vendor record (dedup key includes `payload_hash` and `hash_version`).
+
+| Column            | Type              | Notes                                                                |
+| ----------------- | ----------------- | -------------------------------------------------------------------- |
+| `id`              | bigint PK         |                                                                      |
+| `slug`            | varchar(24) UQ    | Public identifier                                                    |
+| `org_id`          | int FK → `org`    |                                                                      |
+| `first_run_id`    | bigint FK → run   | Run that first created this capture                                  |
+| `last_run_id`     | bigint FK → run   | Most recent run that observed this payload                           |
+| `ehr_system`      | tinyint unsigned  | Nullable for manual-only payloads                                    |
+| `ehr_record_kind` | varchar(40)       | e.g. `patient`, `appointment` — adapter vocabulary                   |
+| `ehr_record_id`   | varchar(128)      | Nullable when the vendor has no stable id                            |
+| `payload_hash`    | char(64)          | sha-256 hex over **canonicalized projection** (see §4)               |
+| `hash_version`    | smallint unsigned | Recipe revision; part of dedup unique key                            |
+| `raw_payload`     | json              | Nullable after archival; when present = **complete** vendor snapshot |
+| `first_seen_at`   | datetime(3)       |                                                                      |
+| `last_seen_at`    | datetime(3)       | Bumped on duplicate re-ingest                                        |
+| `seen_count`      | int unsigned      | Times this payload was seen                                          |
+| `archived_at`     | datetime(3)       | Reserved                                                             |
+| `archive_uri`     | varchar(1024)     | Reserved                                                             |
+
+**Unique (dedup):** `(org_id, ehr_system, ehr_record_kind, ehr_record_id, hash_version, payload_hash)`.
+
+**Source:** [`apps/api/src/entities/CdrSourceCapture.ts`](../apps/api/src/entities/CdrSourceCapture.ts).
+
+### 2.3 Clinical fact tables
+
+| Table                 | Phase | PK     | `source_capture_id` | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------- | ----- | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cdr_patient`         | **1** | int    | **NOT NULL**        | Demographics + Suno discrete fields ([suno-cdr-patient-sync.md](./suno-cdr-patient-sync.md)); `ehr_id` vendor id                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `cdr_patient_policy`  | **1** | int    | nullable            | Payer fields (`carrier_name`, `plan_name`, `plan_notes`, `member_id`, `group_number`), benefit money in cents (`hearing_benefit_amount_cents`, `deductible_amount_cents`, `copay_amount_cents`, `has_hearing_aid_benefit`), normalized enum codes (`policy_type`, `policy_rank`, `payer_type`, `policyholder_relationship`), dates (`effective_date`, `expiration_date`, `verified_at`, `ehr_updated_at`), `payer_id` (X12), `ehr_carrier_id`. Full Suno mapping: [suno-cdr-patient-sync.md](./suno-cdr-patient-sync.md). |
+| `cdr_ehr_user`        | **1** | int    | **NOT NULL**        | Vendor staff roster (Suno `/v1/staff/`); resolves `cdr_patient.preferred_provider_ehr_id`. Optional link from `user_org_membership.cdr_ehr_user_id` → Quiver login per org.                                                                                                                                                                                                                                                                                                                                               |
+| `cdr_visit`           | **2** | bigint | **NOT NULL**        | Optional `location_id` → `location` (manual or EHR-harvested clinic row)                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `cdr_invoice`         | **2** | bigint | **NOT NULL**        | Money in **cents** (`bigint`); `currency` default `USD`                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `cdr_line_item`       | **2** | bigint | nullable            | `quantity` decimal(12,3); cents columns; `type_code`, `subtype_code` (char 4; `PRODUCT_TYPES` / `PRODUCT_SUBTYPES`)                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `cdr_patient_device`  | **2** | int    | nullable            | `serial_number`, `model`, `ear`, `type_code`, `subtype_code` (char 4; `EAR_SIDES`, `PRODUCT_TYPES`, `PRODUCT_SUBTYPES` in `@quiver/types`)                                                                                                                                                                                                                                                                                                                                                                                |
+| `cdr_patient_measure` | **2** | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for manual rows), `deactivated_at` (soft delete), `created_at`, `updated_at`.
+
+**Idempotent upsert (when `ehr_id` is non-null):** `UNIQUE (org_id, ehr_system, ehr_id)` per fact table.
+
+**Manual capture rule:** `patient`, `visit`, and `invoice` require a capture row; `patient_policy`, `patient_measure`, `patient_device`, and `line_item` allow null `source_capture_id` for lightweight edits.
+
+### 2.4 Hybrid identity-CDR table: `location`
+
+`location` is **not** a `cdr_*` table — it is the same org-scoped table used by the manual `/api/locations` admin UI — but the Suno clinic harvest writes into it so we have one place to resolve "clinic" for every org type. Harvested rows carry CDR provenance columns:
+
+| Column                                     | Role                                                         |
+| ------------------------------------------ | ------------------------------------------------------------ |
+| `ehr_system`, `ehr_id`                     | Identify the vendor clinic; null for manually created sites. |
+| `source_capture_id` → `cdr_source_capture` | Set only on EHR-projected rows; `RESTRICT` on delete.        |
+| `ehr_updated_at`                           | Vendor-supplied last-modified timestamp.                     |
+| `phone_type`, `email`                      | Added to match Suno clinic shape; usable by manual rows too. |
+
+**Uniqueness rules on `location`:**
+
+- `UNIQUE (slug)` — existing.
+- `UNIQUE (org_id, ehr_system, ehr_id)` — only constrains EHR-projected rows (NULL `ehr_id` columns are not deduped under MySQL's nullable unique semantics).
+
+This is why there is no separate `cdr_clinic` table. See §9 for the full rule and `cdrPatientController` `preferredClinic` resolution.
+
+---
+
+## 3. Provenance: ingestion run vs source capture
+
+- **Run** answers: _who imported what file, when, and how did it finish?_
+- **Capture** answers: _what exact payload (and hash) did we see for vendor record X, and how many times?_
+
+Fact rows that require provenance point at the capture that last drove extracted fields; history is ordered by `first_seen_at` on captures sharing the same `(ehr_system, ehr_record_kind, ehr_record_id)`.
+
+---
+
+## 4. Ingest-time deduplication
+
+Nightly **full exports** repeat unchanged payloads. The dedup unique key prevents a new capture row when the canonical hash matches.
+
+1. Adapter chooses an **allowlist** or **denylist** recipe per `(ehr_system, ehr_record_kind)` to build the hash input (never hash raw vendor metadata noise such as export timestamps, request ids, or sync tokens).
+2. Normalize values (trim, lowercase identifiers, ISO-8601 dates) then canonicalize JSON (stable key order).
+3. Compute sha-256 → `payload_hash`; set `hash_version` when the recipe changes.
+4. `INSERT ... ON DUPLICATE KEY UPDATE last_seen_at, last_run_id, seen_count = seen_count + 1` for duplicates.
+
+`raw_payload` always stores the **full** vendor record for re-extraction; only the **hash input** is filtered.
+
+---
+
+## 5. Archival lifecycle (future)
+
+Schema reserves `archived_at` and `archive_uri` on **runs** and **captures**. Planned behavior:
+
+- **Hot:** row + `raw_payload` in Aurora.
+- **Cold:** `raw_payload` nulled; payload lives in **S3** at `archive_uri` (JSONL.gz manifests per org/run).
+- **Never delete the capture row** while fact rows still reference it — HIPAA retention; only strip inline JSON.
+
+**HIPAA / AWS (AA-HIPAA):** archive buckets in **`us-east-2` or `us-west-2`**, SSE-KMS with CMK `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b` (not SSE-S3), IAM **roles** only, access logged to **`AA-Org-Trail`**. The archival worker and Terraform are **not** implemented in this slice.
+
+---
+
+## 6. Patient measures: class, type, and JSON
+
+- `class_code` (4 chars): diagnostic / verification / validation / screening / monitoring — see `MEASURE_CLASSES` in `@quiver/types`.
+- `type_code` (4 chars): modality (audiogram, REM, …) — see `MEASURE_TYPES`; determines the JSON schema of `data`.
+- `data_schema_version`: increment when a given `type_code`'s JSON contract evolves.
+
+`data` is **Quiver-normalized** projection data. Vendor-native columns elsewhere use the `ehr_` prefix per naming rules.
+
+---
+
+## 7. Type & enum vocabulary
+
+| Vocabulary                   | Location                                                                                                | Used by                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `EHR_SYSTEMS`                | [`packages/types/src/ehrSystems.ts`](../packages/types/src/ehrSystems.ts)                               | `cdr_*.ehr_system`, `cdr_ingestion_run`, `org.ehr_system`                                            |
+| `CDR_IMPORT_MECHANISMS`      | [`packages/types/src/cdrImportMechanisms.ts`](../packages/types/src/cdrImportMechanisms.ts)             | `cdr_ingestion_run.import_mechanism`                                                                 |
+| `MEASURE_CLASSES`            | [`packages/types/src/measureClasses.ts`](../packages/types/src/measureClasses.ts)                       | `cdr_patient_measure.class_code` (char 4)                                                            |
+| `MEASURE_TYPES`              | [`packages/types/src/measureTypes.ts`](../packages/types/src/measureTypes.ts)                           | `cdr_patient_measure.type_code` (char 4)                                                             |
+| `EAR_SIDES`                  | [`packages/types/src/earSides.ts`](../packages/types/src/earSides.ts)                                   | `cdr_patient_device.ear`                                                                             |
+| `PRODUCT_TYPES`              | [`packages/types/src/productTypes.ts`](../packages/types/src/productTypes.ts)                           | `cdr_patient_device.type_code`, `cdr_line_item.type_code` (char 4)                                   |
+| `PRODUCT_SUBTYPES`           | [`packages/types/src/productSubtypes.ts`](../packages/types/src/productSubtypes.ts)                     | `cdr_patient_device.subtype_code`, `cdr_line_item.subtype_code` (char 4)                             |
+| `PHONE_TYPES`                | [`packages/types/src/phoneTypes.ts`](../packages/types/src/phoneTypes.ts)                               | `cdr_patient.phone_type`, `cdr_patient.secondary_phone_type`                                         |
+| `PERSON_TITLES`              | [`packages/types/src/personTitles.ts`](../packages/types/src/personTitles.ts)                           | `cdr_patient.title`                                                                                  |
+| `MARITAL_STATUSES`           | [`packages/types/src/maritalStatuses.ts`](../packages/types/src/maritalStatuses.ts)                     | `cdr_patient.marital_status`                                                                         |
+| `COMMUNICATION_METHODS`      | [`packages/types/src/communicationMethods.ts`](../packages/types/src/communicationMethods.ts)           | `cdr_patient.preferred_communication_method`                                                         |
+| `CRM_SEGMENTS`               | [`packages/types/src/crmSegments.ts`](../packages/types/src/crmSegments.ts)                             | `cdr_patient.crm_segment`                                                                            |
+| `POLICY_TYPES`               | [`packages/types/src/policyTypes.ts`](../packages/types/src/policyTypes.ts)                             | `cdr_patient_policy.policy_type`                                                                     |
+| `POLICY_RANKS`               | [`packages/types/src/policyRanks.ts`](../packages/types/src/policyRanks.ts)                             | `cdr_patient_policy.policy_rank` (primary / secondary / tertiary / other)                            |
+| `PAYER_TYPES`                | [`packages/types/src/payerTypes.ts`](../packages/types/src/payerTypes.ts)                               | `cdr_patient_policy.payer_type` (CMS program category; Suno field `coverage_type`)                   |
+| `POLICYHOLDER_RELATIONSHIPS` | [`packages/types/src/policyholderRelationships.ts`](../packages/types/src/policyholderRelationships.ts) | `cdr_patient_policy.policyholder_relationship` (X12 convention from the patient's perspective)       |
+| `CONTACT_RELATIONSHIPS`      | [`packages/types/src/contactRelationships.ts`](../packages/types/src/contactRelationships.ts)           | Future emergency / responsible-party columns (superset of policyholder; Suno `contact_relationship`) |
+| `APPOINTMENT_STATUSES`       | [`packages/types/src/appointmentStatuses.ts`](../packages/types/src/appointmentStatuses.ts)             | Future `cdr_visit.status` (varchar **key**, not numeric code)                                        |
+
+**DB storage:** `ehr_system` and `import_mechanism` use **numeric codes** from these tables. Measure `class_code` / `type_code`, and product `type_code` / `subtype_code` on `cdr_patient_device` and `cdr_line_item`, are stored as **4-character codes** in the database. `cdr_patient_device.ear`, `cdr_patient.title`, `cdr_patient.marital_status`, `cdr_patient.phone_type`, `cdr_patient.secondary_phone_type`, `cdr_patient.preferred_communication_method`, `cdr_patient.crm_segment`, `cdr_patient_policy.policy_type`, `cdr_patient_policy.policy_rank`, `cdr_patient_policy.payer_type`, and `cdr_patient_policy.policyholder_relationship` each store a **numeric Quiver code** from the vocabulary in the right-hand column above.
+
+### 7.1 Vendor-fixed code sets (Suno today)
+
+Some EHR vendors expose **non-clinic-modifiable** enumerations as bare numeric ids on patient and policy payloads (e.g. Suno's `phone_type`, `title`, `marital_status`, `preferred_communication_method`, `crm_segment`, `policy_type`, `type` (rank), `coverage_type` → Quiver `payer_type`, `policyholder_relationship`). These are **vendor namespaces**, not Quiver vocabularies; we must not persist a vendor's numbering directly in CDR columns because (a) different EHR vendors will collide on the same numbers with incompatible meanings, and (b) if a vendor renumbers later, history silently corrupts.
+
+**Rule:** vendor code sets live in the vendor adapter and are translated to Quiver keys/codes at projection time.
+
+- Suno's frozen code sets and their Suno → Quiver mappings: [`apps/api/src/cdr/adapters/suno/sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts). Each entry carries `{ sunoCode, label, quiverKey }`; convenience helpers (`sunoXxxToQuiverCode`, `sunoProductTypeToCode`, …) return the Quiver code ready to write. `SUNO_CODE_SET_VERSION` is **5** (Jun 2026 Suno code-set reference; 1-based product types).
+- The adapter uses these helpers from [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts). Unknown Suno values project to `NULL` rather than leak through.
+- **Naming:** Suno `coverage_type` is translated to `cdr_patient_policy.payer_type` (`PAYER_TYPES`) — payer program category (Medicare, Medicaid, …), distinct from `policy_type` (PPO, HMO, …) and `policy_rank`.
+- New vendors (CounselEAR, Blueprint, Sycle) get their own `<vendor>CodeSets.ts` and fan into the same Quiver vocabularies.
+- When Suno (or any vendor) publishes a new value, the adapter's code set is updated **and** `SUNO_CODE_SET_VERSION` is bumped so the change is auditable. If the new value has no Quiver equivalent, extend the Quiver vocabulary first.
+
+---
+
+## 8. Identifiers & naming
+
+- **Numeric PKs** are internal only. **Public identifiers** are 24-char `slug` values from [`generateSlug`](../packages/types/src/slug.ts) (`@BeforeInsert` pattern matches `Org` / `User`).
+- **Do not repeat the table entity in column names:** e.g. `cdr_patient.ehr_id` (not `ehr_patient_id`), `cdr_patient_measure.class_code` (not `measure_class_code`). Exception: `cdr_source_capture.ehr_record_id` because “record” is generic for that table.
+- **Vendor-native discrete fields** use the `ehr_` prefix. **Normalized fields** have neutral names.
+
+---
+
+## 9. Org scoping & practice-only writes
+
+Every `cdr_*` row has `org_id` FK → `org` with `ON DELETE RESTRICT`.
+
+**Practice-only guard:** [`apps/api/src/services/cdrAccess.ts`](../apps/api/src/services/cdrAccess.ts) exports `assertOrgEligibleForCdrWrite(dataSource, orgId)` which requires an active org whose `type` satisfies [`isPracticeOrgTypeCode`](../packages/types/src/userRoles.ts) (Audiology or ENT practice). Controllers map failures via [`problems.cdrOrgNotEligible`](../apps/api/src/middleware/problemFactories.ts).
+
+Ingest implementations should treat optional **`org.ehr_system`** and **`org.ehr_practice_id`** (see [`Org`](../apps/api/src/entities/Org.ts) and [identity ops §2.2](./identity-and-auth-operations.md)) as the canonical **Quiver ↔ vendor practice** binding when present (e.g. assert Suno payload `practice.id` matches `ehr_practice_id` for that org).
+
+**Hybrid `location` table:** [`location`](../apps/api/src/entities/Location.ts) is org-scoped for all org types (manual CRUD via `/api/locations`). For practice orgs, Suno harvest writes clinic rows into the same table with nullable `ehr_system`, `ehr_id`, `source_capture_id`, and `ehr_updated_at`. Rule: when `ehr_id IS NOT NULL`, `source_capture_id IS NOT NULL` and `UNIQUE (org_id, ehr_system, ehr_id)` applies; manual rows keep `ehr_id` null. Patient preferred clinic resolves via `(org_id, ehr_system, preferred_clinic_ehr_id)` → `location`, not a separate `cdr_clinic` table.
+
+**Quiver users vs vendor staff:** [`user`](../apps/api/src/entities/User.ts) is the platform identity (Cognito, globally unique email). [`cdr_ehr_user`](../apps/api/src/entities/CdrEhrUser.ts) is the per-org vendor roster. Link them per membership with [`user_org_membership.cdr_ehr_user_id`](../apps/api/src/entities/UserOrgMembership.ts) when a login should map to a harvested staff record.
+
+The database does **not** enforce org type for CDR rows.
+
+---
+
+## 10. Cross-row org consistency
+
+MySQL cannot assert `cdr_visit.org_id = cdr_patient.org_id` via FK. All writes must go through repository helpers that verify matching `org_id` on parents (`patient`, `invoice`, `source_capture`, etc.). Bulk imports validate once per chunk (single org per run).
+
+---
+
+## 11. Audit logging
+
+[`apps/api/src/audit/cdrAuditActions.ts`](../apps/api/src/audit/cdrAuditActions.ts) is the **canonical reservation** for CDR `audit_log.action` strings (e.g. `cdr_patient.create`, `cdr_ingestion_run.finish`, `cdr_source_capture.archive` for a future worker). Next-slice CDR services must import **`CDR_AUDIT_ACTIONS`** and the **`CdrAuditAction`** union type rather than passing ad-hoc action strings.
+
+There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location` table use the identity-side `LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED` actions (same vocabulary as the manual `/api/locations` flow). [`CdrHarvestService.auditHarvestLocation`](../apps/api/src/services/cdr/CdrHarvestService.ts) emits these only when the capture's payload hash changed (`wasNew = true`) so a no-op nightly re-sync does not bloat the audit log, and uses `LOCATION_DEACTIVATED` when a previously active row transitions to inactive in the same upsert. `details` includes `{ slug, ehrSystem, ehrId, source: 'harvest' }`.
+
+**Rule:** put public **`slug`** values inside `details` JSON — do not expose numeric PKs to end users in external APIs or exports. The `AuditLogEvent` type documents this linkage ([`AuditLogWriter.ts`](../apps/api/src/services/audit/AuditLogWriter.ts)).
+
+---
+
+## 12. HIPAA, encryption, and region
+
+- Aurora encryption at rest inherits the account baseline.
+- **Archive / export buckets** (future) must follow workspace HIPAA rules: **`us-east-2` or `us-west-2`**, CMK above, no SSE-S3 for sensitive payloads, IAM roles (no long-lived IAM users), `AA-Org-Trail` visibility.
+- `audit_log` remains append-only ([`auditLogRepository.ts`](../apps/api/src/repositories/auditLogRepository.ts)).
+
+---
+
+## 13. Ingest pipeline (Suno on-demand)
+
+Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) and [`SunoClient`](../apps/api/src/cdr/adapters/suno/SunoClient.ts).
+
+**Credential storage:** per-org bearer token in Secrets Manager; operational state in `org_ehr_connection` (preview + last test/sync). See [CDR ingest operations](./cdr-ingest-and-clinical-review-operations.md).
+
+**Run lifecycle:** `POST /api/orgs/:slug/ehr-connection/sync` accepts optional `{ mode: "incremental" | "full" }` (default `incremental`). Creates `cdr_ingestion_run` (`import_mechanism = api_harvest`, `sourceRef = suno-incremental-sync` or `suno-full-resync`), returns `202` with `runSlug`, and continues in a fire-and-forget Promise on the API task.
+
+**Incremental sync:** per-kind `updated_at__gte` watermarks in `org_ehr_connection.harvest_state.incremental`. **Full resync** re-pulls without `updated_at__gte` filters and, on success, advances all succeeded kinds' watermarks to the run start time (same merge path as incremental). See [Suno — CDR patient sync § Incremental sync](./suno-cdr-patient-sync.md#incremental-sync-bring-current).
+
+**Order:** `clinic` → `ehr_user` → `appointment_type` → `patient` → `patient_policy` → `visit` → `device` → `line_item`. **Invoices and payments are not in this order** — invoices via CSV; payments via CSV. See [§ Billing import (CSV v1)](#billing-import-csv-v1) and [Suno sync § Sale items — API harvest](./suno-cdr-patient-sync.md#sale-items--api-harvest). Clinics project into **`location`**; staff into **`cdr_ehr_user`**; appointment types into **`cdr_appointment_type`**; appointments into **`cdr_visit`**; sale-items into **`cdr_line_item`** (attach-only when parent invoice exists).
+
+**Sale-items harvest:** sweeps service-date windows (≤365 days) with optional `updated_at__gte` watermark per window. Cannot create `cdr_invoice` rows — see [§ Outstanding API billing gaps](./suno-cdr-patient-sync.md#outstanding-api-billing-gaps).
+
+**Visit harvest:** incremental mode uses `updated_at__gte` on `/v1/appointments/`; explicit historical backfill uses `from_moment` / `to_moment` via **Sync appointments from date**. See [Suno — CDR patient sync § Appointment harvest](./suno-cdr-patient-sync.md#appointment-harvest).
+
+**Run counts:** `errors_summary` includes `records_created_by_kind`, `records_updated_by_kind`, and `records_unchanged_by_kind` per harvest kind (classify via capture dedup + fact upsert).
+
+**Capture upsert:** [`CdrCaptureUpsert`](../apps/api/src/services/cdr/CdrCaptureUpsert.ts) — `INSERT … ON DUPLICATE KEY UPDATE` on the dedup unique key; fact-row projection runs only when `affectedRows === 1` (new capture).
+
+**Partial failure:** a failing record kind sets run `status = partial` and records the error in `errors_summary.kind_errors`; later kinds still run.
+
+**In-process limitation:** API restart mid-run may leave `status = running` without `finished_at`.
+
+**Read API:** `GET /api/cdr/patients` and `GET /api/cdr/patients/:slug` (feature `cdr.clinical-review.read`); raw payload omitted unless `principal.canAccessPhi`.
+
+---
+
+## 14. Billing import (CSV v1)
+
+Implemented in [`CdrBillingCsvImportService`](../apps/api/src/services/cdr/CdrBillingCsvImportService.ts) and [`sunoLineItemsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoLineItemsCsvParser.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts).
+
+| Aspect            | Behavior                                                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mechanism**     | `import_mechanism = batch_file` (`CDR_IMPORT_MECHANISMS.batch_file`)                                                                                      |
+| **Operator path** | `POST /api/orgs/:slug/ehr-connection/import-billing-csv` (raw CSV body, ~10 MB limit)                                                                     |
+| **Source**        | Suno **Reports → Sales → Line Items** export, all filters off (42-column header, case-sensitive)                                                          |
+| **Capture kind**  | One `cdr_source_capture` row per **grouped invoice** (`ehr_record_kind = invoice`) with embedded `lines[]` in `raw_payload` — not one capture per CSV row |
+| **Hash**          | [`sunoInvoiceCsvHashRecipe`](../apps/api/src/cdr/adapters/suno/sunoInvoiceCsvHashRecipe.ts) v1 over header + canonical line fields + occurrence index     |
+| **Line `ehr_id`** | Synthetic `{invoiceNo}:{occurrenceKey}` — occurrence index disambiguates bilateral duplicate rows (same item/qty/price, no serial)                        |
+| **Patient gate**  | Skip whole invoice when `Patient ID` not in `cdr_patient` (no inline patient create)                                                                      |
+| **Transaction**   | One invoice group per DB transaction                                                                                                                      |
+| **Re-import**     | Unchanged hash → capture bump only; changed hash → re-project invoice + lines; lines removed from group → `deactivated_at` on stale `cdr_line_item` rows  |
+
+Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping uploads with identical invoice content do not duplicate fact rows.
+
+---
+
+## 15. Noah KB export import (v1)
+
+Implemented in [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts). Shares upsert with API harvest via [`noahClinicalUpsert.ts`](../apps/api/src/services/cdr/noahClinicalUpsert.ts).
+
+| Aspect               | Behavior                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| **Mechanism**        | `import_mechanism = batch_file`                                                       |
+| **Operator path**    | `POST /api/orgs/:slug/ehr-connection/import-noah-kb-xml` (raw XML, 50 MB limit)       |
+| **Patient key**      | `cdr_patient.noah_patient_guid` (migration `1745645100019`); bootstrap via name + DOB |
+| **Measure `ehr_id`** | `noah-kb:{hash}` — export has no action GUID                                          |
+| **Suno `ehr_id`**    | Noah `action_id` UUID (migration `1745645100020` from legacy numeric row id)          |
+| **v1 scope**         | AUDG, REMS, TYMP, SPCH only — FITG/device deferred                                    |
+
+Full operator + engineering reference: [noah-kb-export-import.md](./noah-kb-export-import.md). Future options (FITG flag, S3, multi-file): same doc §Future options.
+
+---
+
+## 15. Billing CSV limitations (v1)
+
+| Limitation                    | Impact                                                                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manual operator workflow      | Export **Reports → Sales → Line Items** (all filters off) from Suno and upload CSV — required to create **`cdr_invoice`** rows                                                     |
+| Partial API line-item harvest | **`GET /v1/sale-items/`** runs during **Bring current** but attach-only (needs existing invoice); see [Suno sync § Sale items](./suno-cdr-patient-sync.md#sale-items--api-harvest) |
+| Patients must pre-exist       | Unknown `Patient ID` skips the invoice group                                                                                                                                       |
+| CSV synthetic line `ehr_id`   | CSV lines use `{invoiceNo}:{occurrence}`; API lines use Suno numeric `id` — both may coexist                                                                                       |
+| Fragile header contract       | Parser rejects files whose header ≠ exact 42 columns                                                                                                                               |
+| Export scope is opaque        | CSV reflects whatever the operator exported — use **Reports → Sales → Line Items** with all filters off for the most complete extract                                              |
+| Invoice total derived         | `total_amount_cents` = sum of line `Line Total` values                                                                                                                             |
+| Clinic/staff name matching    | CSV has display names only — import resolves `location_id` / `staff_ehr_user_id` by case-insensitive name match against API-harvested rows; run clinical sync first                |
+| Re-upload refreshes facts     | Identical CSV re-import dedupes captures but still re-projects invoice/line fact columns (idempotent upsert)                                                                       |
+| Invoice payment source only   | `payment_source` on invoice is not linked to `cdr_patient_policy`; individual transactions live in `cdr_payment`                                                                   |
+| Re-import soft-deletes lines  | Absent lines get `deactivated_at`; never hard-deleted                                                                                                                              |
+| PHI in transit                | CSV contains patient names; slim capture strips names before persist                                                                                                               |
+
+Operator FAQ: [clinical-data-repository-operations.md § FAQ](./clinical-data-repository-operations.md#9-faq).
+
+---
+
+## 15b. Payments import (CSV v1)
+
+Implemented in [`CdrPaymentsCsvImportService`](../apps/api/src/services/cdr/CdrPaymentsCsvImportService.ts) and [`sunoPaymentsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoPaymentsCsvParser.ts).
+
+| Aspect            | Behavior                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Mechanism**     | `import_mechanism = batch_file`                                                                                      |
+| **Operator path** | `POST /api/orgs/:slug/ehr-connection/import-payments-csv`                                                            |
+| **Source**        | Suno **Reports → Payments** — enable Refunds + Credit Payments; all 29 columns                                       |
+| **Capture kind**  | One `cdr_source_capture` row per payment row (`ehr_record_kind = payment`)                                           |
+| **Line linking**  | `Product Type` / `Product Subtype` / `Description` → `cdr_payment.line_item_id` when uniquely matched within invoice |
+| **Patient gate**  | Skip row when `Patient ID` not in `cdr_patient`                                                                      |
+| **Re-import**     | Upsert only — no deactivation of absent payments                                                                     |
+
+---
+
+## 15c. Payments CSV limitations (v1)
+
+| Limitation                 | Impact                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Manual operator workflow   | Export **Reports → Payments** with Refunds + Credit Payments enabled                                   |
+| No live Suno payments API  | CSV only — no bearer token                                                                             |
+| Line-item link best-effort | ~28% of sample rows unmatched (invoice-level `Multiple` payments, refunds with narrative descriptions) |
+| Empty Charge ID            | Synthetic `ehr_id` `{invoiceNo}:{occurrenceKey}` for cash/check/refunds                                |
+| Tilled/QBO fields          | Capture only — not fact columns                                                                        |
+| No payment deactivation    | Partial re-uploads do not tombstone missing rows                                                       |
+
+---
+
+## 16. Billing — path to API harvest
+
+**Live (partial):** `GET /v1/sale-items/` — incremental `line_item` harvest during **Bring current** (attach-only; service-date window + `updated_at__gte` watermark). Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) + [`sunoSaleItemProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoSaleItemProjections.ts).
+
+**Still CSV-only / blocked:**
+
+| Area                                        | Blocker                                     |
+| ------------------------------------------- | ------------------------------------------- |
+| **`cdr_invoice` create/enrich**             | No sales/invoices partner endpoint          |
+| **`type_code`/`subtype_code` on API lines** | No products endpoint (`product` is bare id) |
+| **`cdr_payment`**                           | No payments partner endpoint                |
+| **Cost / paid / adjusted on API lines**     | Not in sale-items payload                   |
+
+Full gap table: [Suno sync § Outstanding API billing gaps](./suno-cdr-patient-sync.md#outstanding-api-billing-gaps).
+
+When Suno ships sales/invoices, products, and payments endpoints, follow-up slices add full `api_harvest` billing. CSV import remains a valid fallback.
+
+**Vendor ask:** sales/invoices endpoint, products catalog, payments list, documented status enums, OpenAPI spec.
+
+**Engineering migration:** new hash recipes (`hash_version` bump); native line `ehr_id` may require coexistence strategy with CSV-sourced synthetic ids — do not bulk-delete CSV rows. See [suno-cdr-patient-sync.md § Billing — future API harvest](./suno-cdr-patient-sync.md#billing--future-api-harvest).
+
+---
+
+## 17. Known limitations
+
+- No scheduled / nightly harvest worker (on-demand button only; EventBridge deferred).
+- No S3 archival worker, no rehydration API.
+- No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
+- No automated integrity job for org mismatches (optional follow-up).
+- Suno `/api/patients?query=…` overlay not consumed by harvest (projections exist for future use).

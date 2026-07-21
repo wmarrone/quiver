@@ -1,8 +1,15 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { LocationForm } from '@/components/locations/LocationForm'
+import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { useLocationsList } from '@/hooks/useLocations'
-import type { LocationResponse } from '@quiver/types'
+import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
+import {
+  CLINIC_TYPE_BY_KEY,
+  DAYS_OF_WEEK,
+  LOCATION_TENURE_BY_KEY,
+  OPERATIONAL_STATUS_BY_KEY,
+} from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -39,6 +46,42 @@ function typeLabel(t: string): string {
   return t === 'physical' ? 'Physical' : 'Virtual'
 }
 
+function clinicTypeLabel(key: string | null): string {
+  if (key == null) return '—'
+  return CLINIC_TYPE_BY_KEY.get(key)?.name ?? key
+}
+
+function operationalStatusLabel(key: string | null): string {
+  if (key == null) return '—'
+  return OPERATIONAL_STATUS_BY_KEY.get(key)?.name ?? key
+}
+
+function tenureLabel(key: string | null): string {
+  if (key == null) return '—'
+  return LOCATION_TENURE_BY_KEY.get(key)?.name ?? key
+}
+
+function hoursSummary(hours: LocationHoursEntry[]): string {
+  if (hours.length === 0) return '—'
+  const openDays = hours.filter((h) => !h.isClosed)
+  if (openDays.length === 0) return 'Closed'
+  const byDay = new Map<number, string[]>()
+  for (const h of openDays) {
+    const label = h.opensAt != null && h.closesAt != null ? `${h.opensAt}–${h.closesAt}` : 'open'
+    const list = byDay.get(h.dayOfWeek) ?? []
+    list.push(label)
+    byDay.set(h.dayOfWeek, list)
+  }
+  const parts: string[] = []
+  for (const d of DAYS_OF_WEEK) {
+    const slots = byDay.get(d.code)
+    if (slots == null) continue
+    parts.push(`${d.shortName} ${slots.join(', ')}`)
+  }
+  if (parts.length === 0) return '—'
+  return parts.length > 3 ? `${parts.slice(0, 3).join('; ')}…` : parts.join('; ')
+}
+
 export function LocationList({
   contextLabel,
   reportingHoursPath,
@@ -50,6 +93,7 @@ export function LocationList({
   const [formOpen, setFormOpen] = useState(false)
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
+  const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
 
   const listQuery = useLocationsList({
     includeDeactivated: showDeactivated,
@@ -171,6 +215,11 @@ export function LocationList({
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Clinic</TableHead>
+                <TableHead>Ops status</TableHead>
+                <TableHead>Tenure</TableHead>
+                <TableHead>Sq ft</TableHead>
+                <TableHead>Hours</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -182,6 +231,24 @@ export function LocationList({
                   <TableCell className="font-medium">{loc.name}</TableCell>
                   <TableCell>
                     <Badge variant="secondary">{typeLabel(loc.type)}</Badge>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {clinicTypeLabel(loc.clinicType)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {operationalStatusLabel(loc.operationalStatus)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {tenureLabel(loc.tenure)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {loc.squareFootage != null ? loc.squareFootage.toLocaleString() : '—'}
+                  </TableCell>
+                  <TableCell
+                    className="text-muted-foreground max-w-[14rem] truncate text-sm"
+                    title={hoursSummary(loc.hours)}
+                  >
+                    {hoursSummary(loc.hours)}
                   </TableCell>
                   <TableCell>
                     {loc.deactivatedAt != null ? (
@@ -195,6 +262,15 @@ export function LocationList({
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loc.deactivatedAt != null}
+                        onClick={() => setDocsHost(loc)}
+                      >
+                        Docs
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"
@@ -243,6 +319,17 @@ export function LocationList({
             if (!o) {
               setDeactivateLoc(null)
             }
+          }}
+        />
+      ) : null}
+      {docsHost != null ? (
+        <DocumentsPanel
+          hostType="location"
+          hostSlug={docsHost.slug}
+          hostLabel={docsHost.name}
+          open={docsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setDocsHost(null)
           }}
         />
       ) : null}

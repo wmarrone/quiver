@@ -1,7 +1,8 @@
+import { VendorContractList } from '@/components/operational/VendorContractList'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
-export function FacilitiesManagementView() {
+export default function ContractsRoute() {
   const { data: session, isLoading } = useSessionQuery()
   const principal = session?.principal
 
@@ -15,14 +16,15 @@ export function FacilitiesManagementView() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Facilities management</h1>
-        <p className="text-muted-foreground text-sm">Organization: {principal.orgSlug}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Contracts</h1>
+        <p className="text-muted-foreground text-sm">
+          Leases, insurance, utilities, HVAC, and other facility service agreements. Organization:{' '}
+          {principal.orgSlug}
+        </p>
       </div>
-      <p className="text-muted-foreground text-sm">
-        Track ownership, lease, and maintenance for practice locations — coming soon.
-      </p>
+      <VendorContractList />
     </div>
   )
 }

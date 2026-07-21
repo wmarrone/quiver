@@ -7,8 +7,12 @@ import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
   FEATURE_NAV_EXTRA_LINKS,
+  FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
+  PRACTICE_PROFILE_NAV_LINK,
+  CONTACTS_NAV_LINK,
+  VENDORS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -21,8 +25,16 @@ export type BuildFeatureNavGroupsOptions = {
   includeLocations: boolean
 }
 
+/** Sections whose links render as flat top-level items instead of a collapsed group. */
+const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment'])
+
 function linkToNavItem(link: NavLinkDefinition): NavMainItem {
-  return { title: link.title, url: link.url, icon: link.icon }
+  return {
+    title: link.title,
+    url: link.url,
+    icon: link.icon,
+    ...(link.matchEnd === true ? { matchEnd: true } : {}),
+  }
 }
 
 function linksToSubItems(links: NavLinkDefinition[]): NavSubItem[] {
@@ -89,7 +101,12 @@ function buildSectionLinks(
     if (!shouldIncludeFeature(feat.key, shell, ac, opts.includeLocations)) {
       continue
     }
-    links.push(FEATURE_NAV_LINKS[feat.key])
+    const flat = FEATURE_NAV_FLAT_LINKS[feat.key]
+    if (flat != null) {
+      links.push(...flat)
+    } else {
+      links.push(FEATURE_NAV_LINKS[feat.key])
+    }
     const extras = FEATURE_NAV_EXTRA_LINKS[feat.key]
     if (extras != null && includeExtras) {
       links.push(...extras)
@@ -103,6 +120,17 @@ function buildSectionLinks(
     links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
     links.push(FEE_MAPPING_NAV_LINK)
   }
+  if (sectionKey === 'org-admin' && canAccessFeature(ac, 'operational.facilities.manage')) {
+    links.push(PRACTICE_PROFILE_NAV_LINK)
+  }
+  if (
+    sectionKey === 'facilities' &&
+    (canAccessFeature(ac, 'operational.facilities.manage') ||
+      canAccessFeature(ac, 'operational.equipment.manage'))
+  ) {
+    links.push(CONTACTS_NAV_LINK)
+    links.push(VENDORS_NAV_LINK)
+  }
   return links
 }
 
@@ -115,7 +143,11 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
 
     for (const section of navSectionsInCategory(category.key, shell)) {
       const links = buildSectionLinks(opts, section.key)
-      categoryItems.push(...sectionToNavItems(links, section.label))
+      if (FLAT_SECTIONS.has(section.key)) {
+        categoryItems.push(...links.map(linkToNavItem))
+      } else {
+        categoryItems.push(...sectionToNavItems(links, section.label))
+      }
     }
 
     if (categoryItems.length > 0) {

@@ -280,3 +280,21 @@ export function getSunoNoahDecodeTimeoutMs(): number {
   const n = parseInt(process.env.SUNO_NOAH_DECODE_TIMEOUT_MS ?? '5000', 10)
   return Number.isFinite(n) && n > 0 ? n : 5000
 }
+
+/**
+ * Operational documents S3 bucket name (KMS-encrypted).
+ * @see docs/operational-documents-storage.md
+ */
+export function getDocumentsBucketName(): string {
+  const name = process.env.DOCUMENTS_BUCKET_NAME
+  if (name == null || name.length === 0) {
+    throw new Error('DOCUMENTS_BUCKET_NAME is required for operational document storage')
+  }
+  return name
+}
+
+/** Presigned URL TTL in seconds (default 15 minutes). */
+export function getDocumentsUrlTtlSeconds(): number {
+  const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '900', 10)
+  return Number.isFinite(n) && n > 0 ? n : 900
+}

@@ -33,6 +33,181 @@ export {
 } from './relationshipTypeRules.js'
 export { LOCATION_TYPES, isLocationType, type LocationType } from './locationType.js'
 export {
+  CLINIC_TYPES,
+  CLINIC_TYPE_BY_CODE,
+  CLINIC_TYPE_BY_KEY,
+  isClinicTypeKey,
+  type ClinicTypeDefinition,
+  type ClinicTypeKey,
+} from './clinicTypes.js'
+export {
+  LOCATION_TENURES,
+  LOCATION_TENURE_BY_CODE,
+  LOCATION_TENURE_BY_KEY,
+  isLocationTenureKey,
+  type LocationTenureDefinition,
+  type LocationTenureKey,
+} from './locationTenures.js'
+export {
+  OPERATING_SCHEDULES,
+  OPERATING_SCHEDULE_BY_CODE,
+  OPERATING_SCHEDULE_BY_KEY,
+  isOperatingScheduleKey,
+  type OperatingScheduleDefinition,
+  type OperatingScheduleKey,
+} from './operatingSchedules.js'
+export {
+  OPERATIONAL_STATUSES,
+  OPERATIONAL_STATUS_BY_CODE,
+  OPERATIONAL_STATUS_BY_KEY,
+  isOperationalStatusKey,
+  type OperationalStatusDefinition,
+  type OperationalStatusKey,
+} from './operationalStatuses.js'
+export {
+  DAYS_OF_WEEK,
+  DAY_OF_WEEK_BY_CODE,
+  DAY_OF_WEEK_BY_KEY,
+  isDayOfWeekCode,
+  isDayOfWeekKey,
+  type DayOfWeekDefinition,
+  type DayOfWeekKey,
+} from './daysOfWeek.js'
+export {
+  US_TIME_ZONES,
+  US_TIME_ZONE_BY_ID,
+  isUsTimeZoneId,
+  type UsTimeZoneDefinition,
+  type UsTimeZoneId,
+} from './timeZones.js'
+export {
+  ENTITY_STRUCTURES,
+  ENTITY_STRUCTURE_BY_CODE,
+  ENTITY_STRUCTURE_BY_KEY,
+  isEntityStructureKey,
+  type EntityStructureDefinition,
+  type EntityStructureKey,
+} from './entityStructures.js'
+export {
+  EQUIPMENT_CATEGORIES,
+  EQUIPMENT_CATEGORY_BY_CODE,
+  EQUIPMENT_CATEGORY_BY_KEY,
+  isEquipmentCategoryKey,
+  type EquipmentCategoryDefinition,
+  type EquipmentCategoryKey,
+} from './equipmentCategories.js'
+export {
+  DOCUMENT_HOST_TYPES,
+  DOCUMENT_HOST_TYPE_BY_CODE,
+  DOCUMENT_HOST_TYPE_BY_KEY,
+  isDocumentHostTypeKey,
+  type DocumentHostTypeDefinition,
+  type DocumentHostTypeKey,
+} from './documentHostTypes.js'
+export {
+  DOCUMENT_TYPES,
+  DOCUMENT_TYPE_BY_CODE,
+  DOCUMENT_TYPE_BY_KEY,
+  isDocumentTypeKey,
+  type DocumentTypeDefinition,
+  type DocumentTypeKey,
+} from './documentTypes.js'
+export {
+  DOCUMENT_STATUSES,
+  DOCUMENT_STATUS_BY_CODE,
+  DOCUMENT_STATUS_BY_KEY,
+  isDocumentStatusKey,
+  type DocumentStatusDefinition,
+  type DocumentStatusKey,
+} from './documentStatuses.js'
+export {
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENT_CONTENT_TYPE_SET,
+  DOCUMENT_MAX_BYTES,
+  isDocumentContentType,
+  type DocumentContentType,
+} from './documents.js'
+export {
+  AUDIOLOGY_EQUIPMENT_TYPES,
+  AUDIOLOGY_EQUIPMENT_TYPE_BY_CODE,
+  AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
+  isAudiologyEquipmentTypeKey,
+  type AudiologyEquipmentTypeDefinition,
+  type AudiologyEquipmentTypeKey,
+} from './audiologyEquipmentTypes.js'
+export {
+  BUSINESS_EQUIPMENT_TYPES,
+  BUSINESS_EQUIPMENT_TYPE_BY_CODE,
+  BUSINESS_EQUIPMENT_TYPE_BY_KEY,
+  isBusinessEquipmentTypeKey,
+  type BusinessEquipmentTypeDefinition,
+  type BusinessEquipmentTypeKey,
+} from './businessEquipmentTypes.js'
+export {
+  EQUIPMENT_CONDITIONS,
+  EQUIPMENT_CONDITION_BY_CODE,
+  EQUIPMENT_CONDITION_BY_KEY,
+  isEquipmentConditionKey,
+  type EquipmentConditionDefinition,
+  type EquipmentConditionKey,
+} from './equipmentConditions.js'
+export {
+  CONTRACT_TYPES,
+  CONTRACT_TYPE_BY_CODE,
+  CONTRACT_TYPE_BY_KEY,
+  isContractTypeKey,
+  type ContractTypeDefinition,
+  type ContractTypeKey,
+} from './contractTypes.js'
+export {
+  INSURANCE_TYPES,
+  INSURANCE_TYPE_BY_CODE,
+  INSURANCE_TYPE_BY_KEY,
+  isInsuranceTypeKey,
+  type InsuranceTypeDefinition,
+  type InsuranceTypeKey,
+} from './insuranceTypes.js'
+export {
+  BILLING_FREQUENCIES,
+  BILLING_FREQUENCY_BY_CODE,
+  BILLING_FREQUENCY_BY_KEY,
+  isBillingFrequencyKey,
+  type BillingFrequencyDefinition,
+  type BillingFrequencyKey,
+} from './billingFrequencies.js'
+export {
+  CONTRACT_STATUSES,
+  CONTRACT_STATUS_BY_CODE,
+  CONTRACT_STATUS_BY_KEY,
+  isContractStatusKey,
+  type ContractStatusDefinition,
+  type ContractStatusKey,
+} from './contractStatuses.js'
+export {
+  OPS_SCOPES,
+  OPS_SCOPE_BY_CODE,
+  OPS_SCOPE_BY_KEY,
+  isOpsScopeKey,
+  type OpsScopeDefinition,
+  type OpsScopeKey,
+} from './opsScopes.js'
+export {
+  LICENSE_TYPES,
+  LICENSE_TYPE_BY_CODE,
+  LICENSE_TYPE_BY_KEY,
+  isLicenseTypeKey,
+  type LicenseTypeDefinition,
+  type LicenseTypeKey,
+} from './licenseTypes.js'
+export {
+  LICENSE_STATUSES,
+  LICENSE_STATUS_BY_CODE,
+  LICENSE_STATUS_BY_KEY,
+  isLicenseStatusKey,
+  type LicenseStatusDefinition,
+  type LicenseStatusKey,
+} from './licenseStatuses.js'
+export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,
@@ -40,6 +215,14 @@ export {
   roleKeysForUser,
   type RoleKey,
 } from './userRoles.js'
+export {
+  USER_PROVISIONING_STATUSES,
+  USER_PROVISIONING_STATUS_BY_CODE,
+  USER_PROVISIONING_STATUS_BY_KEY,
+  isUserProvisioningStatusKey,
+  type UserProvisioningStatusDefinition,
+  type UserProvisioningStatusKey,
+} from './userProvisioningStatuses.js'
 export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
@@ -271,7 +454,12 @@ export type {
   CreateAuthDomainMembershipRequest,
   PatchAuthDomainMembershipRequest,
 } from './api/authDomainMemberships.js'
-export type { CreateUserRequest, PatchUserRequest, UserResponse } from './api/users.js'
+export type {
+  CreateUserRequest,
+  EnsureUserFromEhrUserRequest,
+  PatchUserRequest,
+  UserResponse,
+} from './api/users.js'
 export type {
   CreateUserOrgMembershipRequest,
   MyOrgMembershipResponse,
@@ -283,9 +471,39 @@ export type {
 } from './api/userOrgMemberships.js'
 export type {
   CreateLocationRequest,
+  LocationHoursEntry,
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
+export type { ContactResponse, CreateContactRequest, PatchContactRequest } from './api/contacts.js'
+export { formatContactName, type ContactNameParts } from './contactName.js'
+export type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from './api/vendors.js'
+export type {
+  OrgOperationalProfileResponse,
+  PatchOrgOperationalProfileRequest,
+} from './api/orgProfile.js'
+export type {
+  CreateEquipmentRequest,
+  EquipmentResponse,
+  PatchEquipmentRequest,
+} from './api/equipment.js'
+export type {
+  CreateDocumentRequest,
+  CreateDocumentResponse,
+  DocumentResponse,
+  DownloadUrlResponse,
+  PatchDocumentRequest,
+} from './api/document.js'
+export type {
+  CreateVendorContractRequest,
+  PatchVendorContractRequest,
+  VendorContractResponse,
+} from './api/vendorContract.js'
+export type {
+  CreateOpsLicenseRequest,
+  OpsLicenseResponse,
+  PatchOpsLicenseRequest,
+} from './api/opsLicense.js'
 export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
@@ -435,6 +653,12 @@ export {
 } from './api/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
+  OperatorDocDetailResponse,
+  OperatorDocGroup,
+  OperatorDocListItem,
+  OperatorDocListResponse,
+} from './api/operatorDocs.js'
+export type {
   FeatureAccessDefaultsPayload,
   FeatureAccessResponse,
   OrgFeatureAccessOverridesPayload,
@@ -480,13 +704,47 @@ export {
   addUserFormSchema,
   createUserRequestSchema,
   editUserFormSchema,
+  ensureUserFromEhrUserRequestSchema,
   patchUserRequestSchema,
 } from './schemas/users.js'
 export {
   createLocationRequestSchema,
   locationFormSchema,
+  locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
+export {
+  contactFormSchema,
+  createContactRequestSchema,
+  patchContactRequestSchema,
+} from './schemas/contacts.js'
+export {
+  createVendorRequestSchema,
+  patchVendorRequestSchema,
+  vendorFormSchema,
+} from './schemas/vendors.js'
+export { orgProfileFormSchema, patchOrgProfileRequestSchema } from './schemas/orgProfile.js'
+export {
+  createEquipmentRequestSchema,
+  equipmentFormSchema,
+  patchEquipmentRequestSchema,
+} from './schemas/equipment.js'
+export {
+  confirmDocumentRequestSchema,
+  createDocumentRequestSchema,
+  documentFormSchema,
+  patchDocumentRequestSchema,
+} from './schemas/document.js'
+export {
+  createVendorContractRequestSchema,
+  patchVendorContractRequestSchema,
+  vendorContractFormSchema,
+} from './schemas/vendorContract.js'
+export {
+  createOpsLicenseRequestSchema,
+  opsLicenseFormSchema,
+  patchOpsLicenseRequestSchema,
+} from './schemas/opsLicense.js'
 export {
   createOrgRelationshipRequestSchema,
   orgRelationshipListQuerySchema,

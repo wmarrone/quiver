@@ -92,9 +92,9 @@ export function createMeController(dataSource: DataSource): {
         if (actor != null) {
           impersonation = {
             actorUserId: actor.id,
-            actorEmail: actor.email,
+            actorEmail: actor.email ?? '',
             actingAsUserId: effective.id,
-            actingAsEmail: effective.email,
+            actingAsEmail: effective.email ?? '',
           }
         }
       }
@@ -106,7 +106,7 @@ export function createMeController(dataSource: DataSource): {
 
       const principal: SessionPrincipal = {
         ...principalToSessionPrincipal(p, {
-          email: effective.email,
+          email: effective.email ?? '',
           firstName: effective.firstName,
           lastName: effective.lastName,
           slug: effective.slug,

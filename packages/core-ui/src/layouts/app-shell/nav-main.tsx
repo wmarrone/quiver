@@ -13,6 +13,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  SidebarSeparator,
   useSidebar,
 } from '../../components/ui/sidebar'
 import { ChevronRightIcon } from 'lucide-react'
@@ -27,8 +28,11 @@ function NavMenuItems({ items }: { items: NavMainItem[] }) {
     <SidebarMenu>
       {items.map((item) => {
         const hasChildren = (item.items?.length ?? 0) > 0
-        const isActive =
-          item.url === '/' ? location.pathname === '/' : location.pathname.startsWith(item.url)
+        const isActive = item.matchEnd
+          ? location.pathname === item.url
+          : item.url === '/'
+            ? location.pathname === '/'
+            : location.pathname.startsWith(item.url)
 
         if (!hasChildren) {
           return (
@@ -102,12 +106,15 @@ export function NavGroups({ groups }: { groups: NavGroup[] }) {
   return (
     <>
       {groups.map((group, index) => (
-        <SidebarGroup key={group.label ?? `nav-group-${index}`}>
-          {group.label != null && group.label !== '' ? (
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-          ) : null}
-          <NavMenuItems items={group.items} />
-        </SidebarGroup>
+        <div key={group.label ?? `nav-group-${index}`} className="contents">
+          {group.separatorBefore === true ? <SidebarSeparator className="my-3" /> : null}
+          <SidebarGroup>
+            {group.label != null && group.label !== '' ? (
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            ) : null}
+            <NavMenuItems items={group.items} />
+          </SidebarGroup>
+        </div>
       ))}
     </>
   )

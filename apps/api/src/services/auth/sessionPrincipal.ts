@@ -67,9 +67,9 @@ export async function buildSessionResponseForRequest(
         effectiveHome = targetHome
         impersonation = {
           actorUserId: actorRow.id,
-          actorEmail: actorRow.email,
+          actorEmail: actorRow.email ?? '',
           actingAsUserId: target.id,
-          actingAsEmail: target.email,
+          actingAsEmail: target.email ?? '',
         }
       }
     }
@@ -103,7 +103,7 @@ export async function buildSessionResponseForRequest(
   const principal: SessionPrincipal = {
     id: effective.id,
     slug: effective.slug,
-    email: effective.email,
+    email: effective.email ?? '',
     firstName: effective.firstName,
     lastName: effective.lastName,
     orgId: effectiveHome.orgId,
