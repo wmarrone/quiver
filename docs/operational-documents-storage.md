@@ -16,20 +16,20 @@ Terraform module: [`infra/modules/documents_bucket/`](../infra/modules/documents
 
 The org has **four** AWS accounts:
 
-| Account             | ID             | Role                                                  |
-| ------------------- | -------------- | ----------------------------------------------------- |
-| Management          | `183992491952` | Org root, Terraform state, Route53 zones              |
-| AA-HIPAA-Production | `419022575367` | Quiver API / SPA / Aurora / documents buckets         |
-| AA-Security-Audit   | `828078129782` | Central CMK                                           |
-| Non-HIPAA workloads | (out of band)  | Dedicated non-PHI workloads in a **different region** |
+| Account             | ID             | Role                                                         |
+| ------------------- | -------------- | ------------------------------------------------------------ |
+| Management          | `183992491952` | Org root, Terraform state, Route53 zones                     |
+| AA-HIPAA-Production | `419022575367` | Quiver API / SPA / Aurora / documents buckets (even regions) |
+| AA-Security-Audit   | `828078129782` | Central CMK                                                  |
+| AA-Standard-App     | `368003222942` | Non-PHI apps; odd regions (`us-east-1` / `us-west-1`)        |
 
-The repo historically documented only the first three. Documents buckets live in AA-HIPAA-Production even though the objects are non-PHI — see [Why not the non-HIPAA account?](#why-not-the-non-hipaa-account).
+Full account/SCP topology is in [`AWS_ARCHITECTURE.md`](../AWS_ARCHITECTURE.md). Documents buckets live in AA-HIPAA-Production even though the objects are non-PHI — see [Why not the non-HIPAA account?](#why-not-the-non-hipaa-account).
 
 ## Why not the non-HIPAA account?
 
-HIPAA-grade controls on non-PHI data are harmless over-protection. Splitting into the non-HIPAA account would be actively worse because that account is in a **different region** from the HIPAA workloads (`us-east-2`):
+HIPAA-grade controls on non-PHI data are harmless over-protection. Splitting into `AA-Standard-App` would be actively worse because that account runs in the **odd regions** (`us-east-1` / `us-west-1`, per [`AWS_ARCHITECTURE.md`](../AWS_ARCHITECTURE.md) §4) — exactly the regions the HIPAA account is SCP-denied:
 
-1. **Region-lock SCP.** [`infra/management/scp-hipaa-region-lock.json`](../infra/management/scp-hipaa-region-lock.json) denies `us-east-1` / `us-west-1` for the HIPAA account, and `s3` is not carved out. Presigning is local crypto (fine), but the API's confirm flow calls `HeadObject` from the HIPAA task role — a real S3 API call the SCP would deny if the bucket were in `us-east-1` or `us-west-1`.
+1. **Region-lock SCP.** [`infra/management/scp-hipaa-region-lock.json`](../infra/management/scp-hipaa-region-lock.json) denies `us-east-1` / `us-west-1` for the HIPAA account, and `s3` is not carved out. Presigning is local crypto (fine), but the API's confirm flow calls `HeadObject` from the HIPAA task role — a real S3 API call the SCP would deny against a bucket in `AA-Standard-App`'s odd regions.
 2. **KMS is regional.** The central CMK is `us-east-2`; a cross-region bucket cannot use it (would need a second CMK or SSE-S3, which we forbid).
 3. **Cross-account plumbing.** A non-HIPAA bucket needs an explicit bucket policy for the HIPAA task role plus a region-specific S3 client.
 
