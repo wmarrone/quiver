@@ -181,3 +181,10 @@ output "oncall_sns_topic_arn" {
   description = "SNS topic that fires for ALB/ECS/Aurora alarms."
   value       = module.observability.oncall_sns_topic_arn
 }
+
+# ---- Operational documents ------------------------------------------------
+
+output "documents_bucket_name" {
+  description = "Operational documents S3 bucket name (injected as DOCUMENTS_BUCKET_NAME on the API task)."
+  value       = module.documents_bucket.bucket_name
+}

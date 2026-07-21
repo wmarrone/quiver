@@ -21,9 +21,11 @@ Terraform that builds the AWS runtime for Quiver. Driven by [.cursor/plans/00_aw
     - [`cognito/`](./modules/cognito) — Cognito user pool + OAuth-enabled app client on the AWS-issued domain; advanced security `ENFORCED`, MFA `OPTIONAL` (TOTP).
     - [`cloudfront_web/`](./modules/cloudfront_web) — KMS-encrypted versioned S3 bucket + OAC + CloudFront distribution + ACM cert in us-east-1 (via `aws.us_east_1` provider alias); SPA-friendly 403/404 → `/index.html`.
     - [`sftp_relay/`](./modules/sftp_relay) — SFTPGo on Fargate + NLB + KMS S3 bucket for partner file relay (`sftp.arrowaud.io` in prod). See [`docs/sftp-relay-operations.md`](../docs/sftp-relay-operations.md).
+    - [`documents_bucket/`](./modules/documents_bucket) — KMS-encrypted, versioned, CORS-enabled S3 bucket for operational documents (non-PHI; HIPAA-grade controls). See [`docs/operational-documents-storage.md`](../docs/operational-documents-storage.md).
 - `envs/` — per-environment compositions:
-  - [`test/`](./envs/test) — Aurora Serverless v2 + ECS Fargate API + CloudFront/S3 SPA on `arwaud.com`, deployed to AA-HIPAA-Production `us-east-2`. Code complete; first apply pending operator SSO. See [`envs/test/README.md`](./envs/test/README.md) for the walkthrough.
-  - `prod/` — not built yet.
+  - [`dev/`](./envs/dev) — documents bucket only, for local API development against a real S3 bucket in AA-HIPAA-Production `us-east-2`. SSO apply; no CI.
+  - [`test/`](./envs/test) — Aurora Serverless v2 + ECS Fargate API + CloudFront/S3 SPA on `arwaud.com`, deployed to AA-HIPAA-Production `us-east-2`. See [`envs/test/README.md`](./envs/test/README.md) for the walkthrough.
+  - [`prod/`](./envs/prod) — same shape as test on `arrowaud.io`, plus the SFTP relay. See [`envs/prod/README.md`](./envs/prod/README.md).
 
 ## State
 
@@ -31,11 +33,14 @@ After `bootstrap/` is applied, every env stores its state in `s3://quiver-tfstat
 
 ## Account, region, and identity locks
 
-| Plane                  | Account                              | Region      |
-| ---------------------- | ------------------------------------ | ----------- |
-| Terraform state bucket | Management (`183992491952`)          | `us-east-2` |
-| Workloads (test, prod) | AA-HIPAA-Production (`419022575367`) | `us-east-2` |
-| Central KMS CMK        | AA-Security-Audit (`828078129782`)   | `us-east-2` |
+| Plane                       | Account                              | Region       |
+| --------------------------- | ------------------------------------ | ------------ |
+| Terraform state bucket      | Management (`183992491952`)          | `us-east-2`  |
+| Workloads (dev, test, prod) | AA-HIPAA-Production (`419022575367`) | `us-east-2`  |
+| Central KMS CMK             | AA-Security-Audit (`828078129782`)   | `us-east-2`  |
+| Non-HIPAA workloads (other) | Dedicated non-HIPAA account          | other region |
+
+The fourth (non-HIPAA) account is intentionally unused for Quiver documents — see [`docs/operational-documents-storage.md`](../docs/operational-documents-storage.md) for why.
 
 - HIPAA workloads are SCP-locked to `us-east-2` / `us-west-2`. Day-1 region is `us-east-2`.
 - All workload S3, Aurora, and Secrets Manager use the central CMK `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b`. Never SSE-S3.
