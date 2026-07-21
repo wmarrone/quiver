@@ -144,13 +144,14 @@ describe('buildShellNav', () => {
     const admin = categoryGroup(groups, 'Admin')
     expect(admin).toBeDefined()
     expect(admin?.items.map((i) => i.title)).toEqual(
-      expect.arrayContaining(['Organizations', 'Auth Domains', 'Feature access']),
+      expect.arrayContaining(['Organizations', 'Auth Domains', 'Feature access', 'Documentation']),
     )
     const t = flattenNavTitles(groups)
     expect(t).toContain('Org network')
     expect(t).toContain('Organizations')
     expect(t).toContain('Auth Domains')
     expect(t).toContain('Feature access')
+    expect(t).toContain('Documentation')
     expect(categoryGroup(groups, 'Clinical')?.items.map((i) => i.title)).toContain(
       'Bullseye Simulator',
     )

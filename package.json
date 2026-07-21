@@ -22,7 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "simple-git-hooks",
-    "dbup": "pnpm --filter @quiver/api migration:run"
+    "dbup": "pnpm --filter @quiver/api migration:run",
+    "updocs": "pnpm --filter @quiver/api docs:sync"
   },
   "devDependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.750.0",

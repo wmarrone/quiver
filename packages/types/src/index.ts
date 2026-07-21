@@ -601,6 +601,12 @@ export {
 } from './api/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
+  OperatorDocDetailResponse,
+  OperatorDocGroup,
+  OperatorDocListItem,
+  OperatorDocListResponse,
+} from './api/operatorDocs.js'
+export type {
   FeatureAccessDefaultsPayload,
   FeatureAccessResponse,
   OrgFeatureAccessOverridesPayload,

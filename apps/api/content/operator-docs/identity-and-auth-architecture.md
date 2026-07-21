@@ -1,0 +1,931 @@
+# Identity & Authentication — Architectural Reference
+
+> Last reviewed against code: 2026-05-14
+>
+> Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
+>
+> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Features, roles & shells (support)](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design extensions), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+
+This document describes the identity and authentication subsystem **as it exists in the repository**. Everything below points at concrete files; if the code disagrees with the prose, the code wins.
+
+---
+
+## Table of contents
+
+1. [Overview & system context](#1-overview--system-context)
+2. [Identity data model](#2-identity-data-model)
+3. [Type & enum vocabulary](#3-type--enum-vocabulary)
+4. [Request lifecycle & principal model](#4-request-lifecycle--principal-model)
+5. [Authentication flow](#5-authentication-flow)
+6. [Authorization](#6-authorization)
+7. [Auth-domain lifecycle](#7-auth-domain-lifecycle)
+8. [Audit & HIPAA logging](#8-audit--hipaa-logging)
+9. [API surface map](#9-api-surface-map)
+10. [Configuration & runtime](#10-configuration--runtime)
+11. [Operational error model](#11-operational-error-model)
+12. [Known limitations](#12-known-limitations)
+
+---
+
+## 1. Overview & system context
+
+The identity subsystem provides:
+
+- A multi-tenant **organization graph** (orgs, relationships) where customers and the operator coexist as first-class rows.
+- **Customer-branded single sign-on** via AWS Cognito Managed Login, with one email-domain → identity-provider mapping per customer (an "auth domain").
+- A two-tier **administrative model** (platform admins; org admins) plus an explicit **cross-organization access** model with bounded depth.
+- **HIPAA-grade audit logging** for every authenticated action, with redaction and append-only writes.
+
+```mermaid
+flowchart LR
+    Browser["End user browser"]
+    SPA["Web SPA<br/>apps/web"]
+    API["Express API<br/>apps/api"]
+    DB[("MySQL / Aurora MySQL")]
+    Cognito["AWS Cognito<br/>User Pool + IdPs"]
+    Secrets["AWS Secrets Manager"]
+    DNS["Customer DNS<br/>TXT records"]
+
+    Browser --> SPA
+    SPA -->|Cookie session| API
+    Browser -->|Managed Login OAuth2| Cognito
+    Cognito -->|"GET /auth/callback?code"| API
+    API --> DB
+    API --> Cognito
+    API --> Secrets
+    API --> DNS
+```
+
+The web SPA holds no tokens. All authentication state lives server-side in a session row keyed by an HttpOnly cookie. AWS Cognito is the only identity provider the API talks to directly; per-customer providers (Google Workspace, Entra, generic OIDC, generic SAML) are configured **inside** the Cognito user pool and are reached via the `identity_provider=` parameter on the Managed Login authorize URL.
+
+The data store is MySQL-compatible (Aurora MySQL in production). All persistent state — users, orgs, relationships, sessions, audit log — is in a single database accessed via TypeORM.
+
+**Source of truth:** [apps/api/src/app.ts](../apps/api/src/app.ts), [apps/api/src/config/env.ts](../apps/api/src/config/env.ts).
+
+---
+
+## 2. Identity data model
+
+Eight tables form the identity backbone. All entities use TypeORM and live under [apps/api/src/entities/](../apps/api/src/entities/).
+
+```mermaid
+erDiagram
+    org ||--o{ user : "has"
+    org ||--o{ location : "has"
+    org ||--o{ auth_domain : "has"
+    org ||--o{ org_relationship : "source"
+    org ||--o{ org_relationship : "target"
+    user ||--o{ user_location : "assigned"
+    location ||--o{ user_location : "assigned"
+    org ||--o{ audit_log : "actor_org / effective_org"
+    user ||--o{ audit_log : "actor_user"
+```
+
+### 2.1 `org` — organizations
+
+The root tenancy unit. Every user, location, and auth domain belongs to exactly one org.
+
+| Column                      | Type                | Notes                                                   |
+| --------------------------- | ------------------- | ------------------------------------------------------- |
+| `id`                        | int PK              |                                                         |
+| `slug`                      | varchar(24), unique | URL-stable identifier; auto-generated if not supplied   |
+| `name`                      | varchar(255)        | Display name                                            |
+| `type`                      | tinyint unsigned    | Code from `ORG_TYPES` (see §3)                          |
+| `is_hipaa_ce`               | bool                | True when this org is a HIPAA Covered Entity            |
+| `deactivated_at`            | datetime            | Soft-delete marker; non-null hides from default queries |
+| `created_at` / `updated_at` | datetime            | TypeORM-managed                                         |
+
+**Source:** [apps/api/src/entities/Org.ts](../apps/api/src/entities/Org.ts).
+
+### 2.2 `user` — humans
+
+Represents an authenticated identity. The local row is **provisioned by an admin before first login, or auto-created on first SSO login** when the matching `auth_domain` has `allow_jit_provisioning` enabled (see §5.2 and §7 for details). `cognito_native` auth domains do not support JIT — users must be invited by an admin.
+
+| Column                    | Type                          | Notes                                                                                                                          |
+| ------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                      | int PK                        |                                                                                                                                |
+| `slug`                    | varchar(24), unique           |                                                                                                                                |
+| `email`                   | varchar(255), unique          | Used for Cognito linking and auth-domain routing                                                                               |
+| `first_name`, `last_name` | varchar(100)                  | Initial values are placeholders (`"Pending"`, `"User"`); replaced on first login from OIDC `given_name` / `family_name` claims |
+| `org_id`                  | int FK → `org`                | **Default org** (`default_org_id`) — home org when no `session.activeOrgId`; kept in sync with the default-org membership row  |
+| `is_admin`                | bool                          | Denormalized admin flag for the **default org** membership; combined with org type for platform admin                          |
+| `is_provider`             | bool                          | Denormalized provider flag for the **default org** membership (practice orgs only)                                             |
+| `cognito_sub`             | varchar(255), unique nullable | Bound on first successful login; immutable thereafter                                                                          |
+| `last_login_at`           | datetime nullable             | Updated on `/auth/callback` and `/auth/token/refresh`                                                                          |
+| `deactivated_at`          | datetime nullable             | Soft-delete                                                                                                                    |
+
+**Source:** [apps/api/src/entities/User.ts](../apps/api/src/entities/User.ts).
+
+### 2.2.1 `user_org_membership` — multi-org users
+
+Users may belong to more than one org. Each row is one membership; role flags are **per org**.
+
+| Column           | Type               | Notes                                        |
+| ---------------- | ------------------ | -------------------------------------------- |
+| `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
+| `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
+| `is_admin`       | bool               | Org admin in this membership                 |
+| `is_provider`    | bool               | Clinical provider in this membership         |
+| `deactivated_at` | datetime nullable  | Soft-remove membership without deleting user |
+
+Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org.
+
+**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts).
+
+### 2.3 `location` and `user_location`
+
+Locations are operational sites (clinics, virtual hubs) owned by an org. Users are assigned to zero or more locations through the `user_location` join table.
+
+`location` columns include type (`physical` | `virtual`), full address parts, country (default `US`), phone, and `deactivated_at`. The join table `user_location` cascades on user/location delete.
+
+**Sources:** [apps/api/src/entities/Location.ts](../apps/api/src/entities/Location.ts), [apps/api/src/entities/UserLocation.ts](../apps/api/src/entities/UserLocation.ts).
+
+### 2.4 `org_relationship` — the org graph
+
+Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` is unique.
+
+| Column                            | Notes                                                          |
+| --------------------------------- | -------------------------------------------------------------- |
+| `source_org_id` / `target_org_id` | int FK → `org`                                                 |
+| `context`                         | tinyint code from `RELATIONSHIP_CONTEXTS` (see §3)             |
+| `is_hipaa_ba`                     | bool — when true, edge carries restricted (PHI-bearing) access |
+| `metadata`                        | json nullable                                                  |
+| `deactivated_at`                  | datetime nullable                                              |
+
+**Hard delete vs soft delete.** `DELETE /api/org-relationships/:slug` is **context-dependent**: **`portfolio`** edges (context `0`) are **soft-deleted** (`deactivated_at` is set, so ownership can be reassigned while preserving history and the single-active-owner constraint); **all other contexts** are **hard-deleted** (`repo.remove`). In both cases the audit row captures a snapshot of the edge in `details` for reconstruction. See [apps/api/src/controllers/orgRelationshipController.ts](../apps/api/src/controllers/orgRelationshipController.ts) (`remove`).
+
+**Source:** [apps/api/src/entities/OrgRelationship.ts](../apps/api/src/entities/OrgRelationship.ts).
+
+### 2.5 `auth_domain`
+
+One row per email-domain → identity-provider binding. Each row owns the lifecycle (verification, sync to Cognito, drift detection) for one customer's SSO link.
+
+| Column                   | Notes                                                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org_id`                 | Owning org                                                                                                                                                          |
+| `domain`                 | varchar(255) unique — the email domain customers use (e.g. `acme.com`)                                                                                              |
+| `provider_type`          | varchar(30) — `cognito_native` \| `oidc_generic` \| `google_workspace` \| `microsoft_entra` \| `saml_generic`                                                       |
+| `cognito_idp_name`       | varchar(255) nullable — the `ProviderName` once provisioned in Cognito                                                                                              |
+| `provider_config`        | json — provider-specific settings (issuer, scopes, secret-ARN reference, SAML metadata URL/XML)                                                                     |
+| `verification_token`     | varchar(128) nullable — `quiver-verify=<base32>` value the customer must place in DNS                                                                               |
+| `verified_at`            | datetime nullable                                                                                                                                                   |
+| `sync_status`            | varchar(32) — see `AUTH_DOMAIN_SYNC_STATUSES` in §3                                                                                                                 |
+| `allow_jit_provisioning` | bool (default `false`) — master switch: when `true`, JIT may run for this domain (subject to membership rows below). Always `false` for `cognito_native` providers. |
+| `deactivated_at`         | datetime nullable                                                                                                                                                   |
+
+`org_id` is the **owning org** (Cognito + DNS lifecycle, shown first in admin UI). Additional orgs that may invite users or receive JIT sign-ins are linked via `auth_domain_org_membership` (§2.5.1).
+
+OIDC `client_secret` values are **never** stored in `provider_config`. They are written to AWS Secrets Manager and the row keeps only the secret ARN (key `oidc_client_secret_secret_arn`). See §7.4.
+
+**Source:** [apps/api/src/entities/AuthDomain.ts](../apps/api/src/entities/AuthDomain.ts).
+
+### 2.5.1 `auth_domain_org_membership`
+
+Join table: which organizations may use an auth domain for invites and JIT. One Cognito IdP per domain; multiple org tenants share the DNS binding.
+
+| Column               | Notes                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| `auth_domain_id`     | FK → `auth_domain` (composite PK)                                                                 |
+| `org_id`             | FK → `org` (composite PK)                                                                         |
+| `is_owner`           | `true` for the row seeded from `auth_domain.org_id` — cannot be removed                           |
+| `jit_enabled`        | This org may receive JIT-provisioned users for the domain                                         |
+| `is_primary_for_jit` | When JIT runs, new users land in this org; at most one `true` per `auth_domain_id` (app-enforced) |
+
+**Source:** [apps/api/src/entities/AuthDomainOrgMembership.ts](../apps/api/src/entities/AuthDomainOrgMembership.ts).
+
+### 2.6 `audit_log`
+
+Append-only row per audited event. Schema is rich enough to satisfy HIPAA's "who, what, when, from where" requirement without joining other tables.
+
+| Column                                         | Notes                                                                                                      |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `id`                                           | bigint PK                                                                                                  |
+| `actor_user_id`                                | int nullable — null for pre-login events; when impersonating, always the **signed-in** operator’s user id  |
+| `actor_org_id`                                 | int — for pre-login events, system audit org from `AUTH_SYSTEM_AUDIT_ORG_ID` env                           |
+| `acting_as_user_id`                            | int nullable — when set, the operator is acting **on behalf of** this user (see §4.3)                      |
+| `effective_org_id`                             | int nullable — when an admin operated under `X-Org-Context`, this is the target org                        |
+| `action`                                       | varchar(50) — see §8.4 for the canonical list                                                              |
+| `resource_type` / `resource_id`                | what was acted on                                                                                          |
+| `details`                                      | json — application-specific payload, **redacted** of password/token/secret keys, with `requestId` injected |
+| `user_agent`, `request_path`, `request_method` | request fingerprint                                                                                        |
+| `ip_address`                                   | varchar(45) — IPv6-capable; derived from `X-Forwarded-For` (first hop) or `req.ip`                         |
+| `created_at`                                   | datetime                                                                                                   |
+
+Indexes exist on `(actor_user_id, created_at)`, `(resource_type, resource_id, created_at)`, `(actor_org_id, created_at)`, `(effective_org_id, created_at)`, and `(acting_as_user_id, created_at)` for common read patterns.
+
+**Source:** [apps/api/src/entities/AuditLog.ts](../apps/api/src/entities/AuditLog.ts).
+
+### 2.7 `express_session`
+
+Backing store for `express-session`. Keyed by `sid`, value is the serialized session blob in `data`, expires at `expires_at`.
+
+**Source:** [apps/api/src/entities/ExpressSession.ts](../apps/api/src/entities/ExpressSession.ts).
+
+### 2.8 Soft-delete vs hard-delete summary
+
+| Entity                                  | Delete model                                                                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Org`, `User`, `Location`, `AuthDomain` | Soft (`deactivated_at`) — recoverable, hidden from default queries                                                                              |
+| `OrgRelationship`                       | **Mixed** — `portfolio` edges soft-delete (`deactivated_at`); other contexts hard-delete (`repo.remove`). Audit row holds a snapshot either way |
+| `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH)                                                  |
+| `AuditLog`                              | Append-only — no delete API                                                                                                                     |
+| `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                 |
+
+---
+
+## 3. Type & enum vocabulary
+
+All cross-cutting enums live in `@quiver/types` ([packages/types/src/](../packages/types/src/)) so the API, the SPA, and shared form schemas use identical codes.
+
+### 3.1 `ORG_TYPES`
+
+| Code | Key               | Name               | Description                                                                |
+| ---- | ----------------- | ------------------ | -------------------------------------------------------------------------- |
+| 0    | `platform`        | Platform           | The Quiver operator org (platform administrators)                          |
+| 1    | `network`         | Network            | A network of orgs operating under shared governance or branding            |
+| 2    | `aud_practice`    | Audiology Practice | An audiology practice                                                      |
+| 3    | `ent_practice`    | ENT Practice       | An ENT practice                                                            |
+| 4    | `buying_group`    | Buying Group       | A buying group organization                                                |
+| 5    | `support_service` | Support Service    | A support services organization                                            |
+| 6    | `franchisor`      | Franchisor         | A franchisor organization                                                  |
+| 7    | `investor`        | Investor           | Stakeholder / investor org (typical source of `stakeholder` relationships) |
+
+The platform org type is special: members with `is_admin = true` in a platform-typed org are **platform admins** with implicit access to every other org (see §6.3). All other types are domain-specific for tenancy and UX; **relationship pairing** (`validatePairing` in §3.2) does depend on org type (e.g. only `investor` may source `stakeholder` edges).
+
+#### Conceptual taxonomy (product)
+
+For onboarding and policy discussions, org types are grouped into **Platform** (operator), **Practice** (Audiology / ENT — HIPAA covered entities and clinical foundation), **Network** (administrative grouping of practices), **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). **Franchise** and **Buying group** relationship edges always target a **`network` org**, not a practice row; **Support service** may target a network or a practice. A **Practice (org)** is modeled **one-to-one** with an **EHR practice instance** by convention; optional **`ehr_system`** and **`ehr_practice_id`** columns on [`org`](../apps/api/src/entities/Org.ts) record the vendor binding when configured (see [identity-and-auth-operations.md §2.2](./identity-and-auth-operations.md)).
+
+The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations).
+
+**Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/operatorAccess.ts](../apps/api/src/services/authz/operatorAccess.ts).
+
+### 3.2 `RELATIONSHIP_CONTEXTS`
+
+| Code | Key               | Hierarchical | Description                                                                                                                                             |
+| ---- | ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)                                                                       |
+| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network)                                                            |
+| 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network                                                                        |
+| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                                                                                      |
+| 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path                                                                          |
+| 7    | `holding`         | yes          | Parent-network governance: `network` → `network` only. Enables regional tiers and multi-EHR wrapper networks. Cycles rejected at write time (see §6.4). |
+
+Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
+
+`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to **five** hops.
+
+**Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **franchise** and **buying_group** edges target **`network`** orgs only).
+
+**Source:** [packages/types/src/relationshipContexts.ts](../packages/types/src/relationshipContexts.ts).
+
+### 3.3 `LOCATION_TYPES`
+
+`['physical', 'virtual']`. **Source:** [packages/types/src/locationType.ts](../packages/types/src/locationType.ts).
+
+### 3.4 `AUTH_DOMAIN_PROVIDER_TYPES`
+
+`['cognito_native', 'oidc_generic', 'google_workspace', 'microsoft_entra', 'saml_generic']`.
+
+- `cognito_native` — username/password users created directly in the Cognito user pool. No provider provisioning is performed; the row goes straight from creation to active once verified.
+- `oidc_generic`, `google_workspace`, `microsoft_entra` — OIDC providers; require `client_id`, `client_secret`, and (for generic / Entra) an `oidc_issuer`.
+- `saml_generic` — SAML 2.0 provider; requires either `metadata_url` or `metadata_xml`.
+
+**Source:** [packages/types/src/schemas/authDomains.ts](../packages/types/src/schemas/authDomains.ts).
+
+### 3.5 `AUTH_DOMAIN_SYNC_STATUSES`
+
+`['unverified', 'verifying', 'verified', 'provisioning', 'active', 'deprovisioning', 'inactive']`. Lifecycle described in §7.
+
+---
+
+## 4. Request lifecycle & principal model
+
+Every authenticated request passes through a fixed middleware stack defined in [apps/api/src/app.ts](../apps/api/src/app.ts).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Cookie
+    participant Session as express-session
+    participant Passport
+    participant Principal as principal MW
+    participant Imp as impersonation MW
+    participant OrgCtx as orgContext MW
+    participant Audit as auditContext MW
+    participant Ctrl as Controller
+
+    Cookie->>Session: SID lookup in express_session
+    Session->>Passport: Restore user.id
+    Passport->>Principal: req.user = User row
+    Principal->>Principal: Reload User; resolve home org from session.activeOrgId or default_org_id
+    Principal->>Imp: req.principal = Principal
+    Imp->>Imp: If session.actingAsUserId, rebuild effective user/org/roles
+    Imp->>OrgCtx: principal.userId = effective user
+    OrgCtx->>OrgCtx: Read X-Org-Context, resolve cross-org
+    OrgCtx->>Ctrl: req.principal.effective* set
+    Audit->>Ctrl: req.audit = AuditLogWriter
+    Ctrl-->>Audit: write audit rows
+```
+
+### 4.1 The `Principal` object
+
+```typescript
+type Principal = {
+  /** Effective user id (target user when impersonating). */
+  userId: number
+  /** Effective user's home org id. */
+  orgId: number
+  orgSlug: string
+  isAdmin: boolean
+  /** Clinical provider flag for the effective user (practice orgs). */
+  isProvider: boolean
+  /** Role keys for the effective user in effective org type context. */
+  roleKeys: string[] // `RoleKey` union from @quiver/types
+  orgType: number
+  effectiveOrgId: number
+  effectiveOrgSlug: string
+  effectiveOrgType: number
+  isCrossOrg: boolean
+  canAccessPhi: boolean
+
+  /** Signed-in Passport user (actor); not swapped by impersonation. */
+  homeUserId: number
+  homeOrgId: number
+  homeOrgSlug: string
+  homeOrgType: number
+  homeIsAdmin: boolean
+  homeIsProvider: boolean
+  homeRoleKeys: readonly string[]
+  /** Target user id when impersonating; otherwise null. */
+  actingAsUserId: number | null
+}
+```
+
+`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches the user and resolves the active home org** on every request: when `session.activeOrgId` points at an active `user_org_membership`, `orgId` / `orgSlug` / `isAdmin` / `isProvider` / `roleKeys` come from that membership; otherwise they fall back to `user.org_id` (default org) and the denormalized user-row flags. Deactivation of the user or the resolved org returns `401` with `/problems/auth-required`.
+
+[createImpersonationMiddleware](../apps/api/src/middleware/impersonation.ts) runs next: when `req.session.actingAsUserId` is set for a **platform operator** session, it reloads the target user and org and **replaces** the effective identity fields (`userId`, `orgId`, `roleKeys`, `isAdmin`, `isProvider`, `orgType`, …) while leaving `home*` pointing at the operator.
+
+The TypeScript declaration that exposes `req.principal` and `req.audit` lives at [apps/api/src/types/express.d.ts](../apps/api/src/types/express.d.ts). Routes that run after the principal middleware use [requirePrincipal](../apps/api/src/util/principal.ts) to drop the optional type.
+
+### 4.2 Impersonation (session-backed)
+
+Platform operators may call `POST /api/me/impersonate` with `{ userId }` to store `actingAsUserId` on the server session (see §9). Subsequent API requests rebuild the effective principal from that target until `DELETE /api/me/impersonate` clears it. Restrictions include: target user and org must be active; **operator-on-operator** (impersonating another platform admin) is rejected. Start and stop emit `IMPERSONATION_STARTED` / `IMPERSONATION_STOPPED` audit rows; other requests while impersonating still log `actor_user_id` as the operator and set `acting_as_user_id` to the target (§8).
+
+### 4.3 Org-context middleware
+
+When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContextMiddleware](../apps/api/src/middleware/orgContext.ts) attempts to switch the request to the target org by:
+
+1. Looking up the target org by slug (must be active).
+2. If the target equals home, no-op.
+3. Otherwise, calling [CrossOrgAccessResolver.resolveAccess](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) — platform admins always pass; other principals must have a relationship-graph path. The winning grant supplies `canAccessPhi` (see §6.4).
+4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, and setting `principal.canAccessPhi` from the grant.
+5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
+
+### 4.4 Audit context middleware
+
+[createAuditContextMiddleware](../apps/api/src/middleware/auditContext.ts) attaches a request-scoped `AuditLogWriter` to `req.audit`. Controllers call `req.audit.log(event, principal)` for in-band audit events; pre-login or non-HTTP code paths use [recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) directly. See §8.
+
+**Source of truth:** [apps/api/src/app.ts](../apps/api/src/app.ts) (lines around `app.use('/api', ...apiPrincipalStack)`).
+
+---
+
+## 5. Authentication flow
+
+The login flow is a hand-rolled OAuth2 Authorization Code exchange against Cognito's Managed Login (formerly Hosted UI). Passport is used **only** to serialize and deserialize the resolved User onto the session — there is no Cognito Passport strategy.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant SPA
+    participant API
+    participant Cognito
+    participant DB
+
+    User->>SPA: Enter email
+    SPA->>API: POST /auth/initiate { email, next }
+    API->>DB: Find active auth_domain by email domain
+    API->>API: Build signed OAuth state + safe next URL
+    API-->>SPA: { redirectUrl } (or null)
+    SPA->>Cognito: Redirect to /oauth2/authorize<br/>(identity_provider=idp-slug)
+    Cognito->>User: Show customer IdP / native form
+    User->>Cognito: Authenticate
+    Cognito->>API: GET /auth/callback?code&state
+    API->>API: Verify signed state
+    API->>Cognito: POST /oauth2/token (code → tokens)
+    Cognito-->>API: id_token, access_token, refresh_token
+    API->>API: jose verify id_token (iss, aud, exp, token_use=id)
+    API->>DB: onAuthSuccess: link cognito_sub, audit
+    API->>API: req.login(user) — writes session
+    API->>DB: Store cognitoRefreshToken + cognitoUsername in session
+    API-->>SPA: 302 → safe next URL
+```
+
+### 5.1 `POST /auth/initiate`
+
+Email-first routing. Body: `{ email, next? }`.
+
+- Rate limited per-IP (5 / 60s) and per-email (10 / 60s, hashed). On rate-limit hit, returns `200 { redirectUrl: null }` to avoid leaking the existence of any specific email or domain. See [apps/api/src/middleware/authRateLimit.ts](../apps/api/src/middleware/authRateLimit.ts).
+- Has a 250 ms minimum-duration floor with up to 50 ms of jitter so timing cannot distinguish "known domain" from "unknown domain". See [apps/api/src/middleware/withMinDuration.ts](../apps/api/src/middleware/withMinDuration.ts).
+- The `next` value is run through the redirect allowlist (`AUTH_REDIRECT_HOST_ALLOWLIST` env). Invalid values fall back to the SPA home. See [apps/api/src/services/auth/safeNextUrl.ts](../apps/api/src/services/auth/safeNextUrl.ts).
+- The OAuth `state` parameter is an HMAC-signed payload `{ next, t }` with a 15-minute TTL. See [apps/api/src/services/auth/oauthState.ts](../apps/api/src/services/auth/oauthState.ts).
+- Returns `redirectUrl: null` when no active auth domain matches the email's domain; the SPA does not reveal whether the domain exists.
+
+The redirect URL is built by [AuthDomainResolver](../apps/api/src/services/auth/AuthDomainResolver.ts). For federated providers it sets `identity_provider=<cognitoIdpName>` so Cognito skips the IdP picker; for `cognito_native` it omits the parameter and Cognito presents its native form.
+
+When the matched row is `cognito_native`, the response also includes `signInOptions: { emailOtp, cognitoHosted: true }` where `emailOtp` mirrors `auth_domain.email_otp_login_enabled`, so the SPA can branch between hosted sign-in and the OTP path.
+
+**Email OTP (optional):** `POST /auth/otp/start` and `POST /auth/otp/verify` ([apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts)) complete Cognito **custom authentication** using the same app client as the OAuth flow (`ALLOW_CUSTOM_AUTH` + `SECRET_HASH`). The API persists Cognito’s ephemeral `Session` in `auth_otp_attempt` (15-minute row TTL) instead of exposing it to the browser. SES sends a themed HTML email from Cognito Lambda triggers (`infra/modules/cognito/lambda_otp.tf`, bundle `pnpm --filter @quiver/cognito-email-otp-lambda build`). Rate limits: [authOtpRateLimit.ts](../apps/api/src/middleware/authOtpRateLimit.ts).
+
+### 5.2 `GET /auth/callback`
+
+The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...`).
+
+1. Verify state signature; if invalid, redirect to fallback `next` with `auth_error=cognito` or `missing_code`.
+2. Exchange the code at the Cognito `/oauth2/token` endpoint ([tokenExchange.ts](../apps/api/src/services/auth/tokenExchange.ts)). When the app client has a secret, it is sent as `client_secret` form data.
+3. Verify the ID token with `jose` against the Cognito JWKS. Validates `iss`, `aud`, `exp`, `token_use: id`, and presence of `sub`. JWKS is cached for 10 minutes. See [apps/api/src/services/cognito/tokenVerifier.ts](../apps/api/src/services/cognito/tokenVerifier.ts).
+4. [onAuthSuccess](../apps/api/src/services/auth/onAuthSuccess.ts):
+   - Finds local user by lowercased email.
+   - If local user is **not found** (unknown email):
+     - Looks up the `auth_domain` row for the email's domain with `syncStatus = 'active'` and `deactivatedAt IS NULL`.
+     - **JIT path** (if `auth_domain` is found AND `allow_jit_provisioning = true` AND `providerType != 'cognito_native'`):
+       - Resolves target org via `auth_domain_org_membership`: the single row with `is_primary_for_jit = true` and `jit_enabled = true`, or the sole `jit_enabled` membership when only one exists.
+       - If multiple `jit_enabled` memberships exist and none is primary → audit `LOGIN_FAILURE` with `reason: jit_ambiguous`, fail closed.
+       - Verifies the target org is active, then derives names from ID token claims and inserts `user` in that org.
+       - Handles duplicate-key races: re-fetches the row if a concurrent callback already inserted it.
+       - Inserts matching `user_org_membership` in the target org.
+       - Emits `USER_CREATED` audit with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
+     - **Non-JIT path** (no active auth domain, JIT disabled, or `cognito_native`): audit `LOGIN_FAILURE` (reason `user_not_provisioned`), redirect with `auth_error=not_provisioned`.
+   - Rejects deactivated user → audit `LOGIN_REJECTED_DEACTIVATED`.
+   - Rejects `cognito_sub` mismatch (an email is bound to a different Cognito user than last time) → audit `LOGIN_FAILURE` (reason `cognito_sub_conflict`).
+   - First successful login binds `cognito_sub` and emits `COGNITO_SUB_LINKED`.
+   - Updates `first_name` / `last_name` from `given_name` / `family_name` claims (placeholder rows always overwrite; non-placeholder rows update only when the claim is non-empty).
+   - Updates `last_login_at` and emits `LOGIN_SUCCESS`.
+5. Calls `req.login(user)` to write the Passport session, then stores `cognitoRefreshToken` and `cognitoUsername` on `req.session` (server-side; never leaves the API).
+6. **Active org:** if the user has exactly one active membership, sets `session.activeOrgId` to that org. If they have multiple memberships, leaves `activeOrgId` unset and redirects to `/auth/select-org?next=...` so the SPA can call `POST /api/me/active-org`.
+7. Redirects to the (already validated) `next` (or the select-org URL from step 6).
+
+Errors map to clean redirect-back signals (`auth_error=deactivated`, `auth_error=not_provisioned`, `auth_error=account_mismatch`, `auth_error=login_failed`) so the SPA can render appropriate copy without seeing token internals.
+
+### 5.3 `GET /auth/session`
+
+Returns the authenticated user's `principal` (per `SessionPrincipal` in [packages/types/src/api/session.ts](../packages/types/src/api/session.ts)) or `401`. Used by the SPA to hydrate state on load.
+
+The response includes `principal.canAccessPhi`. When the client sends optional header `X-Org-Context: <org-slug>`, the handler resolves cross-org access the same way as API middleware and sets `canAccessPhi` from the resulting grant (so the SPA can hide PHI navigation before calling `/api/*`). Without the header, `canAccessPhi` is `true` for the home org.
+
+**SPA convention:** Use [`sessionCanAccessPhi`](../apps/web/src/lib/phiAccess.ts) on the hydrated `SessionPrincipal`. For PHI-heavy routes or layout regions, prefer a small boundary component (e.g. `<RequirePhiAccess>`) that reads the session and either renders children or a "not available in this org context" fallback when `canAccessPhi` is `false`, so investor sessions never flash PHI before an API `403`.
+
+### 5.4 `POST /auth/token/refresh`
+
+Authenticated request that exchanges the session-stored Cognito refresh token for fresh tokens via `InitiateAuth(REFRESH_TOKEN_AUTH)`. The cognito username + (optional) `SECRET_HASH` is required when the app client is confidential. On success, the new refresh token replaces the old one in the session, the new ID token is verified, and `last_login_at` is bumped. Failures return `401`. See `r.post('/token/refresh', ...)` in [apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts).
+
+### 5.5 `POST /auth/logout`
+
+- Audits `LOGOUT`.
+- Calls Cognito `/oauth2/revoke` for the refresh token (best-effort).
+- Clears refresh-token / username from session.
+- Calls `req.logout()` (Passport) and `session.destroy()`.
+- Clears the session cookie and returns `204`.
+
+### 5.6 Session and cookie configuration
+
+Defined in [apps/api/src/app.ts](../apps/api/src/app.ts):
+
+- Cookie name: `quiver.sid` (override via `SESSION_COOKIE_NAME`).
+- `httpOnly: true`, `secure: true`, `sameSite: 'lax'`, `path: '/'`.
+- `maxAge: 24h`.
+- Optional `Domain` from `SESSION_COOKIE_DOMAIN`.
+- Store: TypeORM-backed `express_session` table ([apps/api/src/session/typeOrmSessionStore.ts](../apps/api/src/session/typeOrmSessionStore.ts)).
+- Session secret resolved from `SESSION_SECRET` env (≥ 32 chars) or Secrets Manager `quiver/{env}/session-secret`.
+
+Behind a load balancer, set `TRUST_PROXY=1` so Express honours `X-Forwarded-*` headers (which `secure: true` cookies require).
+
+### 5.7 Why Passport is used so narrowly
+
+Passport's role is reduced to:
+
+- `serializeUser(u, cb) → cb(null, u.id)`
+- `deserializeUser(id, cb) → cb(null, await userRepo.findOne({ id }))`
+- A boot-time best-effort repair of `cognito_idp_unattached` drift (`repairAppClientIdpAttachments`), then stderr warnings for any remaining drift (missing pool IdPs, failed repairs).
+
+There are no Passport `cognito-oidc` or `cognito-native` strategies. The browser OAuth flow is handled directly in `routes/auth.ts` because the hand-rolled flow is simpler than configuring a Passport strategy that would have to duplicate the work `tokenExchange` and `onAuthSuccess` already do.
+
+**Source:** [apps/api/src/services/auth/registerPassportStrategies.ts](../apps/api/src/services/auth/registerPassportStrategies.ts).
+
+---
+
+## 6. Authorization
+
+Authorization is layered: a request must first pass principal middleware (it has a session), then a route-specific guard (organizational role), and finally the controller may apply per-resource scoping.
+
+### 6.1 Route guards
+
+**Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) instantiates a per-request [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) and consults DB-backed **feature** defaults and per-org overrides (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. **Platform operators** who are not impersonating receive an empty resolved feature set from the resolver by design.
+
+| Guard                                       | Allows                                                                                                                                    | Mounted on (representative)                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `requireFeature(dataSource, key)`           | Resolved feature enabled for `principal` in effective org context                                                                         | (available for routes that must never bypass on operators)                                                       |
+| `requireFeatureOrOperator(dataSource, key)` | Same as `requireFeature`, or allow if [`isOperator`](../apps/api/src/services/authz/operatorAccess.ts) (platform admin not impersonating) | `/api/users`, `/api/locations` — operators have no resolved customer features but administer via `X-Org-Context` |
+| `requirePhiAccess()`                        | `principal.canAccessPhi === true`                                                                                                         | PHI-bearing routes when mounted (financial rollups omit this guard)                                              |
+| `requireOrgType(codes)`                     | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                               |
+
+**Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. `/api/users` and `/api/locations` use [requireFeatureOrOperator](../apps/api/src/services/authz/featureGuards.ts) so customer orgs still need the feature while **non-impersonating** platform operators can administer with `X-Org-Context` despite an empty resolved feature set.
+
+### 6.2 Two-tier admin model
+
+The `is_admin` flag means **administrator within your home org** by default. A user is a **platform operator** only if all of:
+
+- `is_admin = true`, AND
+- `org.type === PLATFORM_ORG_TYPE_CODE` (`@quiver/types`), AND
+- `actingAsUserId == null` (not impersonating).
+
+The predicate is centralized in [isOperator](../apps/api/src/services/authz/operatorAccess.ts). A companion [isPlatformHomeAdmin](../apps/api/src/services/authz/operatorAccess.ts) drops the `actingAsUserId == null` requirement and is used by `DELETE /api/me/impersonate` so an operator can stop while impersonating.
+
+### 6.3 Controller-level scoping
+
+Controllers use `principal.effectiveOrgId` for "list mine / get mine / create here" queries:
+
+- `GET /api/users` → `WHERE u.org_id = principal.effectiveOrgId`.
+- `GET /api/locations` → `WHERE l.org_id = principal.effectiveOrgId`.
+- `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
+
+This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs".
+
+### 6.4 Cross-organization access resolution
+
+Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) and [crossOrgPolicy](../apps/api/src/services/authz/crossOrgPolicy.ts).
+
+**Levels:** `full` (3) > `read` (2) > `restricted` (1).
+
+**Algorithm:** bounded BFS from `principalOrgId` to `targetOrgId`.
+
+- Maximum chain depth: **5 edges** (`MAX_HIERARCHICAL_DEPTH = 5`). This accommodates the deepest realistic Network-of-Networks chain: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge (e.g. stakeholder → mega-holding = 5 hops). All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
+- For each edge, [accessAlongEdge](../apps/api/src/services/authz/crossOrgPolicy.ts) determines the level that hop confers.
+- Multi-hop paths take the **least permissive** hop (weakest link) as the cumulative access for that path.
+- Across paths, the **most permissive** cumulative access wins.
+- Each completed path also computes **`canAccessPhi`**: `false` if **any** edge on that path uses the `stakeholder` context; otherwise `true`. The resolver returns `canAccessPhi = true` iff **at least one** completed path avoids stakeholder edges (logical **OR** across **all** completed paths, regardless of access rank). BFS pruning is Pareto over `(rank, pathContainsStakeholder)` so a non-stakeholder alternative cannot be silently dropped by a same-rank stakeholder path that arrived earlier.
+- Platform admins receive a synthetic `full` grant with `canAccessPhi: true` to any active org without traversal.
+
+**Holding-subgraph cycle guard:** Before persisting any `holding` edge, the controller performs a BFS over existing active `holding` edges forward from the proposed target. If the proposed source is reachable, the write is rejected with `409 /problems/holding-cycle`. Self-edges (`A → A`) are also caught here (in addition to the existing source/target distinctness check).
+
+**Per-edge rules** (principal must be the **source** of the edge to traverse forward into the target; backward traversal is denied for all contexts except symmetric legacy data — there is none today):
+
+| Context                                                                | Forward HIPAA BA | Non-admin    | Admin        |
+| ---------------------------------------------------------------------- | ---------------- | ------------ | ------------ |
+| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | yes              | `restricted` | `restricted` |
+| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | no               | `read`       | `full`       |
+| `stakeholder`                                                          | (disallowed)     | `read`       | `read`       |
+
+`stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
+
+**`Principal.canAccessPhi`:** After org-context resolution, set from the winning grant. Financial-only experiences should mount `requirePhiAccess()` on PHI routes; aggregate revenue endpoints intended for investors omit it.
+
+The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetime of the resolver instance (which is per-request via the org-context middleware).
+
+### 6.5 Feature access (customer capabilities)
+
+Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **effective** org type and **role keys** (derived from the **effective** user's org type plus `is_admin` / `is_provider`):
+
+1. Per-org override rows scoped to a matching `role_key`, if any.
+2. Org-wide override rows (wildcard role key `*` in the API layer).
+3. Global default rows for `(org_type, role_key, feature_key)`.
+4. Otherwise **disabled**.
+
+There is **no persisted "app" layer** — capabilities are feature keys only. **Platform operators** (`home` platform admin, not impersonating) get **no** customer features from this resolver (empty list). The SPA calls `GET /api/me/feature-access` (see §9) for `{ features: string[] }`. Operators edit defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides` behind `requireOperator`. Business-oriented documentation: [features-roles-and-shells.md](features-roles-and-shells.md).
+
+### 6.6 Email-domain enforcement on user creation
+
+When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). The check is **skipped** for the platform org. Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` and `X-Org-Context` when multiple memberships apply. Failures return `422` with type `/problems/domain-not-allowed`.
+
+---
+
+## 7. Auth-domain lifecycle
+
+An auth domain is the binding between a customer's email domain and the identity provider that authenticates that customer's users. Provisioning is **DB-first**: the row is committed before any Cognito API call so a Cognito failure cannot orphan a missing audit trail.
+
+```mermaid
+stateDiagram-v2
+    [*] --> unverified: POST /api/orgs/:slug/auth-domains
+    unverified --> verifying: POST /:slug/verify (DNS attempt)
+    verifying --> unverified: DNS check failed
+    verifying --> verified: TXT record matches
+    verified --> provisioning: provisionAfterVerify()
+    provisioning --> active: CreateIdentityProvider + app client attach OK
+    provisioning --> verified: Cognito error (reverts, audited)
+    active --> deprovisioning: DELETE /api/auth-domains/:slug
+    deprovisioning --> inactive: Cognito delete + DB soft-delete
+    active --> active: PATCH /api/auth-domains/:slug<br/>(updates Cognito IdP)
+```
+
+### 7.1 Creation (`POST /api/orgs/:orgSlug/auth-domains`)
+
+1. Resolve owning org by slug.
+2. Validate body via Zod ([createAuthDomainRequestSchema](../packages/types/src/schemas/authDomains.ts)). Provider-specific rules (OIDC needs `client_id` + `client_secret`; SAML needs metadata) are enforced by `superRefine`. For `cognito_native`, optional `email_otp_login_enabled` is persisted on the row (column `email_otp_login_enabled`) when true.
+3. Generate a verification token: `quiver-verify=<32-char base32>` ([newAuthDomainDnsVerificationValue](../apps/api/src/util/verificationToken.ts)).
+4. For OIDC providers: write `client_secret` to Secrets Manager at `quiver/{env}/auth-domain/{slug}/client_secret` ([putAuthDomainOidcClientSecret](../apps/api/src/services/authDomainSync/AuthDomainSecretWriter.ts)). Store the secret ARN in `provider_config.oidc_client_secret_secret_arn` and **strip** the raw secret from the row.
+5. Insert the row with `sync_status = 'unverified'`.
+6. Audit `AUTH_DOMAIN_CREATED`.
+7. Return the row, including the `verificationRecord` (host = `_quiver-verify.<domain>`, value = the token).
+
+### 7.2 DNS verification (`POST /api/auth-domains/:slug/verify`)
+
+Synchronous one-call verification.
+
+1. If already `active`, return immediately.
+2. If already `verified` (race or retry), skip ahead to provisioning.
+3. Otherwise: set `sync_status = 'verifying'`; resolve TXT records at `_quiver-verify.<domain>` with a 5 s timeout, up to 3 retries. Implementation: [DnsVerifier.ts](../apps/api/src/services/authDomainSync/DnsVerifier.ts).
+4. On match: set `verified_at`, `sync_status = 'verified'`, audit `DOMAIN_VERIFIED`, then call `provisionAfterVerify`.
+5. On miss: revert to `unverified`, audit `DOMAIN_VERIFY_FAILED` with the records observed, return `400`.
+
+### 7.3 Provisioning to Cognito
+
+[AuthDomainSyncService.provisionAfterVerify](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) and [CognitoProvisioningService](../apps/api/src/services/cognito/CognitoProvisioningService.ts):
+
+- For `cognito_native`, no Cognito IdP is created; row goes from `verified` to `active` directly with `cognito_idp_name = null`.
+- For OIDC: `CreateIdentityProvider` with `ProviderType: 'OIDC'`, sourcing `client_secret` from Secrets Manager and `oidc_issuer` from config (or built-in defaults for `google_workspace` / `microsoft_entra` with `tenant_id`).
+- For SAML: `CreateIdentityProvider` with `ProviderType: 'SAML'` and either `MetadataURL` or `MetadataFile`.
+- The Cognito `ProviderName` is normalized as `idp-<slug>` truncated to 20 characters (Cognito limit).
+- After a federated IdP is created, Quiver calls `UpdateUserPoolClient` to append that `ProviderName` to the central app client's `SupportedIdentityProviders` (Managed Login). Without this, users would hit Cognito `/error` ("Login option is not available") when Quiver passes `identity_provider=<cognitoIdpName>`. The app client id comes from `COGNITO_APP_CLIENT_ID`.
+- Terraform seeds `supported_identity_providers = ["COGNITO"]` on **create** only; [`infra/modules/cognito/main.tf`](../infra/modules/cognito/main.tf) uses `lifecycle { ignore_changes = [supported_identity_providers] }` so later applies do not detach runtime attachments. The API re-attaches on boot and via Reconcile (§7.6).
+
+On Cognito failure, the row is reverted to `verified` and an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error code/message and `phase: 'provision'` (create failed), `phase: 'attach'` (app-client update failed after create — the new IdP is then deleted best-effort), or `phase: 'attach_rollback'` (that delete failed, leaving a dangling IdP to clean up manually).
+
+### 7.4 Updates (`PATCH /api/auth-domains/:slug`)
+
+Only `provider_config` is mutable. The PATCH body shape is constrained by `patchAuthDomainRequestSchema(currentProviderType)` so provider type cannot be changed in place.
+
+- If `client_secret` is included for an OIDC row, it is written to Secrets Manager and stripped from `provider_config`; the ARN is updated.
+- The DB save and `cognito.UpdateIdentityProvider` happen inside one transaction; on failure the response is `502` `/problems/upstream-error` with no DB changes.
+- Audit `AUTH_DOMAIN_UPDATED` on success; `COGNITO_SYNC_FAILED` (`phase: 'update'`) on failure.
+
+### 7.5 Deletion (`DELETE /api/auth-domains/:slug`)
+
+- For `cognito_native` (no Cognito IdP): immediately set `deactivated_at`, `sync_status = 'inactive'`, audit `AUTH_DOMAIN_DELETED`.
+- Otherwise: set `sync_status = 'deprovisioning'`, remove the IdP from the app client's `SupportedIdentityProviders`, then call `cognito.DeleteIdentityProvider`, then set `deactivated_at` + `inactive`. All inside a transaction; rollback + `502` on Cognito failure. Detach failures audit `COGNITO_SYNC_FAILED` with `phase: 'detach'`.
+
+### 7.6 Drift reconciliation (`POST /api/internal/auth-domains/reconcile`)
+
+[AuthDomainSyncService.listDrift](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) lists all `active` `auth_domain` rows where either (a) `cognito_idp_name` does not appear in Cognito's IdP list (`issue: cognito_idp_missing`), or (b) the IdP exists in the pool but is not in the app client's `SupportedIdentityProviders` (`issue: cognito_idp_unattached`).
+
+[AuthDomainSyncService.repairAppClientIdpAttachments](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) re-attaches every `cognito_idp_unattached` row via `attachIdpToAppClient` (idempotent). It does **not** recreate IdPs missing from the pool (`cognito_idp_missing` — use Verify again).
+
+**Boot:** [app.ts](../apps/api/src/app.ts) calls `repairAppClientIdpAttachments` before routes mount, then [registerPassportStrategies](../apps/api/src/services/auth/registerPassportStrategies.ts) logs stderr warnings for any remaining drift.
+
+**Reconcile endpoint:** runs repair, then `listDrift`, and returns `{ drift, repaired, errors }`. Operators can also click **Reconcile** in the auth-domain admin UI.
+
+### 7.7 Login-time resolution
+
+When a user enters their email at `POST /auth/initiate`:
+
+1. [AuthDomainResolver.resolveByEmail](../apps/api/src/services/auth/AuthDomainResolver.ts) extracts the lowercase email domain.
+2. Looks up the `auth_domain` row with `domain = <input>`, `deactivated_at IS NULL`, `sync_status = 'active'`.
+3. If found, builds `${COGNITO_OAUTH_BASE_URL}/oauth2/authorize?client_id=...&response_type=code&scope=openid email profile&redirect_uri=...&state=...` and adds `identity_provider=<cognitoIdpName>` for non-native providers.
+
+Any other state (`unverified`, `verifying`, `verified`, `provisioning`, `deprovisioning`, `inactive`) is treated as "no active auth domain", and `redirectUrl` returns `null`.
+
+---
+
+## 8. Audit & HIPAA logging
+
+### 8.1 Three insertion paths, one row shape
+
+| Caller                     | API                                                 | When                            |
+| -------------------------- | --------------------------------------------------- | ------------------------------- |
+| Controller in HTTP context | `req.audit.log(event, principal)`                   | Most actions on `/api/*`        |
+| Pre-login / non-HTTP code  | `recordAuditEvent({ dataSource, request? }, event)` | Login failures, callback errors |
+| Standalone (jobs)          | `appendAuditEvent(dataSource, eventWithIp)`         | Maintenance scripts             |
+
+[recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) is the recommended entry point: it prefers a bound writer, then falls back to `req.audit`, then to building a row directly from the request, then finally to `appendAuditEvent` if there is neither request nor writer (in which case `ipAddress` must be provided explicitly).
+
+All paths converge on [insertAppendOnlyAuditLogRow](../apps/api/src/services/audit/AuditLogWriter.ts), which uses [getAppendOnlyAuditLogRepository](../apps/api/src/repositories/auditLogRepository.ts) — a wrapper that intentionally omits `update` and `delete` on the repository.
+
+### 8.2 Captured fields per row
+
+For HTTP-context events, [buildAuditLogRowFromHttpRequest](../apps/api/src/services/audit/AuditLogWriter.ts) extracts:
+
+- `actorUserId` from `principal.homeUserId` (the signed-in user, not the impersonated target).
+- `actingAsUserId` from `principal.actingAsUserId` when impersonating.
+- `actorOrgId` from the principal's home org (`homeOrgId`).
+- `effectiveOrgId` from the principal (= effective user's home org when not cross-org).
+- `userAgent` from `User-Agent` header, truncated to 512 chars.
+- `requestPath` from `req.originalUrl`, query stripped, truncated to 2048 chars.
+- `requestMethod` truncated to 16 chars.
+- `ipAddress` from [clientIpFromRequest](../apps/api/src/util/request.ts) (`X-Forwarded-For` first hop, or `req.ip`, or `'0.0.0.0'`).
+- `details` — the caller-supplied payload, redacted, with a generated `requestId` injected.
+
+### 8.3 Redaction & request-id injection
+
+[redactDetails](../apps/api/src/services/audit/AuditLogWriter.ts) replaces values with `'[REDACTED]'` for any key matching `/password|token|secret|^(.*_secret)$/i` or whose lowercased name contains `password` / `token` / `secret`. Nested objects are redacted one level deep. Arrays pass through unchanged.
+
+`requestId` is taken from the `X-Request-Id` header when present; otherwise a fresh 8-byte hex value is generated. It is added to `details` so two audit rows produced by the same request can be correlated.
+
+The reserved keys `effectiveOrgId`, `userAgent`, `requestPath`, `requestMethod` are stripped from `details` if a caller accidentally sets them, since those have dedicated columns.
+
+### 8.4 Canonical action names
+
+Action strings are short upper-snake-case identifiers. The set currently emitted by the system:
+
+- Auth: `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_REJECTED_DEACTIVATED`, `COGNITO_SUB_LINKED`, `LOGOUT`.
+- Authorization: `AUTHZ_FORBIDDEN`, `ACCESS_DENIED`, `CROSS_ORG_DENIED`.
+- Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`.
+- Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`.
+- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
+- Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
+- Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`).
+- Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
+- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
+- Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
+- Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
+
+### 8.5 Reads
+
+The system writes audit rows but **does not yet expose a read API**. The data is available for ad-hoc SQL queries against the `audit_log` table. Indexes on `audit_log` (see §2.6) include:
+
+- "what did user X do" — `(actor_user_id, created_at)`
+- "who touched resource Y" — `(resource_type, resource_id, created_at)`
+- "everything in org Z" — `(actor_org_id, created_at)` and `(effective_org_id, created_at)`
+- "who acted on behalf of user Y" — `(acting_as_user_id, created_at)`
+
+---
+
+## 9. API surface map
+
+All `/api/*` routes are mounted behind the **principal → impersonation → org-context** middleware stack in [apps/api/src/app.ts](../apps/api/src/app.ts). All `/auth/*` and `/health*` routes are mounted outside it.
+
+### 9.1 Public
+
+| Method | Path                  | Purpose                                              |
+| ------ | --------------------- | ---------------------------------------------------- |
+| GET    | `/health`, `/healthz` | Liveness + DB ping                                   |
+| POST   | `/auth/initiate`      | Email-first IdP routing (rate-limited, time-uniform) |
+| GET    | `/auth/callback`      | OAuth code exchange, session creation                |
+
+### 9.2 Authenticated (any role)
+
+| Method | Path                  | Purpose                                                |
+| ------ | --------------------- | ------------------------------------------------------ |
+| GET    | `/auth/session`       | `{ principal, impersonation }` for the current session |
+| POST   | `/auth/token/refresh` | Rotate Cognito tokens                                  |
+| POST   | `/auth/logout`        | Revoke + destroy session                               |
+
+All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
+
+| Method | Path                             | Purpose                                                                      |
+| ------ | -------------------------------- | ---------------------------------------------------------------------------- |
+| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner     |
+| GET    | `/api/me/orgs`                   | Caller's active org memberships (org switcher / login picker)                |
+| POST   | `/api/me/active-org`             | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
+| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context              |
+| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                      |
+| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field       |
+| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                        |
+
+### 9.3 Org administration (`requireFeatureOrOperator` — `org-admin.users.manage` / `org-admin.locations.manage`)
+
+| Method               | Path                                    | Purpose                                                         |
+| -------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| GET                  | `/api/users/invite-eligible-orgs`       | Orgs eligible for invite by email domain (shared auth domains)  |
+| GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
+| GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
+| GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership                          |
+| GET / POST           | `/api/locations`                        | List / create locations in `effectiveOrg`                       |
+| GET / PATCH / DELETE | `/api/locations/:slug`                  | Read / update / soft-delete a location                          |
+
+### 9.4 Platform operator routes (`requireOperator`)
+
+These routes require a **platform operator** (see §6.1). They are **not** gated by customer feature keys.
+
+| Method               | Path                                           | Purpose                                                                         |
+| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| GET / POST           | `/api/orgs`                                    | List / create orgs                                                              |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete                                                     |
+| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org                                                      |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org                                           |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete                                                     |
+| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships                                            |
+| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant                                             |
+| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision                                                        |
+| GET / POST           | `/api/org-relationships`                       | List / create relationships                                                     |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / delete (**portfolio soft-deletes; other contexts hard-delete**) |
+
+`GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
+
+### 9.5 Internal maintenance (`requireOperator`)
+
+| Method | Path                                       | Purpose                             |
+| ------ | ------------------------------------------ | ----------------------------------- |
+| POST   | `/api/internal/auth-domains/reconcile`     | List rows that drifted from Cognito |
+| GET    | `/api/internal/feature-access/defaults`    | Read global feature defaults        |
+| PUT    | `/api/internal/feature-access/defaults`    | Upsert defaults                     |
+| DELETE | `/api/internal/feature-access/defaults`    | Clear all default rows              |
+| GET    | `/api/orgs/:slug/feature-access/overrides` | Read per-org overrides              |
+| PUT    | `/api/orgs/:slug/feature-access/overrides` | Upsert per-org overrides            |
+| DELETE | `/api/orgs/:slug/feature-access/overrides` | Clear overrides for one org         |
+
+**Source:** [apps/api/src/routes/](../apps/api/src/routes/), [apps/api/src/controllers/](../apps/api/src/controllers/).
+
+---
+
+## 10. Configuration & runtime
+
+### 10.1 Environment variables
+
+All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env.ts). Required variables throw at startup if missing.
+
+| Variable                                                      | Required                                | Default                                   | Used for                                                                         |
+| ------------------------------------------------------------- | --------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
+| `AWS_REGION` (or `AWS_DEFAULT_REGION`)                        | no                                      | `us-east-2`                               | All AWS SDK clients                                                              |
+| `COGNITO_USER_POOL_ID`                                        | yes                                     | —                                         | JWKS URL, IdP CRUD                                                               |
+| `COGNITO_APP_CLIENT_ID`                                       | yes                                     | —                                         | OAuth `client_id`, JWT `aud` claim                                               |
+| `COGNITO_OAUTH_BASE_URL`                                      | yes                                     | —                                         | Authorize / token / revoke endpoints, no path                                    |
+| `QUIVER_ENV` (or `ENV_NAME`)                                  | no                                      | `dev`                                     | Secrets Manager name prefix                                                      |
+| `API_PUBLIC_BASE_URL`                                         | no                                      | `http://localhost:3000`                   | `redirect_uri`, cookie defaults                                                  |
+| `SPA_BASE_URL`                                                | no                                      | `http://localhost:3001`                   | Default `next`                                                                   |
+| `AUTH_REDIRECT_HOST_ALLOWLIST`                                | no                                      | `localhost,localhost:3000,localhost:3001` | `next` validation                                                                |
+| `AUTH_DEFAULT_NEXT_PATH`                                      | no                                      | `/`                                       | Fallback `next` path                                                             |
+| `SESSION_COOKIE_NAME`                                         | no                                      | `quiver.sid`                              | Session cookie                                                                   |
+| `SESSION_COOKIE_DOMAIN`                                       | no                                      | unset                                     | Session cookie `Domain` attr                                                     |
+| `SESSION_SECRET`                                              | conditional                             | —                                         | If ≥ 32 chars, used directly; otherwise loaded from Secrets Manager              |
+| `COGNITO_APP_CLIENT_SECRET`                                   | conditional                             | —                                         | Used only when the app client is confidential and Secrets Manager is unavailable |
+| `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                          |
+| `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                               |
+| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                               |
+
+### 10.2 Secrets Manager paths
+
+Names are constructed by static helpers on [SecretsLoader](../apps/api/src/services/secrets/SecretsLoader.ts):
+
+| Helper                                        | Name template                                   | Contents                             |
+| --------------------------------------------- | ----------------------------------------------- | ------------------------------------ |
+| `secretNameDbCredentials(env)`                | `quiver/{env}/db-credentials`                   | DB user / password (JSON)            |
+| `secretNameSessionSecret(env)`                | `quiver/{env}/session-secret`                   | Express session signing secret       |
+| `secretNameCognitoAppClient(env)`             | `quiver/{env}/cognito-app-client`               | `{ clientId, clientSecret }` JSON    |
+| `secretNameAuthDomainClientSecret(env, slug)` | `quiver/{env}/auth-domain/{slug}/client_secret` | OIDC `client_secret` per auth domain |
+
+`SecretsLoader` caches values in-process for 5 minutes (configurable). Call `clearCache()` after a rotation, or pass `forceRefresh: true` per call.
+
+### 10.3 AWS resources used at runtime
+
+- **Cognito User Pool** — single pool per environment. Holds the central App Client and one IdP per active non-native auth domain. Region-locked to `us-east-2` / `us-west-2` for HIPAA workloads (per [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) §4).
+- **Secrets Manager** — session secret, DB credentials, Cognito app client, per-domain OIDC client secrets.
+- **KMS** — Customer Managed Key (see [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) §3) protects S3-stored audit-trail copies (CloudTrail). The application's database encryption is the RDS / Aurora KMS key.
+- **DNS (public)** — read-only TXT lookups against the customer's domain at `_quiver-verify.<domain>` (no AWS resource).
+
+### 10.4 Identity (IAM)
+
+The API runs under an ECS task role; there are no IAM users or static access keys. The role's permissions are the union of:
+
+- `cognito-idp:DescribeUserPool`, `cognito-idp:CreateIdentityProvider`, `UpdateIdentityProvider`, `DeleteIdentityProvider`, `DescribeIdentityProvider`, `ListIdentityProviders` on the configured user pool.
+- `cognito-idp:InitiateAuth` (used for refresh-token flow when the app client is confidential).
+- `secretsmanager:GetSecretValue`, `CreateSecret`, `PutSecretValue`, `DescribeSecret` on the four name patterns above.
+- Standard logging permissions to CloudWatch Logs.
+
+Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-role.policy.json).
+
+---
+
+## 11. Operational error model
+
+All structured error responses are RFC 7807 Problem Details JSON. The full type vocabulary is in [apps/api/src/middleware/problemJson.ts](../apps/api/src/middleware/problemJson.ts):
+
+| Type URI                           | Status range | Meaning                                                                 |
+| ---------------------------------- | ------------ | ----------------------------------------------------------------------- |
+| `/problems/auth-required`          | 401          | No session, deactivated session, or missing credentials                 |
+| `/problems/forbidden`              | 403          | Authenticated but role check failed                                     |
+| `/problems/cross-org-denied`       | 403          | `X-Org-Context` resolution failed                                       |
+| `/problems/phi-restricted-context` | 403          | PHI route blocked (`requirePhiAccess`); see §6.1                        |
+| `/problems/bad-request`            | 400          | Body or query failed validation                                         |
+| `/problems/conflict`               | 409          | Duplicate slug / email / relationship                                   |
+| `/problems/not-found`              | 404          | Resource missing or hidden                                              |
+| `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back                        |
+| `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains                 |
+| `/problems/invalid-role`           | 422          | e.g. `is_provider` set for a non-practice home org on user create/patch |
+| `/problems/holding-cycle`          | 409          | Proposed `holding` edge would create a cycle in the network hierarchy   |
+
+Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`, `problems.holdingCycle`).
+
+The `Content-Type` of every problem response is `application/problem+json`.
+
+---
+
+## 12. Known limitations
+
+These are factual gaps in the current implementation, not aspirational items.
+
+- **No audit-log read API.** The data is in `audit_log` and is queryable by SQL but no `GET /api/audit-logs` route exists yet. The four indexes are sized for the planned future surface.
+- **`GET /api/auth-domains` returns `[]`.** Per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface; a global list endpoint is reserved for future pagination.
+- **Cross-org context is header-only.** `X-Org-Context` is honored by the API and audited on denial; the SPA does not yet have a UI affordance that sets it dynamically.
+- **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
+- **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
+- **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.
+- **Email-domain enforcement applies only at user creation.** A subsequent change to an org's auth domains does not retroactively invalidate existing users.
+- **Audit-log retention is not enforced by the application.** Retention is governed at the AWS layer (CloudTrail S3 lifecycle rules); the application does not delete or archive `audit_log` rows.
+- **Refresh-token reuse is detected only via Cognito's response.** If `refreshWithRefreshToken` fails, the session keeps its (now-stale) refresh token until the next attempt. Logout still clears it.
+- **JIT provisioning does not import group or role memberships.** JIT-created users always start with `is_admin = false` and no location assignments. Admins must manually promote a JIT user or assign locations after their first login.
+- **Existing Cognito IdPs lack `AttributeMapping` until next PATCH.** IdPs created before the `AttributeMapping` change (migration 1745644800005) will not have email/name claims mapped. Trigger a `PATCH /api/auth-domains/:slug` update to backfill, or JIT will fail with `id_token_missing_email` for those providers.
+
+---
+
+_End of architectural reference. For day-to-day operations and plain-language terminology for organizations and relationships, see the [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md)._

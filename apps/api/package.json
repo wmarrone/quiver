@@ -12,6 +12,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "cleanup:test-orgs": "tsx src/db/cleanupTestOrgs.ts",
+    "docs:sync": "tsx scripts/syncOperatorDocs.ts",
     "migration:run": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:revert",
     "migrate:run:dist": "node dist/db/migrate.js"

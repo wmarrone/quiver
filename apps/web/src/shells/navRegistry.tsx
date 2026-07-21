@@ -1,6 +1,7 @@
 import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
   BadgeCheck,
+  BookOpen,
   Building2,
   Calendar,
   ClipboardList,
@@ -183,7 +184,12 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   },
 }
 
-export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control' | 'workflows'
+export type OperatorNavSectionKey =
+  | 'organizations'
+  | 'identity'
+  | 'access-control'
+  | 'workflows'
+  | 'docs'
 
 export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkDefinition[]> = {
   organizations: [
@@ -220,6 +226,13 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
       icon: <FlaskConical className="size-4" />,
     },
   ],
+  docs: [
+    {
+      title: 'Documentation',
+      url: '/admin/docs',
+      icon: <BookOpen className="size-4" />,
+    },
+  ],
 }
 
 const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
@@ -227,6 +240,7 @@ const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
   'identity',
   'access-control',
   'workflows',
+  'docs',
 ])
 
 export function isOperatorNavSection(section: NavSectionKey): section is OperatorNavSectionKey {

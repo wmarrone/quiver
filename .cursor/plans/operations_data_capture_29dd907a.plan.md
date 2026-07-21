@@ -3,7 +3,7 @@ name: Operations data capture
 overview: Add an operations/IWMS data layer to Quiver using traditional normalized TypeORM entities (not the prototype's noun/attribute engine), anchored to the existing Org (practice) and Location hierarchy. Deliver locations, equipment, and contracts first; then a new ops-task module; then documents/attachments as a separate, deliberately-scoped effort.
 todos:
   - id: vocab-types
-    content: "Add operational vocabularies to @quiver/types (clinic_type, tenure [leased/owned], operating_schedule, day_of_week for hours, operational_status, equipment_category, audiology/business equipment_type, equipment_condition, contract_type, insurance_type, billing_frequency, contract_status, scope, license_type) as coded BY_CODE/BY_KEY vocabularies with type guards; add api/ DTOs and schemas/ Zod files. No OEM/vendor_account_type."
+    content: Add operational vocabularies to @quiver/types (clinic_type, tenure [leased/owned], operating_schedule, day_of_week for hours, operational_status, equipment_category, audiology/business equipment_type, equipment_condition, contract_type, insurance_type, billing_frequency, contract_status, scope, license_type) as coded BY_CODE/BY_KEY vocabularies with type guards; add api/ DTOs and schemas/ Zod files. No OEM/vendor_account_type.
     status: completed
   - id: location-ehr-link
     content: "Fix Location<->EHR coupling: create location_ehr_link entity (org_id, location_id, ehr_system, ehr_id, source_capture_id, ehr snapshot; unique on org+ehr_system+ehr_id, index on org+location_id) so one Location can map to many EHR clinic records. Backfill from location.ehr_* columns; retarget upsertHarvestLocation, CDR fact location resolution, appointment-type iteration, and all Location.ehrId/ehrSystem readers; contract-drop the inline ehr columns + UQ_location_org_ehr in a follow-up migration."
@@ -12,7 +12,7 @@ todos:
     content: "Enhance Location entity + migration: clinic_type, fax, website, tax_id, square_footage, treatment_room_count, internal_code, time_zone, tenure (leased/owned) + has_mortgage, occupied_since, operating_schedule, operational_status, acquired_date; add structured location_hours child table (day_of_week, opens_at, closes_at, is_closed) instead of a text block; NO brand (handled via practice groups). Update LocationController + schemas/DTOs + web LocationList."
     status: completed
   - id: master-data
-    content: "Build Contacts & Vendors master data as org-owned CRUD entities (Contact, Vendor) with practice-group read-elevation (members read/assign Network-owned rows; writes stay on effectiveOrgId). No cross-org identity/dedup; optional identity_id deferred. No dedicated feature key — routers gated behind operational.facilities.manage / operational.equipment.manage (operators pass). API-only this session. Unblocks OrgOperationalProfile and VendorContract FKs."
+    content: Build Contacts & Vendors master data as org-owned CRUD entities (Contact, Vendor) with practice-group read-elevation (members read/assign Network-owned rows; writes stay on effectiveOrgId). No cross-org identity/dedup; optional identity_id deferred. No dedicated feature key — routers gated behind operational.facilities.manage / operational.equipment.manage (operators pass). API-only this session. Unblocks OrgOperationalProfile and VendorContract FKs.
     status: completed
   - id: org-profile
     content: Create OrgOperationalProfile 1:1 entity (org_id unique) for practice-level attributes (legal/DBA names, tax_id, entity_structure, year_founded, HQ address, acquisition_date, notes) + owner_contact_id / primary_contact_id FKs to Contact + migration + controller/routes behind operational.facilities.manage + web surface. Contact FK validation must use resolveMasterDataScopeOrgIds (visible scope), not strict org_id equality.
@@ -21,7 +21,7 @@ todos:
     content: Create Equipment entity (org-scoped, category discriminator, shared columns incl. assigned_to_user_id for ANY category, audiology-only calibration fields) and equipment_location M:N join + migrations; controller/routes behind operational.equipment.manage; replace EquipmentManagementView placeholder with real CRUD.
     status: completed
   - id: contracts
-    content: "Create VendorContract (vendor_id -> Vendor, contact_id -> Contact, + vendor_contract_location join) and OpsLicense entities + migrations; controllers/routes behind operational.facilities.manage; replace FacilitiesManagementView placeholder with real CRUD. Skip OEM/vendor_account entirely in first cut. Vendor/contact FK validation must use resolveMasterDataScopeOrgIds."
+    content: Create VendorContract (vendor_id -> Vendor, contact_id -> Contact, + vendor_contract_location join) and OpsLicense entities + migrations; controllers/routes behind operational.facilities.manage; replace FacilitiesManagementView placeholder with real CRUD. Skip OEM/vendor_account entirely in first cut. Vendor/contact FK validation must use resolveMasterDataScopeOrgIds.
     status: completed
   - id: ops-tasks
     content: "Build the standalone ops-task module: OpsTask (polymorphic host), OpsTaskAssignee, OpsTaskComment entities + migrations; per-record task panels + aggregated location/practice worklist queries; API + web. Unrelated to Workflow* system."

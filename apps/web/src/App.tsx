@@ -43,6 +43,8 @@ import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
 import AdminQuestionnaireResponsesRoute from '@/routes/admin/questionnaires/[slug]/responses'
 import AdminQuestionnaireResponseDetailRoute from '@/routes/admin/questionnaires/[slug]/responses/[responseId]'
+import AdminDocsListRoute from '@/routes/admin/docs/index'
+import AdminDocDetailRoute from '@/routes/admin/docs/[slug]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
 import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
@@ -255,6 +257,8 @@ export default function App() {
                     path="questionnaires/:slug/:version"
                     element={<AdminQuestionnaireDetailRoute />}
                   />
+                  <Route path="docs" element={<AdminDocsListRoute />} />
+                  <Route path="docs/:slug" element={<AdminDocDetailRoute />} />
                 </Route>
                 <Route path="*" element={<HomeRedirect />} />
               </Route>
