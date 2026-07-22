@@ -9,7 +9,10 @@ describe('VcpPlannerActualsService', () => {
     addSelect: ReturnType<typeof vi.fn>
     where: ReturnType<typeof vi.fn>
     andWhere: ReturnType<typeof vi.fn>
+    groupBy: ReturnType<typeof vi.fn>
+    addGroupBy: ReturnType<typeof vi.fn>
     getRawOne: ReturnType<typeof vi.fn>
+    getRawMany: ReturnType<typeof vi.fn>
   }
   let lineQb: {
     innerJoin: ReturnType<typeof vi.fn>
@@ -27,12 +30,14 @@ describe('VcpPlannerActualsService', () => {
   }
   let locationRepo: { find: ReturnType<typeof vi.fn> }
   let monthlyRepo: {
+    find: ReturnType<typeof vi.fn>
     findOne: ReturnType<typeof vi.fn>
     save: ReturnType<typeof vi.fn>
     create: ReturnType<typeof vi.fn>
   }
   let assignmentRepo: { find: ReturnType<typeof vi.fn> }
   let cohortMaterializedRepo: {
+    find: ReturnType<typeof vi.fn>
     findOne: ReturnType<typeof vi.fn>
     save: ReturnType<typeof vi.fn>
     create: ReturnType<typeof vi.fn>
@@ -50,7 +55,10 @@ describe('VcpPlannerActualsService', () => {
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
+      groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
       getRawOne: vi.fn(),
+      getRawMany: vi.fn().mockResolvedValue([]),
     }
     lineQb = {
       innerJoin: vi.fn().mockReturnThis(),
@@ -68,12 +76,14 @@ describe('VcpPlannerActualsService', () => {
     }
     locationRepo = { find: vi.fn().mockResolvedValue([]) }
     monthlyRepo = {
+      find: vi.fn().mockResolvedValue([]),
       findOne: vi.fn().mockResolvedValue(null),
       save: vi.fn(async (row: unknown) => row),
       create: vi.fn((row: unknown) => row),
     }
     assignmentRepo = { find: vi.fn().mockResolvedValue([]) }
     cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue([]),
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
       save: vi.fn(async (row: unknown) => row),
       create: vi.fn((row: unknown) => row),
@@ -210,6 +220,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.facts.newPatientCount).toBeNull()
     expect(result.practiceOrgCount).toBe(0)
     expect(invoiceQb.getRawOne).not.toHaveBeenCalled()
+    expect(invoiceQb.getRawMany).not.toHaveBeenCalled()
     expect(lineQb.getRawOne).not.toHaveBeenCalled()
     expect(visitQb.getRawOne).not.toHaveBeenCalled()
   })
@@ -219,16 +230,27 @@ describe('VcpPlannerActualsService', () => {
       orgIds: [10, 11],
       orgSlugs: ['practice-a', 'practice-b'],
     })
-    invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '40000' })
-      .mockResolvedValueOnce({ totalCents: '40000' })
-      .mockResolvedValueOnce({ totalCents: '43450' })
-      .mockResolvedValueOnce({
-        totalCents: '600000',
-        invoiceCount: '3',
-        privateTotalCents: '500000',
-        privateInvoiceCount: '2',
-      })
+    // Mark all cohort months as already materialized so ensure skips writes.
+    cohortMaterializedRepo.find.mockImplementation(async () => {
+      const rows: Array<{ orgId: number; year: number; month: number }> = []
+      for (const orgId of [10, 11]) {
+        for (const month of [3, 4, 5]) {
+          rows.push({ orgId, year: 2026, month })
+        }
+      }
+      return rows
+    })
+    invoiceQb.getRawMany.mockResolvedValueOnce([
+      { year: 2026, month: 3, totalCents: '40000' },
+      { year: 2026, month: 4, totalCents: '40000' },
+      { year: 2026, month: 5, totalCents: '43450' },
+    ])
+    invoiceQb.getRawOne.mockResolvedValueOnce({
+      totalCents: '600000',
+      invoiceCount: '3',
+      privateTotalCents: '500000',
+      privateInvoiceCount: '2',
+    })
     lineQb.getRawOne.mockResolvedValue({
       totalUnits: '100.0',
       tpaUnits: '25.0',
@@ -237,7 +259,10 @@ describe('VcpPlannerActualsService', () => {
       fitCount: '2',
       addlCents: '30000',
     })
-    locationRepo.find.mockResolvedValue([{ id: 1 }])
+    locationRepo.find.mockResolvedValue([
+      { id: 1, orgId: 10 },
+      { id: 2, orgId: 11 },
+    ])
     assignmentRepo.find.mockResolvedValue([
       {
         weeklyHours: '40.00',
@@ -310,7 +335,8 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityMonthlySeries).toHaveLength(3)
     expect(result.practiceOrgCount).toBe(2)
     expect(visitQb.getRawOne).toHaveBeenCalledTimes(9)
-    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(4)
+    expect(invoiceQb.getRawMany).toHaveBeenCalledTimes(1)
+    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(1)
     expect(result.periodStart).toBe('2026-03-01')
     expect(result.periodEnd).toBe('2026-05-31')
   })
@@ -320,15 +346,28 @@ describe('VcpPlannerActualsService', () => {
       orgIds: [10],
       orgSlugs: ['practice-a'],
     })
-    invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
-      .mockResolvedValue({ totalCents: '0' })
+    cohortMaterializedRepo.find.mockImplementation(async () => {
+      const rows: Array<{ orgId: number; year: number; month: number }> = []
+      for (let month = 1; month <= 12; month++) {
+        rows.push({ orgId: 10, year: 2025, month })
+      }
+      // T12 ending May 2026: Jun 2025–May 2026
+      for (const month of [6, 7, 8, 9, 10, 11, 12]) {
+        rows.push({ orgId: 10, year: 2025, month })
+      }
+      for (const month of [1, 2, 3, 4, 5]) {
+        rows.push({ orgId: 10, year: 2026, month })
+      }
+      return rows
+    })
+    invoiceQb.getRawMany.mockResolvedValueOnce([])
+    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0', invoiceCount: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
     visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 
     await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
 
-    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(13)
+    expect(invoiceQb.getRawMany).toHaveBeenCalledTimes(1)
     expect(invoiceQb.andWhere).toHaveBeenCalledWith(
       '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
       { excludedStatuses: ['draft', 'canceled'] },
@@ -347,9 +386,18 @@ describe('VcpPlannerActualsService', () => {
       orgIds: [10],
       orgSlugs: ['practice-a'],
     })
-    invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '0', invoiceCount: '0' })
-      .mockResolvedValue({ totalCents: '0' })
+    cohortMaterializedRepo.find.mockImplementation(async () => {
+      const rows: Array<{ orgId: number; year: number; month: number }> = []
+      for (const month of [6, 7, 8, 9, 10, 11, 12]) {
+        rows.push({ orgId: 10, year: 2025, month })
+      }
+      for (const month of [1, 2, 3, 4, 5]) {
+        rows.push({ orgId: 10, year: 2026, month })
+      }
+      return rows
+    })
+    invoiceQb.getRawMany.mockResolvedValueOnce([])
+    invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0', invoiceCount: '0' })
     lineQb.getRawOne.mockResolvedValue({ totalUnits: '0', tpaUnits: '0' })
     visitQb.getRawOne.mockResolvedValue({ activeCount: '0' })
 

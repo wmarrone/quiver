@@ -20,6 +20,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Entity('cdr_visit')
 @Index('IX_cdr_visit_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_visit_org_scheduled_active', ['orgId', 'scheduledAt', 'deactivatedAt'])
+@Index('IX_cdr_visit_org_started_active', ['orgId', 'startedAt', 'deactivatedAt'])
 @Index('IX_cdr_visit_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_visit_patient_scheduled', ['orgId', 'patientId', 'scheduledAt'])
 @Index('IX_cdr_visit_org_location', ['orgId', 'locationId'])

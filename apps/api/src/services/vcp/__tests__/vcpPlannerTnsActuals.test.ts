@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
-import { trailingMonthWindow } from '../vcpTrailingWindow.js'
+import { eachMonthInWindow, trailingMonthWindow } from '../vcpTrailingWindow.js'
 import { queryVcpPlannerTnsActuals } from '../vcpPlannerTnsActuals.js'
 import { TNS_SALE_FOLLOW_UP_MONTHS } from '../vcpVisitDuration.js'
+
+function materializedRowsForWindow(
+  orgIds: number[],
+  window: ReturnType<typeof trailingMonthWindow>,
+) {
+  return orgIds.flatMap((orgId) =>
+    eachMonthInWindow(window).map(({ year, month }) => ({
+      orgId,
+      year,
+      month: month + 1,
+    })),
+  )
+}
 
 describe('queryVcpPlannerTnsActuals', () => {
   it('returns null when orgIds is empty', async () => {
@@ -18,14 +31,15 @@ describe('queryVcpPlannerTnsActuals', () => {
   })
 
   it('counts opportunities with no HAID sale within one calendar month', async () => {
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue(materializedRowsForWindow([10], window)),
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
       query: vi.fn().mockResolvedValue([{ tnsCount: '5' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
-    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
 
     const result = await queryVcpPlannerTnsActuals(dataSource as never, {
       orgIds: [10],
@@ -43,14 +57,15 @@ describe('queryVcpPlannerTnsActuals', () => {
   })
 
   it('returns zero when all opportunities sold within one calendar month', async () => {
+    const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
     const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue(materializedRowsForWindow([10, 11], window)),
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
       query: vi.fn().mockResolvedValue([{ tnsCount: '0' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
-    const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
 
     const result = await queryVcpPlannerTnsActuals(dataSource as never, {
       orgIds: [10, 11],

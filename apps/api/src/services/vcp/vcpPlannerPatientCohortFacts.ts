@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import { In, type DataSource } from 'typeorm'
 import type { VcpPlannerFacts } from '@quiver/types'
 import { RptOrgMonthlyCohortMaterialized } from '../../entities/RptOrgMonthlyCohortMaterialized'
 import {
@@ -17,6 +17,13 @@ export type VcpPlannerPatientCohortParams = {
   window: TrailingMonthWindow
 }
 
+/** In-flight ensures keyed by orgIds + window so parallel actuals share one pass. */
+const inFlightEnsures = new Map<string, Promise<void>>()
+
+function ensureKey(orgIds: readonly number[], window: TrailingMonthWindow): string {
+  return `${[...orgIds].sort((a, b) => a - b).join(',')}|${window.periodStart}|${window.periodEnd}`
+}
+
 export async function queryVcpPlannerPatientCohortFacts(
   dataSource: DataSource,
   params: VcpPlannerPatientCohortParams,
@@ -30,9 +37,7 @@ export async function queryVcpPlannerPatientCohortFacts(
     }
   }
 
-  for (const orgId of params.orgIds) {
-    await ensureOrgCohortMonths(dataSource, orgId, params.window)
-  }
+  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
   const actuals = await queryCohortCountsFromMembership(dataSource, params.orgIds, params.window)
   return {
@@ -43,20 +48,78 @@ export async function queryVcpPlannerPatientCohortFacts(
   }
 }
 
+/**
+ * Ensure cohort membership is materialized for every (org, month) in the window.
+ * Batches the existence check into one query and materializes only missing cells
+ * in parallel. Concurrent callers for the same org set + window share one in-flight promise.
+ */
 export async function ensureOrgCohortMonths(
   dataSource: DataSource,
-  orgId: number,
+  orgIds: readonly number[] | number,
+  window: TrailingMonthWindow,
+): Promise<void> {
+  const ids = typeof orgIds === 'number' ? [orgIds] : [...orgIds]
+  if (ids.length === 0) {
+    return
+  }
+
+  const key = ensureKey(ids, window)
+  let pending = inFlightEnsures.get(key)
+  if (pending == null) {
+    pending = ensureOrgCohortMonthsImpl(dataSource, ids, window).finally(() => {
+      inFlightEnsures.delete(key)
+    })
+    inFlightEnsures.set(key, pending)
+  }
+  return pending
+}
+
+async function ensureOrgCohortMonthsImpl(
+  dataSource: DataSource,
+  orgIds: readonly number[],
   window: TrailingMonthWindow,
 ): Promise<void> {
   const months = eachMonthInWindow(window)
-  const repo = dataSource.getRepository(RptOrgMonthlyCohortMaterialized)
-  for (const { year, month } of months) {
-    const calendarMonth = month + 1
-    const existing = await repo.findOne({ where: { orgId, year, month: calendarMonth } })
-    if (existing == null) {
-      await materializeOrgMonth(dataSource, orgId, year, calendarMonth)
+  if (months.length === 0) {
+    return
+  }
+
+  const calendarMonths = months.map(({ year, month }) => ({ year, month: month + 1 }))
+  const years = [...new Set(calendarMonths.map((m) => m.year))]
+  const monthNumbers = [...new Set(calendarMonths.map((m) => m.month))]
+  const needed = new Set(calendarMonths.map((m) => `${m.year}-${m.month}`))
+
+  const existing = await dataSource.getRepository(RptOrgMonthlyCohortMaterialized).find({
+    where: {
+      orgId: In([...orgIds]),
+      year: In(years),
+      month: In(monthNumbers),
+    },
+    select: ['orgId', 'year', 'month'],
+  })
+
+  const existingKeys = new Set(
+    existing
+      .filter((row) => needed.has(`${row.year}-${row.month}`))
+      .map((row) => `${row.orgId}:${row.year}-${row.month}`),
+  )
+
+  const missing: Array<{ orgId: number; year: number; month: number }> = []
+  for (const orgId of orgIds) {
+    for (const { year, month } of calendarMonths) {
+      if (!existingKeys.has(`${orgId}:${year}-${month}`)) {
+        missing.push({ orgId, year, month })
+      }
     }
   }
+
+  if (missing.length === 0) {
+    return
+  }
+
+  await Promise.all(
+    missing.map(({ orgId, year, month }) => materializeOrgMonth(dataSource, orgId, year, month)),
+  )
 }
 
 export async function materializeOrgMonth(

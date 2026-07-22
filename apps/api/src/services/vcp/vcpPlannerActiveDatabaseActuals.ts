@@ -10,7 +10,28 @@ import {
 
 export const ACTIVE_DATABASE_VISIT_STATUSES = ['completed', 'arrived', 'ready'] as const
 
-const VISIT_ANCHOR_SQL = 'COALESCE(visit.scheduledAt, visit.startedAt)'
+/**
+ * Sargable rewrite of COALESCE(scheduled_at, started_at) in [start, endExclusive).
+ * Prefer scheduled_at when present; otherwise started_at. Lets MySQL use
+ * IX_cdr_visit_org_scheduled_active / IX_cdr_visit_org_started_active.
+ */
+export function visitAnchorInRangeSql(
+  alias: string,
+  startParam: string,
+  endParam: string,
+  /** When true, emit snake_case column names (raw SQL). */
+  snakeCase = false,
+): string {
+  const scheduled = snakeCase ? `${alias}.scheduled_at` : `${alias}.scheduledAt`
+  const started = snakeCase ? `${alias}.started_at` : `${alias}.startedAt`
+  return `((${scheduled} >= :${startParam} AND ${scheduled} < :${endParam}) OR (${scheduled} IS NULL AND ${started} >= :${startParam} AND ${started} < :${endParam}))`
+}
+
+export function visitAnchorPresentSql(alias: string, snakeCase = false): string {
+  const scheduled = snakeCase ? `${alias}.scheduled_at` : `${alias}.scheduledAt`
+  const started = snakeCase ? `${alias}.started_at` : `${alias}.startedAt`
+  return `(${scheduled} IS NOT NULL OR ${started} IS NOT NULL)`
+}
 
 export type ActiveDatabaseSnapshotParams = {
   orgIds: number[]
@@ -47,9 +68,9 @@ export async function queryActiveDatabaseCountForSnapshot(
     .andWhere('visit.status IN (:...statuses)', {
       statuses: [...ACTIVE_DATABASE_VISIT_STATUSES],
     })
-    .andWhere(`${VISIT_ANCHOR_SQL} IS NOT NULL`)
-    .andWhere(`${VISIT_ANCHOR_SQL} >= :lookbackStart`, { lookbackStart: params.lookbackStart })
-    .andWhere(`${VISIT_ANCHOR_SQL} < :lookbackEndExclusive`, {
+    .andWhere(visitAnchorPresentSql('visit'))
+    .andWhere(visitAnchorInRangeSql('visit', 'lookbackStart', 'lookbackEndExclusive'), {
+      lookbackStart: params.lookbackStart,
       lookbackEndExclusive: params.lookbackEndExclusive,
     })
     .getRawOne<{ activeCount: string | number | null }>()
