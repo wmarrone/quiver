@@ -85,12 +85,13 @@ describe('contract/license vocabularies', () => {
     expect(isContractStatusKey('pending_renewal')).toBe(false)
   })
 
-  it('ops scopes are location and practice', () => {
-    expect(OPS_SCOPES.map((t) => t.key)).toEqual(['location', 'practice'])
+  it('ops scopes are location, practice, and network', () => {
+    expect(OPS_SCOPES.map((t) => t.key)).toEqual(['location', 'practice', 'network'])
     expect(OPS_SCOPE_BY_CODE.get(1)?.key).toBe('location')
     expect(OPS_SCOPE_BY_KEY.get('practice')?.code).toBe(2)
+    expect(OPS_SCOPE_BY_KEY.get('network')?.code).toBe(3)
     expect(isOpsScopeKey('location')).toBe(true)
-    expect(isOpsScopeKey('network')).toBe(false)
+    expect(isOpsScopeKey('network')).toBe(true)
   })
 
   it('license types round-trip by code and key', () => {

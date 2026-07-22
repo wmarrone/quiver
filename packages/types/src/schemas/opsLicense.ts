@@ -25,12 +25,14 @@ const optionalNullablePortalUrl = z.union([z.string().max(2048), z.null()]).opti
 const optionalNullableSlug = z.union([slugField, z.null()]).optional()
 const optionalNullableStatus = z.union([licenseStatusField, z.null()]).optional()
 const appliesToLocationSlugsField = z.array(slugField).max(100)
+const appliesToPracticeSlugsField = z.array(slugField).max(100)
 
 function refineScope<
   T extends {
     scope?: string
     locationSlug?: string | null
     appliesToLocationSlugs?: string[]
+    appliesToPracticeSlugs?: string[]
   },
 >(
   v: T,
@@ -59,6 +61,13 @@ function refineScope<
         path: ['appliesToLocationSlugs'],
       })
     }
+    if (v.appliesToPracticeSlugs != null && v.appliesToPracticeSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToPracticeSlugs is only allowed when scope is network',
+        path: ['appliesToPracticeSlugs'],
+      })
+    }
   }
   if (scope === 'practice') {
     if (v.locationSlug != null) {
@@ -68,11 +77,35 @@ function refineScope<
         path: ['locationSlug'],
       })
     }
+    if (v.appliesToPracticeSlugs != null && v.appliesToPracticeSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToPracticeSlugs is only allowed when scope is network',
+        path: ['appliesToPracticeSlugs'],
+      })
+    }
+  }
+  if (scope === 'network') {
+    if (v.locationSlug != null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'locationSlug is only allowed when scope is location',
+        path: ['locationSlug'],
+      })
+    }
+    if (v.appliesToLocationSlugs != null && v.appliesToLocationSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToLocationSlugs is only allowed when scope is practice',
+        path: ['appliesToLocationSlugs'],
+      })
+    }
   }
 }
 
 const createOpsLicenseShape = {
   scope: scopeField,
+  ownerPracticeSlug: optionalNullableSlug.default(null),
   locationSlug: optionalNullableSlug.default(null),
   licenseType: licenseTypeField,
   issuingAuthority: optionalNullableString.default(null),
@@ -85,10 +118,11 @@ const createOpsLicenseShape = {
   portalUrl: optionalNullablePortalUrl.default(null),
   notes: optionalNullableNotes.default(null),
   appliesToLocationSlugs: appliesToLocationSlugsField.default([]),
+  appliesToPracticeSlugs: appliesToPracticeSlugsField.default([]),
 }
 
 /**
- * POST /api/ops-licenses — strict; orgId is set from organization context.
+ * POST /api/ops-licenses — strict; orgId is set from organization context / ownerPracticeSlug.
  */
 export const createOpsLicenseRequestSchema = z
   .object(createOpsLicenseShape)
@@ -99,6 +133,7 @@ export const createOpsLicenseRequestSchema = z
 
 const patchOpsLicenseShape = {
   scope: scopeField.optional(),
+  ownerPracticeSlug: optionalNullableSlug,
   locationSlug: optionalNullableSlug,
   licenseType: licenseTypeField.optional(),
   issuingAuthority: optionalNullableString,
@@ -111,6 +146,7 @@ const patchOpsLicenseShape = {
   portalUrl: optionalNullablePortalUrl,
   notes: optionalNullableNotes,
   appliesToLocationSlugs: appliesToLocationSlugsField.optional(),
+  appliesToPracticeSlugs: appliesToPracticeSlugsField.optional(),
 }
 
 /**
@@ -131,6 +167,7 @@ export const patchOpsLicenseRequestSchema = z
 export const opsLicenseFormSchema = z
   .object({
     scope: z.string().min(1, 'Scope is required'),
+    ownerPracticeSlug: z.string().optional(),
     locationSlug: z.string().optional(),
     licenseType: z.string().min(1, 'License type is required'),
     issuingAuthority: z.string().optional(),
@@ -143,6 +180,7 @@ export const opsLicenseFormSchema = z
     portalUrl: z.string().optional(),
     notes: z.string().optional(),
     appliesToLocationSlugs: z.array(z.string()),
+    appliesToPracticeSlugs: z.array(z.string()),
   })
   .superRefine((v, ctx) => {
     if (v.scope === 'location' && (v.locationSlug == null || v.locationSlug.trim() === '')) {

@@ -8,6 +8,10 @@ export type EquipmentResponse = {
   id: number
   slug: string
   orgId: number
+  /** Owning org slug (practice or network). */
+  ownerOrgSlug: string
+  /** Owning org display name. */
+  ownerName: string
   category: EquipmentCategoryKey
   equipmentType: AudiologyEquipmentTypeKey | BusinessEquipmentTypeKey
   make: string | null
@@ -32,6 +36,10 @@ export type EquipmentResponse = {
 export type CreateEquipmentRequest = {
   category: EquipmentCategoryKey
   equipmentType: AudiologyEquipmentTypeKey | BusinessEquipmentTypeKey
+  /**
+   * Target practice (or omit for network-owned equipment) when creating from a network context.
+   */
+  ownerPracticeSlug?: string | null
   make?: string | null
   model?: string | null
   serialNumber?: string | null
@@ -52,6 +60,7 @@ export type CreateEquipmentRequest = {
 export type PatchEquipmentRequest = {
   category?: EquipmentCategoryKey
   equipmentType?: AudiologyEquipmentTypeKey | BusinessEquipmentTypeKey
+  ownerPracticeSlug?: string | null
   make?: string | null
   model?: string | null
   serialNumber?: string | null

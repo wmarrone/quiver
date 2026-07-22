@@ -24,11 +24,21 @@ import {
 } from '@quiver/types'
 import { Contact } from '../entities/Contact'
 import { Location } from '../entities/Location'
+import { Org } from '../entities/Org'
 import { Vendor } from '../entities/Vendor'
 import { VendorContract } from '../entities/VendorContract'
 import { VendorContractLocation } from '../entities/VendorContractLocation'
+import { VendorContractPractice } from '../entities/VendorContractPractice'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import {
+  loadOrgOwnerLabels,
+  resolveAppliesToPracticeIds,
+  resolveLocationIdForOwner,
+  resolveLocationIdsForOwner,
+  resolveOpsWriteTarget,
+} from '../services/operational/opsScopeWriteTarget'
+import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
   parseBody,
   vendorContractCreateBodyLegacyKeys,
@@ -84,11 +94,16 @@ function vendorContractToResponse(
   contactSlug: string | null,
   locationSlug: string | null,
   appliesToLocationSlugs: string[],
+  ownerOrgSlug: string,
+  ownerName: string,
+  appliesToPracticeSlugs: string[],
 ): VendorContractResponse {
   return {
     id: row.id,
     slug: row.slug,
     orgId: row.orgId,
+    ownerOrgSlug,
+    ownerName,
     scope: scopeKey(row.scope),
     locationSlug,
     vendorSlug,
@@ -108,6 +123,7 @@ function vendorContractToResponse(
     status: contractStatusKey(row.status),
     notes: row.notes,
     appliesToLocationSlugs,
+    appliesToPracticeSlugs,
     deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -128,6 +144,29 @@ async function loadAppliesToSlugsByContractIds(
     .addSelect('loc.slug', 'slug')
     .where('vcl.vendorContractId IN (:...ids)', { ids: contractIds })
     .orderBy('loc.slug', 'ASC')
+    .getRawMany<{ vendorContractId: number; slug: string }>()
+  for (const row of rows) {
+    const list = map.get(row.vendorContractId) ?? []
+    list.push(row.slug)
+    map.set(row.vendorContractId, list)
+  }
+  return map
+}
+
+async function loadAppliesToPracticeSlugsByContractIds(
+  dataSource: DataSource | EntityManager,
+  contractIds: number[],
+): Promise<Map<number, string[]>> {
+  const map = new Map<number, string[]>()
+  if (contractIds.length === 0) return map
+  const rows = await dataSource
+    .getRepository(VendorContractPractice)
+    .createQueryBuilder('vcp')
+    .innerJoin(Org, 'org', 'org.id = vcp.practiceOrgId')
+    .select('vcp.vendorContractId', 'vendorContractId')
+    .addSelect('org.slug', 'slug')
+    .where('vcp.vendorContractId IN (:...ids)', { ids: contractIds })
+    .orderBy('org.slug', 'ASC')
     .getRawMany<{ vendorContractId: number; slug: string }>()
   for (const row of rows) {
     const list = map.get(row.vendorContractId) ?? []
@@ -165,46 +204,19 @@ async function replaceAppliesTo(
   await repo.save(locationIds.map((locationId) => repo.create({ vendorContractId, locationId })))
 }
 
-async function resolveOrgLocationIds(
-  dataSource: DataSource | EntityManager,
-  orgId: number,
-  slugs: string[],
-  res: Response,
-): Promise<number[] | null> {
-  if (slugs.length === 0) return []
-  const unique = [...new Set(slugs)]
-  const found = await dataSource.getRepository(Location).find({
-    where: { orgId, slug: In(unique) },
-  })
-  const bySlug = new Map(
-    found.filter((l) => l.deactivatedAt == null).map((l) => [l.slug, l.id] as const),
+async function replaceAppliesToPractices(
+  em: EntityManager,
+  vendorContractId: number,
+  practiceOrgIds: number[],
+): Promise<void> {
+  await em.getRepository(VendorContractPractice).delete({ vendorContractId })
+  if (practiceOrgIds.length === 0) return
+  const repo = em.getRepository(VendorContractPractice)
+  await repo.save(
+    practiceOrgIds.map((practiceOrgId) => repo.create({ vendorContractId, practiceOrgId })),
   )
-  for (const slug of unique) {
-    if (!bySlug.has(slug)) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, `Location not found: ${slug}`)
-      return null
-    }
-  }
-  return unique.map((s) => bySlug.get(s)!)
 }
 
-async function resolveOrgLocationId(
-  dataSource: DataSource | EntityManager,
-  orgId: number,
-  slug: string | null | undefined,
-  res: Response,
-): Promise<{ ok: true; locationId: number | null | undefined } | { ok: false }> {
-  if (slug === undefined) return { ok: true, locationId: undefined }
-  if (slug === null) return { ok: true, locationId: null }
-  const ids = await resolveOrgLocationIds(dataSource, orgId, [slug], res)
-  if (ids == null) return { ok: false }
-  return { ok: true, locationId: ids[0]! }
-}
-
-/**
- * Resolves a vendor/contact slug within visible master-data scope.
- * Deactivated rows are only accepted when they match `currentId` (unchanged assignment).
- */
 async function resolveScopedMasterSlug(
   dataSource: DataSource,
   entity: typeof Vendor | typeof Contact,
@@ -240,6 +252,7 @@ function validateScopeFields(
   scope: OpsScopeKey,
   locationSlug: string | null | undefined,
   appliesTo: string[] | undefined,
+  appliesToPractices: string[] | undefined,
   res: Response,
 ): boolean {
   if (scope === 'location') {
@@ -263,16 +276,60 @@ function validateScopeFields(
       )
       return false
     }
+    if (appliesToPractices != null && appliesToPractices.length > 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'appliesToPracticeSlugs is only allowed when scope is network',
+      )
+      return false
+    }
   }
-  if (scope === 'practice' && locationSlug != null) {
-    sendProblem(
-      res,
-      400,
-      PROBLEM_TYPES.badRequest,
-      'Invalid request',
-      'locationSlug is only allowed when scope is location',
-    )
-    return false
+  if (scope === 'practice') {
+    if (locationSlug != null) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'locationSlug is only allowed when scope is location',
+      )
+      return false
+    }
+    if (appliesToPractices != null && appliesToPractices.length > 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'appliesToPracticeSlugs is only allowed when scope is network',
+      )
+      return false
+    }
+  }
+  if (scope === 'network') {
+    if (locationSlug != null && locationSlug !== '') {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'locationSlug is only allowed when scope is location',
+      )
+      return false
+    }
+    if (appliesTo != null && appliesTo.length > 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'appliesToLocationSlugs is only allowed when scope is practice',
+      )
+      return false
+    }
   }
   return true
 }
@@ -291,10 +348,11 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
         .getRepository(VendorContract)
         .createQueryBuilder('vc')
-        .where('vc.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .where('vc.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
         .orderBy('vc.updatedAt', 'DESC')
       if (!includeDeactivated) {
         qb.andWhere('vc.deactivatedAt IS NULL')
@@ -302,6 +360,11 @@ export function createVendorContractController(dataSource: DataSource): {
       const rows = await qb.getMany()
       const ids = rows.map((r) => r.id)
       const appliesMap = await loadAppliesToSlugsByContractIds(dataSource, ids)
+      const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, ids)
+      const ownerLabels = await loadOrgOwnerLabels(
+        dataSource,
+        rows.map((r) => r.orgId),
+      )
       const vendorMap = await loadSlugMap(
         dataSource,
         Vendor,
@@ -318,15 +381,19 @@ export function createVendorContractController(dataSource: DataSource): {
         rows.map((r) => r.locationId).filter((id): id is number => id != null),
       )
       res.json(
-        rows.map((row) =>
-          vendorContractToResponse(
+        rows.map((row) => {
+          const owner = ownerLabels.get(row.orgId)
+          return vendorContractToResponse(
             row,
             vendorMap.get(row.vendorId) ?? '',
             row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
             row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
             appliesMap.get(row.id) ?? [],
-          ),
-        ),
+            owner?.slug ?? '',
+            owner?.name ?? '',
+            practiceAppliesMap.get(row.id) ?? [],
+          )
+        }),
       )
     },
 
@@ -340,8 +407,9 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const row = await dataSource.getRepository(VendorContract).findOne({
-        where: { slug: slugParsed, orgId: p.effectiveOrgId },
+        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
       })
       if (row == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Vendor contract not found')
@@ -352,6 +420,9 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const appliesMap = await loadAppliesToSlugsByContractIds(dataSource, [row.id])
+      const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [row.id])
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
+      const owner = ownerLabels.get(row.orgId)
       const vendorMap = await loadSlugMap(dataSource, Vendor, [row.vendorId])
       const contactMap = await loadSlugMap(
         dataSource,
@@ -370,6 +441,9 @@ export function createVendorContractController(dataSource: DataSource): {
           row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
           row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
           appliesMap.get(row.id) ?? [],
+          owner?.slug ?? '',
+          owner?.name ?? '',
+          practiceAppliesMap.get(row.id) ?? [],
         ),
       )
     },
@@ -387,7 +461,15 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      if (!validateScopeFields(v.scope, v.locationSlug, v.appliesToLocationSlugs, res)) {
+      if (
+        !validateScopeFields(
+          v.scope,
+          v.locationSlug,
+          v.appliesToLocationSlugs,
+          v.appliesToPracticeSlugs,
+          res,
+        )
+      ) {
         return
       }
 
@@ -398,11 +480,30 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
 
-      const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
+      const target =
+        v.scope === 'network'
+          ? await resolveOpsWriteTarget(dataSource, p, { networkWide: true, res })
+          : await resolveOpsWriteTarget(dataSource, p, {
+              ownerPracticeSlug: v.ownerPracticeSlug,
+              res,
+            })
+      if (target == null) return
+      if (v.scope !== 'network' && !target.isPractice) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'location and practice scope require a practice owner (set ownerPracticeSlug when operating as a Network)',
+        )
+        return
+      }
+
+      const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const vendorResolved = await resolveScopedMasterSlug(
         dataSource,
         Vendor,
-        scopeOrgIds,
+        masterScopeOrgIds,
         v.vendorSlug,
         null,
         res,
@@ -417,7 +518,7 @@ export function createVendorContractController(dataSource: DataSource): {
       const contactResolved = await resolveScopedMasterSlug(
         dataSource,
         Contact,
-        scopeOrgIds,
+        masterScopeOrgIds,
         v.contactSlug ?? null,
         null,
         res,
@@ -425,24 +526,40 @@ export function createVendorContractController(dataSource: DataSource): {
       )
       if (contactResolved === undefined && v.contactSlug != null) return
 
-      const locationResolved = await resolveOrgLocationId(
-        dataSource,
-        p.effectiveOrgId,
-        v.scope === 'location' ? v.locationSlug : null,
-        res,
-      )
-      if (!locationResolved.ok) return
+      let locationId: number | null = null
+      let appliesIds: number[] = []
+      let practiceAppliesIds: number[] = []
 
-      const appliesIds =
-        v.scope === 'practice'
-          ? await resolveOrgLocationIds(
-              dataSource,
-              p.effectiveOrgId,
-              v.appliesToLocationSlugs ?? [],
-              res,
-            )
-          : []
-      if (appliesIds == null) return
+      if (v.scope === 'network') {
+        const resolvedPractices = await resolveAppliesToPracticeIds(
+          dataSource,
+          target.scope,
+          v.appliesToPracticeSlugs ?? [],
+          res,
+        )
+        if (resolvedPractices == null) return
+        practiceAppliesIds = resolvedPractices
+      } else {
+        const locationResolved = await resolveLocationIdForOwner(
+          dataSource,
+          target.ownerOrgId,
+          v.scope === 'location' ? v.locationSlug : null,
+          res,
+        )
+        if (!locationResolved.ok) return
+        locationId = v.scope === 'location' ? (locationResolved.locationId ?? null) : null
+
+        if (v.scope === 'practice') {
+          const resolved = await resolveLocationIdsForOwner(
+            dataSource,
+            target.ownerOrgId,
+            v.appliesToLocationSlugs ?? [],
+            res,
+          )
+          if (resolved == null) return
+          appliesIds = resolved
+        }
+      }
 
       const insuranceCode =
         v.contractType === 'insurance' && v.insuranceType != null
@@ -470,9 +587,9 @@ export function createVendorContractController(dataSource: DataSource): {
         saved = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(VendorContract)
           const row = repo.create({
-            orgId: p.effectiveOrgId,
+            orgId: target.ownerOrgId,
             scope: scopeDef.code,
-            locationId: v.scope === 'location' ? (locationResolved.locationId ?? null) : null,
+            locationId,
             vendorId: vendorResolved.id,
             contractType: typeDef.code,
             insuranceType: insuranceCode,
@@ -493,6 +610,7 @@ export function createVendorContractController(dataSource: DataSource): {
           })
           const created = await repo.save(row)
           await replaceAppliesTo(em, created.id, appliesIds)
+          await replaceAppliesToPractices(em, created.id, practiceAppliesIds)
           return created
         })
       } catch (err) {
@@ -523,6 +641,8 @@ export function createVendorContractController(dataSource: DataSource): {
               scope: v.scope,
               contractType: v.contractType,
               vendorSlug: vendorResolved.slug,
+              ownerOrgSlug: target.ownerOrgSlug,
+              targetPracticeSlug: v.ownerPracticeSlug ?? null,
             },
           },
           p,
@@ -530,6 +650,9 @@ export function createVendorContractController(dataSource: DataSource): {
       }
 
       const appliesMap = await loadAppliesToSlugsByContractIds(dataSource, [saved.id])
+      const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [
+        saved.id,
+      ])
       const locationMap = await loadSlugMap(
         dataSource,
         Location,
@@ -544,6 +667,9 @@ export function createVendorContractController(dataSource: DataSource): {
             contactResolved?.slug ?? null,
             saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
             appliesMap.get(saved.id) ?? [],
+            target.ownerOrgSlug,
+            target.ownerName,
+            practiceAppliesMap.get(saved.id) ?? [],
           ),
         )
     },
@@ -565,14 +691,18 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
+      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const repo = dataSource.getRepository(VendorContract)
       const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: p.effectiveOrgId },
+        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
       })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Vendor contract not found')
         return
       }
+
+      const existingOwnerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])
+      const existingOwnerSlug = existingOwnerLabels.get(existing.orgId)?.slug ?? null
 
       const nextScope = (v.scope ?? scopeKey(existing.scope)) as OpsScopeKey
       const nextContractType = (v.contractType ??
@@ -590,8 +720,41 @@ export function createVendorContractController(dataSource: DataSource): {
           ? v.appliesToLocationSlugs
           : ((await loadAppliesToSlugsByContractIds(dataSource, [existing.id])).get(existing.id) ??
             [])
+      const nextPracticeApplies =
+        'appliesToPracticeSlugs' in v
+          ? v.appliesToPracticeSlugs
+          : ((await loadAppliesToPracticeSlugsByContractIds(dataSource, [existing.id])).get(
+              existing.id,
+            ) ?? [])
 
-      if (!validateScopeFields(nextScope, nextLocationSlug ?? null, nextApplies, res)) {
+      if (
+        !validateScopeFields(
+          nextScope,
+          nextLocationSlug ?? null,
+          nextApplies,
+          nextPracticeApplies,
+          res,
+        )
+      ) {
+        return
+      }
+
+      const target =
+        nextScope === 'network'
+          ? await resolveOpsWriteTarget(dataSource, p, { networkWide: true, res })
+          : await resolveOpsWriteTarget(dataSource, p, {
+              ownerPracticeSlug: 'ownerPracticeSlug' in v ? v.ownerPracticeSlug : existingOwnerSlug,
+              res,
+            })
+      if (target == null) return
+      if (nextScope !== 'network' && !target.isPractice) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'location and practice scope require a practice owner (set ownerPracticeSlug when operating as a Network)',
+        )
         return
       }
 
@@ -628,8 +791,16 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
 
-      const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
+      const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const changed: string[] = []
+
+      if (existing.orgId !== target.ownerOrgId) {
+        existing.orgId = target.ownerOrgId
+        changed.push('ownerOrgSlug')
+      }
+      if ('ownerPracticeSlug' in v) {
+        changed.push('ownerPracticeSlug')
+      }
 
       if (v.scope != null) {
         const def = OPS_SCOPE_BY_KEY.get(v.scope)
@@ -659,7 +830,7 @@ export function createVendorContractController(dataSource: DataSource): {
         const resolved = await resolveScopedMasterSlug(
           dataSource,
           Vendor,
-          scopeOrgIds,
+          masterScopeOrgIds,
           v.vendorSlug,
           existing.vendorId,
           res,
@@ -676,7 +847,7 @@ export function createVendorContractController(dataSource: DataSource): {
         const resolved = await resolveScopedMasterSlug(
           dataSource,
           Contact,
-          scopeOrgIds,
+          masterScopeOrgIds,
           v.contactSlug,
           existing.contactId,
           res,
@@ -691,9 +862,9 @@ export function createVendorContractController(dataSource: DataSource): {
       }
 
       if (nextScope === 'location') {
-        const loc = await resolveOrgLocationId(
+        const loc = await resolveLocationIdForOwner(
           dataSource,
-          p.effectiveOrgId,
+          target.ownerOrgId,
           nextLocationSlug ?? null,
           res,
         )
@@ -708,11 +879,12 @@ export function createVendorContractController(dataSource: DataSource): {
       }
 
       let appliesIds: number[] | undefined
+      let practiceAppliesIds: number[] | undefined
       if (nextScope === 'practice') {
-        if ('appliesToLocationSlugs' in v || 'scope' in v) {
-          const resolved = await resolveOrgLocationIds(
+        if ('appliesToLocationSlugs' in v || 'scope' in v || 'ownerPracticeSlug' in v) {
+          const resolved = await resolveLocationIdsForOwner(
             dataSource,
-            p.effectiveOrgId,
+            target.ownerOrgId,
             nextApplies ?? [],
             res,
           )
@@ -722,12 +894,36 @@ export function createVendorContractController(dataSource: DataSource): {
             changed.push('appliesToLocationSlugs')
           }
         }
-      } else {
+        practiceAppliesIds = []
+        if (nextPracticeApplies != null && nextPracticeApplies.length > 0) {
+          changed.push('appliesToPracticeSlugs')
+        }
+      } else if (nextScope === 'network') {
         appliesIds = []
-        // `nextApplies` already holds the existing applies-to rows (a patch that
-        // sent applies-to under a location scope would have failed validation above).
         if (nextApplies != null && nextApplies.length > 0) {
           changed.push('appliesToLocationSlugs')
+        }
+        if ('appliesToPracticeSlugs' in v || 'scope' in v) {
+          const resolved = await resolveAppliesToPracticeIds(
+            dataSource,
+            target.scope,
+            nextPracticeApplies ?? [],
+            res,
+          )
+          if (resolved == null) return
+          practiceAppliesIds = resolved
+          if ('appliesToPracticeSlugs' in v) {
+            changed.push('appliesToPracticeSlugs')
+          }
+        }
+      } else {
+        appliesIds = []
+        practiceAppliesIds = []
+        if (nextApplies != null && nextApplies.length > 0) {
+          changed.push('appliesToLocationSlugs')
+        }
+        if (nextPracticeApplies != null && nextPracticeApplies.length > 0) {
+          changed.push('appliesToPracticeSlugs')
         }
       }
 
@@ -813,6 +1009,9 @@ export function createVendorContractController(dataSource: DataSource): {
         if (appliesIds != null) {
           await replaceAppliesTo(em, updated.id, appliesIds)
         }
+        if (practiceAppliesIds != null) {
+          await replaceAppliesToPractices(em, updated.id, practiceAppliesIds)
+        }
         return updated
       })
 
@@ -825,13 +1024,21 @@ export function createVendorContractController(dataSource: DataSource): {
             action: 'VENDOR_CONTRACT_UPDATED',
             resourceType: 'vendor_contract',
             resourceId: saved.id,
-            details: { slug: saved.slug, changed },
+            details: {
+              slug: saved.slug,
+              changed,
+              ownerOrgSlug: target.ownerOrgSlug,
+              targetPracticeSlug: v.ownerPracticeSlug ?? null,
+            },
           },
           p,
         )
       }
 
       const appliesMap = await loadAppliesToSlugsByContractIds(dataSource, [saved.id])
+      const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [
+        saved.id,
+      ])
       const vendorMap = await loadSlugMap(dataSource, Vendor, [saved.vendorId])
       const contactMap = await loadSlugMap(
         dataSource,
@@ -850,6 +1057,9 @@ export function createVendorContractController(dataSource: DataSource): {
           saved.contactId != null ? (contactMap.get(saved.contactId) ?? null) : null,
           saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
           appliesMap.get(saved.id) ?? [],
+          target.ownerOrgSlug,
+          target.ownerName,
+          practiceAppliesMap.get(saved.id) ?? [],
         ),
       )
     },
@@ -863,14 +1073,25 @@ export function createVendorContractController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
+      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const repo = dataSource.getRepository(VendorContract)
       const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: p.effectiveOrgId },
+        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
       })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Vendor contract not found')
         return
       }
+
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])
+      const ownerSlug = ownerLabels.get(existing.orgId)?.slug
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug: ownerSlug,
+        networkWide: scopeKey(existing.scope) === 'network',
+        res,
+      })
+      if (target == null) return
+
       existing.deactivatedAt = new Date()
       await repo.save(existing)
 
@@ -883,7 +1104,7 @@ export function createVendorContractController(dataSource: DataSource): {
             action: 'VENDOR_CONTRACT_DEACTIVATED',
             resourceType: 'vendor_contract',
             resourceId: existing.id,
-            details: { slug: existing.slug },
+            details: { slug: existing.slug, ownerOrgSlug: target.ownerOrgSlug },
           },
           p,
         )

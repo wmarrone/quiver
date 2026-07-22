@@ -1,7 +1,12 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import {
+  AppliesToPracticesPicker,
+  OwnerPracticePicker,
+} from '@/components/operational/OwnerPracticePicker'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useCreateOpsLicenseMutation, useUpdateOpsLicenseMutation } from '@/hooks/useOpsLicenses'
 import { notifyFormErrors } from '@/lib/formErrors'
 import type {
@@ -45,7 +50,7 @@ import {
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 
 type FormValues = z.infer<typeof opsLicenseFormSchema>
@@ -61,6 +66,7 @@ type OpsLicenseFormProps = {
 function emptyDefaults(): FormValues {
   return {
     scope: 'practice',
+    ownerPracticeSlug: '',
     locationSlug: '',
     licenseType: '',
     issuingAuthority: '',
@@ -73,12 +79,14 @@ function emptyDefaults(): FormValues {
     portalUrl: '',
     notes: '',
     appliesToLocationSlugs: [],
+    appliesToPracticeSlugs: [],
   }
 }
 
 function fromLicense(l: OpsLicenseResponse): FormValues {
   return {
     scope: l.scope,
+    ownerPracticeSlug: l.scope === 'network' ? '' : l.ownerOrgSlug,
     locationSlug: l.locationSlug ?? '',
     licenseType: l.licenseType,
     issuingAuthority: l.issuingAuthority ?? '',
@@ -91,6 +99,7 @@ function fromLicense(l: OpsLicenseResponse): FormValues {
     portalUrl: l.portalUrl ?? '',
     notes: l.notes ?? '',
     appliesToLocationSlugs: l.appliesToLocationSlugs,
+    appliesToPracticeSlugs: l.appliesToPracticeSlugs,
   }
 }
 
@@ -106,6 +115,8 @@ function toCreateBody(values: FormValues): CreateOpsLicenseRequest | null {
 
   const body: CreateOpsLicenseRequest = {
     scope: values.scope as OpsScopeKey,
+    ownerPracticeSlug:
+      values.scope === 'network' ? null : (parseOptionalString(values.ownerPracticeSlug) ?? null),
     licenseType: values.licenseType as LicenseTypeKey,
     licenseNumber,
     issuingAuthority: parseOptionalString(values.issuingAuthority),
@@ -123,9 +134,15 @@ function toCreateBody(values: FormValues): CreateOpsLicenseRequest | null {
     if (loc == null) return null
     body.locationSlug = loc
     body.appliesToLocationSlugs = []
+    body.appliesToPracticeSlugs = []
+  } else if (values.scope === 'network') {
+    body.locationSlug = null
+    body.appliesToLocationSlugs = []
+    body.appliesToPracticeSlugs = values.appliesToPracticeSlugs
   } else {
     body.locationSlug = null
     body.appliesToLocationSlugs = values.appliesToLocationSlugs
+    body.appliesToPracticeSlugs = []
   }
 
   return body
@@ -142,6 +159,7 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
   const updateMut = useUpdateOpsLicenseMutation()
   const uploadStaged = useUploadStagedDocuments()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const scopePracticesQuery = useOpsScopePracticesQuery()
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
 
@@ -151,7 +169,30 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
   })
 
   const scope = useWatch({ control: form.control, name: 'scope' })
+  const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' }) ?? ''
   const appliesTo = useWatch({ control: form.control, name: 'appliesToLocationSlugs' }) ?? []
+  const appliesToPractices =
+    useWatch({ control: form.control, name: 'appliesToPracticeSlugs' }) ?? []
+
+  const canOwnNetworkScope = scopePracticesQuery.data?.canOwnNetworkScope ?? false
+  const networkWide = scope === 'network'
+  const practiceSelected = ownerPracticeSlug.trim().length > 0
+
+  const scopeOptions = useMemo(() => {
+    if (networkWide) {
+      return OPS_SCOPES.filter((s) => s.key === 'network')
+    }
+    if (practiceSelected) {
+      return OPS_SCOPES.filter((s) => s.key === 'location' || s.key === 'practice')
+    }
+    return OPS_SCOPES.filter((s) => s.key !== 'network' || canOwnNetworkScope)
+  }, [networkWide, practiceSelected, canOwnNetworkScope])
+
+  const locations = useMemo(() => {
+    const all = locationsQuery.data ?? []
+    if (!practiceSelected) return all
+    return all.filter((l) => l.ownerOrgSlug === ownerPracticeSlug)
+  }, [locationsQuery.data, practiceSelected, ownerPracticeSlug])
 
   useEffect(() => {
     if (!open) return
@@ -201,7 +242,6 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
   }
 
   const pending = createMut.isPending || updateMut.isPending || uploadingDocs
-  const locations = locationsQuery.data ?? []
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -217,18 +257,52 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
           className="space-y-4"
         >
           <FieldGroup>
+            <OwnerPracticePicker
+              value={networkWide ? null : ownerPracticeSlug || undefined}
+              allowNetworkWide={canOwnNetworkScope}
+              disabled={pending}
+              onChange={({ practiceSlug, networkWide: nextNetwork }) => {
+                if (nextNetwork) {
+                  form.setValue('scope', 'network')
+                  form.setValue('ownerPracticeSlug', '')
+                  form.setValue('locationSlug', '')
+                  form.setValue('appliesToLocationSlugs', [])
+                  return
+                }
+                if (practiceSlug != null && practiceSlug.length > 0) {
+                  if (form.getValues('scope') === 'network') {
+                    form.setValue('scope', 'practice')
+                  }
+                  form.setValue('ownerPracticeSlug', practiceSlug)
+                  form.setValue('appliesToPracticeSlugs', [])
+                  form.setValue('locationSlug', '')
+                  form.setValue('appliesToLocationSlugs', [])
+                  return
+                }
+                form.setValue('ownerPracticeSlug', '')
+              }}
+            />
+
+            {networkWide ? (
+              <AppliesToPracticesPicker
+                value={appliesToPractices}
+                disabled={pending}
+                onChange={(slugs) => form.setValue('appliesToPracticeSlugs', slugs)}
+              />
+            ) : null}
+
             <Field>
               <FieldLabel>Scope</FieldLabel>
               <Controller
                 control={form.control}
                 name="scope"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} disabled={networkWide} onValueChange={field.onChange}>
                     <SelectTrigger>
                       <SelectValue placeholder="Scope" />
                     </SelectTrigger>
                     <SelectContent>
-                      {OPS_SCOPES.map((s) => (
+                      {scopeOptions.map((s) => (
                         <SelectItem key={s.key} value={s.key}>
                           {s.name}
                         </SelectItem>
@@ -239,7 +313,7 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
               />
             </Field>
 
-            {scope === 'location' ? (
+            {networkWide ? null : scope === 'location' ? (
               <Field>
                 <FieldLabel>Location</FieldLabel>
                 <Controller
