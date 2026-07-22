@@ -44,9 +44,7 @@ export async function queryVcpPlannerPatientOpportunityActuals(
     }
   }
 
-  for (const orgId of params.orgIds) {
-    await ensureOrgCohortMonths(dataSource, orgId, params.window)
-  }
+  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
   const [scheduledActuals, opportunityActuals] = await Promise.all([
     queryScheduledOpportunityCountsForWindow(dataSource, params.orgIds, params.window),

@@ -4,6 +4,8 @@ import { CdrVisit } from '../../entities/CdrVisit'
 import {
   ACTIVE_DATABASE_VISIT_STATUSES,
   queryActiveDatabaseCountForMonth,
+  visitAnchorInRangeSql,
+  visitAnchorPresentSql,
   type VcpPlannerActiveDatabaseParams,
 } from './vcpPlannerActiveDatabaseActuals'
 import {
@@ -12,8 +14,6 @@ import {
   utcMonthPeriodDates,
   type UtcMonth,
 } from './vcpTrailingWindow'
-
-const VISIT_ANCHOR_SQL = 'COALESCE(visit.scheduledAt, visit.startedAt)'
 
 export type MonthTransitionParams = {
   orgIds: number[]
@@ -72,9 +72,8 @@ export async function queryFellOutCountForMonthTransition(
       AND current_visit.patient_id = visit.patient_id
       AND current_visit.deactivated_at IS NULL
       AND current_visit.status IN (:...statuses)
-      AND COALESCE(current_visit.scheduled_at, current_visit.started_at) IS NOT NULL
-      AND COALESCE(current_visit.scheduled_at, current_visit.started_at) >= :currentLookbackStart
-      AND COALESCE(current_visit.scheduled_at, current_visit.started_at) < :currentLookbackEndExclusive
+      AND ${visitAnchorPresentSql('current_visit', true)}
+      AND ${visitAnchorInRangeSql('current_visit', 'currentLookbackStart', 'currentLookbackEndExclusive', true)}
   )`
 
   const raw = await dataSource
@@ -84,11 +83,9 @@ export async function queryFellOutCountForMonthTransition(
     .where('visit.orgId IN (:...orgIds)', { orgIds: params.orgIds })
     .andWhere('visit.deactivatedAt IS NULL')
     .andWhere('visit.status IN (:...statuses)', { statuses })
-    .andWhere(`${VISIT_ANCHOR_SQL} IS NOT NULL`)
-    .andWhere(`${VISIT_ANCHOR_SQL} >= :priorLookbackStart`, {
+    .andWhere(visitAnchorPresentSql('visit'))
+    .andWhere(visitAnchorInRangeSql('visit', 'priorLookbackStart', 'priorLookbackEndExclusive'), {
       priorLookbackStart: priorRange.lookbackStart,
-    })
-    .andWhere(`${VISIT_ANCHOR_SQL} < :priorLookbackEndExclusive`, {
       priorLookbackEndExclusive: priorRange.lookbackEndExclusive,
     })
     .andWhere(`NOT ${currentActiveCondition}`, {
