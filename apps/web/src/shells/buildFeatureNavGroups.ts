@@ -65,8 +65,16 @@ function shouldIncludeFeature(
   shell: NavShellKey,
   ac: FeatureAccessResponse,
   includeLocations: boolean,
+  operationalScopeOrgCount: number,
 ): boolean {
   if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
+    return false
+  }
+  if (
+    (featureKey === 'operational.facilities.manage' ||
+      featureKey === 'operational.equipment.manage') &&
+    operationalScopeOrgCount === 0
+  ) {
     return false
   }
   if (featureKey === 'financial.dashboard.practice' && shell !== 'practice') {
@@ -98,7 +106,15 @@ function buildSectionLinks(
 
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
-    if (!shouldIncludeFeature(feat.key, shell, ac, opts.includeLocations)) {
+    if (
+      !shouldIncludeFeature(
+        feat.key,
+        shell,
+        ac,
+        opts.includeLocations,
+        opts.principal.operationalScopeOrgCount ?? 1,
+      )
+    ) {
       continue
     }
     const flat = FEATURE_NAV_FLAT_LINKS[feat.key]
@@ -121,10 +137,14 @@ function buildSectionLinks(
     links.push(FEE_MAPPING_NAV_LINK)
   }
   if (sectionKey === 'org-admin' && canAccessFeature(ac, 'operational.facilities.manage')) {
-    links.push(PRACTICE_PROFILE_NAV_LINK)
+    // Hide practice profile when IWMS scope is empty (e.g. network with no practices).
+    if ((opts.principal.operationalScopeOrgCount ?? 1) > 0) {
+      links.push(PRACTICE_PROFILE_NAV_LINK)
+    }
   }
   if (
     sectionKey === 'facilities' &&
+    (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
     (canAccessFeature(ac, 'operational.facilities.manage') ||
       canAccessFeature(ac, 'operational.equipment.manage'))
   ) {

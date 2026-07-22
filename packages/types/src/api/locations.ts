@@ -18,6 +18,10 @@ export type LocationResponse = {
   id: number
   slug: string
   orgId: number
+  /** Owning practice org slug (for aggregated network lists). */
+  ownerOrgSlug: string
+  /** Owning practice display name. */
+  ownerName: string
   name: string
   type: LocationType
   addressLine1: string | null

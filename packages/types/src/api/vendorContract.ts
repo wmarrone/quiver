@@ -9,8 +9,12 @@ export type VendorContractResponse = {
   id: number
   slug: string
   orgId: number
+  /** Owning org slug (practice or network). */
+  ownerOrgSlug: string
+  /** Owning org display name. */
+  ownerName: string
   scope: OpsScopeKey
-  /** Set when scope=location; null when scope=practice. */
+  /** Set when scope=location; null when scope=practice or network. */
   locationSlug: string | null
   vendorSlug: string
   contractType: ContractTypeKey
@@ -28,8 +32,10 @@ export type VendorContractResponse = {
   portalUrl: string | null
   status: ContractStatusKey | null
   notes: string | null
-  /** Practice-scope applies-to locations; empty = all. Always empty when scope=location. */
+  /** Practice-scope applies-to locations; empty = all. Always empty when scope=location or network. */
   appliesToLocationSlugs: string[]
+  /** Network-scope applies-to practices; empty = all portfolio practices. Always empty when scope≠network. */
+  appliesToPracticeSlugs: string[]
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -37,6 +43,11 @@ export type VendorContractResponse = {
 
 export type CreateVendorContractRequest = {
   scope: OpsScopeKey
+  /**
+   * Target practice when creating location/practice-scoped rows from a network context.
+   * Omit (or null) when the effective org is itself the owner (practice home, or network-wide).
+   */
+  ownerPracticeSlug?: string | null
   locationSlug?: string | null
   vendorSlug: string
   contractType: ContractTypeKey
@@ -55,11 +66,13 @@ export type CreateVendorContractRequest = {
   status?: ContractStatusKey | null
   notes?: string | null
   appliesToLocationSlugs?: string[]
+  appliesToPracticeSlugs?: string[]
   orgId?: never
 }
 
 export type PatchVendorContractRequest = {
   scope?: OpsScopeKey
+  ownerPracticeSlug?: string | null
   locationSlug?: string | null
   vendorSlug?: string
   contractType?: ContractTypeKey
@@ -78,5 +91,6 @@ export type PatchVendorContractRequest = {
   status?: ContractStatusKey | null
   notes?: string | null
   appliesToLocationSlugs?: string[]
+  appliesToPracticeSlugs?: string[]
   orgId?: never
 }

@@ -1,0 +1,249 @@
+import type { DataSource } from 'typeorm'
+import type { Response } from 'express'
+import { In, IsNull } from 'typeorm'
+import { isPracticeOrgTypeCode } from '@quiver/types'
+import { Location } from '../../entities/Location'
+import { Org } from '../../entities/Org'
+import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { isOperator } from '../authz/operatorAccess'
+import type { Principal } from '../../types/principal'
+import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
+
+export type OpsWriteTarget = {
+  ownerOrgId: number
+  ownerOrgSlug: string
+  ownerName: string
+  ownerType: number
+  /** True when the owner is a practice (location/practice scope must target a practice). */
+  isPractice: boolean
+  scope: OpsScopeResolution
+}
+
+/**
+ * Resolves the owning org for an IWMS create/patch.
+ *
+ * - `ownerPracticeSlug` set → that practice must be in the reachable portfolio (or self).
+ * - `networkWide` true → owner is the effective org; it must be a Network.
+ * - otherwise → owner is the effective org (practice home, or network for network-scope).
+ *
+ * When the target differs from the effective org, requires cross-org `full` access.
+ */
+export async function resolveOpsWriteTarget(
+  dataSource: DataSource,
+  principal: Principal,
+  opts: {
+    ownerPracticeSlug?: string | null
+    /** When true, force network-owned row (scope=network). */
+    networkWide?: boolean
+    res: Response
+  },
+): Promise<OpsWriteTarget | null> {
+  const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+  if (scope == null) {
+    sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+    return null
+  }
+
+  let owner: OpsScopeOrg
+
+  if (opts.networkWide === true) {
+    if (!scope.canOwnNetworkScope) {
+      sendProblem(
+        opts.res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'Network scope is only allowed when operating as a Network organization',
+      )
+      return null
+    }
+    owner = scope.self
+  } else if (opts.ownerPracticeSlug != null && opts.ownerPracticeSlug !== '') {
+    const slug = opts.ownerPracticeSlug
+    if (scope.self.slug === slug) {
+      if (!isPracticeOrgTypeCode(scope.self.type)) {
+        sendProblem(
+          opts.res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'ownerPracticeSlug must refer to a practice organization',
+        )
+        return null
+      }
+      owner = scope.self
+    } else {
+      const practice = scope.practices.find((p) => p.slug === slug)
+      if (practice == null) {
+        sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, `Practice not found: ${slug}`)
+        return null
+      }
+      owner = practice
+    }
+  } else {
+    owner = scope.self
+  }
+
+  if (owner.id !== principal.effectiveOrgId) {
+    const allowed = await assertFullCrossOrgAccess(dataSource, principal, owner.id, opts.res)
+    if (!allowed) {
+      return null
+    }
+  }
+
+  return {
+    ownerOrgId: owner.id,
+    ownerOrgSlug: owner.slug,
+    ownerName: owner.name,
+    ownerType: owner.type,
+    isPractice: isPracticeOrgTypeCode(owner.type),
+    scope,
+  }
+}
+
+async function assertFullCrossOrgAccess(
+  dataSource: DataSource,
+  principal: Principal,
+  targetOrgId: number,
+  res: Response,
+): Promise<boolean> {
+  if (isOperator(principal)) {
+    return true
+  }
+  const resolver = new CrossOrgAccessResolver(dataSource)
+  const grants = await resolver.resolveAccess(principal.effectiveOrgId, targetOrgId, {
+    isAdmin: principal.isAdmin,
+    isPlatformAdmin: false,
+  })
+  const grant = grants[0]
+  if (grant == null || grant.accessLevel !== 'full') {
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.crossOrgDenied,
+      'Cross-organization access denied',
+      'Full access to the target practice is required to create or update operational records there',
+    )
+    return false
+  }
+  return true
+}
+
+/** Load owner slug/name map for a set of org ids (list enrichment). */
+export async function loadOrgOwnerLabels(
+  dataSource: DataSource,
+  orgIds: number[],
+): Promise<Map<number, { slug: string; name: string }>> {
+  const map = new Map<number, { slug: string; name: string }>()
+  if (orgIds.length === 0) return map
+  const unique = [...new Set(orgIds)]
+  const rows = await dataSource.getRepository(Org).find({
+    where: unique.map((id) => ({ id })),
+    select: ['id', 'slug', 'name'],
+  })
+  for (const r of rows) {
+    map.set(r.id, { slug: r.slug, name: r.name })
+  }
+  return map
+}
+
+/**
+ * Resolve practice org ids from slugs, restricted to the reachable practice set
+ * (plus self when self is a practice).
+ */
+export async function resolveAppliesToPracticeIds(
+  _dataSource: DataSource,
+  scope: OpsScopeResolution,
+  slugs: string[],
+  res: Response,
+): Promise<number[] | null> {
+  if (slugs.length === 0) return []
+  const unique = [...new Set(slugs)]
+  const bySlug = new Map<string, OpsScopeOrg>()
+  for (const p of scope.practices) {
+    bySlug.set(p.slug, p)
+  }
+  if (isPracticeOrgTypeCode(scope.self.type)) {
+    bySlug.set(scope.self.slug, scope.self)
+  }
+  const ids: number[] = []
+  for (const slug of unique) {
+    const p = bySlug.get(slug)
+    if (p == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, `Practice not found: ${slug}`)
+      return null
+    }
+    ids.push(p.id)
+  }
+  return ids
+}
+
+/** Resolve a location slug owned by a specific org (practice). */
+export async function resolveLocationIdForOwner(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  slug: string | null | undefined,
+  res: Response,
+): Promise<{ ok: true; locationId: number | null | undefined } | { ok: false }> {
+  if (slug === undefined) return { ok: true, locationId: undefined }
+  if (slug === null) return { ok: true, locationId: null }
+  const loc = await dataSource.getRepository(Location).findOne({
+    where: { slug, orgId: ownerOrgId, deactivatedAt: IsNull() },
+    select: ['id'],
+  })
+  if (loc == null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, `Location not found: ${slug}`)
+    return { ok: false }
+  }
+  return { ok: true, locationId: loc.id }
+}
+
+/** Resolve location slugs owned by a specific org (practice). */
+export async function resolveLocationIdsForOwner(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  slugs: string[],
+  res: Response,
+): Promise<number[] | null> {
+  if (slugs.length === 0) return []
+  const unique = [...new Set(slugs)]
+  const found = await dataSource.getRepository(Location).find({
+    where: { orgId: ownerOrgId, slug: In(unique), deactivatedAt: IsNull() },
+    select: ['id', 'slug'],
+  })
+  const bySlug = new Map(found.map((l) => [l.slug, l.id] as const))
+  for (const slug of unique) {
+    if (!bySlug.has(slug)) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, `Location not found: ${slug}`)
+      return null
+    }
+  }
+  return unique.map((s) => bySlug.get(s)!)
+}
+
+/**
+ * Resolve location slugs that may belong to any org in `allowedOrgIds`
+ * (network-owned equipment allocating across portfolio practices).
+ */
+export async function resolveLocationIdsInScope(
+  dataSource: DataSource,
+  allowedOrgIds: number[],
+  slugs: string[],
+  res: Response,
+): Promise<number[] | null> {
+  if (slugs.length === 0) return []
+  const unique = [...new Set(slugs)]
+  const found = await dataSource.getRepository(Location).find({
+    where: { orgId: In(allowedOrgIds), slug: In(unique), deactivatedAt: IsNull() },
+    select: ['id', 'slug'],
+  })
+  const bySlug = new Map(found.map((l) => [l.slug, l.id] as const))
+  for (const slug of unique) {
+    if (!bySlug.has(slug)) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, `Location not found: ${slug}`)
+      return null
+    }
+  }
+  return unique.map((s) => bySlug.get(s)!)
+}

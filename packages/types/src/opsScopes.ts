@@ -22,6 +22,13 @@ export const OPS_SCOPES: readonly OpsScopeDefinition[] = [
     name: 'Practice',
     description: 'Applies to the practice (optionally narrowed to specific locations).',
   },
+  {
+    code: 3,
+    key: 'network',
+    name: 'Network',
+    description:
+      'Applies across a network portfolio (optionally narrowed to specific member practices).',
+  },
 ] as const
 
 export type OpsScopeKey = (typeof OPS_SCOPES)[number]['key']

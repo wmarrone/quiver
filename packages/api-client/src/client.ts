@@ -16,6 +16,7 @@ import { createVendorsApi, type VendorsApi } from './vendors.js'
 import { createEquipmentApi, type EquipmentApi } from './equipment.js'
 import { createVendorContractsApi, type VendorContractsApi } from './vendorContracts.js'
 import { createOpsLicensesApi, type OpsLicensesApi } from './opsLicenses.js'
+import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
 import { createDocumentsApi, type DocumentsApi } from './documents.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
@@ -109,6 +110,7 @@ export class ApiClient implements ApiRequester {
   readonly equipment: EquipmentApi
   readonly vendorContracts: VendorContractsApi
   readonly opsLicenses: OpsLicensesApi
+  readonly opsScope: OpsScopeApi
   readonly documents: DocumentsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
   readonly cdr: CdrApi
@@ -139,6 +141,7 @@ export class ApiClient implements ApiRequester {
     this.equipment = createEquipmentApi(this)
     this.vendorContracts = createVendorContractsApi(this)
     this.opsLicenses = createOpsLicensesApi(this)
+    this.opsScope = createOpsScopeApi(this)
     this.documents = createDocumentsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
     this.cdr = createCdrApi(this)

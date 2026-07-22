@@ -27,6 +27,13 @@ import { Location } from '../entities/Location'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
+  loadOrgOwnerLabels,
+  resolveLocationIdsForOwner,
+  resolveLocationIdsInScope,
+  resolveOpsWriteTarget,
+} from '../services/operational/opsScopeWriteTarget'
+import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import {
   equipmentCreateBodyLegacyKeys,
   equipmentPatchBodyLegacyKeys,
   parseBody,
@@ -86,12 +93,16 @@ function equipmentToResponse(
   e: Equipment,
   locationSlugs: string[],
   assignedToUserSlug: string | null,
+  ownerOrgSlug: string,
+  ownerName: string,
 ): EquipmentResponse {
   const category = categoryKey(e.category)
   return {
     id: e.id,
     slug: e.slug,
     orgId: e.orgId,
+    ownerOrgSlug,
+    ownerName,
     category,
     equipmentType: equipmentTypeKey(category, e.equipmentType),
     make: e.make,
@@ -164,29 +175,6 @@ async function replaceLocations(
   await repo.save(locationIds.map((locationId) => repo.create({ equipmentId, locationId })))
 }
 
-async function resolveLocationIds(
-  dataSource: DataSource | EntityManager,
-  orgId: number,
-  slugs: string[],
-  res: Response,
-): Promise<number[] | null> {
-  if (slugs.length === 0) return []
-  const unique = [...new Set(slugs)]
-  const found = await dataSource.getRepository(Location).find({
-    where: { orgId, slug: In(unique) },
-  })
-  const bySlug = new Map(
-    found.filter((l) => l.deactivatedAt == null).map((l) => [l.slug, l.id] as const),
-  )
-  for (const slug of unique) {
-    if (!bySlug.has(slug)) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, `Location not found: ${slug}`)
-      return null
-    }
-  }
-  return unique.map((s) => bySlug.get(s)!)
-}
-
 async function resolveAssignedUserId(
   dataSource: DataSource | EntityManager,
   orgId: number,
@@ -224,10 +212,11 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
         .getRepository(Equipment)
         .createQueryBuilder('e')
-        .where('e.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .where('e.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
         .orderBy('e.updatedAt', 'DESC')
       if (!includeDeactivated) {
         qb.andWhere('e.deactivatedAt IS NULL')
@@ -241,16 +230,23 @@ export function createEquipmentController(dataSource: DataSource): {
       const rows = await qb.getMany()
       const ids = rows.map((r) => r.id)
       const locMap = await loadLocationSlugsByEquipmentIds(dataSource, ids)
+      const ownerLabels = await loadOrgOwnerLabels(
+        dataSource,
+        rows.map((r) => r.orgId),
+      )
       const userIds = rows.map((r) => r.assignedToUserId).filter((id): id is number => id != null)
       const userMap = await loadAssignedUserSlugs(dataSource, userIds)
       res.json(
-        rows.map((e) =>
-          equipmentToResponse(
+        rows.map((e) => {
+          const owner = ownerLabels.get(e.orgId)
+          return equipmentToResponse(
             e,
             locMap.get(e.id) ?? [],
             e.assignedToUserId != null ? (userMap.get(e.assignedToUserId) ?? null) : null,
-          ),
-        ),
+            owner?.slug ?? '',
+            owner?.name ?? '',
+          )
+        }),
       )
     },
 
@@ -264,8 +260,9 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const e = await dataSource.getRepository(Equipment).findOne({
-        where: { slug: slugParsed, orgId: p.effectiveOrgId },
+        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
       })
       if (e == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
@@ -276,6 +273,8 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const locMap = await loadLocationSlugsByEquipmentIds(dataSource, [e.id])
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [e.orgId])
+      const owner = ownerLabels.get(e.orgId)
       const userMap = await loadAssignedUserSlugs(
         dataSource,
         e.assignedToUserId != null ? [e.assignedToUserId] : [],
@@ -285,6 +284,8 @@ export function createEquipmentController(dataSource: DataSource): {
           e,
           locMap.get(e.id) ?? [],
           e.assignedToUserId != null ? (userMap.get(e.assignedToUserId) ?? null) : null,
+          owner?.slug ?? '',
+          owner?.name ?? '',
         ),
       )
     },
@@ -308,16 +309,30 @@ export function createEquipmentController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid category or equipment type')
         return
       }
-      const locationIds = await resolveLocationIds(
-        dataSource,
-        p.effectiveOrgId,
-        v.locationSlugs ?? [],
+
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug: v.ownerPracticeSlug,
         res,
-      )
+      })
+      if (target == null) return
+
+      const locationIds = target.isPractice
+        ? await resolveLocationIdsForOwner(
+            dataSource,
+            target.ownerOrgId,
+            v.locationSlugs ?? [],
+            res,
+          )
+        : await resolveLocationIdsInScope(
+            dataSource,
+            target.scope.scopeOrgIds,
+            v.locationSlugs ?? [],
+            res,
+          )
       if (locationIds == null) return
       const assigned = await resolveAssignedUserId(
         dataSource,
-        p.effectiveOrgId,
+        target.ownerOrgId,
         v.assignedToUserSlug,
         res,
       )
@@ -331,7 +346,7 @@ export function createEquipmentController(dataSource: DataSource): {
         saved = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Equipment)
           const row = repo.create({
-            orgId: p.effectiveOrgId,
+            orgId: target.ownerOrgId,
             category: categoryDef.code,
             equipmentType: typeCode,
             make: v.make ?? null,
@@ -376,7 +391,13 @@ export function createEquipmentController(dataSource: DataSource): {
             action: 'EQUIPMENT_CREATED',
             resourceType: 'equipment',
             resourceId: saved.id,
-            details: { slug: saved.slug, category: v.category, equipmentType: v.equipmentType },
+            details: {
+              slug: saved.slug,
+              category: v.category,
+              equipmentType: v.equipmentType,
+              ownerOrgSlug: target.ownerOrgSlug,
+              targetPracticeSlug: v.ownerPracticeSlug ?? null,
+            },
           },
           p,
         )
@@ -394,6 +415,8 @@ export function createEquipmentController(dataSource: DataSource): {
             saved,
             locMap.get(saved.id) ?? [],
             saved.assignedToUserId != null ? (userMap.get(saved.assignedToUserId) ?? null) : null,
+            target.ownerOrgSlug,
+            target.ownerName,
           ),
         )
     },
@@ -415,14 +438,29 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
+      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const repo = dataSource.getRepository(Equipment)
       const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: p.effectiveOrgId },
+        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
       })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
         return
       }
+
+      const existingOwnerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])
+      const existingOwnerSlug = existingOwnerLabels.get(existing.orgId)?.slug ?? null
+
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug:
+          'ownerPracticeSlug' in v
+            ? v.ownerPracticeSlug
+            : existing.orgId === p.effectiveOrgId
+              ? null
+              : existingOwnerSlug,
+        res,
+      })
+      if (target == null) return
 
       const nextCategoryKey = v.category ?? categoryKey(existing.category)
       const nextTypeKey =
@@ -453,20 +491,21 @@ export function createEquipmentController(dataSource: DataSource): {
       }
 
       let locationIds: number[] | undefined
-      if (v.locationSlugs != null) {
-        const resolved = await resolveLocationIds(
-          dataSource,
-          p.effectiveOrgId,
-          v.locationSlugs,
-          res,
-        )
+      if (v.locationSlugs != null || 'ownerPracticeSlug' in v) {
+        const slugs =
+          v.locationSlugs ??
+          (await loadLocationSlugsByEquipmentIds(dataSource, [existing.id])).get(existing.id) ??
+          []
+        const resolved = target.isPractice
+          ? await resolveLocationIdsForOwner(dataSource, target.ownerOrgId, slugs, res)
+          : await resolveLocationIdsInScope(dataSource, target.scope.scopeOrgIds, slugs, res)
         if (resolved == null) return
         locationIds = resolved
       }
 
       const assigned = await resolveAssignedUserId(
         dataSource,
-        p.effectiveOrgId,
+        target.ownerOrgId,
         v.assignedToUserSlug,
         res,
       )
@@ -482,6 +521,14 @@ export function createEquipmentController(dataSource: DataSource): {
           })
           if (e == null) {
             throw new Error('Equipment disappeared during update')
+          }
+
+          if (e.orgId !== target.ownerOrgId) {
+            e.orgId = target.ownerOrgId
+            changed.push('ownerOrgSlug')
+          }
+          if ('ownerPracticeSlug' in v) {
+            changed.push('ownerPracticeSlug')
           }
 
           if (v.category != null) {
@@ -568,7 +615,9 @@ export function createEquipmentController(dataSource: DataSource): {
           const row = await eRepo.save(e)
           if (locationIds != null) {
             await replaceLocations(em, row.id, locationIds)
-            changed.push('locationSlugs')
+            if (v.locationSlugs != null) {
+              changed.push('locationSlugs')
+            }
           }
           return row
         })
@@ -595,7 +644,11 @@ export function createEquipmentController(dataSource: DataSource): {
             action: 'EQUIPMENT_UPDATED',
             resourceType: 'equipment',
             resourceId: saved.id,
-            details: { changed },
+            details: {
+              changed,
+              ownerOrgSlug: target.ownerOrgSlug,
+              targetPracticeSlug: v.ownerPracticeSlug ?? null,
+            },
           },
           p,
         )
@@ -611,6 +664,8 @@ export function createEquipmentController(dataSource: DataSource): {
           saved,
           locMap.get(saved.id) ?? [],
           saved.assignedToUserId != null ? (userMap.get(saved.assignedToUserId) ?? null) : null,
+          target.ownerOrgSlug,
+          target.ownerName,
         ),
       )
     },
@@ -624,12 +679,22 @@ export function createEquipmentController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
+      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const repo = dataSource.getRepository(Equipment)
-      const e = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
+      const e = await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
       if (e == null || e.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
         return
       }
+
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [e.orgId])
+      const ownerSlug = ownerLabels.get(e.orgId)?.slug
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug: e.orgId === p.effectiveOrgId ? null : ownerSlug,
+        res,
+      })
+      if (target == null) return
+
       e.deactivatedAt = new Date()
       await repo.save(e)
       const audit = (
@@ -641,7 +706,7 @@ export function createEquipmentController(dataSource: DataSource): {
             action: 'EQUIPMENT_DEACTIVATED',
             resourceType: 'equipment',
             resourceId: e.id,
-            details: { slug: e.slug },
+            details: { slug: e.slug, ownerOrgSlug: target.ownerOrgSlug },
           },
           p,
         )

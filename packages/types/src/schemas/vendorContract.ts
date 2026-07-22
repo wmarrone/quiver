@@ -45,12 +45,14 @@ const optionalNullableBilling = z.union([billingFrequencyField, z.null()]).optio
 const optionalNullableStatus = z.union([contractStatusField, z.null()]).optional()
 const optionalNullableNoticeDays = z.union([z.number().int().min(0).max(3650), z.null()]).optional()
 const appliesToLocationSlugsField = z.array(slugField).max(100)
+const appliesToPracticeSlugsField = z.array(slugField).max(100)
 
 function refineScopeAndInsurance<
   T extends {
     scope?: string
     locationSlug?: string | null
     appliesToLocationSlugs?: string[]
+    appliesToPracticeSlugs?: string[]
     contractType?: string
     insuranceType?: string | null
   },
@@ -84,6 +86,13 @@ function refineScopeAndInsurance<
         path: ['appliesToLocationSlugs'],
       })
     }
+    if (v.appliesToPracticeSlugs != null && v.appliesToPracticeSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToPracticeSlugs is only allowed when scope is network',
+        path: ['appliesToPracticeSlugs'],
+      })
+    }
   }
   if (scope === 'practice') {
     if (v.locationSlug != null) {
@@ -91,6 +100,29 @@ function refineScopeAndInsurance<
         code: 'custom',
         message: 'locationSlug is only allowed when scope is location',
         path: ['locationSlug'],
+      })
+    }
+    if (v.appliesToPracticeSlugs != null && v.appliesToPracticeSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToPracticeSlugs is only allowed when scope is network',
+        path: ['appliesToPracticeSlugs'],
+      })
+    }
+  }
+  if (scope === 'network') {
+    if (v.locationSlug != null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'locationSlug is only allowed when scope is location',
+        path: ['locationSlug'],
+      })
+    }
+    if (v.appliesToLocationSlugs != null && v.appliesToLocationSlugs.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'appliesToLocationSlugs is only allowed when scope is practice',
+        path: ['appliesToLocationSlugs'],
       })
     }
   }
@@ -114,6 +146,7 @@ function refineScopeAndInsurance<
 
 const createVendorContractShape = {
   scope: scopeField,
+  ownerPracticeSlug: optionalNullableSlug.default(null),
   locationSlug: optionalNullableSlug.default(null),
   vendorSlug: slugField,
   contractType: contractTypeField,
@@ -132,10 +165,11 @@ const createVendorContractShape = {
   status: optionalNullableStatus.default(null),
   notes: optionalNullableNotes.default(null),
   appliesToLocationSlugs: appliesToLocationSlugsField.default([]),
+  appliesToPracticeSlugs: appliesToPracticeSlugsField.default([]),
 }
 
 /**
- * POST /api/vendor-contracts — strict; orgId is set from organization context.
+ * POST /api/vendor-contracts — strict; orgId is set from organization context / ownerPracticeSlug.
  */
 export const createVendorContractRequestSchema = z
   .object(createVendorContractShape)
@@ -146,6 +180,7 @@ export const createVendorContractRequestSchema = z
 
 const patchVendorContractShape = {
   scope: scopeField.optional(),
+  ownerPracticeSlug: optionalNullableSlug,
   locationSlug: optionalNullableSlug,
   vendorSlug: slugField.optional(),
   contractType: contractTypeField.optional(),
@@ -164,6 +199,7 @@ const patchVendorContractShape = {
   status: optionalNullableStatus,
   notes: optionalNullableNotes,
   appliesToLocationSlugs: appliesToLocationSlugsField.optional(),
+  appliesToPracticeSlugs: appliesToPracticeSlugsField.optional(),
 }
 
 /**
@@ -184,6 +220,7 @@ export const patchVendorContractRequestSchema = z
 export const vendorContractFormSchema = z
   .object({
     scope: z.string().min(1, 'Scope is required'),
+    ownerPracticeSlug: z.string().optional(),
     locationSlug: z.string().optional(),
     vendorSlug: z.string().min(1, 'Vendor is required'),
     contractType: z.string().min(1, 'Contract type is required'),
@@ -202,6 +239,7 @@ export const vendorContractFormSchema = z
     status: z.string().optional(),
     notes: z.string().optional(),
     appliesToLocationSlugs: z.array(z.string()),
+    appliesToPracticeSlugs: z.array(z.string()),
   })
   .superRefine((v, ctx) => {
     if (v.scope === 'location' && (v.locationSlug == null || v.locationSlug.trim() === '')) {

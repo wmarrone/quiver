@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest'
+import type { DataSource } from 'typeorm'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import { Org } from '../../../entities/Org'
+import { OrgRelationship } from '../../../entities/OrgRelationship'
+import { resolveOpsScope, resolveOpsScopeOrgIds } from '../resolveOpsScope'
+
+const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+const holding = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
+const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
+const network = ORG_TYPE_BY_KEY.get('network')!.code
+const aud = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const ent = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+
+type RelRow = {
+  sourceOrgId: number
+  targetOrgId: number
+  context: number
+  deactivatedAt: Date | null
+}
+
+type OrgRow = {
+  id: number
+  slug: string
+  name: string
+  type: number
+  deactivatedAt: Date | null
+}
+
+function makeDataSource(rels: RelRow[], orgs: OrgRow[]): DataSource {
+  return {
+    getRepository: (entity: object) => {
+      if (entity === OrgRelationship) {
+        return {
+          find: async (opts: {
+            where:
+              | Array<{ sourceOrgId: number; context: number; deactivatedAt: unknown }>
+              | { sourceOrgId: number; context: number; deactivatedAt: unknown }
+          }) => {
+            const wheres = Array.isArray(opts.where) ? opts.where : [opts.where]
+            return rels
+              .filter(
+                (r) =>
+                  r.deactivatedAt == null &&
+                  wheres.some((w) => w.sourceOrgId === r.sourceOrgId && w.context === r.context),
+              )
+              .map((r) => {
+                const rel = new OrgRelationship()
+                rel.sourceOrgId = r.sourceOrgId
+                rel.targetOrgId = r.targetOrgId
+                rel.context = r.context
+                rel.deactivatedAt = r.deactivatedAt
+                return rel
+              })
+          },
+        }
+      }
+      if (entity === Org) {
+        return {
+          findOne: async (opts: { where: { id: number; deactivatedAt: unknown } }) => {
+            const row = orgs.find((o) => o.id === opts.where.id && o.deactivatedAt == null)
+            if (row == null) return null
+            const org = new Org()
+            org.id = row.id
+            org.slug = row.slug
+            org.name = row.name
+            org.type = row.type
+            org.deactivatedAt = row.deactivatedAt
+            return org
+          },
+        }
+      }
+      throw new Error(`unexpected repository: ${String(entity)}`)
+    },
+  } as unknown as DataSource
+}
+
+describe('resolveOpsScope', () => {
+  it('returns self-only scope for a practice with no children', async () => {
+    const ds = makeDataSource(
+      [],
+      [{ id: 10, slug: 'prac-a', name: 'Practice A', type: aud, deactivatedAt: null }],
+    )
+    const r = await resolveOpsScope(ds, 10)
+    expect(r).not.toBeNull()
+    expect(r!.scopeOrgIds).toEqual([10])
+    expect(r!.practices).toEqual([])
+    expect(r!.canOwnNetworkScope).toBe(false)
+    expect(r!.operationalScopeOrgCount).toBe(1)
+  })
+
+  it('collects portfolio practices under a network', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 1, targetOrgId: 10, context: portfolio, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 11, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 1, slug: 'net', name: 'Network', type: network, deactivatedAt: null },
+        { id: 10, slug: 'a', name: 'Alpha', type: aud, deactivatedAt: null },
+        { id: 11, slug: 'b', name: 'Beta', type: ent, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 1)
+    expect(r!.canOwnNetworkScope).toBe(true)
+    expect(r!.operationalScopeOrgCount).toBe(2)
+    expect(r!.scopeOrgIds).toEqual([1, 10, 11])
+    expect(r!.practices.map((p) => p.slug)).toEqual(['a', 'b'])
+  })
+
+  it('walks holding chains into nested networks then portfolio practices', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 1, targetOrgId: 2, context: holding, deactivatedAt: null },
+        { sourceOrgId: 2, targetOrgId: 20, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 1, slug: 'national', name: 'National', type: network, deactivatedAt: null },
+        { id: 2, slug: 'regional', name: 'Regional', type: network, deactivatedAt: null },
+        { id: 20, slug: 'clinic', name: 'Clinic', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 1)
+    expect(r!.practices.map((p) => p.id)).toEqual([20])
+    expect(r!.scopeOrgIds).toEqual([1, 20])
+    expect(r!.operationalScopeOrgCount).toBe(1)
+  })
+
+  it('ignores non-portfolio/holding edges and deactivated edges', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 1, targetOrgId: 10, context: franchise, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 11, context: portfolio, deactivatedAt: new Date() },
+      ],
+      [
+        { id: 1, slug: 'net', name: 'Network', type: network, deactivatedAt: null },
+        { id: 10, slug: 'a', name: 'A', type: aud, deactivatedAt: null },
+        { id: 11, slug: 'b', name: 'B', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 1)
+    expect(r!.practices).toEqual([])
+    expect(r!.operationalScopeOrgCount).toBe(0)
+    expect(r!.scopeOrgIds).toEqual([1])
+  })
+
+  it('returns null when effective org is missing', async () => {
+    const ds = makeDataSource([], [])
+    await expect(resolveOpsScope(ds, 99)).resolves.toBeNull()
+  })
+
+  it('resolveOpsScopeOrgIds falls back to [effectiveOrgId] when org missing', async () => {
+    const ds = makeDataSource([], [])
+    await expect(resolveOpsScopeOrgIds(ds, 99)).resolves.toEqual([99])
+  })
+
+  it('does not revisit orgs (cycle safety)', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 1, targetOrgId: 2, context: holding, deactivatedAt: null },
+        { sourceOrgId: 2, targetOrgId: 1, context: holding, deactivatedAt: null },
+        { sourceOrgId: 2, targetOrgId: 20, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 1, slug: 'a', name: 'A', type: network, deactivatedAt: null },
+        { id: 2, slug: 'b', name: 'B', type: network, deactivatedAt: null },
+        { id: 20, slug: 'clinic', name: 'Clinic', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 1)
+    expect(r!.practices.map((p) => p.id)).toEqual([20])
+  })
+})

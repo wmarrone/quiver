@@ -1,0 +1,24 @@
+/** One practice (or the effective org when it is itself a practice) in the IWMS scope. */
+export type OpsScopePractice = {
+  orgId: number
+  orgSlug: string
+  name: string
+  /** True when this entry is the caller's effective org (not a downward portfolio practice). */
+  isSelf: boolean
+}
+
+/** `GET /api/ops-scope/practices` — practices reachable for IWMS targeting. */
+export type OpsScopePracticesResponse = {
+  practices: OpsScopePractice[]
+  /** Effective org id (network or practice). */
+  selfOrgId: number
+  selfOrgSlug: string
+  selfName: string
+  /** True when the effective org is a Network (can author network-scoped rows). */
+  canOwnNetworkScope: boolean
+  /**
+   * Count used for nav gating: practices in scope, or 1 when the effective org itself
+   * is a practice / owns locations.
+   */
+  operationalScopeOrgCount: number
+}

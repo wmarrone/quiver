@@ -76,6 +76,47 @@ describe('vendorContract schemas', () => {
     expect(r.success).toBe(false)
   })
 
+  it('accepts network-scoped create with appliesToPracticeSlugs', () => {
+    const r = createVendorContractRequestSchema.safeParse({
+      scope: 'network',
+      vendorSlug: 'vend01',
+      contractType: 'insurance',
+      insuranceType: 'general_liability',
+      appliesToPracticeSlugs: ['prac01', 'prac02'],
+    })
+    expect(r.success).toBe(true)
+  })
+
+  it('rejects network scope with locationSlug', () => {
+    const r = createVendorContractRequestSchema.safeParse({
+      scope: 'network',
+      locationSlug: 'abc123',
+      vendorSlug: 'vend01',
+      contractType: 'rent',
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects network scope with appliesToLocationSlugs', () => {
+    const r = createVendorContractRequestSchema.safeParse({
+      scope: 'network',
+      vendorSlug: 'vend01',
+      contractType: 'rent',
+      appliesToLocationSlugs: ['loc001'],
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects practice scope with appliesToPracticeSlugs', () => {
+    const r = createVendorContractRequestSchema.safeParse({
+      scope: 'practice',
+      vendorSlug: 'vend01',
+      contractType: 'rent',
+      appliesToPracticeSlugs: ['prac01'],
+    })
+    expect(r.success).toBe(false)
+  })
+
   it('rejects empty patch', () => {
     const r = patchVendorContractRequestSchema.safeParse({})
     expect(r.success).toBe(false)

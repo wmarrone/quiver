@@ -1,7 +1,9 @@
 import { AssigneeSelect, parseAssigneeSelection } from '@/components/operational/AssigneeSelect'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateEquipmentMutation, useUpdateEquipmentMutation } from '@/hooks/useEquipment'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { notifyFormErrors } from '@/lib/formErrors'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useEnsureUserFromEhrUserMutation } from '@/hooks/useUsers'
@@ -12,6 +14,7 @@ import type {
   EquipmentCategoryKey,
   EquipmentConditionKey,
   EquipmentResponse,
+  LocationResponse,
   PatchEquipmentRequest,
 } from '@quiver/types'
 import {
@@ -68,6 +71,7 @@ function emptyDefaults(lockedCategory?: EquipmentCategoryKey): EquipmentFormValu
   return {
     category: lockedCategory ?? 'audiology',
     equipmentType: '',
+    ownerPracticeSlug: '',
     make: '',
     model: '',
     serialNumber: '',
@@ -85,10 +89,15 @@ function emptyDefaults(lockedCategory?: EquipmentCategoryKey): EquipmentFormValu
   }
 }
 
-function fromEquipment(e: EquipmentResponse): EquipmentFormValues {
+function fromEquipment(
+  e: EquipmentResponse,
+  practiceSlugs: ReadonlySet<string>,
+): EquipmentFormValues {
+  const practiceOwned = practiceSlugs.has(e.ownerOrgSlug)
   return {
     category: e.category,
     equipmentType: e.equipmentType,
+    ownerPracticeSlug: practiceOwned ? e.ownerOrgSlug : '',
     make: e.make ?? '',
     model: e.model ?? '',
     serialNumber: e.serialNumber ?? '',
@@ -123,7 +132,10 @@ function parseOptionalString(raw: string | undefined): string | null {
   return t.length > 0 ? t : null
 }
 
-function toCreateBody(values: EquipmentFormValues): CreateEquipmentRequest | null {
+function toCreateBody(
+  values: EquipmentFormValues,
+  networkOwned: boolean,
+): CreateEquipmentRequest | null {
   if (!isEquipmentCategoryKey(values.category)) return null
   if (
     !(
@@ -136,6 +148,9 @@ function toCreateBody(values: EquipmentFormValues): CreateEquipmentRequest | nul
   const body: CreateEquipmentRequest = {
     category: values.category,
     equipmentType: values.equipmentType as AudiologyEquipmentTypeKey | BusinessEquipmentTypeKey,
+    ownerPracticeSlug: networkOwned
+      ? null
+      : (parseOptionalString(values.ownerPracticeSlug) ?? null),
     make: parseOptionalString(values.make),
     model: parseOptionalString(values.model),
     serialNumber: parseOptionalString(values.serialNumber),
@@ -158,10 +173,29 @@ function toCreateBody(values: EquipmentFormValues): CreateEquipmentRequest | nul
   return body
 }
 
-function toPatchBody(values: EquipmentFormValues): PatchEquipmentRequest | null {
-  const create = toCreateBody(values)
+function toPatchBody(
+  values: EquipmentFormValues,
+  networkOwned: boolean,
+): PatchEquipmentRequest | null {
+  const create = toCreateBody(values, networkOwned)
   if (create == null) return null
   return { ...create }
+}
+
+function groupLocationsByOwner(locations: LocationResponse[]): Array<{
+  ownerName: string
+  locations: LocationResponse[]
+}> {
+  const map = new Map<string, LocationResponse[]>()
+  for (const loc of locations) {
+    const key = loc.ownerName || loc.ownerOrgSlug
+    const list = map.get(key)
+    if (list != null) list.push(loc)
+    else map.set(key, [loc])
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([ownerName, locs]) => ({ ownerName, locations: locs }))
 }
 
 export function EquipmentForm({
@@ -175,8 +209,10 @@ export function EquipmentForm({
   const ensureUserMut = useEnsureUserFromEhrUserMutation()
   const uploadStaged = useUploadStagedDocuments()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const scopePracticesQuery = useOpsScopePracticesQuery()
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
+  const [networkOwned, setNetworkOwned] = useState(false)
 
   const form = useForm<EquipmentFormValues>({
     resolver: zodResolver(equipmentFormSchema),
@@ -184,17 +220,56 @@ export function EquipmentForm({
   })
 
   const category = useWatch({ control: form.control, name: 'category' })
+  const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' }) ?? ''
   const locationSlugs = useWatch({ control: form.control, name: 'locationSlugs' }) ?? []
+
+  const canOwnNetworkScope = scopePracticesQuery.data?.canOwnNetworkScope ?? false
+  const practiceSlugs = useMemo(() => {
+    return new Set((scopePracticesQuery.data?.practices ?? []).map((p) => p.orgSlug))
+  }, [scopePracticesQuery.data?.practices])
 
   const typeOptions = useMemo(() => {
     return category === 'business' ? BUSINESS_EQUIPMENT_TYPES : AUDIOLOGY_EQUIPMENT_TYPES
   }, [category])
 
+  const practiceSelected = ownerPracticeSlug.trim().length > 0
+
+  const locations = useMemo(() => {
+    const all = locationsQuery.data ?? []
+    if (practiceSelected) {
+      return all.filter((l) => l.ownerOrgSlug === ownerPracticeSlug)
+    }
+    return all
+  }, [locationsQuery.data, practiceSelected, ownerPracticeSlug])
+
+  const locationGroups = useMemo(() => {
+    if (practiceSelected) return null
+    return groupLocationsByOwner(locations)
+  }, [locations, practiceSelected])
+
   useEffect(() => {
     if (!open) return
-    form.reset(equipment != null ? fromEquipment(equipment) : emptyDefaults(lockedCategory))
+    if (equipment != null) {
+      const practiceOwned = practiceSlugs.has(equipment.ownerOrgSlug)
+      // While practices are still loading, keep current owner slug; treat as network only when
+      // we know the owner is not a portfolio practice.
+      const isNetwork = canOwnNetworkScope && scopePracticesQuery.data != null && !practiceOwned
+      form.reset(fromEquipment(equipment, practiceSlugs))
+      setNetworkOwned(isNetwork)
+    } else {
+      form.reset(emptyDefaults(lockedCategory))
+      setNetworkOwned(false)
+    }
     setStaged([])
-  }, [open, equipment, form, lockedCategory])
+  }, [
+    open,
+    equipment,
+    form,
+    lockedCategory,
+    practiceSlugs,
+    canOwnNetworkScope,
+    scopePracticesQuery.data,
+  ])
 
   useEffect(() => {
     const current = form.getValues('equipmentType')
@@ -203,6 +278,15 @@ export function EquipmentForm({
       form.setValue('equipmentType', '')
     }
   }, [category, typeOptions, form])
+
+  useEffect(() => {
+    const allowed = new Set(locations.map((l) => l.slug))
+    const current = form.getValues('locationSlugs')
+    const pruned = current.filter((s) => allowed.has(s))
+    if (pruned.length !== current.length) {
+      form.setValue('locationSlugs', pruned)
+    }
+  }, [locations, form])
 
   async function resolveAssignedUserSlug(raw: string | undefined): Promise<string | null> {
     const parsed = parseAssigneeSelection(raw?.trim() ?? '')
@@ -216,7 +300,7 @@ export function EquipmentForm({
     try {
       const assignedToUserSlug = await resolveAssignedUserSlug(values.assignedToUserSlug)
       if (equipment == null) {
-        const body = toCreateBody(values)
+        const body = toCreateBody(values, networkOwned)
         if (body == null) {
           toast.error('Category and type are required.')
           return
@@ -241,7 +325,7 @@ export function EquipmentForm({
           toast.success('Equipment created.')
         }
       } else {
-        const body = toPatchBody(values)
+        const body = toPatchBody(values, networkOwned)
         if (body == null) {
           toast.error('Category and type are required.')
           return
@@ -258,7 +342,27 @@ export function EquipmentForm({
 
   const pending =
     createMut.isPending || updateMut.isPending || ensureUserMut.isPending || uploadingDocs
-  const locations = locationsQuery.data ?? []
+
+  function renderLocationCheckbox(loc: LocationResponse) {
+    const checked = locationSlugs.includes(loc.slug)
+    return (
+      <div key={loc.slug} className="flex items-center gap-2">
+        <Checkbox
+          id={`equip-loc-${loc.slug}`}
+          checked={checked}
+          onCheckedChange={(c) => {
+            const next = new Set(locationSlugs)
+            if (c === true) next.add(loc.slug)
+            else next.delete(loc.slug)
+            form.setValue('locationSlugs', [...next])
+          }}
+        />
+        <Label htmlFor={`equip-loc-${loc.slug}`} className="cursor-pointer font-normal">
+          {loc.name}
+        </Label>
+      </div>
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -274,6 +378,24 @@ export function EquipmentForm({
           onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
         >
           <FieldGroup>
+            <OwnerPracticePicker
+              value={networkOwned ? null : ownerPracticeSlug || undefined}
+              allowNetworkWide={canOwnNetworkScope}
+              disabled={pending}
+              onChange={({ practiceSlug, networkWide }) => {
+                if (networkWide) {
+                  setNetworkOwned(true)
+                  form.setValue('ownerPracticeSlug', '')
+                  return
+                }
+                setNetworkOwned(false)
+                if (practiceSlug != null && practiceSlug.length > 0) {
+                  form.setValue('ownerPracticeSlug', practiceSlug)
+                  return
+                }
+                form.setValue('ownerPracticeSlug', '')
+              }}
+            />
             {lockedCategory == null ? (
               <Field>
                 <FieldLabel>Category</FieldLabel>
@@ -441,30 +563,15 @@ export function EquipmentForm({
               <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
                 {locations.length === 0 ? (
                   <p className="text-muted-foreground text-sm">No active locations.</p>
+                ) : locationGroups != null && locationGroups.length > 1 ? (
+                  locationGroups.map((group) => (
+                    <div key={group.ownerName} className="space-y-2">
+                      <p className="text-muted-foreground text-xs font-medium">{group.ownerName}</p>
+                      {group.locations.map(renderLocationCheckbox)}
+                    </div>
+                  ))
                 ) : (
-                  locations.map((loc) => {
-                    const checked = locationSlugs.includes(loc.slug)
-                    return (
-                      <div key={loc.slug} className="flex items-center gap-2">
-                        <Checkbox
-                          id={`equip-loc-${loc.slug}`}
-                          checked={checked}
-                          onCheckedChange={(c) => {
-                            const next = new Set(locationSlugs)
-                            if (c === true) next.add(loc.slug)
-                            else next.delete(loc.slug)
-                            form.setValue('locationSlugs', [...next])
-                          }}
-                        />
-                        <Label
-                          htmlFor={`equip-loc-${loc.slug}`}
-                          className="cursor-pointer font-normal"
-                        >
-                          {loc.name}
-                        </Label>
-                      </div>
-                    )
-                  })
+                  locations.map(renderLocationCheckbox)
                 )}
               </div>
             </Field>

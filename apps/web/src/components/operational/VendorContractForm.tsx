@@ -1,7 +1,12 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import {
+  AppliesToPracticesPicker,
+  OwnerPracticePicker,
+} from '@/components/operational/OwnerPracticePicker'
 import { VendorSelect } from '@/components/operational/VendorSelect'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { notifyFormErrors } from '@/lib/formErrors'
 import { useLocationsList } from '@/hooks/useLocations'
 import {
@@ -55,7 +60,7 @@ import {
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 
 type FormValues = z.infer<typeof vendorContractFormSchema>
@@ -71,6 +76,7 @@ type VendorContractFormProps = {
 function emptyDefaults(): FormValues {
   return {
     scope: 'practice',
+    ownerPracticeSlug: '',
     locationSlug: '',
     vendorSlug: '',
     contractType: '',
@@ -89,12 +95,14 @@ function emptyDefaults(): FormValues {
     status: '',
     notes: '',
     appliesToLocationSlugs: [],
+    appliesToPracticeSlugs: [],
   }
 }
 
 function fromContract(c: VendorContractResponse): FormValues {
   return {
     scope: c.scope,
+    ownerPracticeSlug: c.scope === 'network' ? '' : c.ownerOrgSlug,
     locationSlug: c.locationSlug ?? '',
     vendorSlug: c.vendorSlug,
     contractType: c.contractType,
@@ -114,6 +122,7 @@ function fromContract(c: VendorContractResponse): FormValues {
     status: c.status ?? '',
     notes: c.notes ?? '',
     appliesToLocationSlugs: c.appliesToLocationSlugs,
+    appliesToPracticeSlugs: c.appliesToPracticeSlugs,
   }
 }
 
@@ -142,6 +151,8 @@ function toCreateBody(values: FormValues): CreateVendorContractRequest | null {
 
   const body: CreateVendorContractRequest = {
     scope: values.scope as OpsScopeKey,
+    ownerPracticeSlug:
+      values.scope === 'network' ? null : (parseOptionalString(values.ownerPracticeSlug) ?? null),
     vendorSlug: values.vendorSlug,
     contractType: values.contractType as ContractTypeKey,
     description: parseOptionalString(values.description),
@@ -166,9 +177,15 @@ function toCreateBody(values: FormValues): CreateVendorContractRequest | null {
     if (loc == null) return null
     body.locationSlug = loc
     body.appliesToLocationSlugs = []
+    body.appliesToPracticeSlugs = []
+  } else if (values.scope === 'network') {
+    body.locationSlug = null
+    body.appliesToLocationSlugs = []
+    body.appliesToPracticeSlugs = values.appliesToPracticeSlugs
   } else {
     body.locationSlug = null
     body.appliesToLocationSlugs = values.appliesToLocationSlugs
+    body.appliesToPracticeSlugs = []
   }
 
   if (values.contractType === 'insurance') {
@@ -193,6 +210,7 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
   const updateMut = useUpdateVendorContractMutation()
   const uploadStaged = useUploadStagedDocuments()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const scopePracticesQuery = useOpsScopePracticesQuery()
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
 
@@ -202,8 +220,31 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
   })
 
   const scope = useWatch({ control: form.control, name: 'scope' })
+  const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' }) ?? ''
   const contractType = useWatch({ control: form.control, name: 'contractType' })
   const appliesTo = useWatch({ control: form.control, name: 'appliesToLocationSlugs' }) ?? []
+  const appliesToPractices =
+    useWatch({ control: form.control, name: 'appliesToPracticeSlugs' }) ?? []
+
+  const canOwnNetworkScope = scopePracticesQuery.data?.canOwnNetworkScope ?? false
+  const networkWide = scope === 'network'
+  const practiceSelected = ownerPracticeSlug.trim().length > 0
+
+  const scopeOptions = useMemo(() => {
+    if (networkWide) {
+      return OPS_SCOPES.filter((s) => s.key === 'network')
+    }
+    if (practiceSelected) {
+      return OPS_SCOPES.filter((s) => s.key === 'location' || s.key === 'practice')
+    }
+    return OPS_SCOPES.filter((s) => s.key !== 'network' || canOwnNetworkScope)
+  }, [networkWide, practiceSelected, canOwnNetworkScope])
+
+  const locations = useMemo(() => {
+    const all = locationsQuery.data ?? []
+    if (!practiceSelected) return all
+    return all.filter((l) => l.ownerOrgSlug === ownerPracticeSlug)
+  }, [locationsQuery.data, practiceSelected, ownerPracticeSlug])
 
   useEffect(() => {
     if (!open) return
@@ -253,7 +294,6 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
   }
 
   const pending = createMut.isPending || updateMut.isPending || uploadingDocs
-  const locations = locationsQuery.data ?? []
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -269,18 +309,52 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
           className="space-y-4"
         >
           <FieldGroup>
+            <OwnerPracticePicker
+              value={networkWide ? null : ownerPracticeSlug || undefined}
+              allowNetworkWide={canOwnNetworkScope}
+              disabled={pending}
+              onChange={({ practiceSlug, networkWide: nextNetwork }) => {
+                if (nextNetwork) {
+                  form.setValue('scope', 'network')
+                  form.setValue('ownerPracticeSlug', '')
+                  form.setValue('locationSlug', '')
+                  form.setValue('appliesToLocationSlugs', [])
+                  return
+                }
+                if (practiceSlug != null && practiceSlug.length > 0) {
+                  if (form.getValues('scope') === 'network') {
+                    form.setValue('scope', 'practice')
+                  }
+                  form.setValue('ownerPracticeSlug', practiceSlug)
+                  form.setValue('appliesToPracticeSlugs', [])
+                  form.setValue('locationSlug', '')
+                  form.setValue('appliesToLocationSlugs', [])
+                  return
+                }
+                form.setValue('ownerPracticeSlug', '')
+              }}
+            />
+
+            {networkWide ? (
+              <AppliesToPracticesPicker
+                value={appliesToPractices}
+                disabled={pending}
+                onChange={(slugs) => form.setValue('appliesToPracticeSlugs', slugs)}
+              />
+            ) : null}
+
             <Field>
               <FieldLabel>Scope</FieldLabel>
               <Controller
                 control={form.control}
                 name="scope"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} disabled={networkWide} onValueChange={field.onChange}>
                     <SelectTrigger>
                       <SelectValue placeholder="Scope" />
                     </SelectTrigger>
                     <SelectContent>
-                      {OPS_SCOPES.map((s) => (
+                      {scopeOptions.map((s) => (
                         <SelectItem key={s.key} value={s.key}>
                           {s.name}
                         </SelectItem>
@@ -291,7 +365,7 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
               />
             </Field>
 
-            {scope === 'location' ? (
+            {networkWide ? null : scope === 'location' ? (
               <Field>
                 <FieldLabel>Location</FieldLabel>
                 <Controller

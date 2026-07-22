@@ -29,7 +29,16 @@ export function OpsLicenseList() {
   const [docsHost, setDocsHost] = useState<OpsLicenseResponse | null>(null)
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
-  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+  const rows = useMemo(() => {
+    const data = listQuery.data ?? []
+    return [...data].sort((a, b) => {
+      const ownerA = a.scope === 'network' ? 'Network-wide' : a.ownerName
+      const ownerB = b.scope === 'network' ? 'Network-wide' : b.ownerName
+      const byOwner = ownerA.localeCompare(ownerB)
+      if (byOwner !== 0) return byOwner
+      return a.slug.localeCompare(b.slug)
+    })
+  }, [listQuery.data])
 
   if (listQuery.isLoading) {
     return (
@@ -84,6 +93,7 @@ export function OpsLicenseList() {
             <TableRow>
               <TableHead>Type</TableHead>
               <TableHead>Number</TableHead>
+              <TableHead>Owner</TableHead>
               <TableHead>Scope</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Active</TableHead>
@@ -97,6 +107,7 @@ export function OpsLicenseList() {
                   {LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType}
                 </TableCell>
                 <TableCell>{l.licenseNumber}</TableCell>
+                <TableCell>{l.scope === 'network' ? 'Network-wide' : l.ownerName}</TableCell>
                 <TableCell>{OPS_SCOPE_BY_KEY.get(l.scope)?.name ?? l.scope}</TableCell>
                 <TableCell>
                   {l.status != null ? (

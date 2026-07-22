@@ -4,7 +4,7 @@
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
-> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Features, roles & shells (support)](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design extensions), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+> Related: [Identity & Authentication — Operations & Admin Guide](identity-and-auth-operations.md), [Features, roles & shells (support)](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design extensions), [IWMS operations & portfolio scoping](iwms-operations-and-portfolio-scoping.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
 This document describes the identity and authentication subsystem **as it exists in the repository**. Everything below points at concrete files; if the code disagrees with the prose, the code wins.
 

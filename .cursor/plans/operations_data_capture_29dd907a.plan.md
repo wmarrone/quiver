@@ -46,6 +46,7 @@ isProject: false
 | OrgOperationalProfile (`org-profile`) | **Done** | Entity + migration `1745645100045`; `/api/org-profile` behind `operational.facilities.manage`; contact FKs validated via `resolveMasterDataScopeOrgIds`; web form at `/org-profile` (Practice profile nav under org-admin, not a Facilities tab). Soft-delete via `DELETE /api/org-profile`. |
 | Equipment (`equipment`) | **Done** | Vocabs + entity + `equipment_location` M:N; migration `1745645100046`; `/api/equipment` behind `operational.equipment.manage`; web CRUD. Assignee picker uses unified Users+EHR roster; EHR-only picks provision a platform User via `POST /api/users/from-ehr-user`. |
 | Contracts family (`contracts`) | **Done** | Vocabs + `vendor_contract` / `ops_license` + applies-to joins; migration `1745645100047`; `/api/vendor-contracts` + `/api/ops-licenses` behind `operational.facilities.manage`; vendor/contact FKs via visible scope; flat Facilities nav (Contracts / Licenses / Contacts / Vendors) rather than a tabbed Facilities view. |
+| Network/portfolio scoping | **Done** | Downward `resolveOpsScope`; `network` scope + applies-to-practices joins; aggregated lists; per-record owner picker; nav gating via `operationalScopeOrgCount`. Guide: [docs/iwms-operations-and-portfolio-scoping.md](../../docs/iwms-operations-and-portfolio-scoping.md). |
 | Ops-tasks (`ops-tasks`) | Remaining | Next recommended session. |
 | Documents (`documents-spec`) | **Done** (S3 app-layer) | Polymorphic `document` + migration `1745645100051`; `/api/documents` (presigned PUT/GET); `DocumentsPanel` on practice/location/equipment/contract/license; org registry at `/operational/documents`. Infra: [docs/operational-documents-storage.md](../../docs/operational-documents-storage.md). SharePoint/CRM path still deferred. |
 
@@ -61,8 +62,9 @@ The prototype's "Practice ▸ Location" is Quiver's **Org (practice type) ▸ Lo
 
 - Prototype **Practice** = an `Org` of practice type (the PHI/EHR boundary). Networks/Holdings/Portfolio relationships and rollups are unchanged.
 - Prototype **Location** = the existing [Location.ts](apps/api/src/entities/Location.ts) entity (`org_id` → `Org`). We enhance it.
-- Every new operational entity is **org-scoped** (`org_id` = the practice org) and references `location_id` (or an M:N join) where relevant — matching the "assets attach to locations and thus practice orgs" rule.
+- Operational entities are **org-scoped**. Practice-owned rows use `org_id` = the practice. **Network-scoped** contracts/licenses use `org_id` = the Network with optional applies-to-practices. See [docs/iwms-operations-and-portfolio-scoping.md](../../docs/iwms-operations-and-portfolio-scoping.md).
 - Access flows through the existing `CrossOrgAccessResolver` + `X-Org-Context`; external facilities partners reach these via **Support Service** relationships (subtype `facilities`, typically non-BA). No patient data — operational only.
+- Aggregated portfolio lists use downward `resolveOpsScope` (portfolio + holding BFS). Nav hides IWMS when `operationalScopeOrgCount === 0`.
 
 ```mermaid
 flowchart TB
@@ -96,6 +98,10 @@ flowchart TB
   task -.-> equip
   task -.-> contract
 ```
+
+## Network / portfolio scoping — DONE
+
+Shipped with `resolveOpsScope`, `network` scope, `vendor_contract_practice` / `ops_license_practice`, aggregated controller reads, targeted writes with full cross-org access, session `operationalScopeOrgCount`, and Owner picker UI. Operator guide: [docs/iwms-operations-and-portfolio-scoping.md](../../docs/iwms-operations-and-portfolio-scoping.md).
 
 ## Location ↔ EHR location mapping — DONE
 

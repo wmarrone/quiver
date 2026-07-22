@@ -77,7 +77,14 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
     ...(effectiveCategory != null ? { category: effectiveCategory } : {}),
   })
 
-  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+  const rows = useMemo(() => {
+    const data = listQuery.data ?? []
+    return [...data].sort((a, b) => {
+      const byOwner = a.ownerName.localeCompare(b.ownerName)
+      if (byOwner !== 0) return byOwner
+      return a.slug.localeCompare(b.slug)
+    })
+  }, [listQuery.data])
 
   const pageTitle = lockedCategory
     ? category === 'audiology'
@@ -170,6 +177,7 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
                 <TableHead>Item</TableHead>
                 {!lockedCategory ? <TableHead>Category</TableHead> : null}
                 <TableHead>Type</TableHead>
+                <TableHead>Owner</TableHead>
                 <TableHead>Locations</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -194,6 +202,7 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
                     </TableCell>
                   ) : null}
                   <TableCell className="text-muted-foreground text-sm">{typeLabel(e)}</TableCell>
+                  <TableCell>{e.ownerName}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">
                     {e.locationSlugs.length === 0 ? '—' : `${e.locationSlugs.length}`}
                   </TableCell>
