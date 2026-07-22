@@ -89,7 +89,8 @@ function makeDs(users: Map<number, User>): DataSource {
           findOne: async ({ where }: { where: { id: number } }) => users.get(where.id) ?? null,
         }
       }
-      return { extend: () => ({}) }
+      // Org / OrgRelationship etc. used by resolveOpsScope; return empty scope.
+      return { extend: () => ({}), findOne: async () => null, find: async () => [] }
     },
   } as unknown as DataSource
 }
