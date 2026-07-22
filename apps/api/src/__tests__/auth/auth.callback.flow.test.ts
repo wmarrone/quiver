@@ -133,7 +133,8 @@ function makeDataSource(u: User, audit: unknown[]): DataSource {
           count: async () => 1,
         }
       }
-      return { findOne: async () => null }
+      // OrgRelationship (and any other repo) reached by resolveOpsScope: no edges.
+      return { findOne: async () => null, find: async () => [] }
     },
   } as unknown as DataSource
 }
