@@ -11,6 +11,8 @@ const active: LocationResponse = {
   id: 1,
   slug: 'a',
   orgId: 1,
+  ownerOrgSlug: 'org',
+  ownerName: 'Test Org',
   name: 'Main',
   type: 'physical',
   addressLine1: null,

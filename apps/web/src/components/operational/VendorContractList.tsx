@@ -40,7 +40,16 @@ export function VendorContractList() {
     return map
   }, [vendorsQuery.data])
 
-  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+  const rows = useMemo(() => {
+    const data = listQuery.data ?? []
+    return [...data].sort((a, b) => {
+      const ownerA = a.scope === 'network' ? 'Network-wide' : a.ownerName
+      const ownerB = b.scope === 'network' ? 'Network-wide' : b.ownerName
+      const byOwner = ownerA.localeCompare(ownerB)
+      if (byOwner !== 0) return byOwner
+      return a.slug.localeCompare(b.slug)
+    })
+  }, [listQuery.data])
 
   if (listQuery.isLoading) {
     return (
@@ -98,6 +107,7 @@ export function VendorContractList() {
             <TableRow>
               <TableHead>Type</TableHead>
               <TableHead>Vendor</TableHead>
+              <TableHead>Owner</TableHead>
               <TableHead>Scope</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Active</TableHead>
@@ -111,6 +121,7 @@ export function VendorContractList() {
                   {CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType}
                 </TableCell>
                 <TableCell>{vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug}</TableCell>
+                <TableCell>{c.scope === 'network' ? 'Network-wide' : c.ownerName}</TableCell>
                 <TableCell>{OPS_SCOPE_BY_KEY.get(c.scope)?.name ?? c.scope}</TableCell>
                 <TableCell>
                   {c.status != null ? (

@@ -17,6 +17,8 @@ const existing: LocationResponse = {
   id: 4,
   slug: 'branch',
   orgId: 1,
+  ownerOrgSlug: 'org',
+  ownerName: 'Test Org',
   name: 'Branch',
   type: 'physical',
   addressLine1: '1 Main',

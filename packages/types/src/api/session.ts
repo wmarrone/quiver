@@ -33,6 +33,13 @@ export type SessionPrincipal = {
    * (`POST /api/me/active-org`) before using the product.
    */
   needsOrgSelection?: boolean
+  /**
+   * Count of orgs in the operational (IWMS) scope for the effective org: the effective
+   * org itself when it is a practice (or otherwise owns locations) plus reachable
+   * portfolio practices under a network. Zero means the operational feature set should
+   * be hidden (e.g. a Network with no practices in portfolio).
+   */
+  operationalScopeOrgCount?: number
 }
 
 /** When the signed-in operator is impersonating a customer user; otherwise null on the response. */

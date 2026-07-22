@@ -130,4 +130,28 @@ describe('buildFeatureNavGroups', () => {
     expect(equipmentTitles).toContain('Audiology equipment')
     expect(equipmentTitles).not.toContain('Contracts')
   })
+
+  it('hides facilities/equipment nav when operationalScopeOrgCount is 0', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({
+        orgType: 2,
+        homeOrgType: 2,
+        operationalScopeOrgCount: 0,
+      }),
+      features: {
+        features: ['operational.facilities.manage', 'operational.equipment.manage'],
+      },
+      includeLocations: true,
+    })
+    const titles = groups.flatMap((g) => g.items).map((i) => i.title)
+    expect(titles).not.toContain('Contracts')
+    expect(titles).not.toContain('Licenses')
+    expect(titles).not.toContain('Documents')
+    expect(titles).not.toContain('Audiology equipment')
+    expect(titles).not.toContain('Business equipment')
+    expect(titles).not.toContain('Contacts')
+    expect(titles).not.toContain('Vendors')
+    expect(titles).not.toContain('Practice profile')
+  })
 })

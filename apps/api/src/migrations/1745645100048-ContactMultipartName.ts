@@ -1,6 +1,10 @@
 /**
+ * @migration-contract: contact_multipart_name
+ * @migration-phase: contract
  * Replaces contact.name with multipart name fields (prefix, first_name, last_name, suffix).
- * No backfill — existing rows are treated as disposable local/dev data.
+ * No backfill — existing rows are treated as disposable local/dev data. The
+ * `DROP COLUMN \`name\`` is intentional contract-phase DDL: the app no longer
+ * reads or writes the legacy single-field name.
  */
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 

@@ -504,6 +504,7 @@ export type {
   OpsLicenseResponse,
   PatchOpsLicenseRequest,
 } from './api/opsLicense.js'
+export type { OpsScopePractice, OpsScopePracticesResponse } from './api/opsScope.js'
 export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,

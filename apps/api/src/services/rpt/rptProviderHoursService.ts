@@ -1,4 +1,4 @@
-import { IsNull, type DataSource } from 'typeorm'
+import { In, IsNull, type DataSource } from 'typeorm'
 import type { RptLocationMonthlyHoursSource } from '../../entities/RptLocationMonthlyHours'
 import { RptLocationMonthlyHours } from '../../entities/RptLocationMonthlyHours'
 import { RptProviderLocationAssignment } from '../../entities/RptProviderLocationAssignment'
@@ -14,6 +14,10 @@ export type CalendarMonth = {
 
 export function calendarMonthFromUtcMonthIndex(year: number, monthIndex0: number): CalendarMonth {
   return { year, month: monthIndex0 + 1 }
+}
+
+export function calendarMonthKey(year: number, month: number): string {
+  return `${year}-${month}`
 }
 
 function isoDateUtc(d: Date): string {
@@ -257,10 +261,93 @@ export class RptProviderHoursService {
       return 0
     }
 
-    const orgTotals = await Promise.all(
-      orgIds.map((orgId) => this.sumOrgLocationHoursForMonth(orgId, year, month)),
-    )
-    return sumHours(orgTotals)
+    const byMonth = await this.sumRollupLocationHoursForMonths(orgIds, [{ year, month }])
+    return byMonth.get(calendarMonthKey(year, month)) ?? 0
+  }
+
+  /**
+   * Batch-load hours across orgs × months: one snapshot query, then materialize
+   * only missing (org, location, month) cells in parallel.
+   * Returns a map keyed by `${year}-${month}` (calendar month 1–12).
+   */
+  async sumRollupLocationHoursForMonths(
+    orgIds: readonly number[],
+    months: readonly CalendarMonth[],
+  ): Promise<Map<string, number>> {
+    const totals = new Map<string, number>()
+    for (const { year, month } of months) {
+      totals.set(calendarMonthKey(year, month), 0)
+    }
+    if (orgIds.length === 0 || months.length === 0) {
+      return totals
+    }
+
+    const locations = await this.dataSource.getRepository(Location).find({
+      where: { orgId: In([...orgIds]), deactivatedAt: IsNull() },
+      select: ['id', 'orgId'],
+      order: { id: 'ASC' },
+    })
+    if (locations.length === 0) {
+      return totals
+    }
+
+    const years = [...new Set(months.map((m) => m.year))]
+    const monthNumbers = [...new Set(months.map((m) => m.month))]
+    const monthSet = new Set(months.map((m) => calendarMonthKey(m.year, m.month)))
+
+    const existing = await this.dataSource.getRepository(RptLocationMonthlyHours).find({
+      where: {
+        orgId: In([...orgIds]),
+        year: In(years),
+        month: In(monthNumbers),
+      },
+    })
+
+    const existingByCell = new Map<string, RptLocationMonthlyHours>()
+    for (const row of existing) {
+      const key = calendarMonthKey(row.year, row.month)
+      if (!monthSet.has(key)) continue
+      existingByCell.set(`${row.orgId}:${row.locationId}:${key}`, row)
+    }
+
+    const missing: Array<{ orgId: number; locationId: number; year: number; month: number }> = []
+    for (const location of locations) {
+      for (const { year, month } of months) {
+        const cellKey = `${location.orgId}:${location.id}:${calendarMonthKey(year, month)}`
+        if (!existingByCell.has(cellKey)) {
+          missing.push({ orgId: location.orgId, locationId: location.id, year, month })
+        }
+      }
+    }
+
+    if (missing.length > 0) {
+      const materialized = await Promise.all(
+        missing.map(({ orgId, locationId, year, month }) =>
+          this.materializeLocationMonthlyHours(orgId, locationId, year, month),
+        ),
+      )
+      for (const row of materialized) {
+        existingByCell.set(
+          `${row.orgId}:${row.locationId}:${calendarMonthKey(row.year, row.month)}`,
+          row,
+        )
+      }
+    }
+
+    const hourBuckets = new Map<string, number[]>()
+    for (const { year, month } of months) {
+      hourBuckets.set(calendarMonthKey(year, month), [])
+    }
+    for (const row of existingByCell.values()) {
+      const key = calendarMonthKey(row.year, row.month)
+      const bucket = hourBuckets.get(key)
+      if (bucket == null) continue
+      bucket.push(parseFloat(row.hours) || 0)
+    }
+    for (const [key, values] of hourBuckets) {
+      totals.set(key, sumHours(values))
+    }
+    return totals
   }
 
   async listActiveLocationIds(orgId: number): Promise<number[]> {

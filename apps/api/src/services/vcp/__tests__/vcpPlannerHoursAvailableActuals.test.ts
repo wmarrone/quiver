@@ -3,10 +3,11 @@ import { queryVcpPlannerHoursAvailableActuals } from '../vcpPlannerHoursAvailabl
 import { trailingMonthWindow } from '../vcpTrailingWindow'
 
 describe('queryVcpPlannerHoursAvailableActuals', () => {
-  let locationQb: {
+  let locationRepo: {
     find: ReturnType<typeof vi.fn>
   }
   let monthlyRepo: {
+    find: ReturnType<typeof vi.fn>
     findOne: ReturnType<typeof vi.fn>
     save: ReturnType<typeof vi.fn>
     create: ReturnType<typeof vi.fn>
@@ -16,8 +17,9 @@ describe('queryVcpPlannerHoursAvailableActuals', () => {
   }
 
   beforeEach(() => {
-    locationQb = { find: vi.fn() }
+    locationRepo = { find: vi.fn() }
     monthlyRepo = {
+      find: vi.fn(),
       findOne: vi.fn(),
       save: vi.fn(async (row: unknown) => row),
       create: vi.fn((row: unknown) => row),
@@ -35,8 +37,10 @@ describe('queryVcpPlannerHoursAvailableActuals', () => {
     expect(result.hoursAvailableMonthlySeries).toEqual([])
   })
 
-  it('sums monthly rollup hours across the window', async () => {
-    locationQb.find.mockResolvedValue([{ id: 1 }])
+  it('sums monthly rollup hours across the window from a batched load', async () => {
+    locationRepo.find.mockResolvedValue([{ id: 1, orgId: 10 }])
+    // No existing snapshots — materialize path will run per missing cell.
+    monthlyRepo.find.mockResolvedValue([])
     monthlyRepo.findOne.mockResolvedValue(null)
     assignmentRepo.find.mockResolvedValue([
       {
@@ -50,7 +54,7 @@ describe('queryVcpPlannerHoursAvailableActuals', () => {
     const dataSource = {
       getRepository: (entity: { name?: string }) => {
         if (entity.name === 'Location') {
-          return locationQb
+          return locationRepo
         }
         if (entity.name === 'RptLocationMonthlyHours') {
           return monthlyRepo
@@ -70,5 +74,7 @@ describe('queryVcpPlannerHoursAvailableActuals', () => {
 
     expect(result.hoursAvailableMonthlySeries).toHaveLength(3)
     expect(result.hoursAvailableActual).toBeGreaterThan(0)
+    // One batch find for existing snapshots (not one findOne per month).
+    expect(monthlyRepo.find).toHaveBeenCalledTimes(1)
   })
 })

@@ -15,23 +15,31 @@ describe('revenueActualFromCents', () => {
 describe('queryRevenueMonthlySeries', () => {
   let invoiceQb: {
     select: ReturnType<typeof vi.fn>
+    addSelect: ReturnType<typeof vi.fn>
     andWhere: ReturnType<typeof vi.fn>
-    getRawOne: ReturnType<typeof vi.fn>
+    groupBy: ReturnType<typeof vi.fn>
+    addGroupBy: ReturnType<typeof vi.fn>
+    getRawMany: ReturnType<typeof vi.fn>
   }
 
   beforeEach(() => {
     invoiceQb = {
       select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn(),
+      groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn(),
     }
   })
 
-  it('returns ordered monthly snapshots for T3', async () => {
-    invoiceQb.getRawOne
-      .mockResolvedValueOnce({ totalCents: '40000' })
-      .mockResolvedValueOnce({ totalCents: '40000' })
-      .mockResolvedValueOnce({ totalCents: '43450' })
+  it('returns ordered monthly snapshots for T3 from a single grouped query', async () => {
+    // MySQL MONTH() is 1–12
+    invoiceQb.getRawMany.mockResolvedValueOnce([
+      { year: 2026, month: 3, totalCents: '40000' },
+      { year: 2026, month: 4, totalCents: '40000' },
+      { year: 2026, month: 5, totalCents: '43450' },
+    ])
 
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const dataSource = {
@@ -56,7 +64,23 @@ describe('queryRevenueMonthlySeries', () => {
       revenueCents: 43450,
       revenue: 435,
     })
-    expect(invoiceQb.getRawOne).toHaveBeenCalledTimes(3)
+    expect(invoiceQb.getRawMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('zero-fills months missing from the grouped result', async () => {
+    invoiceQb.getRawMany.mockResolvedValueOnce([{ year: 2026, month: 5, totalCents: '10000' }])
+
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+    }
+
+    const series = await queryRevenueMonthlySeries(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+
+    expect(series.map((p) => p.revenueCents)).toEqual([0, 0, 10000])
   })
 })
 
@@ -64,12 +88,15 @@ describe('queryVcpPlannerRevenueActuals', () => {
   it('sums monthly revenue for the card total', async () => {
     const invoiceQb = {
       select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi
-        .fn()
-        .mockResolvedValueOnce({ totalCents: '40000' })
-        .mockResolvedValueOnce({ totalCents: '40000' })
-        .mockResolvedValueOnce({ totalCents: '43450' }),
+      groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValueOnce([
+        { year: 2026, month: 3, totalCents: '40000' },
+        { year: 2026, month: 4, totalCents: '40000' },
+        { year: 2026, month: 5, totalCents: '43450' },
+      ]),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => invoiceQb }),

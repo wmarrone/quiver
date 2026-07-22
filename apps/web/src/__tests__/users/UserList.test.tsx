@@ -16,6 +16,8 @@ const loc: LocationResponse = {
   id: 10,
   slug: 'hq',
   orgId: 1,
+  ownerOrgSlug: 'org',
+  ownerName: 'Test Org',
   name: 'HQ',
   type: 'physical',
   addressLine1: null,

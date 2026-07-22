@@ -7,11 +7,9 @@ import { slugField } from './_fields.js'
 
 const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 
-const categoryField = z
-  .string()
-  .refine((v) => isEquipmentCategoryKey(v), {
-    message: 'category is not a valid equipment category',
-  })
+const categoryField = z.string().refine((v) => isEquipmentCategoryKey(v), {
+  message: 'category is not a valid equipment category',
+})
 
 const equipmentTypeField = z
   .string()
@@ -19,11 +17,9 @@ const equipmentTypeField = z
     message: 'equipmentType is not a valid equipment type',
   })
 
-const conditionField = z
-  .string()
-  .refine((v) => isEquipmentConditionKey(v), {
-    message: 'condition is not a valid equipment condition',
-  })
+const conditionField = z.string().refine((v) => isEquipmentConditionKey(v), {
+  message: 'condition is not a valid equipment condition',
+})
 
 const moneyField = z
   .number()
@@ -92,6 +88,7 @@ function refineCategoryTypeAndCalibration<
 const createEquipmentShape = {
   category: categoryField,
   equipmentType: equipmentTypeField,
+  ownerPracticeSlug: optionalNullableUserSlug.default(null),
   make: optionalNullableString.default(null),
   model: optionalNullableString.default(null),
   serialNumber: optionalNullableString.default(null),
@@ -121,6 +118,7 @@ export const createEquipmentRequestSchema = z
 const patchEquipmentShape = {
   category: categoryField.optional(),
   equipmentType: equipmentTypeField.optional(),
+  ownerPracticeSlug: optionalNullableUserSlug,
   make: optionalNullableString,
   model: optionalNullableString,
   serialNumber: optionalNullableString,
@@ -159,6 +157,7 @@ export const patchEquipmentRequestSchema = z
 export const equipmentFormSchema = z.object({
   category: z.string().min(1, 'Category is required'),
   equipmentType: z.string().min(1, 'Type is required'),
+  ownerPracticeSlug: z.string().optional(),
   make: z.string().optional(),
   model: z.string().optional(),
   serialNumber: z.string().optional(),

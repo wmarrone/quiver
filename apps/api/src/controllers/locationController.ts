@@ -23,6 +23,8 @@ import {
 import { Location } from '../entities/Location'
 import { LocationHours } from '../entities/LocationHours'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { loadOrgOwnerLabels } from '../services/operational/opsScopeWriteTarget'
+import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
   locationCreateBodyLegacyKeys,
   locationPatchBodyLegacyKeys,
@@ -58,11 +60,18 @@ function hoursToEntries(rows: LocationHours[]): LocationHoursEntry[] {
     }))
 }
 
-function locationToResponse(l: Location, hours: LocationHoursEntry[]): LocationResponse {
+function locationToResponse(
+  l: Location,
+  hours: LocationHoursEntry[],
+  ownerOrgSlug: string,
+  ownerName: string,
+): LocationResponse {
   return {
     id: l.id,
     slug: l.slug,
     orgId: l.orgId,
+    ownerOrgSlug,
+    ownerName,
     name: l.name,
     type: l.type as LocationResponse['type'],
     addressLine1: l.addressLine1,
@@ -208,10 +217,11 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
         .getRepository(Location)
         .createQueryBuilder('l')
-        .where('l.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .where('l.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
         .orderBy('l.name', 'ASC')
       if (!includeDeactivated) {
         qb.andWhere('l.deactivatedAt IS NULL')
@@ -234,7 +244,21 @@ export function createLocationController(dataSource: DataSource): {
         dataSource,
         rows.map((r) => r.id),
       )
-      res.json(rows.map((l) => locationToResponse(l, hoursToEntries(hoursMap.get(l.id) ?? []))))
+      const ownerLabels = await loadOrgOwnerLabels(
+        dataSource,
+        rows.map((r) => r.orgId),
+      )
+      res.json(
+        rows.map((l) => {
+          const owner = ownerLabels.get(l.orgId)
+          return locationToResponse(
+            l,
+            hoursToEntries(hoursMap.get(l.id) ?? []),
+            owner?.slug ?? '',
+            owner?.name ?? '',
+          )
+        }),
+      )
     },
 
     get: async (req: Request, res: Response) => {
@@ -247,9 +271,10 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const l = await dataSource
         .getRepository(Location)
-        .findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
+        .findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
       if (l == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -259,7 +284,16 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [l.id])
-      res.json(locationToResponse(l, hoursToEntries(hoursMap.get(l.id) ?? [])))
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [l.orgId])
+      const owner = ownerLabels.get(l.orgId)
+      res.json(
+        locationToResponse(
+          l,
+          hoursToEntries(hoursMap.get(l.id) ?? []),
+          owner?.slug ?? '',
+          owner?.name ?? '',
+        ),
+      )
     },
 
     create: async (req: Request, res: Response) => {
@@ -344,7 +378,18 @@ export function createLocationController(dataSource: DataSource): {
         )
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
-      res.status(201).json(locationToResponse(saved, hoursToEntries(hoursMap.get(saved.id) ?? [])))
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [saved.orgId])
+      const owner = ownerLabels.get(saved.orgId)
+      res
+        .status(201)
+        .json(
+          locationToResponse(
+            saved,
+            hoursToEntries(hoursMap.get(saved.id) ?? []),
+            owner?.slug ?? '',
+            owner?.name ?? '',
+          ),
+        )
     },
 
     update: async (req: Request, res: Response) => {
@@ -470,7 +515,16 @@ export function createLocationController(dataSource: DataSource): {
         )
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
-      res.json(locationToResponse(saved, hoursToEntries(hoursMap.get(saved.id) ?? [])))
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [saved.orgId])
+      const owner = ownerLabels.get(saved.orgId)
+      res.json(
+        locationToResponse(
+          saved,
+          hoursToEntries(hoursMap.get(saved.id) ?? []),
+          owner?.slug ?? '',
+          owner?.name ?? '',
+        ),
+      )
     },
 
     remove: async (req: Request, res: Response) => {

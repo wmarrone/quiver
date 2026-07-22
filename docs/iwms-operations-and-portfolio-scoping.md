@@ -1,0 +1,156 @@
+# IWMS operations & portfolio scoping
+
+> Last reviewed against code: 2026-07-21
+>
+> Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
+>
+> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md).
+
+This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio users author and view operational data.
+
+---
+
+## 1. What the IWMS layer stores
+
+IWMS is the **operations** half of acquisition → integration → operations. It is non-PHI. Feature keys:
+
+| Feature key                     | Surfaces                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `operational.facilities.manage` | Contracts, licenses, contacts, vendors, practice profile, documents registry |
+| `operational.equipment.manage`  | Audiology / business equipment                                               |
+
+| Entity                    | Ownership                         | Notes                                                                                           |
+| ------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Location**              | Practice org only                 | Sites (physical/virtual); enhanced with clinic type, hours, tenure, etc.                        |
+| **OrgOperationalProfile** | One per org (practice or network) | Legal/DBA names, tax id, HQ address, owner/primary contacts                                     |
+| **Contact / Vendor**      | Org-owned master data             | Practice-group read-elevation: members can read Network-owned rows                              |
+| **Equipment**             | Practice or network               | Optional allocation to one or more locations (`equipment_location`)                             |
+| **VendorContract**        | Practice or network               | Scope: location / practice / **network**                                                        |
+| **OpsLicense**            | Practice or network               | Same scope pattern as contracts                                                                 |
+| **Document**              | Polymorphic host                  | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
+
+---
+
+## 2. Ownership vs coverage
+
+Two concepts that used to be conflated:
+
+- **Owner (`org_id`)** — which org “owns” the row (balance sheet / legal subject). May be a **practice** or a **Network**.
+- **Coverage** — which practices or locations the record applies to.
+
+```mermaid
+flowchart TB
+  net["Network owner for network scope"]
+  pA["Practice A owner for practice or location scope"]
+  pB["Practice B"]
+  locA1["Location A1"]
+  ncontract["network-scoped VendorContract"]
+  pcontract["practice-scoped VendorContract"]
+
+  net -->|portfolio| pA
+  net -->|portfolio| pB
+  pA --> locA1
+  ncontract -.->|"applies-to-practices empty = all"| pA
+  ncontract -.-> pB
+  pcontract -.->|"applies-to-locations empty = all"| locA1
+```
+
+### Scope tiers (`OPS_SCOPES`)
+
+| Scope key  | Owner                           | Coverage                                                                                         |
+| ---------- | ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `location` | Practice that owns the location | Single `location_id`                                                                             |
+| `practice` | A practice                      | Optional applies-to-locations (empty = all of that practice’s locations)                         |
+| `network`  | A Network                       | Optional applies-to-practices (empty = all portfolio practices). No per-location targeting in v1 |
+
+Equipment has no scope enum: it is org-scoped. Network-owned equipment may allocate to locations belonging to portfolio practices (validated against the reachable set).
+
+---
+
+## 3. How a practice experiences IWMS
+
+When the active org is an Audiology or ENT practice:
+
+- Lists show only that practice’s rows (plus any network-owned master data visible via practice-group elevation for contacts/vendors).
+- Scope options are **Location** and **Practice**.
+- The owner picker is hidden when there is only one practice and network-wide is not available.
+- Locations belong to the practice; creating a location always uses the effective practice org.
+
+Behavior matches the original single-org model: `resolveOpsScope` returns `scopeOrgIds = [self]` and `operationalScopeOrgCount = 1`.
+
+---
+
+## 4. How a network / portfolio experiences IWMS
+
+When the active org is a **Network** with portfolio (and/or holding) practices underneath:
+
+### Aggregated lists
+
+Contracts, licenses, equipment, and locations list across the effective org **and** reachable practices (`WHERE org_id IN scopeOrgIds`). Each row carries `ownerOrgSlug` / `ownerName` so the UI can show an **Owner** column (practice name, or network name for network-scoped / network-owned rows).
+
+### Per-record practice picker
+
+On create/edit, a leading **Owner** control offers:
+
+- Each portfolio practice (and, when applicable, “Network-wide”).
+- Choosing a practice authors a **practice-owned** location/practice-scoped row (`org_id` = that practice), as if staff were acting inside that practice.
+- Choosing **Network-wide** authors a **network-scoped** row (`scope = network`, `org_id` = the Network) with optional applies-to-practices.
+
+Cross-org writes into a practice require **full** access along the portfolio path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
+
+### Nav gating
+
+`SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network has **no** portfolio practices).
+
+When the count is **0**, the SPA hides facilities/equipment nav (contracts, licenses, documents, equipment, contacts, vendors, practice profile). A Network with an empty portfolio does not see the operational feature set.
+
+---
+
+## 5. Downward scope resolver
+
+Implementation: [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts).
+
+- Walks **forward** `portfolio` and `holding` edges (source → target), depth ≤ 5 (same ceiling as cross-org access).
+- Collects practice-typed orgs; continues through Network→Network holdings.
+- Mirror of upward [`resolveMasterDataScopeOrgIds`](../apps/api/src/services/masterData/resolveMasterDataScope.ts) (practice-group contact/vendor elevation).
+
+API surface for the picker: `GET /api/ops-scope/practices` (gated by facilities or equipment manage).
+
+---
+
+## 6. Portfolio change cleanup
+
+| Event                                                   | Effect                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Practice leaves portfolio (portfolio edge soft-deleted) | Practice-owned IWMS rows stay on the practice. Network-scoped applies-to-practices join rows that pointed at that practice remain until cleaned; empty applies-to means “all **current** portfolio practices,” so the departed practice is excluded from “all” coverage automatically. Explicit join rows may still reference the departed org until edited. |
+| Practice org hard-deleted                               | `ON DELETE CASCADE` on `vendor_contract_practice` / `ops_license_practice` removes coverage join rows.                                                                                                                                                                                                                                                       |
+
+Re-parenting / automatic prune of stale applies-to-practice rows when a portfolio edge is soft-deleted is a known follow-up (same family as per-practice exclusion under network-level franchise/buying-group edges in the identity docs).
+
+---
+
+## 7. Operator / support checklist
+
+1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active.
+2. Confirm the network user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
+3. Confirm feature grants `operational.facilities.manage` / `operational.equipment.manage` for the network org type / roles.
+4. For network-wide contracts: create with Owner = Network-wide, scope = Network, optional applies-to practices.
+5. For a single clinic’s lease: Owner = that practice, scope = Location or Practice.
+
+---
+
+## 8. Source map
+
+| Concern                    | Path                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Scope vocabulary           | [`packages/types/src/opsScopes.ts`](../packages/types/src/opsScopes.ts)                                                         |
+| Downward resolver          | [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts)               |
+| Write targeting + access   | [`apps/api/src/services/operational/opsScopeWriteTarget.ts`](../apps/api/src/services/operational/opsScopeWriteTarget.ts)       |
+| Applies-to-practices joins | `vendor_contract_practice`, `ops_license_practice`                                                                              |
+| Session count              | `operationalScopeOrgCount` on [`SessionPrincipal`](../packages/types/src/api/session.ts)                                        |
+| Nav gating                 | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                               |
+| Owner picker UI            | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
+
+---
+
+_End of IWMS operations & portfolio scoping guide._
