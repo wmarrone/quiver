@@ -44,9 +44,7 @@ export async function queryVcpPlannerRepurchaseRateActuals(
     return { repurchaseRateActual: null }
   }
 
-  for (const orgId of params.orgIds) {
-    await ensureOrgCohortMonths(dataSource, orgId, params.window)
-  }
+  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])

@@ -100,8 +100,8 @@ export class VcpPlannerActualsService {
 
     const windowParams = { orgIds: rollup.orgIds, window }
 
-    const revenueActuals = await queryVcpPlannerRevenueActuals(this.dataSource, windowParams)
     const [
+      revenueActuals,
       unitActuals,
       atpActuals,
       tpaEconomicsActuals,
@@ -117,6 +117,7 @@ export class VcpPlannerActualsService {
       repurchaseRateActuals,
       tnsActuals,
     ] = await Promise.all([
+      queryVcpPlannerRevenueActuals(this.dataSource, windowParams),
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
       queryVcpPlannerTpaEconomicsActuals(this.dataSource, windowParams),

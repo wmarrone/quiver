@@ -45,15 +45,14 @@ describe('queryActiveDatabaseCountForSnapshot', () => {
       statuses: [...ACTIVE_DATABASE_VISIT_STATUSES],
     })
     expect(visitQb.andWhere).toHaveBeenCalledWith(
-      'COALESCE(visit.scheduledAt, visit.startedAt) IS NOT NULL',
+      '(visit.scheduledAt IS NOT NULL OR visit.startedAt IS NOT NULL)',
     )
     expect(visitQb.andWhere).toHaveBeenCalledWith(
-      'COALESCE(visit.scheduledAt, visit.startedAt) >= :lookbackStart',
-      { lookbackStart },
-    )
-    expect(visitQb.andWhere).toHaveBeenCalledWith(
-      'COALESCE(visit.scheduledAt, visit.startedAt) < :lookbackEndExclusive',
-      { lookbackEndExclusive },
+      '((visit.scheduledAt >= :lookbackStart AND visit.scheduledAt < :lookbackEndExclusive) OR (visit.scheduledAt IS NULL AND visit.startedAt >= :lookbackStart AND visit.startedAt < :lookbackEndExclusive))',
+      {
+        lookbackStart,
+        lookbackEndExclusive,
+      },
     )
   })
 })
