@@ -15,16 +15,15 @@ VcpPlannerView
   → useVcpPlannerActualsQuery(horizon)
   → GET /vcp/planner/actuals?horizon=T3|T12[&locationId=N]
   → VcpPlannerActualsService.getActuals(focusOrgId, horizon, { locationId? })
-       → (optional) assemble from rpt_org_planner_metric_snapshot when VCP_PLANNER_SNAPSHOT_READ
-       → else live path: resolve practice org rollup
-       → Promise.all of metric actuals queries (all location-filterable; response still practice-shaped)
+       → prefer rpt_org_planner_metric_snapshot (source=snapshot)
+       → on miss/stale: live Promise.all of metric queries (source=live + toast)
 ```
 
 **Location scope (API):** optional `locationId` query param ([`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts)). Absent → practice rollup (today’s contract). Present → every metric is scoped to that location within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). UI location selector is a separate effort.
 
 `locationId` is validated against the resolved practice rollup and returns **404** when it belongs to another org; `0` (unattributed) is always accepted because it is a bucket rather than a `location` row. Without that check an out-of-scope id would return an all-zero response — every metric is org-scoped, so nothing leaks, but the zeros are indistinguishable from a genuinely quiet location.
 
-**Dual paths:** live builds the response via `Promise.all` of metric queries; snapshot read uses [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). They are intentionally separate for request latency; [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data.
+**Dual paths:** snapshot assemble is the happy path; live `Promise.all` of metric queries is the miss fallback. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data.
 
 Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior horizon visible while toggling, and the alternate horizon is prefetched on mount ([`useVcpPlannerActuals.ts`](../apps/web/src/hooks/useVcpPlannerActuals.ts)).
 
@@ -112,7 +111,7 @@ Paths (intentionally dual):
 
 - **Live:** `Promise.all` of location-filterable metric queries in [`VcpPlannerActualsService`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts).
 - **Snapshot write:** [`writeOrgPlannerMetricSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`gatherPlannerPrimitives`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) per horizon. Gather is read-only for **hours** (missing cells contribute 0), so it must run after the hours fill; for **cohorts** it goes through the same `ensureOrgCohortMonths` gate as the request path, which is why `precomputeAllOrgs` recomputes cohorts first. After upserts it **deletes** location rows not in the current gather keep-set so orphans cannot be served within the 36h freshness window.
-- **Snapshot read:** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) when `VCP_PLANNER_SNAPSHOT_READ=true`. Practice = merge every rollup org's `-1` slice; location scope = that location's slice. Returns `null` (→ live fallback) when a required slice is missing, stale (&gt; 36h), or its stored month keys don't match the read window.
+- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
 
 Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts): for T3/T12, snapshot output deep-equals live output at practice scope and at each of **two real locations plus the unattributed bucket**, and the live per-location responses are asserted to sum to the live practice total. The mock DataSource honours the `location_id = ?` predicate that scoped queries add — with a single-location fixture or a filter-blind mock, a metric that forgets to filter still reconciles because "all locations" and "the only location" are the same set.
 
@@ -123,22 +122,35 @@ Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/
 | Flag                                     | Purpose                             | Default                          | Applies to                              |
 | ---------------------------------------- | ----------------------------------- | -------------------------------- | --------------------------------------- |
 | `VCP_PLANNER_LAZY_MATERIALIZE`           | Request-path write of hours/cohorts | true outside prod; false in prod | API task only (precompute always fills) |
-| `VCP_PLANNER_SNAPSHOT_READ`              | Prefer snapshot for actuals         | false until validated            | API task                                |
 | `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS` | Precompute window length            | 13                               | Precompute task                         |
+
+Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR is only the miss fallback.
+
+### Local DX
+
+1. Seed sample data as usual.
+2. Run `pnpm --filter @quiver/api precompute:run` so hours, cohorts, and snapshot slices exist.
+3. Open the planner — responses should have `source: "snapshot"`. Skipping step 2 correctly shows the live-fallback toast.
 
 ### Staged rollout
 
-1. Deploy code with `VCP_PLANNER_SNAPSHOT_READ` off. In prod `VCP_PLANNER_LAZY_MATERIALIZE` already defaults to false, so set it to `true` on the **API task** if you need request-path fills to cover the gap before step 2; otherwise unfilled cells read as 0 until the backfill lands.
-2. Run precompute once (backfill): local CLI or `scripts/cd/run-precompute-task.sh`. This fills hours and cohorts regardless of any flag.
-3. Enable nightly EventBridge schedule (already wired; toggle `enabled` in TF if staging).
-4. Drop the temporary `VCP_PLANNER_LAZY_MATERIALIZE=true` override from the API task (back to the prod default) after validating fills.
-5. Enable `VCP_PLANNER_SNAPSHOT_READ=true` after reconciliation vs live.
+1. Deploy code + migrations (`visit_anchor_at`, snapshot table) if not already.
+2. One-off backfill: `scripts/cd/run-precompute-task.sh` (or local CLI) for test, then prod. Fills hours and cohorts regardless of any flag.
+3. Confirm nightly EventBridge schedule enabled ([`vcp_precompute.tf`](../infra/envs/prod/vcp_precompute.tf)).
+4. Verify: planner load is fast; no live-fallback toast; CloudWatch `[vcp-planner] snapshot miss` warnings ≈ 0 after backfill.
+5. Watch fallback rate (logs + occasional toast reports) for a few nights; then schedule Phase 2.
 
-Live path remains the correctness source of truth; every precompute/snapshot path should reconcile before its flag is enabled in prod.
+### Phase 2 (follow-up — not implemented yet)
+
+After fallback logs stay quiet:
+
+- Change miss path to `503` / problem+json instead of live CDR.
+- Gate the live `Promise.all` behind an explicit `VCP_PLANNER_LIVE_FALLBACK=true` escape hatch for support (default off).
+- Operator fix for a miss becomes “re-run precompute,” not waiting on a slow live page load.
 
 ### Optional (still deferred)
 
-**Server-side response cache** — only if profiling after the above still shows a hotspot. Prefer durable precompute over a cache layer.
+**Server-side response cache** — only if profiling after snapshot-read still shows a hotspot. Prefer durable precompute over a cache layer.
 
 ---
 

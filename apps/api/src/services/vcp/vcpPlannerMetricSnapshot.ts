@@ -20,6 +20,20 @@ import { trailingMonthWindow } from './vcpTrailingWindow'
 /** Snapshot rows older than this (relative to read `asOf`) fall back to live. */
 const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
 
+export type SnapshotMissReason = 'missing' | 'stale' | 'monthKeysMismatch'
+
+export type SnapshotActualsHit = {
+  ok: true
+  actuals: VcpPlannerActualsResponse
+}
+
+export type SnapshotActualsMiss = {
+  ok: false
+  missReason: SnapshotMissReason
+}
+
+export type SnapshotActualsResult = SnapshotActualsHit | SnapshotActualsMiss
+
 /**
  * Compute and upsert planner primitive slices for one org for every horizon.
  * Writes one practice slice (location -1) plus one slice per location, then
@@ -87,9 +101,51 @@ export type SnapshotActualsOptions = {
   asOf?: Date
 }
 
+function classifyMiss(
+  rows: readonly RptOrgPlannerMetricSnapshot[],
+  orgIds: readonly number[],
+  asOf: Date,
+  expectedMonthKeys: readonly string[],
+): SnapshotMissReason {
+  if (rows.length === 0) {
+    return 'missing'
+  }
+
+  const isFresh = (row: RptOrgPlannerMetricSnapshot): boolean =>
+    asOf.getTime() - row.computedAt.getTime() <= SNAPSHOT_MAX_AGE_MS
+  const monthKeysMatch = (primitives: PlannerPrimitives): boolean =>
+    primitives.monthKeys.length === expectedMonthKeys.length &&
+    primitives.monthKeys.every((key, i) => key === expectedMonthKeys[i])
+
+  // Prefer the most specific reason among rows we have for the requested orgs.
+  let sawStale = false
+  let sawMismatch = false
+  const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
+  for (const row of rows) {
+    byOrg.set(row.orgId, row)
+  }
+  for (const orgId of orgIds) {
+    const row = byOrg.get(orgId)
+    if (row == null) {
+      return 'missing'
+    }
+    if (!isFresh(row)) {
+      sawStale = true
+      continue
+    }
+    if (!monthKeysMatch(row.primitives)) {
+      sawMismatch = true
+    }
+  }
+  if (sawStale) return 'stale'
+  if (sawMismatch) return 'monthKeysMismatch'
+  return 'missing'
+}
+
 /**
- * Build a planner actuals response from snapshot primitives. Returns null (so the
- * caller falls back to the live path) when coverage is incomplete or stale:
+ * Build a planner actuals response from snapshot primitives. Returns a miss
+ * (so the caller falls back to the live path) when coverage is incomplete or
+ * stale:
  *   - practice scope requires a fresh practice slice for every rollup org, and
  *   - location scope requires a fresh slice for that location.
  */
@@ -99,8 +155,10 @@ export async function getActualsFromSnapshot(
   horizon: VcpActualsHorizon,
   practiceOrgSlugs: string[],
   opts: SnapshotActualsOptions = {},
-): Promise<VcpPlannerActualsResponse | null> {
-  if (orgIds.length === 0) return null
+): Promise<SnapshotActualsResult> {
+  if (orgIds.length === 0) {
+    return { ok: false, missReason: 'missing' }
+  }
   const asOf = opts.asOf ?? new Date()
   const window = trailingMonthWindow(horizon, asOf)
   const expectedMonthKeys = monthKeysForWindow(window)
@@ -123,14 +181,28 @@ export async function getActualsFromSnapshot(
   // Location scope: exactly one org owns the location; require its slice fresh.
   if (locationScoped) {
     const row = rows.find((r) => isFresh(r) && monthKeysMatch(r.primitives))
-    if (row == null) return null
-    return assemblePlannerActuals(row.primitives, {
-      horizon,
-      computedAt: row.computedAt.toISOString(),
-      window,
-      practiceOrgCount: orgIds.length,
-      practiceOrgSlugs,
-    })
+    if (row == null) {
+      const orgIdsPresent = [...new Set(rows.map((r) => r.orgId))]
+      return {
+        ok: false,
+        missReason: classifyMiss(
+          rows,
+          orgIdsPresent.length > 0 ? orgIdsPresent : orgIds,
+          asOf,
+          expectedMonthKeys,
+        ),
+      }
+    }
+    return {
+      ok: true,
+      actuals: assemblePlannerActuals(row.primitives, {
+        horizon,
+        computedAt: row.computedAt.toISOString(),
+        window,
+        practiceOrgCount: orgIds.length,
+        practiceOrgSlugs,
+      }),
+    }
   }
 
   // Practice scope: require a fresh, aligned practice slice for EVERY rollup org.
@@ -139,7 +211,12 @@ export async function getActualsFromSnapshot(
     if (!isFresh(row) || !monthKeysMatch(row.primitives)) continue
     byOrg.set(row.orgId, row)
   }
-  if (byOrg.size !== orgIds.length) return null
+  if (byOrg.size !== orgIds.length) {
+    return {
+      ok: false,
+      missReason: classifyMiss(rows, orgIds, asOf, expectedMonthKeys),
+    }
+  }
 
   let merged = byOrg.get(orgIds[0]!)!.primitives
   let freshest = byOrg.get(orgIds[0]!)!.computedAt
@@ -149,11 +226,14 @@ export async function getActualsFromSnapshot(
     if (row.computedAt > freshest) freshest = row.computedAt
   }
 
-  return assemblePlannerActuals(merged, {
-    horizon,
-    computedAt: freshest.toISOString(),
-    window,
-    practiceOrgCount: orgIds.length,
-    practiceOrgSlugs,
-  })
+  return {
+    ok: true,
+    actuals: assemblePlannerActuals(merged, {
+      horizon,
+      computedAt: freshest.toISOString(),
+      window,
+      practiceOrgCount: orgIds.length,
+      practiceOrgSlugs,
+    }),
+  }
 }

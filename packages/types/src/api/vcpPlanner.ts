@@ -55,6 +55,9 @@ export type VcpNewPatientChannelMonthlySnapshot = {
   tpaCount: number
 }
 
+/** How planner actuals were built when snapshot-read is enabled. */
+export type VcpPlannerActualsSource = 'snapshot' | 'live'
+
 export type VcpPlannerActualsResponse = {
   horizon: VcpActualsHorizon
   /** ISO-8601 when metrics were computed. */
@@ -63,6 +66,11 @@ export type VcpPlannerActualsResponse = {
   periodStart: string
   /** Inclusive period end (YYYY-MM-DD, UTC). */
   periodEnd: string
+  /**
+   * How this payload was built: `snapshot` from nightly primitives, or `live`
+   * when the request fell back to CDR because a slice was missing/stale.
+   */
+  source?: VcpPlannerActualsSource
   practiceOrgCount: number
   practiceOrgSlugs: readonly string[]
   /** Total revenue in cents for the selected window. */

@@ -316,19 +316,6 @@ export function isVcpPlannerLazyMaterialize(): boolean {
   return getEnvName() !== 'prod'
 }
 
-/**
- * When true, GET /planner/actuals prefers the nightly metric snapshot when
- * present and fresh; falls back to the live CDR path otherwise.
- * Default: false until Phase 4 snapshot is rolled out.
- */
-export function isVcpPlannerSnapshotRead(): boolean {
-  const v = process.env.VCP_PLANNER_SNAPSHOT_READ
-  if (v != null && v.length > 0) {
-    return v.toLowerCase() === 'true'
-  }
-  return false
-}
-
 /** Trailing months for nightly/local VCP precompute (default 13 = T12 + current). */
 export function getVcpPlannerPrecomputeTrailingMonths(): number {
   const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)

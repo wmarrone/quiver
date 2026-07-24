@@ -569,17 +569,28 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       dataSource as never,
       rollupService as unknown as VcpOrgRollupService,
     )
-    return service.getActuals(ORG_ID, horizon, { asOf, locationId })
+    const result = await service.getActuals(ORG_ID, horizon, { asOf, locationId })
+    // Snapshot-first tags live fallback with `source`; strip for equality with
+    // assemble-from-primitives (which does not set source).
+    const { source: _source, ...withoutSource } = result
+    return withoutSource
   }
 
-  function snapshotActuals(
+  async function snapshotActuals(
     horizon: VcpActualsHorizon,
     locationId?: number,
   ): Promise<VcpPlannerActualsResponse | null> {
-    return getActualsFromSnapshot(dataSource as never, [ORG_ID], horizon, [ORG_SLUG], {
-      asOf,
-      locationId,
-    })
+    const result = await getActualsFromSnapshot(
+      dataSource as never,
+      [ORG_ID],
+      horizon,
+      [ORG_SLUG],
+      {
+        asOf,
+        locationId,
+      },
+    )
+    return result.ok ? result.actuals : null
   }
 
   for (const horizon of ['T3', 'T12'] as const) {
@@ -647,16 +658,16 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     await expect(liveActuals('T3', 4242)).rejects.toThrow(/not part of this practice rollup/)
   })
 
-  it('falls back (null) when the snapshot is stale', async () => {
+  it('misses with stale when the snapshot is older than the freshness window', async () => {
     await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
     const staleAsOf = new Date(asOf.getTime() + 48 * 60 * 60 * 1000)
     const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
       asOf: staleAsOf,
     })
-    expect(snapshot).toBeNull()
+    expect(snapshot).toEqual({ ok: false, missReason: 'stale' })
   })
 
-  it('falls back (null) when a rollup org has no snapshot slice', async () => {
+  it('misses with missing when a rollup org has no snapshot slice', async () => {
     await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
     const snapshot = await getActualsFromSnapshot(
       dataSource as never,
@@ -665,7 +676,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       [ORG_SLUG, 'practice-b'],
       { asOf },
     )
-    expect(snapshot).toBeNull()
+    expect(snapshot).toEqual({ ok: false, missReason: 'missing' })
   })
 
   it('deletes orphaned location slices on rewrite', async () => {

@@ -202,6 +202,9 @@ describe('VcpPlannerActualsService', () => {
         if (entity.name === 'RptOrgMonthlyCohortMember') {
           return cohortMemberRepo
         }
+        if (entity.name === 'RptOrgPlannerMetricSnapshot') {
+          return { find: vi.fn().mockResolvedValue([]), findOne: vi.fn().mockResolvedValue(null) }
+        }
         throw new Error(`Unexpected entity ${entity.name}`)
       },
     }

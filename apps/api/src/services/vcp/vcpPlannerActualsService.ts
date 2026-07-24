@@ -4,7 +4,6 @@ import {
   type VcpActualsHorizon,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
-import { isVcpPlannerSnapshotRead } from '../../config/env'
 import { Location } from '../../entities/Location'
 import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
@@ -151,18 +150,26 @@ export class VcpPlannerActualsService {
       await this.assertLocationInScope(locationId, rollup.orgIds)
     }
 
-    if (isVcpPlannerSnapshotRead()) {
-      const fromSnapshot = await getActualsFromSnapshot(
-        this.dataSource,
-        rollup.orgIds,
-        horizon,
-        rollup.orgSlugs,
-        { locationId, asOf },
-      )
-      if (fromSnapshot != null) {
-        return fromSnapshot
-      }
+    const snapshotResult = await getActualsFromSnapshot(
+      this.dataSource,
+      rollup.orgIds,
+      horizon,
+      rollup.orgSlugs,
+      { locationId, asOf },
+    )
+    if (snapshotResult.ok) {
+      return { ...snapshotResult.actuals, source: 'snapshot' }
     }
+    console.warn(
+      `[vcp-planner] snapshot miss; falling back to live CDR ` +
+        JSON.stringify({
+          focusOrgId,
+          orgIds: rollup.orgIds,
+          horizon,
+          locationId: locationId ?? null,
+          missReason: snapshotResult.missReason,
+        }),
+    )
 
     const windowParams = { orgIds: rollup.orgIds, window, locationId }
 
@@ -207,6 +214,7 @@ export class VcpPlannerActualsService {
       computedAt,
       periodStart: window.periodStart,
       periodEnd: window.periodEnd,
+      source: 'live',
       practiceOrgCount: rollup.orgIds.length,
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,
