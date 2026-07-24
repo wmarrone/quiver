@@ -13,7 +13,7 @@ export const SCHEDULED_HEARING_TEST_VISIT_STATUSES = [
   'completed',
   'no_show',
 ] as const
-export const VISIT_ANCHOR_SQL = 'COALESCE(visit.scheduled_at, visit.started_at)'
+export const VISIT_ANCHOR_SQL = 'visit.visit_anchor_at'
 export const AUDG_TYPE_CODE = 'AUDG'
 
 const HEARING_TEST_STATUS_SQL = HEARING_TEST_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')

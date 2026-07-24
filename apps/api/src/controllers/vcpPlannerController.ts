@@ -2,7 +2,10 @@ import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { VCP_ACTUALS_HORIZONS } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { createVcpPlannerActualsService } from '../services/vcp/vcpPlannerActualsService'
+import {
+  createVcpPlannerActualsService,
+  VcpPlannerLocationNotInScopeError,
+} from '../services/vcp/vcpPlannerActualsService'
 
 export function createVcpPlannerController(dataSource: DataSource): {
   getActuals: RequestHandler
@@ -26,11 +29,42 @@ export function createVcpPlannerController(dataSource: DataSource): {
         return
       }
 
-      const result = await actualsService.getActuals(
-        p.effectiveOrgId,
-        rawHorizon as (typeof VCP_ACTUALS_HORIZONS)[number],
-      )
-      res.json(result)
+      let locationId: number | undefined
+      if (typeof req.query.locationId === 'string' && req.query.locationId.length > 0) {
+        const parsed = Number.parseInt(req.query.locationId, 10)
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid locationId',
+            'locationId must be a non-negative integer',
+          )
+          return
+        }
+        locationId = parsed
+      }
+
+      try {
+        const result = await actualsService.getActuals(
+          p.effectiveOrgId,
+          rawHorizon as (typeof VCP_ACTUALS_HORIZONS)[number],
+          { locationId },
+        )
+        res.json(result)
+      } catch (err) {
+        if (err instanceof VcpPlannerLocationNotInScopeError) {
+          sendProblem(
+            res,
+            404,
+            PROBLEM_TYPES.notFound,
+            'Location not found',
+            'locationId is not part of this practice rollup',
+          )
+          return
+        }
+        throw err
+      }
     },
   }
 }

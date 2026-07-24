@@ -67,4 +67,4 @@ If autoscaling is on, the auto-scaling target owns `desired_count`. Without `ign
 - **CodeDeploy blue/green** — the plan's day-2 path. Today's rolling deploy uses the deployment circuit breaker to roll back automatically on health-check failure, which is good enough for first launch.
 - **Service Connect / App Mesh** — single-service deployment doesn't need either.
 - **EFS mounts** — stateful storage stays in Aurora and S3, so no volume mounts.
-- **EventBridge scheduled tasks** — no cron jobs day-1; add an `aws_scheduler_schedule` when one is needed.
+- **EventBridge scheduled tasks** — VCP Planner precompute uses `aws_scheduler_schedule` in `infra/modules/ecs_scheduled_precompute` (nightly ECS RunTask).

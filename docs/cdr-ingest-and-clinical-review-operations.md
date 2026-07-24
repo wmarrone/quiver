@@ -217,3 +217,20 @@ Bulk-hydrate clinical measures (AUDG, REMS, TYMP, SPCH) from a NOAH ES Knowledge
 **After import:** use per-patient **Sync from EHR** (clinical measures) for deltas, USLG, and `privateBlob` enrichment.
 
 Full reference: [noah-kb-export-import.md](./noah-kb-export-import.md). Future options (FITG import flag, multi-file upload): same doc §Future options.
+
+## VCP Planner nightly precompute (operators)
+
+Planner actuals can be served from a nightly precomputed snapshot (hours + cohort membership + `rpt_org_planner_metric_snapshot`). The writer deletes location slices that drop out of the gather set each run. See [vcp-planner-performance.md](./vcp-planner-performance.md) for flags and rollout order.
+
+**Manual / one-off (local):**
+
+```bash
+pnpm --filter @quiver/api precompute:run
+pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13 --dry-run
+```
+
+**Manual / one-off (ECS):** `scripts/cd/run-precompute-task.sh <test|prod> <image-uri>` (same env wiring as the migration runner; logs under `/aws/ecs/quiver-<env>/precompute`).
+
+**Nightly:** EventBridge Scheduler cron `0 2 * * ? *` America/Chicago → ECS Fargate task `node dist/jobs/precompute/run.js`. Toggle via Terraform `module.vcp_precompute` `enabled`.
+
+**Backfill before flipping flags:** run precompute once for each practice (or all orgs) after deploy, validate the fills, then set `VCP_PLANNER_SNAPSHOT_READ=true`. In prod `VCP_PLANNER_LAZY_MATERIALIZE` already defaults to `false` — it only affects the API task, never this job, which always fills hours and cohorts.

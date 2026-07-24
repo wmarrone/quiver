@@ -6,95 +6,17 @@ import {
   eachMonthInWindow,
   utcMonthPeriodDates,
   type TrailingMonthWindow,
+  type UtcMonth,
 } from './vcpTrailingWindow'
 
 export const ACTIVE_DATABASE_VISIT_STATUSES = ['completed', 'arrived', 'ready'] as const
 
-/**
- * Sargable rewrite of COALESCE(scheduled_at, started_at) in [start, endExclusive).
- * Prefer scheduled_at when present; otherwise started_at. Lets MySQL use
- * IX_cdr_visit_org_scheduled_active / IX_cdr_visit_org_started_active.
- */
-export function visitAnchorInRangeSql(
-  alias: string,
-  startParam: string,
-  endParam: string,
-  /** When true, emit snake_case column names (raw SQL). */
-  snakeCase = false,
-): string {
-  const scheduled = snakeCase ? `${alias}.scheduled_at` : `${alias}.scheduledAt`
-  const started = snakeCase ? `${alias}.started_at` : `${alias}.startedAt`
-  return `((${scheduled} >= :${startParam} AND ${scheduled} < :${endParam}) OR (${scheduled} IS NULL AND ${started} >= :${startParam} AND ${started} < :${endParam}))`
-}
-
-export function visitAnchorPresentSql(alias: string, snakeCase = false): string {
-  const scheduled = snakeCase ? `${alias}.scheduled_at` : `${alias}.scheduledAt`
-  const started = snakeCase ? `${alias}.started_at` : `${alias}.startedAt`
-  return `(${scheduled} IS NOT NULL OR ${started} IS NOT NULL)`
-}
-
 const STATUS_SQL = ACTIVE_DATABASE_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')
-
-/** Sargable visit-anchor range for raw SQL (`?` placeholders, start then end, twice). */
-export function visitAnchorInRangeRawSql(alias: string): string {
-  return `((${alias}.scheduled_at >= ? AND ${alias}.scheduled_at < ?) OR (${alias}.scheduled_at IS NULL AND ${alias}.started_at >= ? AND ${alias}.started_at < ?))`
-}
-
-/**
- * Per-patient last-seen location within a lookback window.
- * Structured so callers can `GROUP BY location_id` for location-grain reads;
- * practice total is `COUNT(*)` / `COUNT(DISTINCT patient_id)` over this set.
- *
- * Bind order after the leading orgIds: lookbackStart, lookbackEndExclusive,
- * lookbackStart, lookbackEndExclusive (range predicate uses start/end twice).
- */
-export function sqlActiveDatabaseLastSeenPatients(): string {
-  return `
-    SELECT patient_id, location_id
-    FROM (
-      SELECT
-        visit.patient_id AS patient_id,
-        ${attributedLocationSql('visit.location_id')} AS location_id,
-        ROW_NUMBER() OVER (
-          PARTITION BY visit.patient_id
-          ORDER BY COALESCE(visit.scheduled_at, visit.started_at) DESC, visit.id DESC
-        ) AS rn
-      FROM cdr_visit visit
-      WHERE visit.org_id IN (?)
-        AND visit.deactivated_at IS NULL
-        AND visit.status IN (${STATUS_SQL})
-        AND ${visitAnchorPresentSql('visit', true)}
-        AND ${visitAnchorInRangeRawSql('visit')}
-    ) ranked
-    WHERE rn = 1
-  `
-}
-
-function lastSeenBindParams(params: ActiveDatabaseSnapshotParams): unknown[] {
-  return [
-    params.orgIds,
-    params.lookbackStart,
-    params.lookbackEndExclusive,
-    params.lookbackStart,
-    params.lookbackEndExclusive,
-  ]
-}
-
-export type ActiveDatabaseSnapshotParams = {
-  orgIds: number[]
-  lookbackStart: Date
-  lookbackEndExclusive: Date
-}
-
-export type ActiveDatabaseMonthParams = {
-  orgIds: number[]
-  year: number
-  month: number
-}
 
 export type VcpPlannerActiveDatabaseParams = {
   orgIds: number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export type VcpPlannerActiveDatabaseActuals = {
@@ -102,74 +24,94 @@ export type VcpPlannerActiveDatabaseActuals = {
   activeDatabaseMonthlySeries: VcpActiveDatabaseMonthlySnapshot[]
 }
 
-export type ActiveDatabaseLocationCount = {
+/** Per-location counts for one snapshot month (0-based month). */
+export type ActiveDatabaseLocationMonthCount = {
+  year: number
+  month: number
   locationId: number
   count: number
 }
 
-/** Practice active-database count (= sum of per-location counts incl. unattributed). */
-export async function queryActiveDatabaseCountForSnapshot(
-  dataSource: DataSource,
-  params: ActiveDatabaseSnapshotParams,
-): Promise<number> {
-  if (params.orgIds.length === 0) {
-    return 0
+function buildSnapshotsUnionSql(months: readonly UtcMonth[]): {
+  sql: string
+  binds: unknown[]
+} {
+  const parts: string[] = []
+  const binds: unknown[] = []
+  for (const { year, month } of months) {
+    const { lookbackStart, lookbackEndExclusive } = activeDatabaseLookbackRange(year, month)
+    parts.push('SELECT ? AS year, ? AS month, ? AS lookback_start, ? AS lookback_end_exclusive')
+    binds.push(year, month, lookbackStart, lookbackEndExclusive)
   }
-
-  const rows = await dataSource.query<Array<{ activeCount: string | number | null }>>(
-    `
-    SELECT COUNT(*) AS activeCount
-    FROM (
-      ${sqlActiveDatabaseLastSeenPatients()}
-    ) last_seen
-    `,
-    lastSeenBindParams(params),
-  )
-
-  return parseInt(String(rows[0]?.activeCount ?? 0), 10) || 0
+  return { sql: parts.join(' UNION ALL '), binds }
 }
 
-/** Location-grained active-database counts (incl. unattributed sentinel). */
-export async function queryActiveDatabaseCountsByLocation(
+/**
+ * Set-based active-database counts for every snapshot month in the window,
+ * grouped by last-seen location. One query replaces N per-month round trips.
+ */
+export async function queryActiveDatabaseLocationMonthSeries(
   dataSource: DataSource,
-  params: ActiveDatabaseSnapshotParams,
-): Promise<ActiveDatabaseLocationCount[]> {
-  if (params.orgIds.length === 0) {
+  params: VcpPlannerActiveDatabaseParams,
+): Promise<ActiveDatabaseLocationMonthCount[]> {
+  const months = eachMonthInWindow(params.window)
+  if (params.orgIds.length === 0 || months.length === 0) {
     return []
   }
 
+  const { sql: snapshotsSql, binds: snapshotBinds } = buildSnapshotsUnionSql(months)
+  const locationFilter = params.locationId != null ? 'AND ranked.location_id = ?' : ''
+  const binds: unknown[] = [...snapshotBinds, params.orgIds]
+  if (params.locationId != null) {
+    binds.push(params.locationId)
+  }
+
   const rows = await dataSource.query<
-    Array<{ locationId: string | number; count: string | number }>
+    Array<{
+      year: string | number
+      month: string | number
+      locationId: string | number
+      count: string | number
+    }>
   >(
     `
-    SELECT location_id AS locationId, COUNT(*) AS count
-    FROM (
-      ${sqlActiveDatabaseLastSeenPatients()}
-    ) last_seen
-    GROUP BY location_id
+    WITH snapshots AS (
+      ${snapshotsSql}
+    ),
+    ranked AS (
+      SELECT
+        s.year AS year,
+        s.month AS month,
+        visit.patient_id AS patient_id,
+        ${attributedLocationSql('visit.location_id')} AS location_id,
+        ROW_NUMBER() OVER (
+          PARTITION BY s.year, s.month, visit.patient_id
+          ORDER BY visit.visit_anchor_at DESC, visit.id DESC
+        ) AS rn
+      FROM snapshots s
+      INNER JOIN cdr_visit visit
+        ON visit.org_id IN (?)
+        AND visit.deactivated_at IS NULL
+        AND visit.status IN (${STATUS_SQL})
+        AND visit.visit_anchor_at IS NOT NULL
+        AND visit.visit_anchor_at >= s.lookback_start
+        AND visit.visit_anchor_at < s.lookback_end_exclusive
+    )
+    SELECT year, month, location_id AS locationId, COUNT(*) AS count
+    FROM ranked
+    WHERE rn = 1
+      ${locationFilter}
+    GROUP BY year, month, location_id
     `,
-    lastSeenBindParams(params),
+    binds,
   )
 
   return rows.map((row) => ({
+    year: Number(row.year),
+    month: Number(row.month),
     locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
     count: parseInt(String(row.count), 10) || 0,
   }))
-}
-
-export async function queryActiveDatabaseCountForMonth(
-  dataSource: DataSource,
-  params: ActiveDatabaseMonthParams,
-): Promise<number> {
-  const { lookbackStart, lookbackEndExclusive } = activeDatabaseLookbackRange(
-    params.year,
-    params.month,
-  )
-  return queryActiveDatabaseCountForSnapshot(dataSource, {
-    orgIds: params.orgIds,
-    lookbackStart,
-    lookbackEndExclusive,
-  })
 }
 
 export async function queryActiveDatabaseMonthlySeries(
@@ -177,18 +119,23 @@ export async function queryActiveDatabaseMonthlySeries(
   params: VcpPlannerActiveDatabaseParams,
 ): Promise<VcpActiveDatabaseMonthlySnapshot[]> {
   const months = eachMonthInWindow(params.window)
-  const counts = await Promise.all(
-    months.map(({ year, month }) =>
-      queryActiveDatabaseCountForMonth(dataSource, { orgIds: params.orgIds, year, month }),
-    ),
-  )
+  if (months.length === 0) {
+    return []
+  }
 
-  return months.map(({ year, month }, index) => {
+  const locationRows = await queryActiveDatabaseLocationMonthSeries(dataSource, params)
+  const totals = new Map<string, number>()
+  for (const row of locationRows) {
+    const key = `${row.year}-${row.month}`
+    totals.set(key, (totals.get(key) ?? 0) + row.count)
+  }
+
+  return months.map(({ year, month }) => {
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
     return {
       periodStart,
       periodEnd,
-      count: counts[index] ?? 0,
+      count: totals.get(`${year}-${month}`) ?? 0,
     }
   })
 }

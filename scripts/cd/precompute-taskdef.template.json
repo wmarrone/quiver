@@ -1,0 +1,38 @@
+{
+  "family": "${TASK_FAMILY}",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "${EXECUTION_ROLE_ARN}",
+  "taskRoleArn": "${TASK_ROLE_ARN}",
+  "containerDefinitions": [
+    {
+      "name": "precompute",
+      "image": "${IMAGE_URI}",
+      "essential": true,
+      "command": ["node", "dist/jobs/precompute/run.js"],
+      "environment": [
+        { "name": "DB_SSL_CA_PATH", "value": "/opt/aws-rds/global-bundle.pem" },
+        { "name": "QUIVER_ENV", "value": "${ENV_NAME}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" },
+        { "name": "VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS", "value": "${TRAILING_MONTHS}" }
+      ],
+      "secrets": [
+        { "name": "DB_HOST", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:host::" },
+        { "name": "DB_PORT", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:port::" },
+        { "name": "DB_USER", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:username::" },
+        { "name": "DB_PASSWORD", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:password::" },
+        { "name": "DB_NAME", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:dbname::" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "${LOG_GROUP}",
+          "awslogs-region": "${AWS_REGION}",
+          "awslogs-stream-prefix": "precompute"
+        }
+      }
+    }
+  ]
+}

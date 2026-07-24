@@ -5,11 +5,16 @@ import {
   queryVcpPlannerAverageTransactionPriceActuals,
 } from '../vcpPlannerAverageTransactionPriceActuals'
 import {
+  queryCloseRateCounts,
+  queryCloseRateCountsByLocation,
+} from '../vcpPlannerCloseRateActuals.js'
+import {
   queryRevenueByLocationMonthly,
   queryVcpPlannerRevenueActuals,
   revenueActualFromCents,
 } from '../vcpPlannerRevenueActuals'
 import { queryUnitActualsByLocation, queryVcpPlannerUnitActuals } from '../vcpPlannerUnitActuals'
+import { queryTnsCountsByLocation, queryVcpPlannerTnsActuals } from '../vcpPlannerTnsActuals.js'
 import {
   computeVisitTimeAverage,
   queryVisitTimeByLocation,
@@ -210,5 +215,104 @@ describe('location-sum == practice-total reconciliation', () => {
     expect(practice.minutesSpentNewNotHelpedActual).toBe(30)
     expect(practice.minutesSpentTpaHelpedActual).toBe(computeVisitTimeAverage(200, 2))
     expect(byLocation.some((row) => row.locationId === UNATTRIBUTED_LOCATION_ID)).toBe(true)
+  })
+
+  it('sums location-scoped revenue responses to the practice response', async () => {
+    const invoiceQb = {
+      select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValue([
+        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
+        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
+        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
+      ]),
+    }
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+    }
+
+    const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const loc101 = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationId: 101,
+    })
+    const loc102 = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationId: 102,
+    })
+    const unattributed = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationId: 0,
+    })
+
+    expect(loc101.revenueCents + loc102.revenueCents + unattributed.revenueCents).toBe(
+      practice.revenueCents,
+    )
+  })
+
+  it('pools close-rate counts across locations (not average of site rates)', async () => {
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('GROUP BY') && sql.includes('location_id')) {
+          return [
+            { locationId: 101, newPatientCount: '10', closedCount: '2' }, // 20%
+            { locationId: 102, newPatientCount: '10', closedCount: '8' }, // 80%
+          ]
+        }
+        return [{ newPatientCount: '20', closedCount: '10' }] // pooled 50%
+      }),
+    }
+
+    const practice = await queryCloseRateCounts(dataSource as never, { orgIds: [10], window })
+    const byLoc = await queryCloseRateCountsByLocation(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const sumNew = byLoc.reduce(
+      (s: number, r: { newPatientCount: number }) => s + r.newPatientCount,
+      0,
+    )
+    const sumClosed = byLoc.reduce((s: number, r: { closedCount: number }) => s + r.closedCount, 0)
+    expect(sumNew).toBe(practice.newPatientCount)
+    expect(sumClosed).toBe(practice.closedCount)
+    expect(sumClosed / sumNew).toBe(0.5)
+  })
+
+  it('sums location TNS counts to the practice total', async () => {
+    const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue([3, 4, 5].map((month) => ({ orgId: 10, year: 2026, month }))),
+      findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
+    }
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('GROUP BY') && sql.includes('location_id')) {
+          return [
+            { locationId: 101, tnsCount: '2' },
+            { locationId: 102, tnsCount: '3' },
+            { locationId: 0, tnsCount: '1' },
+          ]
+        }
+        return [{ tnsCount: '6' }]
+      }),
+      getRepository: vi.fn(() => cohortMaterializedRepo),
+    }
+
+    const practice = await queryVcpPlannerTnsActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const byLoc = await queryTnsCountsByLocation(dataSource as never, { orgIds: [10], window })
+    expect(byLoc.reduce((s: number, r: { tnsCount: number }) => s + r.tnsCount, 0)).toBe(
+      practice.patientTestedNotSoldCountActual,
+    )
   })
 })

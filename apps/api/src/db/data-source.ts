@@ -93,6 +93,7 @@ import { RptLocationMonthlyHours } from '../entities/RptLocationMonthlyHours'
 import { RptOrgMonthlyCohortMaterialized } from '../entities/RptOrgMonthlyCohortMaterialized'
 import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
+import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -122,6 +123,8 @@ import { Document1745645100051 } from '../migrations/1745645100051-Document'
 import { OpsNetworkScopeAppliesToPractices1745645100052 } from '../migrations/1745645100052-OpsNetworkScopeAppliesToPractices'
 import { VcpPlannerInvoiceAndVisitIndexes1745645100053 } from '../migrations/1745645100053-VcpPlannerInvoiceAndVisitIndexes'
 import { RptOrgMonthlyCohortMemberLocation1745645100054 } from '../migrations/1745645100054-RptOrgMonthlyCohortMemberLocation'
+import { CdrVisitVisitAnchorAt1745645100055 } from '../migrations/1745645100055-CdrVisitVisitAnchorAt'
+import { RptOrgPlannerMetricSnapshot1745645100056 } from '../migrations/1745645100056-RptOrgPlannerMetricSnapshot'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -198,6 +201,7 @@ export const AppDataSource = new DataSource({
     RptOrgMonthlyCohortMaterialized,
     RptOrgMonthlyCohortMember,
     RptProviderLocationAssignment,
+    RptOrgPlannerMetricSnapshot,
   ],
   migrations: [
     InitialSchema1745644800000,
@@ -267,6 +271,8 @@ export const AppDataSource = new DataSource({
     OpsNetworkScopeAppliesToPractices1745645100052,
     VcpPlannerInvoiceAndVisitIndexes1745645100053,
     RptOrgMonthlyCohortMemberLocation1745645100054,
+    CdrVisitVisitAnchorAt1745645100055,
+    RptOrgPlannerMetricSnapshot1745645100056,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -4,6 +4,11 @@ import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
 
 export type VcpPlannerActualsQuery = {
   horizon: VcpActualsHorizon
+  /**
+   * Scope actuals to one practice location. Omit for the whole practice rollup.
+   * `0` is the unattributed bucket (rows with no resolvable location).
+   */
+  locationId?: number
 }
 
 export type VcpActiveDatabaseMonthlySnapshot = {

@@ -17,6 +17,7 @@ import {
 export type VcpPlannerVisitTimeParams = {
   orgIds: number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export type VcpPlannerVisitTimeActuals = {
@@ -270,15 +271,19 @@ export async function queryVcpPlannerVisitTimeActuals(
   params: VcpPlannerVisitTimeParams,
 ): Promise<VcpPlannerVisitTimeActuals> {
   const byLocation = await queryVisitTimeByLocation(dataSource, params)
+  const scoped =
+    params.locationId != null
+      ? byLocation.filter((row) => row.locationId === params.locationId)
+      : byLocation
 
-  const existingMinutes = byLocation.reduce((sum, row) => sum + row.existingMinutes, 0)
-  const existingPatients = byLocation.reduce((sum, row) => sum + row.existingPatients, 0)
-  const newHelpedMinutes = byLocation.reduce((sum, row) => sum + row.newHelpedMinutes, 0)
-  const newHelpedPatients = byLocation.reduce((sum, row) => sum + row.newHelpedPatients, 0)
-  const newNotHelpedMinutes = byLocation.reduce((sum, row) => sum + row.newNotHelpedMinutes, 0)
-  const newNotHelpedPatients = byLocation.reduce((sum, row) => sum + row.newNotHelpedPatients, 0)
-  const tpaHelpedMinutes = byLocation.reduce((sum, row) => sum + row.tpaHelpedMinutes, 0)
-  const tpaHelpedPatients = byLocation.reduce((sum, row) => sum + row.tpaHelpedPatients, 0)
+  const existingMinutes = scoped.reduce((sum, row) => sum + row.existingMinutes, 0)
+  const existingPatients = scoped.reduce((sum, row) => sum + row.existingPatients, 0)
+  const newHelpedMinutes = scoped.reduce((sum, row) => sum + row.newHelpedMinutes, 0)
+  const newHelpedPatients = scoped.reduce((sum, row) => sum + row.newHelpedPatients, 0)
+  const newNotHelpedMinutes = scoped.reduce((sum, row) => sum + row.newNotHelpedMinutes, 0)
+  const newNotHelpedPatients = scoped.reduce((sum, row) => sum + row.newNotHelpedPatients, 0)
+  const tpaHelpedMinutes = scoped.reduce((sum, row) => sum + row.tpaHelpedMinutes, 0)
+  const tpaHelpedPatients = scoped.reduce((sum, row) => sum + row.tpaHelpedPatients, 0)
 
   return {
     minutesSpentExistingActual: computeVisitTimeAverage(existingMinutes, existingPatients),

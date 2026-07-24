@@ -10,6 +10,7 @@ import type { TrailingMonthWindow } from './vcpTrailingWindow'
 export type VcpPlannerPatientOpportunityParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export type VcpPlannerPatientOpportunityActuals = {
@@ -47,8 +48,18 @@ export async function queryVcpPlannerPatientOpportunityActuals(
   await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
   const [scheduledActuals, opportunityActuals] = await Promise.all([
-    queryScheduledOpportunityCountsForWindow(dataSource, params.orgIds, params.window),
-    queryOpportunityCountsFromMembership(dataSource, params.orgIds, params.window),
+    queryScheduledOpportunityCountsForWindow(
+      dataSource,
+      params.orgIds,
+      params.window,
+      params.locationId,
+    ),
+    queryOpportunityCountsFromMembership(
+      dataSource,
+      params.orgIds,
+      params.window,
+      params.locationId,
+    ),
   ])
 
   return {

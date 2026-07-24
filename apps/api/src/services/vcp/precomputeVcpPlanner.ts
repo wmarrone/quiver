@@ -1,0 +1,178 @@
+import { type DataSource } from 'typeorm'
+import { isPracticeOrgTypeCode } from '@quiver/types'
+import { Org } from '../../entities/Org'
+import {
+  createRptPatientCohortsService,
+  type RptPatientCohortsService,
+} from '../rpt/rptPatientCohortsService'
+import {
+  createRptProviderHoursService,
+  enumerateCalendarMonths,
+  type CalendarMonth,
+  type RptProviderHoursService,
+} from '../rpt/rptProviderHoursService'
+import { writeOrgPlannerMetricSnapshot } from './vcpPlannerMetricSnapshot'
+
+export type PrecomputeVcpPlannerOptions = {
+  /** Inclusive trailing months ending at the current UTC month. Default 13 (T12 + in-progress). */
+  trailingMonths?: number
+  /** Restrict to these org ids (after eligibility filter). */
+  orgIds?: readonly number[]
+  /** Restrict to a single org slug (resolved before eligibility filter). */
+  orgSlug?: string
+  /** Log planned work without writing. */
+  dryRun?: boolean
+  asOf?: Date
+}
+
+export type PrecomputeOrgResult = {
+  orgId: number
+  slug: string
+  /** Hours cells written (dry run: cells the job would consider). */
+  hoursCells: number
+  cohortMonths: number
+  snapshotCells: number
+}
+
+export type PrecomputeVcpPlannerResult = {
+  from: CalendarMonth
+  to: CalendarMonth
+  orgIds: number[]
+  dryRun: boolean
+  results: PrecomputeOrgResult[]
+}
+
+export function trailingPrecomputeRange(
+  trailingMonths: number,
+  asOf = new Date(),
+): { from: CalendarMonth; to: CalendarMonth } {
+  const months = Math.max(1, Math.floor(trailingMonths))
+  const to: CalendarMonth = {
+    year: asOf.getUTCFullYear(),
+    month: asOf.getUTCMonth() + 1,
+  }
+  const startIndex = asOf.getUTCMonth() - (months - 1)
+  const startDate = new Date(Date.UTC(asOf.getUTCFullYear(), startIndex, 1))
+  const from: CalendarMonth = {
+    year: startDate.getUTCFullYear(),
+    month: startDate.getUTCMonth() + 1,
+  }
+  return { from, to }
+}
+
+/**
+ * Active practice orgs eligible for VCP precompute (aud/ENT, not deactivated).
+ * Includes sample-data practices that have no OrgEhrConnection so local runs work.
+ */
+export async function listPrecomputeEligibleOrgs(
+  dataSource: DataSource,
+  opts: { orgIds?: readonly number[]; orgSlug?: string } = {},
+): Promise<Array<{ id: number; slug: string }>> {
+  const repo = dataSource.getRepository(Org)
+  const qb = repo
+    .createQueryBuilder('o')
+    .select(['o.id', 'o.slug', 'o.type'])
+    .where('o.deactivatedAt IS NULL')
+    .orderBy('o.id', 'ASC')
+
+  if (opts.orgSlug != null && opts.orgSlug.length > 0) {
+    qb.andWhere('o.slug = :slug', { slug: opts.orgSlug })
+  }
+  if (opts.orgIds != null && opts.orgIds.length > 0) {
+    qb.andWhere('o.id IN (:...ids)', { ids: [...opts.orgIds] })
+  }
+
+  const rows = await qb.getMany()
+  return rows.filter((o) => isPracticeOrgTypeCode(o.type)).map((o) => ({ id: o.id, slug: o.slug }))
+}
+
+async function precomputeOrgHours(
+  hours: RptProviderHoursService,
+  orgId: number,
+  months: readonly CalendarMonth[],
+  dryRun: boolean,
+): Promise<number> {
+  if (dryRun) {
+    const locationIds = await hours.listActiveLocationIds(orgId)
+    return locationIds.length * months.length
+  }
+  // Deliberately not `sumRollupLocationHoursForMonths`: that one gates writes on
+  // VCP_PLANNER_LAZY_MATERIALIZE, which is off in prod precisely because this
+  // job is supposed to own the fills.
+  return hours.materializeRollupLocationHoursForMonths([orgId], months)
+}
+
+async function precomputeOrgCohorts(
+  cohorts: RptPatientCohortsService,
+  orgId: number,
+  from: CalendarMonth,
+  to: CalendarMonth,
+  dryRun: boolean,
+): Promise<number> {
+  const months = enumerateCalendarMonths(from, to)
+  if (dryRun || months.length === 0) {
+    return months.length
+  }
+  await cohorts.recomputeOrgMonths(orgId, from, to)
+  return months.length
+}
+
+/**
+ * Fill hours + recompute cohort membership + write metric snapshot primitives
+ * for eligible practice orgs over a trailing month window. Idempotent; safe to re-run.
+ */
+export async function precomputeAllOrgs(
+  dataSource: DataSource,
+  opts: PrecomputeVcpPlannerOptions = {},
+): Promise<PrecomputeVcpPlannerResult> {
+  const trailingMonths = opts.trailingMonths ?? 13
+  const dryRun = opts.dryRun === true
+  const asOf = opts.asOf ?? new Date()
+  const { from, to } = trailingPrecomputeRange(trailingMonths, asOf)
+  const months = enumerateCalendarMonths(from, to)
+
+  const orgs = await listPrecomputeEligibleOrgs(dataSource, {
+    orgIds: opts.orgIds,
+    orgSlug: opts.orgSlug,
+  })
+
+  const hours = createRptProviderHoursService(dataSource)
+  const cohorts = createRptPatientCohortsService(dataSource)
+  const results: PrecomputeOrgResult[] = []
+
+  for (const org of orgs) {
+    const hoursCells = await precomputeOrgHours(hours, org.id, months, dryRun)
+    const cohortMonths = await precomputeOrgCohorts(cohorts, org.id, from, to, dryRun)
+    let snapshotCells = 0
+    if (!dryRun) {
+      // Snapshot slices are horizon-grained; hours + cohort fills above cover the
+      // full trailing window so every horizon's read window is materialized.
+      snapshotCells = await writeOrgPlannerMetricSnapshot(dataSource, org.id, asOf)
+    }
+    results.push({
+      orgId: org.id,
+      slug: org.slug,
+      hoursCells,
+      cohortMonths,
+      snapshotCells,
+    })
+  }
+
+  return {
+    from,
+    to,
+    orgIds: orgs.map((o) => o.id),
+    dryRun,
+    results,
+  }
+}
+
+/** Resolve `--org <slug|id>` into either a slug filter or an orgIds filter. */
+export function parseOrgSelector(raw: string): { orgSlug?: string; orgIds?: number[] } {
+  const trimmed = raw.trim()
+  if (trimmed.length === 0) return {}
+  if (/^\d+$/.test(trimmed)) {
+    return { orgIds: [Number.parseInt(trimmed, 10)] }
+  }
+  return { orgSlug: trimmed }
+}
