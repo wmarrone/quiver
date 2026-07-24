@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm'
 import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
 import { CdrInvoice } from '../../entities/CdrInvoice'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { managedCareInvoiceCondition } from './vcpManagedCare'
 import {
   applyPositiveInvoiceTotalFilter,
@@ -17,6 +18,14 @@ export type VcpPlannerAverageTransactionPriceActuals = {
   privateAverageTransactionPriceActual: number | null
 }
 
+export type AtpLocationRow = {
+  locationId: number
+  totalCents: number
+  invoiceCount: number
+  privateTotalCents: number
+  privateInvoiceCount: number
+}
+
 export function computeAverageTransactionPriceActual(
   totalCents: number,
   invoiceCount: number,
@@ -27,10 +36,14 @@ export function computeAverageTransactionPriceActual(
   return Math.round(totalCents / invoiceCount / 100)
 }
 
-export async function queryVcpPlannerAverageTransactionPriceActuals(
+/**
+ * Location-grained ATP numerators/denominators.
+ * Practice ATP = pooled ratio (sum cents / sum counts), not average-of-averages.
+ */
+export async function queryAverageTransactionPriceByLocation(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
-): Promise<VcpPlannerAverageTransactionPriceActuals> {
+): Promise<AtpLocationRow[]> {
   const managedCareCondition = managedCareInvoiceCondition('invoice')
   const haidLineExistsCondition = `EXISTS (
     SELECT 1 FROM cdr_line_item line
@@ -43,7 +56,8 @@ export async function queryVcpPlannerAverageTransactionPriceActuals(
   let qb = dataSource
     .getRepository(CdrInvoice)
     .createQueryBuilder('invoice')
-    .select('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents')
+    .select(attributedLocationSql('invoice.locationId'), 'locationId')
+    .addSelect('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents')
     .addSelect('COUNT(DISTINCT invoice.id)', 'invoiceCount')
     .addSelect(
       `COALESCE(SUM(CASE WHEN NOT ${managedCareCondition} THEN CAST(invoice.totalAmountCents AS SIGNED) ELSE 0 END), 0)`,
@@ -54,21 +68,37 @@ export async function queryVcpPlannerAverageTransactionPriceActuals(
       'privateInvoiceCount',
     )
     .where(haidLineExistsCondition, { haidTypeCode: HAID_TYPE_CODE })
+    .groupBy(attributedLocationSql('invoice.locationId'))
 
   qb = applyVcpPlannerInvoiceWindow(qb, params)
   qb = applyPositiveInvoiceTotalFilter(qb, { invoiceAlias: 'invoice' })
 
-  const raw = await qb.getRawOne<{
+  const rows = await qb.getRawMany<{
+    locationId: string | number | null
     totalCents: string | number | null
     invoiceCount: string | number | null
     privateTotalCents: string | number | null
     privateInvoiceCount: string | number | null
   }>()
 
-  const totalCents = parseInt(String(raw?.totalCents ?? 0), 10) || 0
-  const invoiceCount = parseInt(String(raw?.invoiceCount ?? 0), 10) || 0
-  const privateTotalCents = parseInt(String(raw?.privateTotalCents ?? 0), 10) || 0
-  const privateInvoiceCount = parseInt(String(raw?.privateInvoiceCount ?? 0), 10) || 0
+  return rows.map((row) => ({
+    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+    totalCents: parseInt(String(row.totalCents ?? 0), 10) || 0,
+    invoiceCount: parseInt(String(row.invoiceCount ?? 0), 10) || 0,
+    privateTotalCents: parseInt(String(row.privateTotalCents ?? 0), 10) || 0,
+    privateInvoiceCount: parseInt(String(row.privateInvoiceCount ?? 0), 10) || 0,
+  }))
+}
+
+export async function queryVcpPlannerAverageTransactionPriceActuals(
+  dataSource: DataSource,
+  params: VcpPlannerInvoiceWindowParams,
+): Promise<VcpPlannerAverageTransactionPriceActuals> {
+  const byLocation = await queryAverageTransactionPriceByLocation(dataSource, params)
+  const totalCents = byLocation.reduce((sum, row) => sum + row.totalCents, 0)
+  const invoiceCount = byLocation.reduce((sum, row) => sum + row.invoiceCount, 0)
+  const privateTotalCents = byLocation.reduce((sum, row) => sum + row.privateTotalCents, 0)
+  const privateInvoiceCount = byLocation.reduce((sum, row) => sum + row.privateInvoiceCount, 0)
 
   return {
     averageTransactionPriceActual: computeAverageTransactionPriceActual(totalCents, invoiceCount),

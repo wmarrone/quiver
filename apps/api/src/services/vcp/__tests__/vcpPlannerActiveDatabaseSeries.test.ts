@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   queryActiveDatabaseMonthlySeries,
   queryVcpPlannerActiveDatabaseActuals,
@@ -6,32 +6,15 @@ import {
 import { trailingMonthWindow } from '../vcpTrailingWindow'
 
 describe('queryActiveDatabaseMonthlySeries', () => {
-  let visitQb: {
-    select: ReturnType<typeof vi.fn>
-    where: ReturnType<typeof vi.fn>
-    andWhere: ReturnType<typeof vi.fn>
-    getRawOne: ReturnType<typeof vi.fn>
-  }
-
-  beforeEach(() => {
-    visitQb = {
-      select: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn(),
-    }
-  })
-
   it('returns ordered monthly snapshots for T3', async () => {
-    visitQb.getRawOne
-      .mockResolvedValueOnce({ activeCount: '100' })
-      .mockResolvedValueOnce({ activeCount: '150' })
-      .mockResolvedValueOnce({ activeCount: '200' })
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([{ activeCount: '100' }])
+      .mockResolvedValueOnce([{ activeCount: '150' }])
+      .mockResolvedValueOnce([{ activeCount: '200' }])
 
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
-    const dataSource = {
-      getRepository: () => ({ createQueryBuilder: () => visitQb }),
-    }
+    const dataSource = { query }
 
     const series = await queryActiveDatabaseMonthlySeries(dataSource as never, {
       orgIds: [10],
@@ -49,37 +32,20 @@ describe('queryActiveDatabaseMonthlySeries', () => {
       periodEnd: '2026-05-31',
       count: 200,
     })
-    expect(visitQb.getRawOne).toHaveBeenCalledTimes(3)
+    expect(query).toHaveBeenCalledTimes(3)
   })
 })
 
 describe('queryVcpPlannerActiveDatabaseActuals', () => {
-  let visitQb: {
-    select: ReturnType<typeof vi.fn>
-    where: ReturnType<typeof vi.fn>
-    andWhere: ReturnType<typeof vi.fn>
-    getRawOne: ReturnType<typeof vi.fn>
-  }
-
-  beforeEach(() => {
-    visitQb = {
-      select: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn(),
-    }
-  })
-
   it('uses last month snapshot as activeDatabaseCountActual', async () => {
-    visitQb.getRawOne
-      .mockResolvedValueOnce({ activeCount: '100' })
-      .mockResolvedValueOnce({ activeCount: '150' })
-      .mockResolvedValueOnce({ activeCount: '200' })
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([{ activeCount: '100' }])
+      .mockResolvedValueOnce([{ activeCount: '150' }])
+      .mockResolvedValueOnce([{ activeCount: '200' }])
 
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
-    const dataSource = {
-      getRepository: () => ({ createQueryBuilder: () => visitQb }),
-    }
+    const dataSource = { query }
 
     const result = await queryVcpPlannerActiveDatabaseActuals(dataSource as never, {
       orgIds: [10],

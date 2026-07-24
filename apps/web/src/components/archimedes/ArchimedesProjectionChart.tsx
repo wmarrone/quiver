@@ -29,6 +29,8 @@ export type ArchimedesProjectionChartProps = {
   chartMode: ArchimedesChartMode
   onChartModeChange: (mode: ArchimedesChartMode) => void
   activeId: string
+  /** Calculator has no measured actuals → baseline line labeled "Baseline", no Full Utilization. */
+  mode?: 'calculator' | 'planner'
 }
 
 const CURRENT_COLOR = 'var(--foreground)'
@@ -40,32 +42,38 @@ export function ArchimedesProjectionChart({
   chartMode,
   onChartModeChange,
   activeId,
+  mode = 'planner',
 }: ArchimedesProjectionChartProps) {
+  const showFull = mode !== 'calculator'
+  const baselineLabel = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+
   const chartData = useMemo(() => {
     const rows: Array<Record<string, number>> = []
     const len = data.base.series.length
     for (let i = 0; i < len; i++) {
       const row: Record<string, number> = { month: i + 1 }
       row.current = data.base.series[i]![chartMode]
-      row.full = data.fullUtilization.series[i]![chartMode]
+      if (showFull) row.full = data.fullUtilization.series[i]![chartMode]
       for (const scn of data.scenarios) {
         row[scn.id] = scn.sim.series[i]![chartMode]
       }
       rows.push(row)
     }
     return rows
-  }, [data, chartMode])
+  }, [data, chartMode, showFull])
 
   const chartConfig = useMemo(() => {
     const config: ChartConfig = {
-      current: { label: 'Current Numbers', color: CURRENT_COLOR },
-      full: { label: 'Full Utilization', color: 'var(--color-emerald-600, #059669)' },
+      current: { label: baselineLabel, color: CURRENT_COLOR },
+    }
+    if (showFull) {
+      config.full = { label: 'Full Utilization', color: 'var(--color-emerald-600, #059669)' }
     }
     for (const scn of data.scenarios) {
       config[scn.id] = { label: scn.name, color: scn.color }
     }
     return config
-  }, [data.scenarios])
+  }, [data.scenarios, showFull, baselineLabel])
 
   return (
     <Card>
@@ -131,14 +139,16 @@ export function ArchimedesProjectionChart({
               strokeWidth={activeId === 'base' || activeId === 'actuals' ? 3.2 : 2}
               dot={false}
             />
-            <Line
-              type="monotone"
-              dataKey="full"
-              stroke="var(--color-full)"
-              strokeWidth={activeId === 'full' ? 3.2 : 2}
-              strokeDasharray={activeId === 'full' ? undefined : '4 3'}
-              dot={false}
-            />
+            {showFull ? (
+              <Line
+                type="monotone"
+                dataKey="full"
+                stroke="var(--color-full)"
+                strokeWidth={activeId === 'full' ? 3.2 : 2}
+                strokeDasharray={activeId === 'full' ? undefined : '4 3'}
+                dot={false}
+              />
+            ) : null}
             {data.scenarios.map((scn) => (
               <Line
                 key={scn.id}

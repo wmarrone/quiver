@@ -12,6 +12,9 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "cleanup:test-orgs": "tsx src/db/cleanupTestOrgs.ts",
+    "seed:sample-data": "node --import tsx src/db/sampleData/run.ts",
+    "seed:sample-data:purge": "node --import tsx src/db/sampleData/purge.ts",
+    "seed:sample-data:verify": "node --import tsx src/db/sampleData/verify.ts",
     "docs:sync": "tsx scripts/syncOperatorDocs.ts",
     "migration:run": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:revert",
@@ -46,6 +49,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@faker-js/faker": "^9.9.0",
     "@quiver/api-client": "workspace:*",
     "@quiver/eslint-config": "workspace:*",
     "@quiver/tsconfig": "workspace:*",

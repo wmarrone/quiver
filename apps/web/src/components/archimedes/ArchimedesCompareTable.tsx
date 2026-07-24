@@ -16,6 +16,8 @@ export type ArchimedesCompareTableProps = {
   data: ArchimedesSimulateResponse
   horizon: number
   activeId: string
+  /** Calculator has no measured actuals → baseline row labeled "Baseline", no Full Utilization row. */
+  mode?: 'calculator' | 'planner'
 }
 
 function CompareRow({
@@ -62,10 +64,19 @@ function CompareRow({
   )
 }
 
-export function ArchimedesCompareTable({ data, horizon, activeId }: ArchimedesCompareTableProps) {
-  // Always show when full utilization differs or scenarios exist.
-  const show =
-    data.scenarios.length > 0 || Math.abs(data.fullUtilization.cumRev - data.base.cumRev) > 1
+export function ArchimedesCompareTable({
+  data,
+  horizon,
+  activeId,
+  mode = 'planner',
+}: ArchimedesCompareTableProps) {
+  const showFull = mode !== 'calculator'
+  const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  // Calculator: only worth showing once there are scenarios to compare against the
+  // baseline. Planner: also show when Full Utilization diverges from Current Actuals.
+  const show = showFull
+    ? data.scenarios.length > 0 || Math.abs(data.fullUtilization.cumRev - data.base.cumRev) > 1
+    : data.scenarios.length > 0
   if (!show) return null
 
   return (
@@ -84,7 +95,9 @@ export function ArchimedesCompareTable({ data, horizon, activeId }: ArchimedesCo
               <TableHead className="text-right">Monthly $</TableHead>
               <TableHead className="text-right">Annual $</TableHead>
               <TableHead className="text-right">Cumulative $ ({horizon}mo)</TableHead>
-              <TableHead className="text-right">Δ vs current</TableHead>
+              <TableHead className="text-right">
+                Δ vs {mode === 'calculator' ? 'baseline' : 'current'}
+              </TableHead>
               <TableHead className="text-right">Capacity</TableHead>
             </TableRow>
           </TableHeader>
@@ -92,17 +105,19 @@ export function ArchimedesCompareTable({ data, horizon, activeId }: ArchimedesCo
             <CompareRow
               active={activeId === 'base' || activeId === 'actuals'}
               swatchClass="bg-foreground"
-              name="Current Numbers"
+              name={baselineName}
               sim={data.base}
               delta={null}
             />
-            <CompareRow
-              active={activeId === 'full'}
-              swatchClass="bg-emerald-600"
-              name="Full Utilization"
-              sim={data.fullUtilization}
-              delta={data.fullUtilization.cumRev - data.base.cumRev}
-            />
+            {showFull ? (
+              <CompareRow
+                active={activeId === 'full'}
+                swatchClass="bg-emerald-600"
+                name="Full Utilization"
+                sim={data.fullUtilization}
+                delta={data.fullUtilization.cumRev - data.base.cumRev}
+              />
+            ) : null}
             {data.scenarios.map((scn) => (
               <CompareRow
                 key={scn.id}

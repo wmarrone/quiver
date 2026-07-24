@@ -1,10 +1,10 @@
 import type { DataSource } from 'typeorm'
 import type { VcpActiveDatabaseDeclineMonthlySnapshot } from '@quiver/types'
-import { CdrVisit } from '../../entities/CdrVisit'
 import {
   ACTIVE_DATABASE_VISIT_STATUSES,
   queryActiveDatabaseCountForMonth,
-  visitAnchorInRangeSql,
+  sqlActiveDatabaseLastSeenPatients,
+  visitAnchorInRangeRawSql,
   visitAnchorPresentSql,
   type VcpPlannerActiveDatabaseParams,
 } from './vcpPlannerActiveDatabaseActuals'
@@ -58,45 +58,55 @@ export function averageDeclineRatePercent(
   return Math.round((sum / rates.length) * 10) / 10
 }
 
+/**
+ * Patients active in the prior lookback who are not active in the current lookback.
+ * Attribution is last-seen location in the prior window (via sqlActiveDatabaseLastSeenPatients).
+ * Practice count = COUNT(*); future location grain = GROUP BY location_id.
+ */
 export async function queryFellOutCountForMonthTransition(
   dataSource: DataSource,
   params: MonthTransitionParams,
 ): Promise<number> {
+  if (params.orgIds.length === 0) {
+    return 0
+  }
+
   const priorRange = activeDatabaseLookbackRange(params.priorYear, params.priorMonth)
   const currentRange = activeDatabaseLookbackRange(params.currentYear, params.currentMonth)
   const statuses = [...ACTIVE_DATABASE_VISIT_STATUSES]
 
-  const currentActiveCondition = `EXISTS (
-    SELECT 1 FROM cdr_visit current_visit
-    WHERE current_visit.org_id IN (:...orgIds)
-      AND current_visit.patient_id = visit.patient_id
-      AND current_visit.deactivated_at IS NULL
-      AND current_visit.status IN (:...statuses)
-      AND ${visitAnchorPresentSql('current_visit', true)}
-      AND ${visitAnchorInRangeSql('current_visit', 'currentLookbackStart', 'currentLookbackEndExclusive', true)}
-  )`
-
-  const raw = await dataSource
-    .getRepository(CdrVisit)
-    .createQueryBuilder('visit')
-    .select('COUNT(DISTINCT visit.patientId)', 'fellOutCount')
-    .where('visit.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('visit.deactivatedAt IS NULL')
-    .andWhere('visit.status IN (:...statuses)', { statuses })
-    .andWhere(visitAnchorPresentSql('visit'))
-    .andWhere(visitAnchorInRangeSql('visit', 'priorLookbackStart', 'priorLookbackEndExclusive'), {
-      priorLookbackStart: priorRange.lookbackStart,
-      priorLookbackEndExclusive: priorRange.lookbackEndExclusive,
-    })
-    .andWhere(`NOT ${currentActiveCondition}`, {
-      orgIds: params.orgIds,
+  const rows = await dataSource.query<Array<{ fellOutCount: string | number | null }>>(
+    `
+    SELECT COUNT(*) AS fellOutCount
+    FROM (
+      ${sqlActiveDatabaseLastSeenPatients()}
+    ) prior_active
+    WHERE NOT EXISTS (
+      SELECT 1 FROM cdr_visit current_visit
+      WHERE current_visit.org_id IN (?)
+        AND current_visit.patient_id = prior_active.patient_id
+        AND current_visit.deactivated_at IS NULL
+        AND current_visit.status IN (?)
+        AND ${visitAnchorPresentSql('current_visit', true)}
+        AND ${visitAnchorInRangeRawSql('current_visit')}
+    )
+    `,
+    [
+      params.orgIds,
+      priorRange.lookbackStart,
+      priorRange.lookbackEndExclusive,
+      priorRange.lookbackStart,
+      priorRange.lookbackEndExclusive,
+      params.orgIds,
       statuses,
-      currentLookbackStart: currentRange.lookbackStart,
-      currentLookbackEndExclusive: currentRange.lookbackEndExclusive,
-    })
-    .getRawOne<{ fellOutCount: string | number | null }>()
+      currentRange.lookbackStart,
+      currentRange.lookbackEndExclusive,
+      currentRange.lookbackStart,
+      currentRange.lookbackEndExclusive,
+    ],
+  )
 
-  return parseInt(String(raw?.fellOutCount ?? 0), 10) || 0
+  return parseInt(String(rows[0]?.fellOutCount ?? 0), 10) || 0
 }
 
 export async function queryActiveDatabaseDeclineForMonth(

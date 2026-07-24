@@ -35,7 +35,8 @@ export function ArchimedesCalculatorView() {
 
   useEffect(() => {
     if (meta == null || base != null) return
-    setBase({ ...meta.defaults })
+    // Calculator-specific starting values (Planner hydrates these from actuals).
+    setBase({ ...meta.defaults, timeNewHelped: 120, tpaTimeHelped: 90, atp: 3650 })
     setDifficulty({ ...meta.defaultDifficulty })
   }, [meta, base])
 

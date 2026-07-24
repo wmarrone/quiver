@@ -142,6 +142,12 @@ export type VcpPlannerActualsResponse = {
   facts: VcpPlannerFacts
   /** Average minutes per existing patient (total visit time in window); null when no qualifying patients. */
   minutesSpentExistingActual: number | null
+  /**
+   * Distinct existing patients actually seen in the window (visit-time denominator).
+   * Much smaller than the 18-month active database; used to calibrate the projection's
+   * existing-visit load so it does not assume every database patient is seen. Null when none.
+   */
+  existingPatientsSeenActual: number | null
   /** Average minutes per new-patient helped (total visit time in 90-day window); null when none. */
   minutesSpentNewHelpedActual: number | null
   /** Average minutes per new-patient not-helped (total visit time in 90-day window); null when none. */

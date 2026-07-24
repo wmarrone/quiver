@@ -15,6 +15,8 @@ import {
 export type CohortMember = {
   patientId: number
   testAt: Date
+  /** Location of the earliest qualifying event (null → 0 / unattributed). */
+  locationId: number
 }
 
 export type PatientCohortMonthMembership = {
@@ -42,7 +44,11 @@ export async function queryPatientCohortMembershipForMonth(
 
   const newPatientMembers = events
     .filter((event) => !priorPatientIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.testAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.testAt,
+      locationId: event.locationId,
+    }))
 
   const repurchaseEvents = events.filter((event) => priorPatientIds.has(event.patientId))
   const repurchaseIds = await patientIdsInRepurchaseCohortForEvents(
@@ -52,7 +58,11 @@ export async function queryPatientCohortMembershipForMonth(
   )
   const repurchaseMembers = repurchaseEvents
     .filter((event) => repurchaseIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.testAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.testAt,
+      locationId: event.locationId,
+    }))
 
   return { newPatientMembers, repurchaseMembers }
 }

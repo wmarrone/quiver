@@ -32,12 +32,17 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   const includeSensitivity = req.includeSensitivity !== false
   const activeId = req.activeId ?? 'base'
   const throughputSource: ArchimedesThroughputSource = req.throughputSource ?? 'hours'
+  // The base/Current line can be pinned independently of the scenario-editing
+  // toggle (Planner pins it to 'hours' so Current = "continue at measured used
+  // hours"). Falls back to throughputSource to preserve legacy Calculator base.
+  const baseThroughputSource: ArchimedesThroughputSource =
+    req.baseThroughputSource ?? throughputSource
   const difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> = {
     ...DEFAULT_DIFFICULTY,
     ...req.difficulty,
   }
 
-  const baseSim = simulateResolved(req.base, horizon, throughputSource)
+  const baseSim = simulateResolved(req.base, horizon, baseThroughputSource)
   const fullUtilization = simulateResolved(
     { ...req.base, usedHours: Math.max(0, req.base.availableHours) },
     horizon,
@@ -64,11 +69,13 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
           : req.base
     // Freeze demand at the resolved mix so tornado trials measure lever impact
     // without the throughput resolver undoing demand perturbations.
-    const resolvedActive = resolveThroughputInputs(
-      activeRaw,
-      horizon,
-      activeId === 'full' ? 'hours' : throughputSource,
-    )
+    const activeThroughput: ArchimedesThroughputSource =
+      activeId === 'full'
+        ? 'hours'
+        : activeId === 'base' || activeId === 'actuals'
+          ? baseThroughputSource
+          : throughputSource
+    const resolvedActive = resolveThroughputInputs(activeRaw, horizon, activeThroughput)
     sensitivity = computeArchimedesSensitivity(
       { ...resolvedActive, usedHours: 0 },
       horizon,

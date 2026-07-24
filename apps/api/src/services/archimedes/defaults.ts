@@ -37,6 +37,8 @@ export const DEFAULT_INPUTS: ArchimedesInputs = {
   timeNewNotHelped: 60,
   timeOnExisting: 45,
   activeDatabase: 1000,
+  /** 1 = assume every database patient is seen once/year (legacy Calculator behavior). */
+  existingSeenRate: 1,
   declineIsAnnual: true,
   tpaEnabled: true,
   tpaNew: 12,

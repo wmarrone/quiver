@@ -104,6 +104,26 @@ export function hydrateArchimedesFromPlannerActuals(
     pulledKeys.push('timeOnExisting')
   }
 
+  // Existing-visit-load calibration. `timeOnExisting` is the average minutes per
+  // existing patient ACTUALLY SEEN in the window, but the engine multiplies it by
+  // the whole 18-month active database. Only a fraction of that database is seen
+  // for maintenance in a year, so scale existing load by that measured share:
+  //   existingSeenRate = (existingPatientsSeen, annualized) / activeDatabase
+  // This makes the base line's existing load reconcile to real used hours instead
+  // of over-saturating capacity. `existingSeenRate` is not a lever (structural
+  // calibration), so it is not added to `pulledKeys`.
+  if (
+    actuals.existingPatientsSeenActual != null &&
+    actuals.activeDatabaseCountActual != null &&
+    actuals.activeDatabaseCountActual > 0
+  ) {
+    const annualizedSeen = actuals.existingPatientsSeenActual * (12 / months)
+    out.existingSeenRate = Math.max(
+      0,
+      Math.min(24, annualizedSeen / actuals.activeDatabaseCountActual),
+    )
+  }
+
   // TPA participation is driven entirely by org data: enabled when booked-channel
   // or unit-mix share is positive. tpaCloseRate is hydrated from booked-TPA new
   // patients with any HAID close within 90 days when that rate is available.

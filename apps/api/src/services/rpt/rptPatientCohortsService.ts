@@ -88,6 +88,12 @@ export class RptPatientCohortsService {
     }
   }
 
+  /**
+   * Recompute location-attributed cohort membership for each month in [from, to].
+   * After migrating `location_id` onto rpt_org_monthly_cohort_member, run this once
+   * per org across its full data range (off-peak) so historical rows leave the
+   * unattributed sentinel and pick up earliest-event locations.
+   */
   async recomputeOrgMonths(orgId: number, from: CalendarMonth, to: CalendarMonth): Promise<void> {
     const months = enumerateCalendarMonths(from, to)
     await this.ensureOrgMonths(orgId, months)

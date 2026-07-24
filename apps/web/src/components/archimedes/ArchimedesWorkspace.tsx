@@ -126,7 +126,7 @@ export function ArchimedesWorkspace({
   simError,
   sectionIntro = {
     title: 'Your clinic & scenarios',
-    body: "Start on Current Numbers and enter your clinic's data. Add tabs to test changes — each scenario inherits current numbers; adjust only what you want.",
+    body: "Start on Baseline and enter your clinic's data. Add tabs to test changes — each scenario inherits the baseline; adjust only what you want.",
   },
   lockedKeys,
   actuals = null,
@@ -145,11 +145,12 @@ export function ArchimedesWorkspace({
       ? null
       : (scenarios.find((s) => s.id === activeId) ?? null)
 
+  const baselineName = isPlanner ? 'Current Numbers' : 'Baseline'
   const activeName = isActualsTab
     ? 'Current Actuals'
     : isFullTab
       ? 'Full Utilization'
-      : (activeScn?.name ?? 'Current Numbers')
+      : (activeScn?.name ?? baselineName)
 
   const activeInputs: ArchimedesInputs = isFullTab
     ? { ...base, usedHours: Math.max(0, base.availableHours) }
@@ -352,7 +353,7 @@ export function ArchimedesWorkspace({
               )}
             >
               <span className="bg-foreground size-2.5 rounded-full" />
-              Current Numbers
+              {baselineName}
             </button>
           )}
           {scenarios.map((s) => (
@@ -425,12 +426,13 @@ export function ArchimedesWorkspace({
                 ) : isBaseTab ? (
                   <>
                     <CardTitle className="flex items-center gap-2">
-                      Current numbers
+                      {baselineName}
                       <Badge variant="secondary">live</Badge>
                     </CardTitle>
                     <p className="text-muted-foreground text-sm">
-                      Your clinic as it is today. Drag a slider or type a value — results update
-                      after a short pause. Badges show difficulty.
+                      Your starting numbers. Drag a slider or type a value — results update after a
+                      short pause. Add a scenario to test changes against this baseline. Badges show
+                      difficulty.
                     </p>
                   </>
                 ) : isFullTab ? (
@@ -699,6 +701,7 @@ export function ArchimedesWorkspace({
                     chartMode={chartMode}
                     onChartModeChange={onChartModeChange}
                     activeId={isFullTab ? 'full' : activeId}
+                    mode={mode}
                   />
                   {activeSim != null ? (
                     <ArchimedesKpiGrid
@@ -732,6 +735,7 @@ export function ArchimedesWorkspace({
             data={simData}
             horizon={projectionMonths}
             activeId={isFullTab ? 'full' : activeId}
+            mode={mode}
           />
         ) : null}
 

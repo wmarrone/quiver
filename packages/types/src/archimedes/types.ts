@@ -23,11 +23,18 @@ export type ArchimedesSimulateRequest = {
   /** `'base'` or a scenario id — which tab sensitivity runs on */
   activeId?: string
   /**
-   * Two-way throughput link source.
+   * Two-way throughput link source (applies to scenarios and, unless
+   * `baseThroughputSource` is set, to the base/Current line).
    * - `'hours'` (default when `usedHours > 0`): scale demand to hit `usedHours`.
    * - `'demand'`: leave demand as-is; echo utilization-derived used hours.
    */
   throughputSource?: ArchimedesThroughputSource
+  /**
+   * Throughput source for the base/Current line only. Defaults to
+   * `throughputSource`. Set to `'hours'` to pin Current to "continue at the
+   * measured used hours" regardless of the scenario-editing toggle.
+   */
+  baseThroughputSource?: ArchimedesThroughputSource
 }
 
 export type ArchimedesMonthPoint = {
@@ -109,6 +116,8 @@ export type ArchimedesPlannerSimulateRequest = {
   activeId?: string
   /** Two-way throughput link source; see ArchimedesSimulateRequest. */
   throughputSource?: ArchimedesThroughputSource
+  /** Base/Current line throughput source; see ArchimedesSimulateRequest. */
+  baseThroughputSource?: ArchimedesThroughputSource
 }
 
 export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse & {

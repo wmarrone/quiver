@@ -142,6 +142,7 @@ export async function materializeOrgMonth(
 
     const memberRows: Array<{
       orgId: number
+      locationId: number
       year: number
       month: number
       cohortType: RptOrgMonthlyCohortType
@@ -153,6 +154,7 @@ export async function materializeOrgMonth(
     for (const member of membership.newPatientMembers) {
       memberRows.push({
         orgId,
+        locationId: member.locationId,
         year,
         month,
         cohortType: 'new_patient',
@@ -164,6 +166,7 @@ export async function materializeOrgMonth(
     for (const member of membership.repurchaseMembers) {
       memberRows.push({
         orgId,
+        locationId: member.locationId,
         year,
         month,
         cohortType: 'repurchase',

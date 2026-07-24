@@ -38,11 +38,19 @@ export async function queryScheduledOpportunityMembershipForMonth(
 
   const newPatientMembers = events
     .filter((event) => !priorPatientIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.scheduledAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.scheduledAt,
+      locationId: event.locationId,
+    }))
 
   const repurchaseEvents = events
     .filter((event) => priorPatientIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.scheduledAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.scheduledAt,
+      locationId: event.locationId,
+    }))
   const repurchaseIds = await patientIdsInRepurchaseCohortForEvents(
     dataSource,
     orgIds,
@@ -50,7 +58,11 @@ export async function queryScheduledOpportunityMembershipForMonth(
   )
   const repurchaseMembers = repurchaseEvents
     .filter((event) => repurchaseIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.testAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.testAt,
+      locationId: event.locationId,
+    }))
 
   return { newPatientMembers, repurchaseMembers }
 }
@@ -79,11 +91,19 @@ export async function queryScheduledCompletedOpportunityMembershipForMonth(
 
   const newPatientMembers = events
     .filter((event) => !priorPatientIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.scheduledAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.scheduledAt,
+      locationId: event.locationId,
+    }))
 
   const repurchaseEvents = events
     .filter((event) => priorPatientIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.scheduledAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.scheduledAt,
+      locationId: event.locationId,
+    }))
   const repurchaseIds = await patientIdsInRepurchaseCohortForEvents(
     dataSource,
     orgIds,
@@ -91,7 +111,11 @@ export async function queryScheduledCompletedOpportunityMembershipForMonth(
   )
   const repurchaseMembers = repurchaseEvents
     .filter((event) => repurchaseIds.has(event.patientId))
-    .map((event) => ({ patientId: event.patientId, testAt: event.testAt }))
+    .map((event) => ({
+      patientId: event.patientId,
+      testAt: event.testAt,
+      locationId: event.locationId,
+    }))
 
   return { newPatientMembers, repurchaseMembers }
 }

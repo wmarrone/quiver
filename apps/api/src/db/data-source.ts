@@ -120,6 +120,8 @@ import { IwmsAuditRemediationSchema1745645100049 } from '../migrations/174564510
 import { UserEmailNullableProvisioningStatus1745645100050 } from '../migrations/1745645100050-UserEmailNullableProvisioningStatus'
 import { Document1745645100051 } from '../migrations/1745645100051-Document'
 import { OpsNetworkScopeAppliesToPractices1745645100052 } from '../migrations/1745645100052-OpsNetworkScopeAppliesToPractices'
+import { VcpPlannerInvoiceAndVisitIndexes1745645100053 } from '../migrations/1745645100053-VcpPlannerInvoiceAndVisitIndexes'
+import { RptOrgMonthlyCohortMemberLocation1745645100054 } from '../migrations/1745645100054-RptOrgMonthlyCohortMemberLocation'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -263,6 +265,8 @@ export const AppDataSource = new DataSource({
     UserEmailNullableProvisioningStatus1745645100050,
     Document1745645100051,
     OpsNetworkScopeAppliesToPractices1745645100052,
+    VcpPlannerInvoiceAndVisitIndexes1745645100053,
+    RptOrgMonthlyCohortMemberLocation1745645100054,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
