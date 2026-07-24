@@ -255,6 +255,7 @@ function renderAppAt(initialEntry: string) {
       repurchaseCohortMonthlySeries: null,
     },
     minutesSpentExistingActual: null,
+    existingPatientsSeenActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
     minutesSpentTpaHelpedActual: null,

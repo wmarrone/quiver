@@ -1,46 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { queryActiveDatabaseDeclineMonthlySeries } from '../vcpPlannerActiveDatabaseDeclineActuals'
 import { trailingMonthWindow } from '../vcpTrailingWindow'
 
 describe('queryActiveDatabaseDeclineMonthlySeries', () => {
-  let visitQb: {
-    select: ReturnType<typeof vi.fn>
-    where: ReturnType<typeof vi.fn>
-    andWhere: ReturnType<typeof vi.fn>
-    getRawOne: ReturnType<typeof vi.fn>
-  }
-
-  beforeEach(() => {
-    visitQb = {
-      select: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn(),
-    }
-  })
-
   it('returns three monthly snapshots for T3 with rate from prior month denominator', async () => {
-    const activeCountByCall = ['1000', '990', '950']
-    const fellOutByCall = ['10', '8', '5']
-    let activeCountCallIndex = 0
-    let fellOutCallIndex = 0
-    visitQb.select.mockImplementation((_sql, alias) => {
-      if (alias === 'activeCount') {
-        visitQb.getRawOne.mockResolvedValueOnce({
-          activeCount: activeCountByCall[activeCountCallIndex++] ?? '0',
-        })
-      } else if (alias === 'fellOutCount') {
-        visitQb.getRawOne.mockResolvedValueOnce({
-          fellOutCount: fellOutByCall[fellOutCallIndex++] ?? '0',
-        })
+    // Map prior-lookback end (exclusive) → prior active / fell-out so parallel month
+    // queries stay deterministic under Promise.all.
+    const priorByEndIso: Record<string, { active: string; fellOut: string }> = {
+      '2026-03-01T00:00:00.000Z': { active: '1000', fellOut: '10' }, // prior = Feb
+      '2026-04-01T00:00:00.000Z': { active: '990', fellOut: '8' }, // prior = Mar
+      '2026-05-01T00:00:00.000Z': { active: '950', fellOut: '5' }, // prior = Apr
+    }
+
+    const query = vi.fn(async (sql: string, params: unknown[]) => {
+      if (sql.includes('AS fellOutCount')) {
+        const priorEnd = (params[2] as Date).toISOString()
+        return [{ fellOutCount: priorByEndIso[priorEnd]?.fellOut ?? '0' }]
       }
-      return visitQb
+      if (sql.includes('AS activeCount')) {
+        const lookbackEnd = (params[2] as Date).toISOString()
+        return [{ activeCount: priorByEndIso[lookbackEnd]?.active ?? '0' }]
+      }
+      return []
     })
 
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
-    const dataSource = {
-      getRepository: () => ({ createQueryBuilder: () => visitQb }),
-    }
+    const dataSource = { query }
 
     const series = await queryActiveDatabaseDeclineMonthlySeries(dataSource as never, {
       orgIds: [10],
@@ -53,6 +38,6 @@ describe('queryActiveDatabaseDeclineMonthlySeries', () => {
     expect(series[0]?.declineRatePercent).toBe(1)
     expect(series[1]?.declineRatePercent).toBe(0.8)
     expect(series[2]?.declineRatePercent).toBe(0.5)
-    expect(visitQb.getRawOne).toHaveBeenCalledTimes(6)
+    expect(query).toHaveBeenCalled()
   })
 })

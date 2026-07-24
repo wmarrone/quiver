@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   hearingTestEventsUnionParams,
   sqlHearingTestEventsUnion,
@@ -20,45 +21,73 @@ export type VcpPlannerVisitTimeParams = {
 
 export type VcpPlannerVisitTimeActuals = {
   minutesSpentExistingActual: number | null
+  /**
+   * Distinct existing patients actually seen in the window (visit-time denominator).
+   * Far smaller than the 18-month active database; used to calibrate the projection's
+   * existing-visit load (`existingSeenRate`). Null when no qualifying patients.
+   */
+  existingPatientsSeenActual: number | null
   minutesSpentNewHelpedActual: number | null
   minutesSpentNewNotHelpedActual: number | null
   /** Average minutes for helped new patients whose qualifying HAID invoice is managed-care. */
   minutesSpentTpaHelpedActual: number | null
 }
 
-type VisitTimeRow = {
-  minutesSpentExisting: string | number | null
-  minutesSpentNewHelped: string | number | null
-  minutesSpentNewNotHelped: string | number | null
-  minutesSpentTpaHelped: string | number | null
+/**
+ * Location-grained visit-time numerators/denominators.
+ * Practice averages = pooled ratio (sum minutes / sum patients), not average-of-averages.
+ * Each patient attributes to their last-seen location in the window.
+ */
+export type VisitTimeLocationRow = {
+  locationId: number
+  existingMinutes: number
+  existingPatients: number
+  newHelpedMinutes: number
+  newHelpedPatients: number
+  newNotHelpedMinutes: number
+  newNotHelpedPatients: number
+  tpaHelpedMinutes: number
+  tpaHelpedPatients: number
 }
 
-function parseRoundedAverage(value: string | number | null | undefined): number | null {
-  if (value == null) {
+type VisitTimeLocationSqlRow = {
+  locationId: string | number | null
+  existingMinutes: string | number | null
+  existingPatients: string | number | null
+  newHelpedMinutes: string | number | null
+  newHelpedPatients: string | number | null
+  newNotHelpedMinutes: string | number | null
+  newNotHelpedPatients: string | number | null
+  tpaHelpedMinutes: string | number | null
+  tpaHelpedPatients: string | number | null
+}
+
+function parseNonNegative(value: string | number | null | undefined): number {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/** Pooled average minutes: round(sumMinutes / sumPatients), or null when no patients. */
+export function computeVisitTimeAverage(totalMinutes: number, patientCount: number): number | null {
+  if (patientCount <= 0) {
     return null
   }
-  const n = Number(value)
-  return Number.isFinite(n) ? Math.round(n) : null
+  return Math.round(totalMinutes / patientCount)
 }
 
-export async function queryVcpPlannerVisitTimeActuals(
+export async function queryVisitTimeByLocation(
   dataSource: DataSource,
   params: VcpPlannerVisitTimeParams,
-): Promise<VcpPlannerVisitTimeActuals> {
+): Promise<VisitTimeLocationRow[]> {
   if (params.orgIds.length === 0) {
-    return {
-      minutesSpentExistingActual: null,
-      minutesSpentNewHelpedActual: null,
-      minutesSpentNewNotHelpedActual: null,
-      minutesSpentTpaHelpedActual: null,
-    }
+    return []
   }
 
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const eligibleStatuses = sqlVisitTimeEligibleStatuses()
   const managedCareCondition = managedCareInvoiceCondition('invoice')
 
-  const rows = await dataSource.query<VisitTimeRow[]>(
+  const rows = await dataSource.query<VisitTimeLocationSqlRow[]>(
     `
     WITH hearing_test_events AS (
       ${sqlHearingTestEventsUnion()}
@@ -70,8 +99,10 @@ export async function queryVcpPlannerVisitTimeActuals(
     ),
     window_visits AS (
       SELECT
+        visit.id AS visit_id,
         visit.org_id,
         visit.patient_id,
+        ${attributedLocationSql('visit.location_id')} AS location_id,
         ${VISIT_ANCHOR_SQL} AS visit_anchor,
         ${VISIT_DURATION_MINUTES_SQL} AS duration_minutes
       FROM cdr_visit visit
@@ -87,6 +118,21 @@ export async function queryVcpPlannerVisitTimeActuals(
         AND ${VISIT_ANCHOR_SQL} < ?
         AND ${VISIT_DURATION_MINUTES_SQL} IS NOT NULL
         AND ${VISIT_DURATION_MINUTES_SQL} > 0
+    ),
+    last_seen_location AS (
+      SELECT org_id, patient_id, location_id
+      FROM (
+        SELECT
+          org_id,
+          patient_id,
+          location_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY org_id, patient_id
+            ORDER BY visit_anchor DESC, visit_id DESC
+          ) AS rn
+        FROM window_visits
+      ) ranked
+      WHERE rn = 1
     ),
     classified_visits AS (
       SELECT
@@ -140,34 +186,60 @@ export async function queryVcpPlannerVisitTimeActuals(
       SELECT
         cv.org_id,
         cv.patient_id,
+        lsl.location_id,
         cv.is_new_patient_window,
         CASE WHEN ph.patient_id IS NOT NULL THEN 1 ELSE 0 END AS is_helped,
         CASE WHEN pth.patient_id IS NOT NULL THEN 1 ELSE 0 END AS is_tpa_helped,
         SUM(cv.duration_minutes) AS total_minutes
       FROM classified_visits cv
+      INNER JOIN last_seen_location lsl
+        ON lsl.org_id = cv.org_id
+        AND lsl.patient_id = cv.patient_id
       LEFT JOIN patient_helped ph
         ON ph.org_id = cv.org_id
         AND ph.patient_id = cv.patient_id
       LEFT JOIN patient_tpa_helped pth
         ON pth.org_id = cv.org_id
         AND pth.patient_id = cv.patient_id
-      GROUP BY cv.org_id, cv.patient_id, cv.is_new_patient_window, is_helped, is_tpa_helped
+      GROUP BY
+        cv.org_id,
+        cv.patient_id,
+        lsl.location_id,
+        cv.is_new_patient_window,
+        is_helped,
+        is_tpa_helped
     )
     SELECT
-      AVG(CASE WHEN pt.is_new_patient_window = 0 THEN pt.total_minutes END) AS minutesSpentExisting,
-      AVG(CASE
+      pt.location_id AS locationId,
+      COALESCE(SUM(CASE WHEN pt.is_new_patient_window = 0 THEN pt.total_minutes END), 0)
+        AS existingMinutes,
+      COUNT(CASE WHEN pt.is_new_patient_window = 0 THEN 1 END) AS existingPatients,
+      COALESCE(SUM(CASE
         WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 1
         THEN pt.total_minutes
-      END) AS minutesSpentNewHelped,
-      AVG(CASE
+      END), 0) AS newHelpedMinutes,
+      COUNT(CASE
+        WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 1
+        THEN 1
+      END) AS newHelpedPatients,
+      COALESCE(SUM(CASE
         WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 0
         THEN pt.total_minutes
-      END) AS minutesSpentNewNotHelped,
-      AVG(CASE
+      END), 0) AS newNotHelpedMinutes,
+      COUNT(CASE
+        WHEN pt.is_new_patient_window = 1 AND pt.is_helped = 0
+        THEN 1
+      END) AS newNotHelpedPatients,
+      COALESCE(SUM(CASE
         WHEN pt.is_new_patient_window = 1 AND pt.is_tpa_helped = 1
         THEN pt.total_minutes
-      END) AS minutesSpentTpaHelped
+      END), 0) AS tpaHelpedMinutes,
+      COUNT(CASE
+        WHEN pt.is_new_patient_window = 1 AND pt.is_tpa_helped = 1
+        THEN 1
+      END) AS tpaHelpedPatients
     FROM patient_totals pt
+    GROUP BY pt.location_id
     `,
     [
       ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
@@ -180,11 +252,42 @@ export async function queryVcpPlannerVisitTimeActuals(
     ],
   )
 
-  const row = rows[0]
+  return rows.map((row) => ({
+    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+    existingMinutes: parseNonNegative(row.existingMinutes),
+    existingPatients: parseNonNegative(row.existingPatients),
+    newHelpedMinutes: parseNonNegative(row.newHelpedMinutes),
+    newHelpedPatients: parseNonNegative(row.newHelpedPatients),
+    newNotHelpedMinutes: parseNonNegative(row.newNotHelpedMinutes),
+    newNotHelpedPatients: parseNonNegative(row.newNotHelpedPatients),
+    tpaHelpedMinutes: parseNonNegative(row.tpaHelpedMinutes),
+    tpaHelpedPatients: parseNonNegative(row.tpaHelpedPatients),
+  }))
+}
+
+export async function queryVcpPlannerVisitTimeActuals(
+  dataSource: DataSource,
+  params: VcpPlannerVisitTimeParams,
+): Promise<VcpPlannerVisitTimeActuals> {
+  const byLocation = await queryVisitTimeByLocation(dataSource, params)
+
+  const existingMinutes = byLocation.reduce((sum, row) => sum + row.existingMinutes, 0)
+  const existingPatients = byLocation.reduce((sum, row) => sum + row.existingPatients, 0)
+  const newHelpedMinutes = byLocation.reduce((sum, row) => sum + row.newHelpedMinutes, 0)
+  const newHelpedPatients = byLocation.reduce((sum, row) => sum + row.newHelpedPatients, 0)
+  const newNotHelpedMinutes = byLocation.reduce((sum, row) => sum + row.newNotHelpedMinutes, 0)
+  const newNotHelpedPatients = byLocation.reduce((sum, row) => sum + row.newNotHelpedPatients, 0)
+  const tpaHelpedMinutes = byLocation.reduce((sum, row) => sum + row.tpaHelpedMinutes, 0)
+  const tpaHelpedPatients = byLocation.reduce((sum, row) => sum + row.tpaHelpedPatients, 0)
+
   return {
-    minutesSpentExistingActual: parseRoundedAverage(row?.minutesSpentExisting),
-    minutesSpentNewHelpedActual: parseRoundedAverage(row?.minutesSpentNewHelped),
-    minutesSpentNewNotHelpedActual: parseRoundedAverage(row?.minutesSpentNewNotHelped),
-    minutesSpentTpaHelpedActual: parseRoundedAverage(row?.minutesSpentTpaHelped),
+    minutesSpentExistingActual: computeVisitTimeAverage(existingMinutes, existingPatients),
+    existingPatientsSeenActual: existingPatients > 0 ? existingPatients : null,
+    minutesSpentNewHelpedActual: computeVisitTimeAverage(newHelpedMinutes, newHelpedPatients),
+    minutesSpentNewNotHelpedActual: computeVisitTimeAverage(
+      newNotHelpedMinutes,
+      newNotHelpedPatients,
+    ),
+    minutesSpentTpaHelpedActual: computeVisitTimeAverage(tpaHelpedMinutes, tpaHelpedPatients),
   }
 }

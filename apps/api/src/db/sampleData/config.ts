@@ -47,7 +47,10 @@ export interface CapacityModel {
   locations: Range
   /** Clinician density; total providers = max(1, round(locations × density)). */
   providersPerLocation: Range
-  /** Fraction of providers who also cover a second (satellite) office. */
+  /**
+   * Probability a provider covers each additional office beyond their home
+   * (chained; capped at 3 locations total including home).
+   */
   multiLocationShare: number
   primaryWeeklyHours: Range
   satelliteWeeklyHours: Range

@@ -18,7 +18,12 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
   const tpaShare = totalNewIn > 0 ? oppTpaIn / totalNewIn : 0
   const tpaClose = clamp((p.tpaCloseRate || 0) / 100, 0, 1)
   const minutesAvail = p.availableHours * 60
-  const existPerMo = p.timeOnExisting / 12
+  // Existing-visit-load calibration: only the share of the active database that is
+  // actually seen consumes maintenance time. Defaults to 1 (legacy: whole DB seen
+  // once/year). The Planner hydrates this from measured actuals so the base line
+  // reconciles to real used hours instead of over-saturating on the 18-month DB.
+  const existSeenRate = p.existingSeenRate == null ? 1 : clamp(p.existingSeenRate, 0, 24)
+  const existPerMo = (p.timeOnExisting / 12) * existSeenRate
   const tHelpedPriv = p.timeNewHelped
   const tHelpedTpa = p.tpaTimeHelped != null ? p.tpaTimeHelped : p.timeNewHelped
   const tNot = p.timeNewNotHelped

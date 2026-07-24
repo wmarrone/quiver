@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm'
 import type { VcpActiveDatabaseMonthlySnapshot } from '@quiver/types'
-import { CdrVisit } from '../../entities/CdrVisit'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   activeDatabaseLookbackRange,
   eachMonthInWindow,
@@ -33,6 +33,53 @@ export function visitAnchorPresentSql(alias: string, snakeCase = false): string 
   return `(${scheduled} IS NOT NULL OR ${started} IS NOT NULL)`
 }
 
+const STATUS_SQL = ACTIVE_DATABASE_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')
+
+/** Sargable visit-anchor range for raw SQL (`?` placeholders, start then end, twice). */
+export function visitAnchorInRangeRawSql(alias: string): string {
+  return `((${alias}.scheduled_at >= ? AND ${alias}.scheduled_at < ?) OR (${alias}.scheduled_at IS NULL AND ${alias}.started_at >= ? AND ${alias}.started_at < ?))`
+}
+
+/**
+ * Per-patient last-seen location within a lookback window.
+ * Structured so callers can `GROUP BY location_id` for location-grain reads;
+ * practice total is `COUNT(*)` / `COUNT(DISTINCT patient_id)` over this set.
+ *
+ * Bind order after the leading orgIds: lookbackStart, lookbackEndExclusive,
+ * lookbackStart, lookbackEndExclusive (range predicate uses start/end twice).
+ */
+export function sqlActiveDatabaseLastSeenPatients(): string {
+  return `
+    SELECT patient_id, location_id
+    FROM (
+      SELECT
+        visit.patient_id AS patient_id,
+        ${attributedLocationSql('visit.location_id')} AS location_id,
+        ROW_NUMBER() OVER (
+          PARTITION BY visit.patient_id
+          ORDER BY COALESCE(visit.scheduled_at, visit.started_at) DESC, visit.id DESC
+        ) AS rn
+      FROM cdr_visit visit
+      WHERE visit.org_id IN (?)
+        AND visit.deactivated_at IS NULL
+        AND visit.status IN (${STATUS_SQL})
+        AND ${visitAnchorPresentSql('visit', true)}
+        AND ${visitAnchorInRangeRawSql('visit')}
+    ) ranked
+    WHERE rn = 1
+  `
+}
+
+function lastSeenBindParams(params: ActiveDatabaseSnapshotParams): unknown[] {
+  return [
+    params.orgIds,
+    params.lookbackStart,
+    params.lookbackEndExclusive,
+    params.lookbackStart,
+    params.lookbackEndExclusive,
+  ]
+}
+
 export type ActiveDatabaseSnapshotParams = {
   orgIds: number[]
   lookbackStart: Date
@@ -55,27 +102,59 @@ export type VcpPlannerActiveDatabaseActuals = {
   activeDatabaseMonthlySeries: VcpActiveDatabaseMonthlySnapshot[]
 }
 
+export type ActiveDatabaseLocationCount = {
+  locationId: number
+  count: number
+}
+
+/** Practice active-database count (= sum of per-location counts incl. unattributed). */
 export async function queryActiveDatabaseCountForSnapshot(
   dataSource: DataSource,
   params: ActiveDatabaseSnapshotParams,
 ): Promise<number> {
-  const raw = await dataSource
-    .getRepository(CdrVisit)
-    .createQueryBuilder('visit')
-    .select('COUNT(DISTINCT visit.patientId)', 'activeCount')
-    .where('visit.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('visit.deactivatedAt IS NULL')
-    .andWhere('visit.status IN (:...statuses)', {
-      statuses: [...ACTIVE_DATABASE_VISIT_STATUSES],
-    })
-    .andWhere(visitAnchorPresentSql('visit'))
-    .andWhere(visitAnchorInRangeSql('visit', 'lookbackStart', 'lookbackEndExclusive'), {
-      lookbackStart: params.lookbackStart,
-      lookbackEndExclusive: params.lookbackEndExclusive,
-    })
-    .getRawOne<{ activeCount: string | number | null }>()
+  if (params.orgIds.length === 0) {
+    return 0
+  }
 
-  return parseInt(String(raw?.activeCount ?? 0), 10) || 0
+  const rows = await dataSource.query<Array<{ activeCount: string | number | null }>>(
+    `
+    SELECT COUNT(*) AS activeCount
+    FROM (
+      ${sqlActiveDatabaseLastSeenPatients()}
+    ) last_seen
+    `,
+    lastSeenBindParams(params),
+  )
+
+  return parseInt(String(rows[0]?.activeCount ?? 0), 10) || 0
+}
+
+/** Location-grained active-database counts (incl. unattributed sentinel). */
+export async function queryActiveDatabaseCountsByLocation(
+  dataSource: DataSource,
+  params: ActiveDatabaseSnapshotParams,
+): Promise<ActiveDatabaseLocationCount[]> {
+  if (params.orgIds.length === 0) {
+    return []
+  }
+
+  const rows = await dataSource.query<
+    Array<{ locationId: string | number; count: string | number }>
+  >(
+    `
+    SELECT location_id AS locationId, COUNT(*) AS count
+    FROM (
+      ${sqlActiveDatabaseLastSeenPatients()}
+    ) last_seen
+    GROUP BY location_id
+    `,
+    lastSeenBindParams(params),
+  )
+
+  return rows.map((row) => ({
+    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+    count: parseInt(String(row.count), 10) || 0,
+  }))
 }
 
 export async function queryActiveDatabaseCountForMonth(

@@ -25,6 +25,7 @@ const inputsSchema = z
     declineIsAnnual: z.boolean(),
     tpaEnabled: z.boolean(),
     usedHours: z.number(),
+    existingSeenRate: z.number().optional(),
   })
   .strict()
 
@@ -71,6 +72,7 @@ const simulateBodySchema = z
     includeSensitivity: z.boolean().optional(),
     activeId: z.string().optional(),
     throughputSource: throughputSourceSchema.optional(),
+    baseThroughputSource: throughputSourceSchema.optional(),
   })
   .strict()
 
@@ -150,6 +152,9 @@ export function createArchimedesController(dataSource: DataSource): {
         includeSensitivity,
         activeId,
         throughputSource,
+        // Current Actuals always means "continue at the measured used hours":
+        // pin the base line to hours mode regardless of the scenario toggle.
+        baseThroughputSource: 'hours',
       })
 
       res.json({

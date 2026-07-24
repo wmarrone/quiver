@@ -49,6 +49,7 @@ function fakeActuals(
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
     minutesSpentExistingActual: null,
+    existingPatientsSeenActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
     minutesSpentTpaHelpedActual: null,
@@ -204,6 +205,47 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(inputs.tpaEnabled).toBe(false)
     expect(inputs.tpaNew).toBe(DEFAULT_INPUTS.tpaNew)
     expect(pulledKeys).toEqual([])
+  })
+
+  it('calibrates existingSeenRate from seen patients / active database (T12)', () => {
+    const { inputs } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T12',
+        activeDatabaseCountActual: 2000,
+        minutesSpentExistingActual: 60,
+        existingPatientsSeenActual: 800,
+      }),
+      DEFAULT_INPUTS,
+    )
+    // T12: annualized seen == seen; rate = 800 / 2000.
+    expect(inputs.existingSeenRate).toBeCloseTo(0.4)
+    expect(inputs.timeOnExisting).toBe(60)
+  })
+
+  it('annualizes seen patients for T3 when calibrating existingSeenRate', () => {
+    const { inputs } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T3',
+        activeDatabaseCountActual: 2000,
+        minutesSpentExistingActual: 60,
+        existingPatientsSeenActual: 300,
+      }),
+      DEFAULT_INPUTS,
+    )
+    // T3: annualized seen = 300 * (12/3) = 1200; rate = 1200 / 2000.
+    expect(inputs.existingSeenRate).toBeCloseTo(0.6)
+  })
+
+  it('keeps existingSeenRate at default when seen count or active DB is missing', () => {
+    const { inputs } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        minutesSpentExistingActual: 60,
+        existingPatientsSeenActual: null,
+        activeDatabaseCountActual: 2000,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(inputs.existingSeenRate).toBe(DEFAULT_INPUTS.existingSeenRate)
   })
 
   it('prefers booked-channel share over HAID unit mix', () => {

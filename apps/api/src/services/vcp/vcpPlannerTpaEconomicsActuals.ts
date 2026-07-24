@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm'
 import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
 import { CdrLineItem } from '../../entities/CdrLineItem'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   applyVcpPlannerInvoiceWindow,
   type VcpPlannerInvoiceWindowParams,
@@ -18,6 +19,13 @@ export type VcpPlannerTpaEconomicsActuals = {
   tpaAddlRevenueActual: number | null
 }
 
+export type TpaEconomicsLocationRow = {
+  locationId: number
+  fitCents: number
+  fitCount: number
+  addlCents: number
+}
+
 export function computeTpaEconomicsActual(
   fitCents: number,
   fitCount: number,
@@ -33,16 +41,13 @@ export function computeTpaEconomicsActual(
 }
 
 /**
- * Fit fee and add-on revenue from FEE lines mapped via cdr_fee_mapping.
- *
- * TPA fittings typically post as a $0 HAID device invoice plus a separate FEE
- * invoice. Role mapping is the TPA signal — no HAID-line or managed-care
- * requirement. Testing fees are mapped but not surfaced here yet.
+ * Location-grained TPA economics numerators/denominators.
+ * Practice values use pooled ratios across locations.
  */
-export async function queryVcpPlannerTpaEconomicsActuals(
+export async function queryTpaEconomicsByLocation(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
-): Promise<VcpPlannerTpaEconomicsActuals> {
+): Promise<TpaEconomicsLocationRow[]> {
   let qb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
@@ -52,7 +57,8 @@ export async function queryVcpPlannerTpaEconomicsActuals(
       'fm',
       'fm.org_id = line.org_id AND fm.description = line.description',
     )
-    .select(
+    .select(attributedLocationSql('invoice.locationId'), 'locationId')
+    .addSelect(
       `COALESCE(SUM(CASE WHEN fm.fee_role = 'tpa_fitting_fee' THEN CAST(line.total_amount_cents AS SIGNED) ELSE 0 END), 0)`,
       'fitCents',
     )
@@ -67,18 +73,40 @@ export async function queryVcpPlannerTpaEconomicsActuals(
     .where('line.deactivatedAt IS NULL')
     .andWhere('line.typeCode = :feeType', { feeType: FEE_TYPE_CODE })
     .andWhere('CAST(line.totalAmountCents AS SIGNED) > 0')
+    .groupBy(attributedLocationSql('invoice.locationId'))
 
   qb = applyVcpPlannerInvoiceWindow(qb, params)
 
-  const raw = await qb.getRawOne<{
+  const rows = await qb.getRawMany<{
+    locationId: string | number | null
     fitCents: string | number | null
     fitCount: string | number | null
     addlCents: string | number | null
   }>()
 
-  const fitCents = parseInt(String(raw?.fitCents ?? 0), 10) || 0
-  const fitCount = parseInt(String(raw?.fitCount ?? 0), 10) || 0
-  const addlCents = parseInt(String(raw?.addlCents ?? 0), 10) || 0
+  return rows.map((row) => ({
+    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+    fitCents: parseInt(String(row.fitCents ?? 0), 10) || 0,
+    fitCount: parseInt(String(row.fitCount ?? 0), 10) || 0,
+    addlCents: parseInt(String(row.addlCents ?? 0), 10) || 0,
+  }))
+}
+
+/**
+ * Fit fee and add-on revenue from FEE lines mapped via cdr_fee_mapping.
+ *
+ * TPA fittings typically post as a $0 HAID device invoice plus a separate FEE
+ * invoice. Role mapping is the TPA signal — no HAID-line or managed-care
+ * requirement. Testing fees are mapped but not surfaced here yet.
+ */
+export async function queryVcpPlannerTpaEconomicsActuals(
+  dataSource: DataSource,
+  params: VcpPlannerInvoiceWindowParams,
+): Promise<VcpPlannerTpaEconomicsActuals> {
+  const byLocation = await queryTpaEconomicsByLocation(dataSource, params)
+  const fitCents = byLocation.reduce((sum, row) => sum + row.fitCents, 0)
+  const fitCount = byLocation.reduce((sum, row) => sum + row.fitCount, 0)
+  const addlCents = byLocation.reduce((sum, row) => sum + row.addlCents, 0)
 
   return computeTpaEconomicsActual(fitCents, fitCount, addlCents)
 }

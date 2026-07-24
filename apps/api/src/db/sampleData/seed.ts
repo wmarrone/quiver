@@ -386,7 +386,8 @@ async function seedPractice(
     locations.push(loc)
   }
 
-  // Providers + assignments
+  // Providers + assignments (home + up to 2 satellites = 1..3 locations)
+  const MAX_LOCATIONS_PER_PROVIDER = 3
   const providers: CdrEhrUser[] = []
   const assignments: RptProviderLocationAssignment[] = []
   const effectiveStart = isoDateUtc(addUtcMonths(historyStart, -6))
@@ -419,9 +420,14 @@ async function seedPractice(
 
     const homeLoc = locations[i % locations.length]!
     const primaryHours = rng.sample(archetype.capacity.primaryWeeklyHours)
+    let assignmentOrdinal = 0
     assignments.push(
       em.getRepository(RptProviderLocationAssignment).create({
-        slug: nextSampleSlug(rng, 'as', seq * 40 + i * 2),
+        slug: nextSampleSlug(
+          rng,
+          'as',
+          seq * 40 + i * MAX_LOCATIONS_PER_PROVIDER + assignmentOrdinal,
+        ),
         orgId: org.id,
         locationId: homeLoc.id,
         cdrEhrUserId: prov.id,
@@ -431,11 +437,22 @@ async function seedPractice(
         deactivatedAt: null,
       }),
     )
-    if (locations.length > 1 && rng.chance(archetype.capacity.multiLocationShare)) {
-      const sat = locations.find((l) => l.id !== homeLoc.id) ?? locations[0]!
+    assignmentOrdinal++
+
+    const assignedLocIds = new Set<number>([homeLoc.id])
+    const maxLocs = Math.min(MAX_LOCATIONS_PER_PROVIDER, locations.length)
+    while (assignedLocIds.size < maxLocs && rng.chance(archetype.capacity.multiLocationShare)) {
+      const candidates = locations.filter((l) => !assignedLocIds.has(l.id))
+      if (candidates.length === 0) break
+      const sat = rng.pick(candidates)
+      assignedLocIds.add(sat.id)
       assignments.push(
         em.getRepository(RptProviderLocationAssignment).create({
-          slug: nextSampleSlug(rng, 'as', seq * 40 + i * 2 + 1),
+          slug: nextSampleSlug(
+            rng,
+            'as',
+            seq * 40 + i * MAX_LOCATIONS_PER_PROVIDER + assignmentOrdinal,
+          ),
           orgId: org.id,
           locationId: sat.id,
           cdrEhrUserId: prov.id,
@@ -445,6 +462,7 @@ async function seedPractice(
           deactivatedAt: null,
         }),
       )
+      assignmentOrdinal++
     }
   }
   // Ensure every location has >=1 assignment
@@ -641,12 +659,29 @@ async function seedPractice(
   }
   const patients = await saveChunked(em, CdrPatient, patientDrafts)
 
-  // Provider→location map for attribution
-  const providerHomeLoc = new Map<number, number>()
+  // Patient home location is the attribution source of truth: every visit/invoice
+  // for a patient lands at that single location. Providers may cover 1–3 sites.
+  const patientHomeLoc = new Map<number, number>()
+  for (let i = 0; i < patients.length; i++) {
+    patientHomeLoc.set(patients[i]!.id, locations[i % locations.length]!.id)
+  }
+
+  const providersByLocation = new Map<number, CdrEhrUser[]>()
   for (const a of assignments) {
-    if (!providerHomeLoc.has(a.cdrEhrUserId)) {
-      providerHomeLoc.set(a.cdrEhrUserId, a.locationId)
+    const prov = providers.find((p) => p.id === a.cdrEhrUserId)
+    if (prov == null) continue
+    const list = providersByLocation.get(a.locationId) ?? []
+    if (!list.some((p) => p.id === prov.id)) {
+      list.push(prov)
+      providersByLocation.set(a.locationId, list)
     }
+  }
+  const pickProviderAt = (locId: number): CdrEhrUser => {
+    const atLoc = providersByLocation.get(locId)
+    if (atLoc != null && atLoc.length > 0) {
+      return rng.pick(atLoc)
+    }
+    return rng.pick(providers)
   }
 
   const visitDrafts: CdrVisit[] = []
@@ -699,8 +734,8 @@ async function seedPractice(
       for (let r = 0; r < Math.ceil(repurchasePatients.length / 12); r++) {
         const patient = repurchasePatients[(m * 10 + r) % repurchasePatients.length]
         if (patient == null) continue
-        const prov = rng.pick(providers)
-        const locId = providerHomeLoc.get(prov.id) ?? locations[0]!.id
+        const locId = patientHomeLoc.get(patient.id) ?? locations[0]!.id
+        const prov = pickProviderAt(locId)
         const issued = addUtcDays(monthStart, rng.int(1, 25))
         const price = rng.sample(archetype.pricing.privateTransactionPrice)
         const ehrId = `smpl-${orgSlug}-inv-hist-${invSeq++}`
@@ -783,8 +818,8 @@ async function seedPractice(
           ? takeFreshWindowPatient()
           : earlyPatients[(monthPatientOffset + v) % earlyPatients.length]!
         : earlyPatients[(monthPatientOffset + v) % earlyPatients.length]!
-      const prov = providers[v % providers.length]!
-      const locId = providerHomeLoc.get(prov.id) ?? locations[0]!.id
+      const locId = patientHomeLoc.get(patient.id) ?? locations[0]!.id
+      const prov = pickProviderAt(locId)
       const day = rng.int(1, 27)
       const hour = rng.int(8, 16)
       const scheduledAt = new Date(

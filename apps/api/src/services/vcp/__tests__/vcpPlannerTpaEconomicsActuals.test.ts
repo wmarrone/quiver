@@ -28,7 +28,8 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
     addSelect: ReturnType<typeof vi.fn>
     where: ReturnType<typeof vi.fn>
     andWhere: ReturnType<typeof vi.fn>
-    getRawOne: ReturnType<typeof vi.fn>
+    groupBy: ReturnType<typeof vi.fn>
+    getRawMany: ReturnType<typeof vi.fn>
   }
 
   beforeEach(() => {
@@ -38,16 +39,15 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn(),
+      groupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn(),
     }
   })
 
   it('returns fit fee and add-on from mapped FEE lines', async () => {
-    lineQb.getRawOne.mockResolvedValue({
-      fitCents: '130000',
-      fitCount: '2',
-      addlCents: '30000',
-    })
+    lineQb.getRawMany.mockResolvedValue([
+      { locationId: 1, fitCents: '130000', fitCount: '2', addlCents: '30000' },
+    ])
 
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const dataSource = {
@@ -74,14 +74,11 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       expect.stringContaining('EXISTS'),
       expect.objectContaining({ haidTypeCode: 'HAID' }),
     )
+    expect(lineQb.groupBy).toHaveBeenCalled()
   })
 
   it('returns nulls when no fitting-fee lines are mapped', async () => {
-    lineQb.getRawOne.mockResolvedValue({
-      fitCents: '0',
-      fitCount: '0',
-      addlCents: '0',
-    })
+    lineQb.getRawMany.mockResolvedValue([])
 
     const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
     const dataSource = {
@@ -94,5 +91,24 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
     })
 
     expect(result).toEqual({ tpaFitFeeActual: null, tpaAddlRevenueActual: null })
+  })
+
+  it('pools TPA economics across locations', async () => {
+    lineQb.getRawMany.mockResolvedValue([
+      { locationId: 1, fitCents: '65000', fitCount: '1', addlCents: '10000' },
+      { locationId: 0, fitCents: '65000', fitCount: '1', addlCents: '20000' },
+    ])
+
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => lineQb }),
+    }
+
+    const result = await queryVcpPlannerTpaEconomicsActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+
+    expect(result).toEqual({ tpaFitFeeActual: 650, tpaAddlRevenueActual: 150 })
   })
 })

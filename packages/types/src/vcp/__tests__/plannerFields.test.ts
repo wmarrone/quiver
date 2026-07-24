@@ -58,6 +58,7 @@ function mockActuals(
       repurchaseCohortMonthlySeries: [],
     },
     minutesSpentExistingActual: 50,
+    existingPatientsSeenActual: 900,
     minutesSpentNewHelpedActual: 105,
     minutesSpentNewNotHelpedActual: 45,
     minutesSpentTpaHelpedActual: null,

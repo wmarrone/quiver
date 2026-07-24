@@ -243,6 +243,7 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
     ],
   },
   minutesSpentExistingActual: null,
+  existingPatientsSeenActual: null,
   minutesSpentNewHelpedActual: null,
   minutesSpentNewNotHelpedActual: null,
   minutesSpentTpaHelpedActual: null,
