@@ -16,8 +16,8 @@ locals {
 
   # Per-env separate domains (decisions log §0.11). Prod owns arrowaud.io.
   # Test owns arwaud.com, scoped in envs/test/main.tf.
-  zone_name  = "arrowaud.io"
-  api_domain = "api.${local.zone_name}"
+  zone_name   = "arrowaud.io"
+  api_domain  = "api.${local.zone_name}"
   app_domain  = "app.${local.zone_name}"
   care_domain = "care.${local.zone_name}"
   apex_domain = "apex.${local.zone_name}"

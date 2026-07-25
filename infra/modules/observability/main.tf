@@ -10,6 +10,12 @@ resource "aws_cloudwatch_log_group" "migrations" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_group" "precompute" {
+  name              = "/aws/ecs/${var.name_prefix}/precompute"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
 resource "aws_sns_topic" "oncall" {
   name              = "oncall-${var.env}"
   kms_master_key_id = var.log_kms_key_arn

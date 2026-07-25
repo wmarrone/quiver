@@ -18,6 +18,16 @@ output "migrations_log_group_arn" {
   value       = aws_cloudwatch_log_group.migrations.arn
 }
 
+output "precompute_log_group_name" {
+  description = "Name of the VCP precompute-task CloudWatch log group."
+  value       = aws_cloudwatch_log_group.precompute.name
+}
+
+output "precompute_log_group_arn" {
+  description = "ARN of the VCP precompute-task log group."
+  value       = aws_cloudwatch_log_group.precompute.arn
+}
+
 output "oncall_sns_topic_arn" {
   description = "On-call SNS topic ARN. Subscribe additional endpoints (Slack, PagerDuty) out-of-band."
   value       = aws_sns_topic.oncall.arn

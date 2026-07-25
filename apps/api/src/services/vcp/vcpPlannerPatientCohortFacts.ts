@@ -1,5 +1,6 @@
 import { In, type DataSource } from 'typeorm'
 import type { VcpPlannerFacts } from '@quiver/types'
+import { isVcpPlannerLazyMaterialize } from '../../config/env'
 import { RptOrgMonthlyCohortMaterialized } from '../../entities/RptOrgMonthlyCohortMaterialized'
 import {
   RptOrgMonthlyCohortMember,
@@ -15,6 +16,7 @@ import { eachMonthInWindow } from './vcpTrailingWindow'
 export type VcpPlannerPatientCohortParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 /** In-flight ensures keyed by orgIds + window so parallel actuals share one pass. */
@@ -39,7 +41,12 @@ export async function queryVcpPlannerPatientCohortFacts(
 
   await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
-  const actuals = await queryCohortCountsFromMembership(dataSource, params.orgIds, params.window)
+  const actuals = await queryCohortCountsFromMembership(
+    dataSource,
+    params.orgIds,
+    params.window,
+    params.locationId,
+  )
   return {
     newPatientCount: actuals.newPatientCount,
     newPatientCohortMonthlySeries: actuals.newPatientCohortMonthlySeries,
@@ -114,6 +121,14 @@ async function ensureOrgCohortMonthsImpl(
   }
 
   if (missing.length === 0) {
+    return
+  }
+
+  if (!isVcpPlannerLazyMaterialize()) {
+    console.warn(
+      `[vcp-cohorts] lazy materialize off; skipping ${missing.length} missing cohort month(s) ` +
+        `(precompute owns fills)`,
+    )
     return
   }
 

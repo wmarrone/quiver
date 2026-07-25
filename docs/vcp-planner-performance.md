@@ -13,12 +13,17 @@ The planner UI ([`VcpPlannerView`](../apps/web/src/components/vcp/VcpPlannerView
 ```text
 VcpPlannerView
   → useVcpPlannerActualsQuery(horizon)
-  → GET /vcp/planner/actuals?horizon=T3|T12
-  → VcpPlannerActualsService.getActuals()
-       → resolve practice org rollup
-       → Promise.all of metric actuals queries (revenue, units, ATP, active DB, …)
-            (internally location-grained; response still practice-shaped)
+  → GET /vcp/planner/actuals?horizon=T3|T12[&locationId=N]
+  → VcpPlannerActualsService.getActuals(focusOrgId, horizon, { locationId? })
+       → prefer rpt_org_planner_metric_snapshot (source=snapshot)
+       → on miss/stale: live Promise.all of metric queries (source=live + toast)
 ```
+
+**Location scope (API):** optional `locationId` query param ([`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts)). Absent → practice rollup (today’s contract). Present → every metric is scoped to that location within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). UI location selector is a separate effort.
+
+`locationId` is validated against the resolved practice rollup and returns **404** when it belongs to another org; `0` (unattributed) is always accepted because it is a bucket rather than a `location` row. Without that check an out-of-scope id would return an all-zero response — every metric is org-scoped, so nothing leaks, but the zeros are indistinguishable from a genuinely quiet location.
+
+**Dual paths:** snapshot assemble is the happy path; live `Promise.all` of metric queries is the miss fallback. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data.
 
 Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior horizon visible while toggling, and the alternate horizon is prefetched on mount ([`useVcpPlannerActuals.ts`](../apps/web/src/hooks/useVcpPlannerActuals.ts)).
 
@@ -26,14 +31,17 @@ Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior horizon
 
 ## Location-based attribution model
 
-Invariant: `sum(locations including unattributed) == practice total` for additive metrics; patient-distinct metrics attribute each patient to **one** location per (org, month, cohort/snapshot) so practice `COUNT(DISTINCT patient)` matches today’s numbers.
+Invariant: `sum(locations including unattributed) == practice total` for additive metrics; patient-distinct metrics attribute each patient to **one** location per (org, month, cohort/snapshot) so practice `COUNT(DISTINCT patient)` matches today’s numbers. The same invariant applies to **location-scoped API responses**: `sum over locationId of getActuals(..., { locationId }) == getActuals(...)` (practice).
 
-| Class                      | Metrics                                                       | Attribution                                                                                                                                                                                      |
-| -------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Single-month event cohorts | New patient, repurchase, opportunity scheduled/completed, TNS | `location_id` of the **earliest** qualifying hearing-test visit/appointment that month (`ROW_NUMBER` on `test_at`/`scheduled_at`, tie-break `visit.id`)                                          |
-| Window cohorts             | Active database, decline, visit-time averages                 | **Last-seen** location in the lookback / planner window (`ROW_NUMBER` on visit anchor DESC, tie-break `visit.id`). Visit-time practice values are pooled `sum(minutes)/sum(patients)` per bucket |
-| Additive                   | Revenue, units, ATP numerators, TPA economics, used hours     | Source row location: `invoice.location_id` or `visit.location_id`                                                                                                                                |
-| Null location              | Any of the above                                              | Map to **unattributed sentinel** `location_id = 0` ([`vcpAttributedLocation.ts`](../apps/api/src/services/vcp/vcpAttributedLocation.ts)) — never drop rows                                       |
+One caveat: `hoursAvailableActual` is rounded to whole hours **per month per scope**, so with fractional stored hours `sum(round(per-location))` can differ from `round(sum)` by a couple of hours. Every other additive metric is an exact integer or a cents amount and holds exactly.
+
+| Class                      | Metrics                                                           | Attribution                                                                                                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Single-month event cohorts | New patient, repurchase, opportunity scheduled/completed, TNS     | `location_id` of the **earliest** qualifying hearing-test visit/appointment that month (`ROW_NUMBER` on `test_at`/`scheduled_at`, tie-break `visit.id`)                                                                    |
+| First-test window rates    | Close rate, new-patient channel / TPA close rate, repurchase rate | Location of the **first qualifying hearing-test event** that defines the denominator (lifetime first test in window for close/channel; cohort member location for repurchase). Practice rates = pooled `sum(num)/sum(den)` |
+| Window cohorts             | Active database, decline, visit-time averages                     | **Last-seen** location in the lookback / planner window (`ROW_NUMBER` on `visit_anchor_at` DESC, tie-break `visit.id`). Visit-time practice values are pooled `sum(minutes)/sum(patients)` per bucket                      |
+| Additive                   | Revenue, units, ATP numerators, TPA economics, used hours         | Source row location: `invoice.location_id` or `visit.location_id`                                                                                                                                                          |
+| Null location              | Any of the above                                                  | Map to **unattributed sentinel** `location_id = 0` ([`vcpAttributedLocation.ts`](../apps/api/src/services/vcp/vcpAttributedLocation.ts)) — never drop rows                                                                 |
 
 ATP / TPA averages / visit-time averages are **pooled** at practice (sum numerators ÷ sum denominators), not averages-of-averages.
 
@@ -47,61 +55,102 @@ Reconciliation coverage: [`vcpLocationAttributionReconciliation.test.ts`](../app
 
 These were shipped without new infrastructure (no Redis, no job runner, no generated columns):
 
-| Area                 | Change                                                                                                                                      | Key files                                                                                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Revenue              | Moved into `Promise.all`; single `GROUP BY YEAR/MONTH` (now also location) instead of per-month round trips                                 | [`vcpPlannerRevenueActuals.ts`](../apps/api/src/services/vcp/vcpPlannerRevenueActuals.ts), [`vcpPlannerActualsService.ts`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts)                                           |
-| Hours available      | Batch-load `rpt_location_monthly_hours` for orgs × window; materialize only missing cells in parallel                                       | [`rptProviderHoursService.ts`](../apps/api/src/services/rpt/rptProviderHoursService.ts), [`vcpPlannerHoursAvailableActuals.ts`](../apps/api/src/services/vcp/vcpPlannerHoursAvailableActuals.ts)                               |
-| Cohort / opportunity | Batch existence check on `rpt_org_monthly_cohort_materialized`; parallel materialize; in-flight dedupe so parallel actuals share one ensure | [`vcpPlannerPatientCohortFacts.ts`](../apps/api/src/services/vcp/vcpPlannerPatientCohortFacts.ts)                                                                                                                              |
-| Active DB / decline  | Sargable rewrite of `COALESCE(scheduled_at, started_at)` range filters; last-seen location CTE                                              | [`vcpPlannerActiveDatabaseActuals.ts`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals.ts), [`vcpPlannerActiveDatabaseDeclineActuals.ts`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseDeclineActuals.ts) |
-| Indexes              | `IX_cdr_invoice_org_issued` `(org_id, issued_at)`; `IX_cdr_visit_org_started_active` `(org_id, started_at, deactivated_at)`                 | migration `1745645100053`, entities [`CdrInvoice`](../apps/api/src/entities/CdrInvoice.ts), [`CdrVisit`](../apps/api/src/entities/CdrVisit.ts)                                                                                 |
-
-**Sargability baseline after indexes:** invoice window filters can use `IX_cdr_invoice_org_issued`. Visit-anchor OR predicates can use `IX_cdr_visit_org_scheduled_active` and `IX_cdr_visit_org_started_active`. Confirm with `EXPLAIN` on revenue and active-database queries after migrating.
+| Area                 | Change                                                                                                                                                                                                                                  | Key files                                                                                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Revenue              | Moved into `Promise.all`; single `GROUP BY YEAR/MONTH` (now also location) instead of per-month round trips                                                                                                                             | [`vcpPlannerRevenueActuals.ts`](../apps/api/src/services/vcp/vcpPlannerRevenueActuals.ts), [`vcpPlannerActualsService.ts`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts)                                           |
+| Hours available      | Batch-load `rpt_location_monthly_hours` for orgs × window; materialize only missing cells in parallel. Practice and location scope share one entry point (`sumRollupLocationHoursForMonths`) so fill and rounding semantics can’t drift | [`rptProviderHoursService.ts`](../apps/api/src/services/rpt/rptProviderHoursService.ts), [`vcpPlannerHoursAvailableActuals.ts`](../apps/api/src/services/vcp/vcpPlannerHoursAvailableActuals.ts)                               |
+| Cohort / opportunity | Batch existence check on `rpt_org_monthly_cohort_materialized`; parallel materialize; in-flight dedupe so parallel actuals share one ensure                                                                                             | [`vcpPlannerPatientCohortFacts.ts`](../apps/api/src/services/vcp/vcpPlannerPatientCohortFacts.ts)                                                                                                                              |
+| Active DB / decline  | Sargable rewrite of visit-anchor range filters; last-seen location CTE                                                                                                                                                                  | [`vcpPlannerActiveDatabaseActuals.ts`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals.ts), [`vcpPlannerActiveDatabaseDeclineActuals.ts`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseDeclineActuals.ts) |
+| Indexes              | `IX_cdr_invoice_org_issued` `(org_id, issued_at)`; `IX_cdr_visit_org_started_active` `(org_id, started_at, deactivated_at)`                                                                                                             | migration `1745645100053`, entities [`CdrInvoice`](../apps/api/src/entities/CdrInvoice.ts), [`CdrVisit`](../apps/api/src/entities/CdrVisit.ts)                                                                                 |
 
 ---
 
-## Deferred optimizations (require infrastructure or larger schema work)
+## Implemented performance build (phased)
 
-These were intentionally deferred under a “no infrastructure changes” constraint. They should be built on the **location + month** grain settled above.
+Items 2–5 below are **implemented**. Server-side response cache (#1) remains optional / out of scope.
 
-### 1. Server-side response cache (optional)
+### Nightly precompute (hours + cohorts + snapshot)
 
-**Idea:** Cache the full `VcpPlannerActualsResponse` keyed by `(sorted rollup orgIds, horizon, current UTC month)`.
+| Piece            | Path                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Service          | [`precomputeVcpPlanner.ts`](../apps/api/src/services/vcp/precomputeVcpPlanner.ts)                                                                                  |
+| CLI              | [`apps/api/src/jobs/precompute/run.ts`](../apps/api/src/jobs/precompute/run.ts)                                                                                    |
+| Local            | `pnpm --filter @quiver/api precompute:run [-- --org <slug\|id> --trailing-months 13 --dry-run]`                                                                    |
+| ECS one-off      | [`scripts/cd/run-precompute-task.sh`](../scripts/cd/run-precompute-task.sh) + [`precompute-taskdef.template.json`](../scripts/cd/precompute-taskdef.template.json) |
+| Nightly schedule | EventBridge Scheduler → ECS Fargate (`infra/modules/ecs_scheduled_precompute`, wired in `infra/envs/{test,prod}/vcp_precompute.tf`)                                |
 
-**Status:** Only pursue **if profiling after off-read materialization + snapshots still shows a hotspot**. Prefer durable precompute (#2 / #5) over a cache layer. If added, treat the **current in-progress month** as potentially stale until month close / invalidate-on-ingest.
+Default trailing window: **13 months** (T12 completed + current), override via `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS`.
 
-**Requires:** In-process LRU (multi-instance inconsistency) or Redis / shared cache; optional invalidation hooks on CDR ingest and hours/cohort materialization.
+### Off-read materialization
 
-### 2. Move materialization off the read path — **build on location+month**
+Env `VCP_PLANNER_LAZY_MATERIALIZE` (default **true** outside prod, **false** in prod once nightly is live):
 
-**Idea:** Hours (`rpt_location_monthly_hours`) and cohort membership (`rpt_org_monthly_cohort_*`, now location-grained) still materialize missing months during `GET /planner/actuals`. Precompute via a scheduled job and/or on-ingest hooks so the endpoint is read-only.
+- When **false**, hours (`sumRollupLocationHoursForMonths`) and cohorts (`ensureOrgCohortMonths`) are **read-only** on the request path; missing cells contribute 0 / empty and are logged. Precompute owns fills.
+- When **true** (dev/test default), request path still materializes missing cells.
 
-**Expected payoff:** Removes write transactions and cold-cache spikes from the request path; latency becomes predictable.
+The flag gates the **request path only**. `precomputeAllOrgs` fills unconditionally — hours via [`materializeRollupLocationHoursForMonths`](../apps/api/src/services/rpt/rptProviderHoursService.ts) and cohorts via `recomputeOrgMonths` — so the job never needs the flag set, and the prod/test precompute task definitions deliberately omit it. Reading the flag inside the job would make the prod backfill a no-op that still exits 0.
 
-**Requires:** Job scheduler (or event-driven workers) and an ownership story for “who fills current/prior months,” writing **location-attributed** cohort rows.
+### Persisted `visit_anchor_at`
 
-### 3. Persisted / generated `visit_anchor_at`
+Migration `1745645100055`: `cdr_visit.visit_anchor_at` = `COALESCE(scheduled_at, started_at)` **VIRTUAL** generated column + indexes `IX_cdr_visit_org_anchor_active` / `IX_cdr_visit_org_anchor_loc`. [`VISIT_ANCHOR_SQL`](../apps/api/src/services/vcp/vcpHearingTestEvents.ts) and active-DB range predicates use the column (single sargable range).
 
-**Idea:** Add `visit_anchor_at = COALESCE(scheduled_at, started_at)` as a generated or maintained column with an index `(org_id, visit_anchor_at, deactivated_at)` (optional `location_id` in the index / `GROUP BY` for site series).
+### Set-based active-DB / decline
 
-**Expected payoff:** Simplifies active-database / decline / hearing-test predicates; enables a single grouped active-DB series query instead of N month snapshots with OR predicates.
+[`queryActiveDatabaseLocationMonthSeries`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals.ts) / [`queryDeclineLocationMonthSeries`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseDeclineActuals.ts) compute all snapshot months in one (or few) queries with calendar CTE + `visit_anchor_at`, emitting per `(location_id, month)` rows. Optional `locationId` filter on the live path.
 
-**Requires:** Schema migration (generated column or backfill + write-path maintenance).
+### Metric snapshot
 
-### 4. Set-based active-database and decline rewrite
+Table `rpt_org_planner_metric_snapshot` (migration `1745645100056`) stores an additive [`PlannerPrimitives`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) slice as JSON per `(org_id, location_id, horizon)`:
 
-**Idea:** Today each month issues a last-seen patient set (and decline uses `NOT EXISTS`). Overlapping 18-month lookbacks make this expensive at scale. Rewrite with windowed / set-based SQL (or pre-aggregated monthly active-patient snapshots), optionally `GROUP BY location_id`.
+- `location_id = -1` → the full **practice** slice for the org (merge of all location slices).
+- `location_id >= 0` → a single-location slice (`0` = unattributed sentinel).
 
-**Expected payoff:** Large reduction in DB CPU for T12 rollups; fewer concurrent heavy scans; ready for location-series cards.
+The grain is **horizon** (T3/T12), not month, because window-scoped metrics (visit-time, active-DB window classification, close/repurchase rates over a follow-up window) are **not** month-additive — a patient is classified once over the whole window and attributed to a single location, so summing per-month cells would double-count. Opportunity and channel month series remain additive _inside_ a horizon slice. Per-location rollups still hold because each patient attributes to exactly one location.
 
-**Requires:** Careful SQL redesign and golden-test coverage against current series semantics; pairs well with (3).
+Paths (intentionally dual):
 
-### 5. Nightly precomputed rollup snapshot — **build on location+month**
+- **Live:** `Promise.all` of location-filterable metric queries in [`VcpPlannerActualsService`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts).
+- **Snapshot write:** [`writeOrgPlannerMetricSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`gatherPlannerPrimitives`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) per horizon. Gather is read-only for **hours** (missing cells contribute 0), so it must run after the hours fill; for **cohorts** it goes through the same `ensureOrgCohortMonths` gate as the request path, which is why `precomputeAllOrgs` recomputes cohorts first. After upserts it **deletes** location rows not in the current gather keep-set so orphans cannot be served within the 36h freshness window.
+- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
 
-**Idea:** Persist actuals (or a denormalized metric table) per **location** / practice rollup / horizon / month. Serve the planner from the snapshot; recompute asynchronously. Practice/holding responses remain rollups of location rows.
+Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts): for T3/T12, snapshot output deep-equals live output at practice scope and at each of **two real locations plus the unattributed bucket**, and the live per-location responses are asserted to sum to the live practice total. The mock DataSource honours the `location_id = ?` predicate that scoped queries add — with a single-location fixture or a filter-blind mock, a metric that forgets to filter still reconciles because "all locations" and "the only location" are the same set.
 
-**Expected payoff:** Sub-100ms planner loads regardless of CDR size; unlocks future location-aware UI without recomputing from CDR.
+**Location scope:** every planner actuals metric is location-filterable. Rates (close, channel/TPA close, repurchase, opp completed) are recomputed from scoped primitives / pooled counts — never average-of-averages.
 
-**Requires:** Snapshot storage, compute job, freshness SLA, and invalidation or “as of” labeling in the UI.
+### Env flags
+
+| Flag                                     | Purpose                             | Default                          | Applies to                              |
+| ---------------------------------------- | ----------------------------------- | -------------------------------- | --------------------------------------- |
+| `VCP_PLANNER_LAZY_MATERIALIZE`           | Request-path write of hours/cohorts | true outside prod; false in prod | API task only (precompute always fills) |
+| `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS` | Precompute window length            | 13                               | Precompute task                         |
+
+Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR is only the miss fallback.
+
+### Local DX
+
+1. Seed sample data as usual.
+2. Run `pnpm --filter @quiver/api precompute:run` so hours, cohorts, and snapshot slices exist.
+3. Open the planner — responses should have `source: "snapshot"`. Skipping step 2 correctly shows the live-fallback toast.
+
+### Staged rollout
+
+1. Deploy code + migrations (`visit_anchor_at`, snapshot table) if not already.
+2. One-off backfill: `scripts/cd/run-precompute-task.sh` (or local CLI) for test, then prod. Fills hours and cohorts regardless of any flag.
+3. Confirm nightly EventBridge schedule enabled ([`vcp_precompute.tf`](../infra/envs/prod/vcp_precompute.tf)).
+4. Verify: planner load is fast; no live-fallback toast; CloudWatch `[vcp-planner] snapshot miss` warnings ≈ 0 after backfill.
+5. Watch fallback rate (logs + occasional toast reports) for a few nights; then schedule Phase 2.
+
+### Phase 2 (follow-up — not implemented yet)
+
+After fallback logs stay quiet:
+
+- Change miss path to `503` / problem+json instead of live CDR.
+- Gate the live `Promise.all` behind an explicit `VCP_PLANNER_LIVE_FALLBACK=true` escape hatch for support (default off).
+- Operator fix for a miss becomes “re-run precompute,” not waiting on a slow live page load.
+
+### Optional (still deferred)
+
+**Server-side response cache** — only if profiling after snapshot-read still shows a hotspot. Prefer durable precompute over a cache layer.
 
 ---
 
@@ -110,7 +159,7 @@ These were intentionally deferred under a “no infrastructure changes” constr
 When investigating remaining latency:
 
 1. Time each branch inside `getActuals` (or enable temporary structured logs around the `Promise.all` entries).
-2. `EXPLAIN` revenue (`cdr_invoice` issued window) and active-database last-seen / visit-anchor queries after indexes are applied.
-3. Compare cold vs warm for hours/cohort materialization (first hit after month rollover still writes).
+2. `EXPLAIN` revenue and active-database queries on `visit_anchor_at` indexes.
+3. Compare snapshot-served vs live for the same org/horizon/locationId.
 
-No production timings are recorded in-repo yet; capture p50/p95 for a representative multi-practice rollup when profiling the next pass.
+No production timings are recorded in-repo yet; capture p50/p95 for a representative multi-practice rollup when profiling.

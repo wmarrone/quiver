@@ -2,7 +2,7 @@
 
 Audience: practice owners, operators, product, and investors who need to understand **where planner numbers come from** and **how they are assigned to a location**—not how the SQL is written.
 
-For engineering latency, indexes, and deferred precompute work, see [VCP Planner performance](./vcp-planner-performance.md).
+For engineering latency, indexes, and the nightly precompute, see [VCP Planner performance](./vcp-planner-performance.md).
 
 ---
 
@@ -35,21 +35,24 @@ We do **not** invent planner numbers from spreadsheets or manual entry. If a vis
 
 ## How each metric is attributed to a location
 
-| Metric                                          | Counted at the location where…                                                                                                                                                                 |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                             |
-| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                              |
-| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                      |
-| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                   |
-| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                           |
-| **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                 |
-| **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages. |
-| **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                           |
-| **Repurchase opportunity**                      | …the patient had their **first qualifying hearing test that month** (and met repurchase rules).                                                                                                |
-| **Patient opportunity (scheduled / completed)** | …the patient’s **earliest qualifying hearing-test appointment that month** was scheduled.                                                                                                      |
-| **Tested not sold (TNS)**                       | Same earliest-test attribution as the opportunity / cohort for that month.                                                                                                                     |
-| **Active database**                             | …the patient was **most recently seen** in the 18-month lookback (“last seen”).                                                                                                                |
-| **Active database decline**                     | …the patient was last seen in the **prior** lookback window (then fell out of the current window).                                                                                             |
+| Metric                                          | Counted at the location where…                                                                                                                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                                           |
+| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                            |
+| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                    |
+| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                 |
+| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                                         |
+| **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                               |
+| **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.               |
+| **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                         |
+| **Repurchase opportunity**                      | …the patient had their **first qualifying hearing test that month** (and met repurchase rules).                                                                                                              |
+| **Patient opportunity (scheduled / completed)** | …the patient’s **earliest qualifying hearing-test appointment that month** was scheduled.                                                                                                                    |
+| **Tested not sold (TNS)**                       | Same earliest-test attribution as the opportunity / cohort for that month.                                                                                                                                   |
+| **Close rate**                                  | …the patient had their **first qualifying hearing test** that defines the close-rate denominator (lifetime first test falling in the planner window). Practice rate is pooled closers ÷ pooled new patients. |
+| **New-patient channel / TPA close rate**        | Same first-test location as close rate (booked channel on that appointment type).                                                                                                                            |
+| **Repurchase rate**                             | …the repurchase cohort member’s earliest qualifying hearing test that month (`rpt_org_monthly_cohort_member.location_id`). Practice rate is pooled.                                                          |
+| **Active database**                             | …the patient was **most recently seen** in the 18-month lookback (“last seen”).                                                                                                                              |
+| **Active database decline**                     | …the patient was last seen in the **prior** lookback window (then fell out of the current window).                                                                                                           |
 
 ---
 
@@ -128,6 +131,6 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 
 ## Related docs
 
-- [VCP Planner performance](./vcp-planner-performance.md) — engineering companion (latency, indexes, deferred precompute on the location+month grain).
+- [VCP Planner performance](./vcp-planner-performance.md) — engineering companion (latency, indexes, nightly precompute). Attribution is measured at location + month, but the precomputed snapshot is stored per trailing horizon, because window metrics classify a patient once over the whole window and so are not month-additive.
 - [Suno CDR patient sync](./suno-cdr-patient-sync.md) — how patient / visit / billing data lands in Quiver.
 - [Clinical data repository operations](./clinical-data-repository-operations.md) — operator runbook for the CDR.

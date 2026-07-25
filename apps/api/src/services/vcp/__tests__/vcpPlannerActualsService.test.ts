@@ -96,6 +96,24 @@ describe('VcpPlannerActualsService', () => {
       delete: vi.fn().mockResolvedValue(undefined),
     }
     queryMock = vi.fn().mockImplementation((sql: string) => {
+      // Set-based active-DB location/month series (also reused for decline
+      // prior-active over the shifted prior-month window).
+      if (typeof sql === 'string' && sql.includes('WITH snapshots')) {
+        return Promise.resolve([
+          { year: 2026, month: 1, locationId: 1, count: '200' },
+          { year: 2026, month: 2, locationId: 1, count: '200' },
+          { year: 2026, month: 3, locationId: 1, count: '200' },
+          { year: 2026, month: 4, locationId: 1, count: '200' },
+        ])
+      }
+      // Set-based decline fell-out per (month, location).
+      if (typeof sql === 'string' && sql.includes('WITH transitions')) {
+        return Promise.resolve([
+          { year: 2026, month: 2, locationId: 1, fellOutCount: 10 },
+          { year: 2026, month: 3, locationId: 1, fellOutCount: 10 },
+          { year: 2026, month: 4, locationId: 1, fellOutCount: 10 },
+        ])
+      }
       if (typeof sql === 'string' && sql.includes('patient_totals')) {
         return Promise.resolve([
           {
@@ -183,6 +201,9 @@ describe('VcpPlannerActualsService', () => {
         }
         if (entity.name === 'RptOrgMonthlyCohortMember') {
           return cohortMemberRepo
+        }
+        if (entity.name === 'RptOrgPlannerMetricSnapshot') {
+          return { find: vi.fn().mockResolvedValue([]), findOne: vi.fn().mockResolvedValue(null) }
         }
         throw new Error(`Unexpected entity ${entity.name}`)
       },

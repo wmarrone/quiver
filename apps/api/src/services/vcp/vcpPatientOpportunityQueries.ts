@@ -127,10 +127,20 @@ export type PatientOpportunityWindowActuals = {
   patientOppScheduledCompletedMonthlySeries: VcpPatientCohortMonthlySnapshot[]
 }
 
+function countMembersAtLocation(
+  membership: ScheduledOpportunityMonthMembership,
+  locationId: number | undefined,
+): number {
+  const members = [...membership.newPatientMembers, ...membership.repurchaseMembers]
+  if (locationId == null) return members.length
+  return members.filter((m) => m.locationId === locationId).length
+}
+
 export async function queryScheduledOpportunityCountsForWindow(
   dataSource: DataSource,
   orgIds: readonly number[],
   window: TrailingMonthWindow,
+  locationId?: number,
 ): Promise<PatientOpportunityWindowActuals> {
   const months = eachMonthInWindow(window)
   const emptySeries = months.map(({ year, month }) => {
@@ -157,9 +167,8 @@ export async function queryScheduledOpportunityCountsForWindow(
       queryScheduledOpportunityMembershipForMonth(dataSource, orgIds, year, month),
       queryScheduledCompletedOpportunityMembershipForMonth(dataSource, orgIds, year, month),
     ])
-    const monthCount = membership.newPatientMembers.length + membership.repurchaseMembers.length
-    const completedMonthCount =
-      completedMembership.newPatientMembers.length + completedMembership.repurchaseMembers.length
+    const monthCount = countMembersAtLocation(membership, locationId)
+    const completedMonthCount = countMembersAtLocation(completedMembership, locationId)
     patientOppScheduledCount += monthCount
     patientOppScheduledCompletedCount += completedMonthCount
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
@@ -185,6 +194,10 @@ type OpportunityCountRow = {
   count: string | number
 }
 
+type OpportunityLocationCountRow = OpportunityCountRow & {
+  locationId: number | string
+}
+
 function buildMonthFilterClause(monthCount: number): string {
   return Array.from({ length: monthCount }, () => '(year = ? AND month = ?)').join(' OR ')
 }
@@ -194,10 +207,18 @@ export type PatientOpportunityCountActuals = {
   patientOpportunityMonthlySeries: VcpPatientCohortMonthlySnapshot[]
 }
 
+export type PatientOpportunityLocationMonthCount = {
+  year: number
+  month: number
+  locationId: number
+  count: number
+}
+
 export async function queryOpportunityCountsFromMembership(
   dataSource: DataSource,
   orgIds: readonly number[],
   window: TrailingMonthWindow,
+  locationId?: number,
 ): Promise<PatientOpportunityCountActuals> {
   const months = eachMonthInWindow(window)
   const emptySeries = months.map(({ year, month }) => {
@@ -213,15 +234,21 @@ export async function queryOpportunityCountsFromMembership(
   }
 
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
+  const locationClause = locationId != null ? 'AND location_id = ?' : ''
+  const binds: unknown[] = [orgIds, ...monthParams]
+  if (locationId != null) {
+    binds.push(locationId)
+  }
   const rows = await dataSource.query<OpportunityCountRow[]>(
     `
     SELECT year, month, COUNT(DISTINCT patient_id) AS count
     FROM rpt_org_monthly_cohort_member
     WHERE org_id IN (?)
       AND (${buildMonthFilterClause(months.length)})
+      ${locationClause}
     GROUP BY year, month
     `,
-    [orgIds, ...monthParams],
+    binds,
   )
 
   const countByKey = new Map<string, number>()
@@ -241,4 +268,90 @@ export async function queryOpportunityCountsFromMembership(
   }
 
   return { patientOpportunityCount, patientOpportunityMonthlySeries }
+}
+
+/** Per (location, month) opportunity counts for snapshot gather. */
+export async function queryOpportunityCountsByLocationMonth(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+  window: TrailingMonthWindow,
+): Promise<PatientOpportunityLocationMonthCount[]> {
+  const months = eachMonthInWindow(window)
+  if (orgIds.length === 0 || months.length === 0) return []
+
+  const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
+  const rows = await dataSource.query<OpportunityLocationCountRow[]>(
+    `
+    SELECT year, month, location_id AS locationId, COUNT(DISTINCT patient_id) AS count
+    FROM rpt_org_monthly_cohort_member
+    WHERE org_id IN (?)
+      AND (${buildMonthFilterClause(months.length)})
+    GROUP BY year, month, location_id
+    `,
+    [orgIds, ...monthParams],
+  )
+
+  return rows.map((row) => ({
+    year: Number(row.year),
+    month: Number(row.month),
+    locationId: Number(row.locationId) || 0,
+    count: Math.round(Number(row.count)) || 0,
+  }))
+}
+
+export type PatientOpportunityLocationWindowCounts = {
+  locationId: number
+  scheduledCount: number
+  scheduledCompletedCount: number
+  scheduledSeries: number[]
+  scheduledCompletedSeries: number[]
+}
+
+/** Per-location scheduled opportunity counts for snapshot gather. */
+export async function queryScheduledOpportunityCountsByLocation(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+  window: TrailingMonthWindow,
+): Promise<PatientOpportunityLocationWindowCounts[]> {
+  const months = eachMonthInWindow(window)
+  if (orgIds.length === 0) return []
+
+  const byLocation = new Map<number, PatientOpportunityLocationWindowCounts>()
+  const ensure = (locationId: number): PatientOpportunityLocationWindowCounts => {
+    let cell = byLocation.get(locationId)
+    if (cell == null) {
+      cell = {
+        locationId,
+        scheduledCount: 0,
+        scheduledCompletedCount: 0,
+        scheduledSeries: Array.from({ length: months.length }, () => 0),
+        scheduledCompletedSeries: Array.from({ length: months.length }, () => 0),
+      }
+      byLocation.set(locationId, cell)
+    }
+    return cell
+  }
+
+  for (let i = 0; i < months.length; i++) {
+    const { year, month } = months[i]!
+    const [membership, completedMembership] = await Promise.all([
+      queryScheduledOpportunityMembershipForMonth(dataSource, orgIds, year, month),
+      queryScheduledCompletedOpportunityMembershipForMonth(dataSource, orgIds, year, month),
+    ])
+    for (const member of [...membership.newPatientMembers, ...membership.repurchaseMembers]) {
+      const cell = ensure(member.locationId)
+      cell.scheduledCount += 1
+      cell.scheduledSeries[i]! += 1
+    }
+    for (const member of [
+      ...completedMembership.newPatientMembers,
+      ...completedMembership.repurchaseMembers,
+    ]) {
+      const cell = ensure(member.locationId)
+      cell.scheduledCompletedCount += 1
+      cell.scheduledCompletedSeries[i]! += 1
+    }
+  }
+
+  return [...byLocation.values()]
 }

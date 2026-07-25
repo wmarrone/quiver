@@ -1,9 +1,11 @@
-import type { DataSource } from 'typeorm'
+import { In, type DataSource } from 'typeorm'
 import {
   emptyVcpPlannerFacts,
   type VcpActualsHorizon,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
+import { Location } from '../../entities/Location'
+import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
@@ -23,6 +25,7 @@ import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActu
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
+import { getActualsFromSnapshot } from './vcpPlannerMetricSnapshot'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -80,17 +83,61 @@ function emptyActualsResponse(
   }
 }
 
+export type GetActualsOptions = {
+  /** Scope results to a single location within the focus org (practice rollup when absent). */
+  locationId?: number
+  asOf?: Date
+}
+
+/**
+ * Requested `locationId` does not belong to any org in the caller's practice
+ * rollup. Every metric query is org-scoped, so an out-of-scope id would
+ * otherwise return an all-zero response indistinguishable from a real quiet
+ * location. Controllers map this to 404.
+ */
+export class VcpPlannerLocationNotInScopeError extends Error {
+  readonly locationId: number
+
+  constructor(locationId: number) {
+    super(`Location ${locationId} is not part of this practice rollup`)
+    this.name = 'VcpPlannerLocationNotInScopeError'
+    this.locationId = locationId
+  }
+}
+
 export class VcpPlannerActualsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly rollupService: VcpOrgRollupService,
   ) {}
 
+  /**
+   * The unattributed sentinel (0) is always valid — it is a bucket, not a row.
+   * Deactivated locations stay addressable so historical actuals remain viewable.
+   */
+  private async assertLocationInScope(locationId: number, orgIds: number[]): Promise<void> {
+    if (locationId === UNATTRIBUTED_LOCATION_ID) {
+      return
+    }
+    const match = await this.dataSource.getRepository(Location).findOne({
+      where: { id: locationId, orgId: In(orgIds) },
+      select: ['id'],
+    })
+    if (match == null) {
+      throw new VcpPlannerLocationNotInScopeError(locationId)
+    }
+  }
+
   async getActuals(
     focusOrgId: number,
     horizon: VcpActualsHorizon,
-    asOf: Date = new Date(),
+    options: GetActualsOptions | Date = {},
   ): Promise<VcpPlannerActualsResponse> {
+    // Back-compat: third arg used to be `asOf: Date`.
+    const opts: GetActualsOptions = options instanceof Date ? { asOf: options } : (options ?? {})
+    const asOf = opts.asOf ?? new Date()
+    const locationId = opts.locationId
+
     const window = trailingMonthWindow(horizon, asOf)
     const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
     const computedAt = asOf.toISOString()
@@ -99,7 +146,32 @@ export class VcpPlannerActualsService {
       return emptyActualsResponse(horizon, computedAt, window)
     }
 
-    const windowParams = { orgIds: rollup.orgIds, window }
+    if (locationId != null) {
+      await this.assertLocationInScope(locationId, rollup.orgIds)
+    }
+
+    const snapshotResult = await getActualsFromSnapshot(
+      this.dataSource,
+      rollup.orgIds,
+      horizon,
+      rollup.orgSlugs,
+      { locationId, asOf },
+    )
+    if (snapshotResult.ok) {
+      return { ...snapshotResult.actuals, source: 'snapshot' }
+    }
+    console.warn(
+      `[vcp-planner] snapshot miss; falling back to live CDR ` +
+        JSON.stringify({
+          focusOrgId,
+          orgIds: rollup.orgIds,
+          horizon,
+          locationId: locationId ?? null,
+          missReason: snapshotResult.missReason,
+        }),
+    )
+
+    const windowParams = { orgIds: rollup.orgIds, window, locationId }
 
     const [
       revenueActuals,
@@ -111,8 +183,8 @@ export class VcpPlannerActualsService {
       hoursActuals,
       usedHoursActuals,
       cohortFacts,
-      opportunityActuals,
       visitTimeActuals,
+      opportunityActuals,
       closeRateActuals,
       channelActuals,
       repurchaseRateActuals,
@@ -127,8 +199,8 @@ export class VcpPlannerActualsService {
       queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
       queryVcpPlannerUsedProviderHoursActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
-      queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
+      queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
       queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
       queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
@@ -142,6 +214,7 @@ export class VcpPlannerActualsService {
       computedAt,
       periodStart: window.periodStart,
       periodEnd: window.periodEnd,
+      source: 'live',
       practiceOrgCount: rollup.orgIds.length,
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,

@@ -66,8 +66,11 @@ module "ecs_service" {
   # Migration runner reuses the execution role and ships logs to a separate
   # group. Without this, scripts/cd/run-migration-task.sh fails at task
   # startup with logs:CreateLogStream AccessDenied on the migrations group.
-  additional_log_group_arns = [module.observability.migrations_log_group_arn]
-  kms_key_arn               = local.central_cmk_arn
+  additional_log_group_arns = [
+    module.observability.migrations_log_group_arn,
+    module.observability.precompute_log_group_arn,
+  ]
+  kms_key_arn = local.central_cmk_arn
 
   aws_region = local.aws_region
 
@@ -89,8 +92,8 @@ module "ecs_service" {
     AUTH_REDIRECT_HOST_ALLOWLIST = local.app_domain
 
     GUEST_APP_ORIGINS = "https://${local.care_domain},https://${local.apex_domain}"
-    SES_FROM_ADDRESS    = module.ses_identity.from_address
-    SES_IDENTITY_ARN    = module.ses_identity.identity_arn
+    SES_FROM_ADDRESS  = module.ses_identity.from_address
+    SES_IDENTITY_ARN  = module.ses_identity.identity_arn
 
     # Aurora MySQL has require_secure_transport=ON; the API image bakes the
     # AWS RDS global root CA bundle at this path, and data-source.ts loads

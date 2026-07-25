@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import { type DataSource } from 'typeorm'
 import type { RptLocationMonthlyHoursSnapshot } from '@quiver/types'
 import {
   calendarMonthFromUtcMonthIndex,
@@ -17,6 +17,7 @@ export type VcpPlannerHoursAvailableActuals = {
 export type VcpPlannerHoursAvailableParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export async function queryVcpPlannerHoursAvailableActuals(
@@ -30,11 +31,14 @@ export async function queryVcpPlannerHoursAvailableActuals(
     }
   }
 
-  const hoursService = createRptProviderHoursService(dataSource)
   const months = eachMonthInWindow(params.window).map(({ year, month }) =>
     calendarMonthFromUtcMonthIndex(year, month),
   )
-  const byMonth = await hoursService.sumRollupLocationHoursForMonths(params.orgIds, months)
+
+  const hoursService = createRptProviderHoursService(dataSource)
+  const byMonth = await hoursService.sumRollupLocationHoursForMonths(params.orgIds, months, {
+    locationId: params.locationId,
+  })
 
   const series: RptLocationMonthlyHoursSnapshot[] = months.map((calendarMonth) => {
     const { periodStart, periodEnd } = calendarMonthPeriodDates(calendarMonth)
