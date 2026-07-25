@@ -1,4 +1,9 @@
-import type { ArchimedesInputs, ArchimedesLeverDefinition, ArchimedesLeverKey } from './levers.js'
+import type {
+  ArchimedesInputs,
+  ArchimedesLeverDefinition,
+  ArchimedesLeverGroup,
+  ArchimedesLeverKey,
+} from './levers.js'
 
 export type ArchimedesScenarioInput = {
   id: string
@@ -132,7 +137,7 @@ export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse & {
 
 export type ArchimedesMetaResponse = {
   levers: ArchimedesLeverDefinition[]
-  groups: readonly string[]
+  groups: readonly ArchimedesLeverGroup[]
   defaults: ArchimedesInputs
   defaultDifficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>

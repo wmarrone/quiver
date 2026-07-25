@@ -16,12 +16,11 @@ export type ArchimedesLeverKey =
   | 'activeDatabase'
 
 export const ARCHIMEDES_LEVER_GROUPS = [
-  'Demand',
   'Capacity',
-  'Conversion',
-  'TPA Participation',
-  'Retention',
   'Efficiency',
+  'Demand',
+  'Conversion',
+  'Retention',
 ] as const
 
 export type ArchimedesLeverGroup = (typeof ARCHIMEDES_LEVER_GROUPS)[number]
@@ -37,6 +36,48 @@ export type ArchimedesLeverDefinition = {
   group: ArchimedesLeverGroup
   help: string
   minExpected?: number
+}
+
+/** TPA lever keys — used when filtering sensitivity / hiding TPA column. */
+export const ARCHIMEDES_TPA_LEVER_KEYS = [
+  'tpaNew',
+  'tpaCloseRate',
+  'tpaFitFee',
+  'tpaAddlRevenue',
+  'tpaTimeHelped',
+] as const satisfies readonly ArchimedesLeverKey[]
+
+export type ArchimedesLeverRowSpec = {
+  privateKey?: ArchimedesLeverKey
+  tpaKey?: ArchimedesLeverKey
+}
+
+/**
+ * Ordered lever rows per group for the Calculator/Planner form.
+ * When TPA is enabled, `privateKey` and `tpaKey` render as side-by-side columns.
+ * Capacity `usedHours` is a synthetic control (not a lever key) and is rendered
+ * separately in the workspace.
+ */
+export const ARCHIMEDES_LEVER_ROWS: Readonly<
+  Record<ArchimedesLeverGroup, readonly ArchimedesLeverRowSpec[]>
+> = {
+  Capacity: [],
+  Efficiency: [
+    { privateKey: 'timeNewHelped', tpaKey: 'tpaTimeHelped' },
+    { privateKey: 'timeNewNotHelped' },
+    { privateKey: 'timeOnExisting' },
+  ],
+  Demand: [{ privateKey: 'availNew', tpaKey: 'tpaNew' }],
+  Conversion: [
+    { privateKey: 'closeRate', tpaKey: 'tpaCloseRate' },
+    { privateKey: 'atp', tpaKey: 'tpaFitFee' },
+    { tpaKey: 'tpaAddlRevenue' },
+  ],
+  Retention: [
+    { privateKey: 'repurchaseRate' },
+    { privateKey: 'declineRate' },
+    { privateKey: 'activeDatabase' },
+  ],
 }
 
 export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] = [
@@ -92,7 +133,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     max: 200,
     step: 1,
     dir: 1,
-    group: 'TPA Participation',
+    group: 'Demand',
     help: 'New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. TPA patients still take provider time but earn a fitting fee instead of the full transaction price. (Excluded from the lever ranking because "more TPA volume" can help or hurt — test it with a scenario tab.)',
   },
   {
@@ -103,7 +144,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     max: 100,
     step: 1,
     dir: 1,
-    group: 'TPA Participation',
+    group: 'Conversion',
     help: 'Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Often higher than the private close rate because funding is already in place. Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.',
   },
   {
@@ -114,7 +155,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     max: 5000,
     step: 25,
     dir: 1,
-    group: 'TPA Participation',
+    group: 'Conversion',
     help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.',
   },
   {
@@ -125,7 +166,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     max: 3000,
     step: 25,
     dir: 1,
-    group: 'TPA Participation',
+    group: 'Conversion',
     help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.',
   },
   {
@@ -136,7 +177,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     max: 1200,
     step: 5,
     dir: -1,
-    group: 'TPA Participation',
+    group: 'Efficiency',
     help: 'Total provider minutes per TPA fitting. Set it equal to a private fitting for a same-care model, or lower to model a minimized TPA service. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.',
   },
   {
