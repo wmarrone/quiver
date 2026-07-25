@@ -137,7 +137,7 @@ const PULLED_KEYS: ArchimedesLeverKey[] = [
 
 const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
   base: minimalSim(),
-  fullUtilization: {
+  maxUtilization: {
     ...minimalSim(),
     utilNow: 1,
     finalUtil: 1,
@@ -302,7 +302,7 @@ describe('Archimedes planner smoke', () => {
     })
     expect(screen.getByText(/2025-07-01 → 2026-06-30 · 2 practice orgs/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Current Actuals/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Full Utilization/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Max Utilization/i })).toBeInTheDocument()
 
     await waitFor(() => {
       expect(screen.getByText('Current actuals')).toBeInTheDocument()
@@ -316,7 +316,7 @@ describe('Archimedes planner smoke', () => {
     expect(
       screen.queryByRole('spinbutton', { name: 'Provider hours used' }),
     ).not.toBeInTheDocument()
-    // Measured KPI cards (right) — same visual format as Full Utilization
+    // Measured KPI cards (right) — same visual format as Max Utilization
     expect(screen.getByText(/Revenue right now · Current Actuals/i)).toBeInTheDocument()
     expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     expect(screen.getByText('New patients / mo')).toBeInTheDocument()
@@ -337,7 +337,7 @@ describe('Archimedes planner smoke', () => {
     expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
   })
 
-  it('shows Full Utilization as read-only and unlocks levers on scenarios', async () => {
+  it('shows Max Utilization as read-only and unlocks levers on scenarios', async () => {
     const user = userEvent.setup()
     renderPlanner()
 
@@ -345,13 +345,13 @@ describe('Archimedes planner smoke', () => {
       expect(screen.getByText('Current actuals')).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: /Full Utilization/i }))
+    await user.click(screen.getByRole('button', { name: /Max Utilization/i }))
     await waitFor(() => {
       expect(screen.getByText('Provider hours used')).toBeInTheDocument()
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     })
 
-    // Full Utilization locks all levers (read-only display)
+    // Max Utilization locks all levers (read-only display)
     expect(
       screen.queryByRole('spinbutton', { name: 'New private-pay opportunities' }),
     ).not.toBeInTheDocument()

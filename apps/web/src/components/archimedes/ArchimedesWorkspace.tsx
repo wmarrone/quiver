@@ -85,11 +85,11 @@ export type ArchimedesWorkspaceProps = {
   simFetching: boolean
   simError: Error | null
   sectionIntro?: { title: string; body: string }
-  /** Lever keys locked on Current Numbers / Full Utilization (Planner). */
+  /** Lever keys locked on Current Numbers / Max Utilization (Planner). */
   lockedKeys?: ArchimedesLeverKey[]
   /** Org actuals with monthly series for trend dialogs (Planner only). */
   actuals?: VcpPlannerActualsResponse | null
-  /** Planner shows Current Actuals + Full Utilization system tabs. */
+  /** Planner shows Current Actuals + Max Utilization system tabs. */
   mode?: 'calculator' | 'planner'
   throughputSource?: ArchimedesThroughputSource
 }
@@ -138,35 +138,35 @@ export function ArchimedesWorkspace({
 
   const isPlanner = mode === 'planner'
   const isActualsTab = activeId === 'actuals'
-  const isFullTab = activeId === 'full'
+  const isMaxTab = activeId === 'max'
   const isBaseTab = activeId === 'base'
-  const isSystemSimTab = isFullTab || isActualsTab
+  const isSystemSimTab = isMaxTab || isActualsTab
   const activeScn =
-    isActualsTab || isFullTab || isBaseTab
+    isActualsTab || isMaxTab || isBaseTab
       ? null
       : (scenarios.find((s) => s.id === activeId) ?? null)
 
   const baselineName = isPlanner ? 'Current Numbers' : 'Baseline'
   const activeName = isActualsTab
     ? 'Current Actuals'
-    : isFullTab
-      ? 'Full Utilization'
+    : isMaxTab
+      ? 'Max Utilization'
       : (activeScn?.name ?? baselineName)
 
-  const activeInputs: ArchimedesInputs = isFullTab
+  const activeInputs: ArchimedesInputs = isMaxTab
     ? { ...base, usedHours: Math.max(0, base.availableHours) }
     : activeScn == null
       ? base
       : ({ ...base, ...activeScn.vals } as ArchimedesInputs)
 
   const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
-  // Planner Current Actuals / Full Utilization (and legacy base) render read-only
+  // Planner Current Actuals / Max Utilization (and legacy base) render read-only
   // lever cards; Current Actuals shows measured values that cannot be edited.
-  const baseLockingActive = (isBaseTab || isFullTab || isActualsTab) && lockedKeySet != null
-  const allLeversReadOnly = isFullTab || isActualsTab
+  const baseLockingActive = (isBaseTab || isMaxTab || isActualsTab) && lockedKeySet != null
+  const allLeversReadOnly = isMaxTab || isActualsTab
   const isLeverLocked = (key: ArchimedesLeverKey) =>
     allLeversReadOnly ||
-    ((isBaseTab || isFullTab || isActualsTab) && lockedKeySet != null && lockedKeySet.has(key))
+    ((isBaseTab || isMaxTab || isActualsTab) && lockedKeySet != null && lockedKeySet.has(key))
   /** On Current Actuals, only show numbers for levers hydrated from org actuals. */
   const isMeasured = (key: ArchimedesLeverKey) =>
     !isActualsTab || (lockedKeySet != null && lockedKeySet.has(key))
@@ -186,23 +186,23 @@ export function ArchimedesWorkspace({
   const sameCare = activeInputs.tpaTimeHelped === privT
   const minimized = activeInputs.tpaTimeHelped === miniVal && !sameCare
 
-  const activeSim = isFullTab
-    ? simData?.fullUtilization
+  const activeSim = isMaxTab
+    ? simData?.maxUtilization
     : isBaseTab || isActualsTab
       ? simData?.base
       : (simData?.scenarios.find((s) => s.id === activeId)?.sim ?? simData?.base)
 
   // Demand levers are people counts (may be fractional monthly averages); TPA share %
   // is calculated below from those counts, never stored/edited as a percentage.
-  // Everywhere except Full Utilization we show the *entered* demand — the opportunities
+  // Everywhere except Max Utilization we show the *entered* demand — the opportunities
   // the user typed — not the capacity-resolved value. If capacity can't serve them all,
   // the excess surfaces as "New opps wasted / mo", it does not shrink the entered number.
-  // Full Utilization is intentionally hours-driven: it answers "what demand exactly fills
+  // Max Utilization is intentionally hours-driven: it answers "what demand exactly fills
   // the available hours", so it shows the throughput-resolved value.
-  const displayAvailNew = isFullTab
+  const displayAvailNew = isMaxTab
     ? (activeSim?.availNewResolved ?? activeInputs.availNew)
     : activeInputs.availNew
-  const displayTpaNew = isFullTab
+  const displayTpaNew = isMaxTab
     ? (activeSim?.tpaNewResolved ?? activeInputs.tpaNew)
     : activeInputs.tpaNew
   const availNewMeasured = isMeasured('availNew')
@@ -386,16 +386,16 @@ export function ArchimedesWorkspace({
               </button>
               <button
                 type="button"
-                onClick={() => onActiveIdChange('full')}
+                onClick={() => onActiveIdChange('max')}
                 className={cn(
                   '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
-                  activeId === 'full'
+                  activeId === 'max'
                     ? 'border-b-primary text-foreground'
                     : 'text-muted-foreground hover:border-border hover:text-foreground',
                 )}
               >
                 <span className="size-2.5 rounded-full bg-emerald-600" />
-                Full Utilization
+                Max Utilization
               </button>
             </>
           ) : (
@@ -491,10 +491,10 @@ export function ArchimedesWorkspace({
                       a scenario to test changes against this baseline. Badges show difficulty.
                     </p>
                   </>
-                ) : isFullTab ? (
+                ) : isMaxTab ? (
                   <>
                     <CardTitle className="flex items-center gap-2">
-                      Full utilization
+                      Max utilization
                       <Badge variant="secondary">read-only</Badge>
                     </CardTitle>
                     <p className="text-muted-foreground text-sm">
@@ -733,7 +733,7 @@ export function ArchimedesWorkspace({
                     onHorizonChange={onProjectionMonthsChange}
                     chartMode={chartMode}
                     onChartModeChange={onChartModeChange}
-                    activeId={isFullTab ? 'full' : activeId}
+                    activeId={isMaxTab ? 'max' : activeId}
                     mode={mode}
                   />
                   {activeSim != null ? (
@@ -767,7 +767,7 @@ export function ArchimedesWorkspace({
           <ArchimedesCompareTable
             data={simData}
             horizon={projectionMonths}
-            activeId={isFullTab ? 'full' : activeId}
+            activeId={isMaxTab ? 'max' : activeId}
             mode={mode}
           />
         ) : null}

@@ -16,7 +16,7 @@ export type ArchimedesCompareTableProps = {
   data: ArchimedesSimulateResponse
   horizon: number
   activeId: string
-  /** Calculator has no measured actuals → baseline row labeled "Baseline", no Full Utilization row. */
+  /** Calculator has no measured actuals → baseline row labeled "Baseline", no Max Utilization row. */
   mode?: 'calculator' | 'planner'
 }
 
@@ -70,12 +70,12 @@ export function ArchimedesCompareTable({
   activeId,
   mode = 'planner',
 }: ArchimedesCompareTableProps) {
-  const showFull = mode !== 'calculator'
+  const showMax = mode !== 'calculator'
   const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
   // Calculator: only worth showing once there are scenarios to compare against the
-  // baseline. Planner: also show when Full Utilization diverges from Current Actuals.
-  const show = showFull
-    ? data.scenarios.length > 0 || Math.abs(data.fullUtilization.cumRev - data.base.cumRev) > 1
+  // baseline. Planner: also show when Max Utilization diverges from Current Actuals.
+  const show = showMax
+    ? data.scenarios.length > 0 || Math.abs(data.maxUtilization.cumRev - data.base.cumRev) > 1
     : data.scenarios.length > 0
   if (!show) return null
 
@@ -109,13 +109,13 @@ export function ArchimedesCompareTable({
               sim={data.base}
               delta={null}
             />
-            {showFull ? (
+            {showMax ? (
               <CompareRow
-                active={activeId === 'full'}
+                active={activeId === 'max'}
                 swatchClass="bg-emerald-600"
-                name="Full Utilization"
-                sim={data.fullUtilization}
-                delta={data.fullUtilization.cumRev - data.base.cumRev}
+                name="Max Utilization"
+                sim={data.maxUtilization}
+                delta={data.maxUtilization.cumRev - data.base.cumRev}
               />
             ) : null}
             {data.scenarios.map((scn) => (

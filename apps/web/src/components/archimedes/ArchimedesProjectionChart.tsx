@@ -29,7 +29,7 @@ export type ArchimedesProjectionChartProps = {
   chartMode: ArchimedesChartMode
   onChartModeChange: (mode: ArchimedesChartMode) => void
   activeId: string
-  /** Calculator has no measured actuals → baseline line labeled "Baseline", no Full Utilization. */
+  /** Calculator has no measured actuals → baseline line labeled "Baseline", no Max Utilization. */
   mode?: 'calculator' | 'planner'
 }
 
@@ -44,7 +44,7 @@ export function ArchimedesProjectionChart({
   activeId,
   mode = 'planner',
 }: ArchimedesProjectionChartProps) {
-  const showFull = mode !== 'calculator'
+  const showMax = mode !== 'calculator'
   const baselineLabel = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
 
   const chartData = useMemo(() => {
@@ -53,27 +53,27 @@ export function ArchimedesProjectionChart({
     for (let i = 0; i < len; i++) {
       const row: Record<string, number> = { month: i + 1 }
       row.current = data.base.series[i]![chartMode]
-      if (showFull) row.full = data.fullUtilization.series[i]![chartMode]
+      if (showMax) row.max = data.maxUtilization.series[i]![chartMode]
       for (const scn of data.scenarios) {
         row[scn.id] = scn.sim.series[i]![chartMode]
       }
       rows.push(row)
     }
     return rows
-  }, [data, chartMode, showFull])
+  }, [data, chartMode, showMax])
 
   const chartConfig = useMemo(() => {
     const config: ChartConfig = {
       current: { label: baselineLabel, color: CURRENT_COLOR },
     }
-    if (showFull) {
-      config.full = { label: 'Full Utilization', color: 'var(--color-emerald-600, #059669)' }
+    if (showMax) {
+      config.max = { label: 'Max Utilization', color: 'var(--color-emerald-600, #059669)' }
     }
     for (const scn of data.scenarios) {
       config[scn.id] = { label: scn.name, color: scn.color }
     }
     return config
-  }, [data.scenarios, showFull, baselineLabel])
+  }, [data.scenarios, showMax, baselineLabel])
 
   return (
     <Card>
@@ -139,13 +139,13 @@ export function ArchimedesProjectionChart({
               strokeWidth={activeId === 'base' || activeId === 'actuals' ? 3.2 : 2}
               dot={false}
             />
-            {showFull ? (
+            {showMax ? (
               <Line
                 type="monotone"
-                dataKey="full"
-                stroke="var(--color-full)"
-                strokeWidth={activeId === 'full' ? 3.2 : 2}
-                strokeDasharray={activeId === 'full' ? undefined : '4 3'}
+                dataKey="max"
+                stroke="var(--color-max)"
+                strokeWidth={activeId === 'max' ? 3.2 : 2}
+                strokeDasharray={activeId === 'max' ? undefined : '4 3'}
                 dot={false}
               />
             ) : null}
