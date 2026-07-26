@@ -73,9 +73,75 @@ describe('CognitoProvisioningService', () => {
     const input = (calls[0]!.args[0] as CreateIdentityProviderCommand).input
     expect(input?.ProviderType).toBe('OIDC')
     expect(input?.UserPoolId).toBe(userPool)
+    expect(input?.ProviderName).toBe('x.com')
     expect(input?.ProviderDetails?.client_id).toBe('cid')
     expect(input?.ProviderDetails?.oidc_issuer).toBe('https://idp.example')
     expect(input?.ProviderDetails?.client_secret).toBe('oidc-client-secret-xyz')
+  })
+
+  it('createIdentityProvider derives a human-readable ProviderName from the domain', async () => {
+    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: {} } as never)
+    await service.createIdentityProvider({
+      slug: 'w4rb9apfklbuzdn3',
+      domain: 'dev.arwaud.com',
+      providerType: 'oidc_generic',
+      cognitoIdpName: null,
+      providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
+    })
+    const input = (
+      cognitoMock.commandCalls(CreateIdentityProviderCommand)[0]!
+        .args[0] as CreateIdentityProviderCommand
+    ).input
+    expect(input?.ProviderName).toBe('dev.arwaud.com')
+  })
+
+  it('createIdentityProvider preserves an already-provisioned cognitoIdpName', async () => {
+    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: {} } as never)
+    await service.createIdentityProvider({
+      slug: 's1',
+      domain: 'dev.arwaud.com',
+      providerType: 'oidc_generic',
+      cognitoIdpName: 'idp-legacy-name',
+      providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
+    })
+    const input = (
+      cognitoMock.commandCalls(CreateIdentityProviderCommand)[0]!
+        .args[0] as CreateIdentityProviderCommand
+    ).input
+    expect(input?.ProviderName).toBe('idp-legacy-name')
+  })
+
+  it('createIdentityProvider prefixes domains that start with a reserved provider keyword', async () => {
+    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: {} } as never)
+    await service.createIdentityProvider({
+      slug: 'g1',
+      domain: 'google-workspace-partner.com',
+      providerType: 'oidc_generic',
+      cognitoIdpName: null,
+      providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
+    })
+    const input = (
+      cognitoMock.commandCalls(CreateIdentityProviderCommand)[0]!
+        .args[0] as CreateIdentityProviderCommand
+    ).input
+    expect(input?.ProviderName).toBe('idp-google-workspace-partner.com')
+  })
+
+  it('createIdentityProvider caps ProviderName at 32 characters', async () => {
+    cognitoMock.on(CreateIdentityProviderCommand).resolves({ IdentityProvider: {} } as never)
+    await service.createIdentityProvider({
+      slug: 'l1',
+      domain: 'a-very-long-subdomain.customer-organization.example.com',
+      providerType: 'oidc_generic',
+      cognitoIdpName: null,
+      providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
+    })
+    const input = (
+      cognitoMock.commandCalls(CreateIdentityProviderCommand)[0]!
+        .args[0] as CreateIdentityProviderCommand
+    ).input
+    expect(input?.ProviderName?.length).toBe(32)
+    expect(input?.ProviderName).toBe('a-very-long-subdomain.customer-o')
   })
 
   it('createIdentityProvider (SAML) includes MetadataURL', async () => {

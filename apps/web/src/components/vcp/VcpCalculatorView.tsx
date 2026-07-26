@@ -21,7 +21,7 @@ import { useCallback, useMemo, useState } from 'react'
 
 const COMPUTED_ACTUAL_FIELDS = new Set<VcpMetricField>(['revenue', 'revenuePerHour'])
 
-export function VcpCalculatorView() {
+export function VcpCalculatorView({ legacy = false }: { legacy?: boolean }) {
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
 
   const displayMetrics = useMemo(() => applyVcpEquilibriumActuals(metrics), [metrics])
@@ -49,7 +49,9 @@ export function VcpCalculatorView() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">VCP Calculator</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {legacy ? 'VCP Calculator (Legacy)' : 'VCP Calculator'}
+              </h1>
               <VcpEquilibriumHelpPanel metrics={metrics} variant="calculator" />
               <Tooltip>
                 <TooltipTrigger asChild>

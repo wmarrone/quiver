@@ -2,6 +2,14 @@ packages:
   - 'apps/*'
   - 'packages/*'
 
+# Dependency version overrides. `@smithy/types` is pinned to a single version
+# so aws-sdk-client-mock and the various @aws-sdk/client-* packages agree on
+# one type identity — otherwise mixed 4.14.x/4.16.x copies break the typed
+# `mockClient`/`.on`/`.commandCalls` calls in the API test suite.
+overrides:
+  prismjs: '^1.30.0'
+  '@smithy/types': '4.16.1'
+
 # ---------------------------------------------------------------------------
 # Supply-chain hardening
 #

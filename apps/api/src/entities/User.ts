@@ -24,8 +24,8 @@ export class User {
   @Column({ type: 'varchar', length: 24, unique: true })
   slug!: string
 
-  @Column({ type: 'varchar', length: 255, unique: true })
-  email!: string
+  @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
+  email!: string | null
 
   @Column({ type: 'varchar', length: 100, name: 'first_name' })
   firstName!: string
@@ -45,6 +45,13 @@ export class User {
 
   @Column({ type: 'varchar', length: 255, unique: true, nullable: true, name: 'cognito_sub' })
   cognitoSub!: string | null
+
+  /**
+   * Code from `USER_PROVISIONING_STATUSES` in `@quiver/types`
+   * (ehr_imported / invited / active).
+   */
+  @Column({ type: 'tinyint', unsigned: true, name: 'provisioning_status', default: 3 })
+  provisioningStatus!: number
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

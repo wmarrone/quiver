@@ -1,0 +1,24 @@
+import { useOrgContext } from '@/hooks/useOrgContext'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type { ArchimedesPlannerSimulateRequest } from '@quiver/types'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+
+const DEBOUNCE_MS = 300
+
+export function useArchimedesPlannerSimulate(request: ArchimedesPlannerSimulateRequest | null) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const [debounced, setDebounced] = useState<ArchimedesPlannerSimulateRequest | null>(request)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(request), DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [request])
+
+  return useQuery({
+    queryKey: ['archimedes', 'planner', 'simulate', debounced, xOrgContext],
+    queryFn: () => client.archimedes.plannerSimulate(debounced!, xOrgContext),
+    enabled: debounced != null,
+  })
+}

@@ -32,7 +32,7 @@ describe('queryScheduledOpportunityMembershipForMonth', () => {
 
   it('includes new patients scheduled for a first-ever hearing test', async () => {
     vi.mocked(queryScheduledHearingTestEventsForMonth).mockResolvedValue([
-      { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z') },
+      { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z'), locationId: 101 },
     ])
     vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set())
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set())
@@ -40,14 +40,14 @@ describe('queryScheduledOpportunityMembershipForMonth', () => {
     const result = await queryScheduledOpportunityMembershipForMonth(dataSource, [10], 2026, 2)
 
     expect(result.newPatientMembers).toEqual([
-      { patientId: 1, testAt: new Date('2026-03-10T12:00:00.000Z') },
+      { patientId: 1, testAt: new Date('2026-03-10T12:00:00.000Z'), locationId: 101 },
     ])
     expect(result.repurchaseMembers).toEqual([])
   })
 
   it('places repurchase-eligible returning patients in the repurchase cohort', async () => {
     vi.mocked(queryScheduledHearingTestEventsForMonth).mockResolvedValue([
-      { patientId: 3, scheduledAt: new Date('2026-04-01T12:00:00.000Z') },
+      { patientId: 3, scheduledAt: new Date('2026-04-01T12:00:00.000Z'), locationId: 103 },
     ])
     vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set([3]))
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set([3]))
@@ -56,14 +56,14 @@ describe('queryScheduledOpportunityMembershipForMonth', () => {
 
     expect(result.newPatientMembers).toEqual([])
     expect(result.repurchaseMembers).toEqual([
-      { patientId: 3, testAt: new Date('2026-04-01T12:00:00.000Z') },
+      { patientId: 3, testAt: new Date('2026-04-01T12:00:00.000Z'), locationId: 103 },
     ])
   })
 
   it('keeps new and repurchase scheduled cohorts mutually exclusive', async () => {
     vi.mocked(queryScheduledHearingTestEventsForMonth).mockResolvedValue([
-      { patientId: 1, scheduledAt: new Date('2026-03-05T12:00:00.000Z') },
-      { patientId: 2, scheduledAt: new Date('2026-03-20T12:00:00.000Z') },
+      { patientId: 1, scheduledAt: new Date('2026-03-05T12:00:00.000Z'), locationId: 101 },
+      { patientId: 2, scheduledAt: new Date('2026-03-20T12:00:00.000Z'), locationId: 102 },
     ])
     vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set([2]))
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set([2]))
@@ -86,7 +86,7 @@ describe('queryScheduledCompletedOpportunityMembershipForMonth', () => {
 
   it('includes scheduled patients whose visit reached arrived, ready, or completed', async () => {
     vi.mocked(queryScheduledCompletedHearingTestEventsForMonth).mockResolvedValue([
-      { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z') },
+      { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z'), locationId: 101 },
     ])
     vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set())
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set())
@@ -99,7 +99,7 @@ describe('queryScheduledCompletedOpportunityMembershipForMonth', () => {
     )
 
     expect(result.newPatientMembers).toEqual([
-      { patientId: 1, testAt: new Date('2026-03-10T12:00:00.000Z') },
+      { patientId: 1, testAt: new Date('2026-03-10T12:00:00.000Z'), locationId: 101 },
     ])
   })
 })
@@ -114,15 +114,21 @@ describe('queryScheduledOpportunityCountsForWindow', () => {
 
   it('rolls up scheduled opportunity counts by month', async () => {
     vi.mocked(queryScheduledHearingTestEventsForMonth)
-      .mockResolvedValueOnce([{ patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z') }])
       .mockResolvedValueOnce([
-        { patientId: 2, scheduledAt: new Date('2026-04-05T12:00:00.000Z') },
-        { patientId: 3, scheduledAt: new Date('2026-04-15T12:00:00.000Z') },
+        { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z'), locationId: 101 },
+      ])
+      .mockResolvedValueOnce([
+        { patientId: 2, scheduledAt: new Date('2026-04-05T12:00:00.000Z'), locationId: 102 },
+        { patientId: 3, scheduledAt: new Date('2026-04-15T12:00:00.000Z'), locationId: 103 },
       ])
       .mockResolvedValueOnce([])
     vi.mocked(queryScheduledCompletedHearingTestEventsForMonth)
-      .mockResolvedValueOnce([{ patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z') }])
-      .mockResolvedValueOnce([{ patientId: 2, scheduledAt: new Date('2026-04-05T12:00:00.000Z') }])
+      .mockResolvedValueOnce([
+        { patientId: 1, scheduledAt: new Date('2026-03-10T12:00:00.000Z'), locationId: 101 },
+      ])
+      .mockResolvedValueOnce([
+        { patientId: 2, scheduledAt: new Date('2026-04-05T12:00:00.000Z'), locationId: 102 },
+      ])
       .mockResolvedValueOnce([])
     vi.mocked(patientIdsWithPriorHearingTest).mockResolvedValue(new Set())
     vi.mocked(patientIdsInRepurchaseCohortForEvents).mockResolvedValue(new Set())

@@ -27,7 +27,7 @@ import { useCallback, useMemo, useState } from 'react'
 
 const REVENUE_LABEL_OVERRIDES = { revenue: 'REVENUE' } as const
 
-export function VcpPlannerView() {
+export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
   const [horizon, setHorizon] = useState<VcpActualsHorizon>('T12')
   const [metrics, setMetrics] = useState<VcpCalculatorMetrics>(emptyVcpCalculatorMetrics)
   const [activeDatabaseTrendOpen, setActiveDatabaseTrendOpen] = useState(false)
@@ -64,7 +64,9 @@ export function VcpPlannerView() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {legacy ? 'VCP Planner (Legacy)' : 'VCP Planner'}
+              </h1>
               <VcpMetricDataHelpDialog actuals={actuals ?? null} />
               <VcpEquilibriumHelpPanel
                 metrics={mergedMetrics}
@@ -188,14 +190,14 @@ export function VcpPlannerView() {
           />
         ) : null}
 
-        {actuals?.facts.newPatientCohortMonthlySeries != null ? (
+        {actuals?.newPatientChannelMonthlySeries != null ? (
           <VcpNewPatientTrendDialog
             open={newPatientTrendOpen}
             onOpenChange={setNewPatientTrendOpen}
             horizon={actuals.horizon}
             periodStart={actuals.periodStart}
             periodEnd={actuals.periodEnd}
-            series={actuals.facts.newPatientCohortMonthlySeries}
+            series={actuals.newPatientChannelMonthlySeries}
             practiceOrgCount={actuals.practiceOrgCount}
           />
         ) : null}

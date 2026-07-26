@@ -6,9 +6,17 @@ import { AppQueryClientProvider } from '@/providers/AppQueryClientProvider'
 import { AdminGate } from '@/routes/admin/AdminGate'
 import AdminAuthDomainDetailRoute from '@/routes/admin/auth-domains/[slug]'
 import AdminAuthDomainsListRoute from '@/routes/admin/auth-domains/index'
-import AdminOrgDetailRoute from '@/routes/admin/orgs/[slug]'
+import AdminOrgDetailOutlet from '@/routes/admin/orgs/[slug]/layout'
+import AdminOrgOverviewRoute from '@/routes/admin/orgs/[slug]/index'
+import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
+import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
+import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
+import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
+import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
+import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
 import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
+import AdminOrgFeeMappingsRoute from '@/routes/admin/orgs/[slug]/fee-mappings'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
@@ -35,10 +43,14 @@ import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
 import AdminQuestionnaireResponsesRoute from '@/routes/admin/questionnaires/[slug]/responses'
 import AdminQuestionnaireResponseDetailRoute from '@/routes/admin/questionnaires/[slug]/responses/[responseId]'
+import AdminDocsListRoute from '@/routes/admin/docs/index'
+import AdminDocDetailRoute from '@/routes/admin/docs/[slug]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
+import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
+import FeeMappingsRoute from '@/routes/fee-mappings/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
 import OrgUserDetailRoute from '@/routes/users/[userSlug]'
@@ -52,12 +64,22 @@ import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
+import VcpPlansRoute from '@/routes/vcp/plans'
+import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
+import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
+import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
-import FacilitiesManagementRoute from '@/routes/operational/facilities'
-import EquipmentManagementRoute from '@/routes/operational/equipment'
+import FacilitiesContractsRoute from '@/routes/operational/contracts'
+import FacilitiesLicensesRoute from '@/routes/operational/licenses'
+import FacilitiesContactsRoute from '@/routes/operational/contacts'
+import FacilitiesVendorsRoute from '@/routes/operational/vendors'
+import OperationalDocumentsRoute from '@/routes/operational/documents'
+import AudiologyEquipmentRoute from '@/routes/operational/audiology'
+import BusinessEquipmentRoute from '@/routes/operational/business'
+import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from 'sonner'
@@ -89,9 +111,21 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                  <Route element={<RequirePlatformStaffLayout />}>
+                    <Route path="/vcp/legacy" element={<VcpLegacyCalculatorRoute />} />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                   <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+                  <Route element={<RequirePlatformStaffLayout />}>
+                    <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
+                  </Route>
+                </Route>
+                <Route
+                  element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}
+                >
+                  <Route path="/vcp/plans" element={<VcpPlansRoute />} />
+                  <Route path="/vcp/plans/:slug" element={<VcpPlanDetailRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
@@ -124,12 +158,53 @@ export default function App() {
                   }
                 >
                   <Route path="/appointment-types" element={<AppointmentTypesRoute />} />
+                  <Route path="/fee-mappings" element={<FeeMappingsRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
-                  <Route path="/operational/facilities" element={<FacilitiesManagementRoute />} />
+                  <Route
+                    path="/operational/facilities"
+                    element={<Navigate to="/operational/facilities/contracts" replace />}
+                  />
+                  <Route
+                    path="/operational/facilities/contracts"
+                    element={<FacilitiesContractsRoute />}
+                  />
+                  <Route
+                    path="/operational/facilities/licenses"
+                    element={<FacilitiesLicensesRoute />}
+                  />
+                  <Route path="/operational/documents" element={<OperationalDocumentsRoute />} />
+                  <Route path="/org-profile" element={<PracticeProfileRoute />} />
+                </Route>
+                <Route
+                  element={
+                    <RequireAnyFeatureLayout
+                      features={['operational.facilities.manage', 'operational.equipment.manage']}
+                    />
+                  }
+                >
+                  <Route
+                    path="/operational/facilities/contacts"
+                    element={<FacilitiesContactsRoute />}
+                  />
+                  <Route
+                    path="/operational/facilities/vendors"
+                    element={<FacilitiesVendorsRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.equipment.manage" />}>
-                  <Route path="/operational/equipment" element={<EquipmentManagementRoute />} />
+                  <Route
+                    path="/operational/equipment"
+                    element={<Navigate to="/operational/equipment/audiology" replace />}
+                  />
+                  <Route
+                    path="/operational/equipment/audiology"
+                    element={<AudiologyEquipmentRoute />}
+                  />
+                  <Route
+                    path="/operational/equipment/business"
+                    element={<BusinessEquipmentRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                   <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
@@ -156,38 +231,42 @@ export default function App() {
                   <Route index element={<Navigate to="orgs" replace />} />
                   <Route path="orgs" element={<AdminOrgsListRoute />} />
                   <Route path="orgs/new" element={<AdminOrgNewRoute />} />
-                  <Route path="orgs/:slug" element={<AdminOrgDetailRoute />} />
-                  <Route path="orgs/:slug/users" element={<AdminOrgUsersRoute />} />
-                  <Route path="orgs/:slug/users/:userSlug" element={<AdminOrgUserDetailRoute />} />
-                  <Route path="orgs/:slug/locations" element={<AdminOrgLocationsRoute />} />
-                  <Route
-                    path="orgs/:slug/reporting-hours"
-                    element={<AdminOrgReportingHoursRoute />}
-                  />
-                  <Route
-                    path="orgs/:slug/appointment-types"
-                    element={<AdminOrgAppointmentTypesRoute />}
-                  />
-                  <Route path="orgs/:slug/clinical-review" element={<ClinicalReviewOutlet />}>
-                    <Route index element={<AdminClinicalReviewRoute />} />
-                    <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
-                    <Route
-                      path="invoices/:invoiceSlug"
-                      element={<AdminClinicalReviewInvoiceDetailRoute />}
-                    />
-                    <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
-                    <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
-                    <Route
-                      path="payments/:paymentSlug"
-                      element={<AdminClinicalReviewPaymentDetailRoute />}
-                    />
-                    <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
-                  </Route>
-                  <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
-                    <Route path="orgs/:slug/bullseye" element={<BullseyeRoute />} />
-                  </Route>
-                  <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
-                    <Route path="orgs/:slug/vcp/planner" element={<VcpPlannerRoute />} />
+                  <Route path="orgs/:slug" element={<AdminOrgDetailOutlet />}>
+                    <Route index element={<AdminOrgOverviewRoute />} />
+                    <Route path="network" element={<AdminOrgNetworkPanelRoute />} />
+                    <Route path="relationships" element={<AdminOrgRelationshipsRoute />} />
+                    <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
+                    <Route path="ehr" element={<AdminOrgEhrRoute />} />
+                    <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
+                    <Route path="cohort-cache" element={<AdminOrgCohortCacheRoute />} />
+                    <Route path="users" element={<AdminOrgUsersRoute />} />
+                    <Route path="users/:userSlug" element={<AdminOrgUserDetailRoute />} />
+                    <Route path="locations" element={<AdminOrgLocationsRoute />} />
+                    <Route path="reporting-hours" element={<AdminOrgReportingHoursRoute />} />
+                    <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
+                    <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
+                    <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
+                      <Route index element={<AdminClinicalReviewRoute />} />
+                      <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
+                      <Route
+                        path="invoices/:invoiceSlug"
+                        element={<AdminClinicalReviewInvoiceDetailRoute />}
+                      />
+                      <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                      <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
+                      <Route
+                        path="payments/:paymentSlug"
+                        element={<AdminClinicalReviewPaymentDetailRoute />}
+                      />
+                      <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                    </Route>
+                    <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                      <Route path="bullseye" element={<BullseyeRoute />} />
+                    </Route>
+                    <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
+                      <Route path="vcp/planner" element={<VcpPlannerRoute />} />
+                      <Route path="vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
+                    </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
@@ -206,6 +285,8 @@ export default function App() {
                     path="questionnaires/:slug/:version"
                     element={<AdminQuestionnaireDetailRoute />}
                   />
+                  <Route path="docs" element={<AdminDocsListRoute />} />
+                  <Route path="docs/:slug" element={<AdminDocDetailRoute />} />
                 </Route>
                 <Route path="*" element={<HomeRedirect />} />
               </Route>

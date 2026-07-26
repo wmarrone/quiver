@@ -55,4 +55,163 @@ describe('location request schemas', () => {
     })
     expect(patch.ok).toBe(true)
   })
+
+  it('accepts operational fields and hours on create', () => {
+    const r = parseBody(
+      {
+        name: 'HQ',
+        type: 'physical',
+        clinicType: 'primary',
+        tenure: 'owned',
+        hasMortgage: true,
+        operatingSchedule: 'full_time',
+        operationalStatus: 'active',
+        timeZone: 'America/Chicago',
+        squareFootage: 2500,
+        treatmentRoomCount: 4,
+        occupiedSince: '2020-01-15',
+        acquiredDate: '2019-06-01',
+        hours: [
+          { dayOfWeek: 1, opensAt: '09:00', closesAt: '17:00', isClosed: false },
+          { dayOfWeek: 0, opensAt: null, closesAt: null, isClosed: true },
+        ],
+      },
+      createLocationRequestSchema,
+      { baseLegacyKeys: locationCreateBodyLegacyKeys },
+    )
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.value.clinicType).toBe('primary')
+      expect(r.value.tenure).toBe('owned')
+      expect(r.value.hasMortgage).toBe(true)
+      expect(r.value.hours).toHaveLength(2)
+    }
+  })
+
+  it('rejects invalid clinicType / tenure / timeZone keys', () => {
+    expect(
+      parseBody(
+        { name: 'HQ', type: 'physical', clinicType: 'flagship' },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+    expect(
+      parseBody(
+        { name: 'HQ', type: 'physical', tenure: 'owned_with_mortgage' },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+    expect(
+      parseBody(
+        { name: 'HQ', type: 'physical', timeZone: 'Europe/London' },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+  })
+
+  it('rejects bad hours entries', () => {
+    expect(
+      parseBody(
+        {
+          name: 'HQ',
+          type: 'physical',
+          hours: [{ dayOfWeek: 7, opensAt: '09:00', closesAt: '17:00', isClosed: false }],
+        },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+    expect(
+      parseBody(
+        {
+          name: 'HQ',
+          type: 'physical',
+          hours: [{ dayOfWeek: 1, opensAt: '9:00', closesAt: '17:00', isClosed: false }],
+        },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+  })
+
+  it('rejects negative squareFootage', () => {
+    expect(
+      parseBody({ name: 'HQ', type: 'physical', squareFootage: -1 }, createLocationRequestSchema, {
+        baseLegacyKeys: locationCreateBodyLegacyKeys,
+      }).ok,
+    ).toBe(false)
+  })
+
+  it('rejects over-max treatmentRoomCount and squareFootage', () => {
+    expect(
+      parseBody(
+        { name: 'HQ', type: 'physical', treatmentRoomCount: 1000 },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+    expect(
+      parseBody(
+        { name: 'HQ', type: 'physical', squareFootage: 10_000_001 },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+  })
+
+  it('rejects open hours with null or inverted times', () => {
+    expect(
+      parseBody(
+        {
+          name: 'HQ',
+          type: 'physical',
+          hours: [{ dayOfWeek: 1, opensAt: null, closesAt: '17:00', isClosed: false }],
+        },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+    expect(
+      parseBody(
+        {
+          name: 'HQ',
+          type: 'physical',
+          hours: [{ dayOfWeek: 1, opensAt: '17:00', closesAt: '09:00', isClosed: false }],
+        },
+        createLocationRequestSchema,
+        { baseLegacyKeys: locationCreateBodyLegacyKeys },
+      ).ok,
+    ).toBe(false)
+  })
+
+  it('rejects hours arrays longer than 21', () => {
+    const hours = Array.from({ length: 22 }, (_, i) => ({
+      dayOfWeek: i % 7,
+      opensAt: '09:00',
+      closesAt: '10:00',
+      isClosed: false,
+    }))
+    expect(
+      parseBody({ name: 'HQ', type: 'physical', hours }, createLocationRequestSchema, {
+        baseLegacyKeys: locationCreateBodyLegacyKeys,
+      }).ok,
+    ).toBe(false)
+  })
+
+  it('patch accepts hours replace semantics', () => {
+    const r = parseBody(
+      {
+        hours: [{ dayOfWeek: 2, opensAt: '10:00', closesAt: '14:00', isClosed: false }],
+      },
+      patchLocationRequestSchema,
+      { baseLegacyKeys: locationPatchBodyLegacyKeys },
+    )
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.value.hours).toHaveLength(1)
+    }
+  })
 })

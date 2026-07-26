@@ -1,0 +1,185 @@
+import type * as ApiClientProviderModule from '@/providers/ApiClientProvider'
+import { testApiBase } from '@/__tests__/test-utils'
+import { VcpPlanDetailView } from '@/components/vcp/VcpPlanDetailView'
+import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import type { VcpPlanDetailResponse, VcpPlanProjectResponse } from '@quiver/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+const PLAN: VcpPlanDetailResponse = {
+  slug: 'plan_demo',
+  name: 'Demo plan',
+  status: 'draft',
+  kind: 'calculator',
+  startDate: null,
+  endDate: null,
+  projectionMonths: 60,
+  defaultModel: null,
+  notes: null,
+  groups: [],
+  units: [
+    {
+      slug: 'main',
+      label: 'Main',
+      groupSlug: null,
+      targetOrgId: null,
+      targetOrgSlug: null,
+      targetOrgName: null,
+      locationId: null,
+      locationSlug: null,
+      locationName: null,
+      scopeKey: null,
+      model: { base: {} as never },
+      sortOrder: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ],
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+}
+
+function projectionFor(months: 12 | 24 | 36 | 60): VcpPlanProjectResponse {
+  const stubSim = {
+    cumRev: months * 1000,
+    monthlyNow: 1000,
+    annualNow: 12_000,
+    finalMonthly: 1100,
+    finalAnnual: 13_200,
+    revPerHourNow: 250,
+    series: [],
+  } as unknown as VcpPlanProjectResponse['units'][number]['sim']
+  return {
+    projectionMonths: months,
+    tornadoPct: 10,
+    units: [
+      {
+        unitSlug: 'main',
+        label: 'Main',
+        groupSlug: null,
+        sim: stubSim,
+        baselineSim: {
+          ...stubSim,
+          cumRev: months * 800,
+          finalAnnual: 12_000,
+          finalMonthly: 1000,
+        },
+        topLevers: [
+          {
+            key: 'closeRate',
+            label: 'Close rate',
+            impact: 20_000,
+            adjusted: 4_000,
+            diff: 5,
+          },
+        ],
+      },
+    ],
+    groupSubtotals: [],
+    planTotal: {
+      cumRev: months * 1000,
+      monthlyNow: 1000,
+      annualNow: 12_000,
+      finalMonthly: 1100,
+      finalAnnual: 13_200,
+      unitCount: 1,
+    },
+    planBaseline: {
+      cumRev: months * 800,
+      monthlyNow: 1000,
+      annualNow: 12_000,
+      finalMonthly: 1000,
+      finalAnnual: 12_000,
+    },
+    planTopLevers: [
+      {
+        key: 'closeRate',
+        label: 'Close rate',
+        impact: 20_000,
+        adjusted: 4_000,
+        diff: 5,
+      },
+    ],
+  }
+}
+
+const projectPlan = vi.fn(async (_slug: string, query?: { months?: 12 | 24 | 36 | 60 }) =>
+  projectionFor(query?.months ?? 36),
+)
+
+vi.mock('@/providers/ApiClientProvider', async () => {
+  const actual = await vi.importActual<typeof ApiClientProviderModule>(
+    '@/providers/ApiClientProvider',
+  )
+  return {
+    ...actual,
+    useApiClient: () => ({
+      vcp: {
+        getPlan: vi.fn(async () => PLAN),
+        patchPlan: vi.fn(async () => PLAN),
+        setPlanStatus: vi.fn(async () => PLAN),
+        deletePlan: vi.fn(async () => undefined),
+        createPlanGroup: vi.fn(async () => PLAN),
+        createPlanUnit: vi.fn(async () => PLAN),
+        patchPlanUnit: vi.fn(async () => PLAN),
+        deletePlanGroup: vi.fn(async () => PLAN),
+        deletePlanUnit: vi.fn(async () => PLAN),
+        projectPlan,
+      },
+    }),
+  }
+})
+
+vi.mock('@/hooks/useOrgContext', () => ({
+  useOrgContext: () => ({ xOrgContext: undefined }),
+}))
+
+function renderDetail() {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={qc}>
+      <ApiClientProvider baseUrl={testApiBase}>
+        <MemoryRouter initialEntries={['/vcp/plans/plan_demo']}>
+          <Routes>
+            <Route path="/vcp/plans/:slug" element={<VcpPlanDetailView />} />
+          </Routes>
+        </MemoryRouter>
+      </ApiClientProvider>
+    </QueryClientProvider>,
+  )
+}
+
+describe('VcpPlanDetailView horizon', () => {
+  beforeEach(() => {
+    projectPlan.mockClear()
+  })
+
+  it('defaults to 36 months and reprojects when horizon changes', async () => {
+    const user = userEvent.setup()
+    renderDetail()
+
+    await waitFor(() => {
+      expect(screen.getByText('Projection')).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(projectPlan).toHaveBeenCalledWith('plan_demo', { months: 36 }, undefined)
+    })
+
+    expect(screen.getByText('Breakout')).toBeInTheDocument()
+    expect(screen.getByText('Suggested actions')).toBeInTheDocument()
+    expect(screen.queryByText(/Projection horizon \d+ months/i)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Projection horizon')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: '12 mo' }))
+
+    await waitFor(() => {
+      expect(projectPlan).toHaveBeenCalledWith('plan_demo', { months: 12 }, undefined)
+    })
+  })
+})

@@ -2,7 +2,7 @@ import type * as ApiClientProviderModule from '@/providers/ApiClientProvider'
 import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
-import VcpPlannerRoute from '@/routes/vcp/planner'
+import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import type { VcpPlannerActualsResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -28,6 +28,9 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   tpaUnitCountActual: 30,
   tpaUnitPercentActual: 25,
   averageTransactionPriceActual: 2500,
+  privateAverageTransactionPriceActual: null,
+  tpaFitFeeActual: null,
+  tpaAddlRevenueActual: null,
   activeDatabaseCountActual: 1842,
   activeDatabaseMonthlySeries: [
     { periodStart: '2026-03-01', periodEnd: '2026-03-31', count: 1700 },
@@ -64,6 +67,8 @@ const baseMockActuals: VcpPlannerActualsResponse = {
     { periodStart: '2026-04-01', periodEnd: '2026-04-30', hours: 160 },
     { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 170 },
   ],
+  usedProviderHoursActual: 360,
+  utilizationActual: 75,
   revenuePerHourActual: 521,
   patientOppScheduledCountActual: 55,
   patientOppScheduledMonthlySeries: [
@@ -79,6 +84,16 @@ const baseMockActuals: VcpPlannerActualsResponse = {
   ],
   patientOppCompletedRateActual: 90.91,
   closeRateActual: 42.5,
+  newPatientTpaCountActual: null,
+  newPatientPrivateCountActual: null,
+  bookedTpaSoldPrivateCountActual: null,
+  bookedPrivateSoldTpaCountActual: null,
+  tpaCloseRateActual: null,
+  newPatientChannelMonthlySeries: [
+    { periodStart: '2026-03-01', periodEnd: '2026-03-31', privateCount: 8, tpaCount: 2 },
+    { periodStart: '2026-04-01', periodEnd: '2026-04-30', privateCount: 9, tpaCount: 3 },
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', privateCount: 15, tpaCount: 5 },
+  ],
   repurchaseRateActual: 37.5,
   patientTestedNotSoldCountActual: 18,
   facts: {
@@ -96,8 +111,10 @@ const baseMockActuals: VcpPlannerActualsResponse = {
     ],
   },
   minutesSpentExistingActual: 50,
+  existingPatientsSeenActual: 900,
   minutesSpentNewHelpedActual: 105,
   minutesSpentNewNotHelpedActual: 45,
+  minutesSpentTpaHelpedActual: null,
 }
 
 const plannerActualsState = vi.hoisted(() => ({
@@ -124,7 +141,9 @@ vi.mock('@/hooks/useSession', () => ({
         canAccessPhi: true,
         homeUserId: 1,
         homeOrgId: 10,
-        homeOrgType: 2,
+        // Legacy VCP tools are only exposed to platform staff (home org), so the
+        // signed-in actor must belong to the platform org for these routes.
+        homeOrgType: 0,
         homeIsAdmin: true,
       },
       impersonation: null,
@@ -171,7 +190,7 @@ function renderAppAt(initialEntry: string) {
         <MemoryRouter initialEntries={[initialEntry]}>
           <Routes>
             <Route element={<ShellSelector />}>
-              <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+              <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -185,11 +204,11 @@ describe('vcp planner routes smoke', () => {
     plannerActualsState.actuals = structuredClone(baseMockActuals)
   })
 
-  it('renders VCP Planner with full grid, help dialog, and hydrated revenue', async () => {
+  it('renders VCP Planner (Legacy) with full grid, help dialog, and hydrated revenue', async () => {
     const user = userEvent.setup({ delay: null })
-    renderAppAt('/vcp/planner')
+    renderAppAt('/vcp/legacy/planner')
 
-    expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /VCP Planner \(Legacy\)/i })).toBeInTheDocument()
     expect(screen.getByText('REVENUE')).toBeInTheDocument()
     expect(screen.getByText('REVENUE / HOUR')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /T12 \(12 months\)/i })).toBeInTheDocument()
@@ -278,7 +297,7 @@ describe('vcp planner routes smoke', () => {
       ...structuredClone(baseMockActuals),
       repurchaseRateActual: null,
     }
-    renderAppAt('/vcp/planner')
+    renderAppAt('/vcp/legacy/planner')
 
     await waitFor(() => {
       expect(screen.getByLabelText('REPURCHASE')).toHaveAttribute('type', 'number')

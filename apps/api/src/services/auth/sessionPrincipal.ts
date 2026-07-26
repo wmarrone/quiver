@@ -10,6 +10,7 @@ import {
   resolveHomeOrgForUser,
   sessionActiveOrgId,
 } from '../users/UserOrgMembershipService'
+import { resolveOpsScope } from '../operational/resolveOpsScope'
 
 function sessionActingAs(req: Request): number | undefined {
   const s = req.session as { actingAsUserId?: number } | null | undefined
@@ -67,9 +68,9 @@ export async function buildSessionResponseForRequest(
         effectiveHome = targetHome
         impersonation = {
           actorUserId: actorRow.id,
-          actorEmail: actorRow.email,
+          actorEmail: actorRow.email ?? '',
           actingAsUserId: target.id,
-          actingAsEmail: target.email,
+          actingAsEmail: target.email ?? '',
         }
       }
     }
@@ -100,10 +101,13 @@ export async function buildSessionResponseForRequest(
       ? await computeNeedsOrgSelection(dataSource, effective.id, sessionActiveOrgId(req))
       : false
 
+  const opsScope = await resolveOpsScope(dataSource, effectiveHome.orgId)
+  const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
+
   const principal: SessionPrincipal = {
     id: effective.id,
     slug: effective.slug,
-    email: effective.email,
+    email: effective.email ?? '',
     firstName: effective.firstName,
     lastName: effective.lastName,
     orgId: effectiveHome.orgId,
@@ -118,6 +122,7 @@ export async function buildSessionResponseForRequest(
     homeOrgType: actorHome.orgType,
     homeIsAdmin: actorHome.isAdmin,
     needsOrgSelection,
+    operationalScopeOrgCount,
   }
 
   return { principal, impersonation }

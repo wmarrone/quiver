@@ -10,14 +10,24 @@ import {
 import { createMeApi, type MeApi } from './me.js'
 import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
+import { createOrgProfileApi, type OrgProfileApi } from './orgProfile.js'
+import { createContactsApi, type ContactsApi } from './contacts.js'
+import { createVendorsApi, type VendorsApi } from './vendors.js'
+import { createEquipmentApi, type EquipmentApi } from './equipment.js'
+import { createVendorContractsApi, type VendorContractsApi } from './vendorContracts.js'
+import { createOpsLicensesApi, type OpsLicensesApi } from './opsLicenses.js'
+import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
+import { createDocumentsApi, type DocumentsApi } from './documents.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
+import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
+import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -94,14 +104,24 @@ export class ApiClient implements ApiRequester {
   readonly authDomains: AuthDomainsApi
   readonly users: UsersApi
   readonly locations: LocationsApi
+  readonly orgProfile: OrgProfileApi
+  readonly contacts: ContactsApi
+  readonly vendors: VendorsApi
+  readonly equipment: EquipmentApi
+  readonly vendorContracts: VendorContractsApi
+  readonly opsLicenses: OpsLicensesApi
+  readonly opsScope: OpsScopeApi
+  readonly documents: DocumentsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
+  readonly archimedes: ArchimedesApi
   readonly rpt: RptApi
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
+  readonly operatorDocs: OperatorDocsApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -115,14 +135,24 @@ export class ApiClient implements ApiRequester {
     this.authDomains = createAuthDomainsApi(this)
     this.users = createUsersApi(this)
     this.locations = createLocationsApi(this)
+    this.orgProfile = createOrgProfileApi(this)
+    this.contacts = createContactsApi(this)
+    this.vendors = createVendorsApi(this)
+    this.equipment = createEquipmentApi(this)
+    this.vendorContracts = createVendorContractsApi(this)
+    this.opsLicenses = createOpsLicensesApi(this)
+    this.opsScope = createOpsScopeApi(this)
+    this.documents = createDocumentsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
+    this.archimedes = createArchimedesApi(this)
     this.rpt = createRptApi(this)
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
+    this.operatorDocs = createOperatorDocsApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

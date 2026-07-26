@@ -24,6 +24,12 @@ export type TrendLineChartProps = {
   valueLabel?: string
   secondaryValueLabel?: string
   secondaryFormatTooltipValue?: (value: number) => string
+  /**
+   * When true, plot the secondary series on the left Y-axis (same scale as
+   * the primary). Use for comparable units (e.g. private vs TPA counts).
+   * Default false keeps a right-axis scale (e.g. decline rate %).
+   */
+  secondarySharesLeftAxis?: boolean
   className?: string
 }
 
@@ -40,9 +46,11 @@ export function TrendLineChart({
   valueLabel = 'Value',
   secondaryValueLabel,
   secondaryFormatTooltipValue,
+  secondarySharesLeftAxis = false,
   className,
 }: TrendLineChartProps) {
   const showSecondary = secondaryValueLabel != null
+  const secondaryYAxisId = secondarySharesLeftAxis ? 'left' : 'right'
 
   const chartConfig = {
     [VALUE_KEY]: {
@@ -101,7 +109,7 @@ export function TrendLineChart({
           tickMargin={8}
           width={48}
         />
-        {showSecondary ? (
+        {showSecondary && !secondarySharesLeftAxis ? (
           <YAxis
             yAxisId="right"
             orientation="right"
@@ -123,7 +131,7 @@ export function TrendLineChart({
         />
         {showSecondary ? (
           <Line
-            yAxisId="right"
+            yAxisId={secondaryYAxisId}
             type="monotone"
             dataKey={SECONDARY_VALUE_KEY}
             stroke={`var(--color-${SECONDARY_VALUE_KEY})`}

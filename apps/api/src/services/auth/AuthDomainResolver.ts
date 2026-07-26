@@ -82,6 +82,8 @@ function buildCognitoManagedLoginUrl(p: {
   u.searchParams.set('scope', 'openid email profile')
   u.searchParams.set('redirect_uri', p.redirectUri)
   u.searchParams.set('state', p.state)
+  // Force re-auth so a prior Cognito SSO session (e.g. org user) is never silently reused.
+  u.searchParams.set('prompt', 'login')
   const hint = p.loginHint.trim()
   if (hint.length > 0) {
     u.searchParams.set('login_hint', hint)

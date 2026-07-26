@@ -15,8 +15,8 @@ locals {
   state_bucket_arn  = "arn:aws:s3:::${local.state_bucket_name}"
 
   # Per-env separate domains (decisions log §0.11). Test owns arwaud.com.
-  zone_name  = "arwaud.com"
-  api_domain = "api.${local.zone_name}"
+  zone_name   = "arwaud.com"
+  api_domain  = "api.${local.zone_name}"
   app_domain  = "app.${local.zone_name}"
   care_domain = "care.${local.zone_name}"
   apex_domain = "apex.${local.zone_name}"

@@ -133,7 +133,8 @@ function makeDataSource(u: User, audit: unknown[]): DataSource {
           count: async () => 1,
         }
       }
-      return { findOne: async () => null }
+      // OrgRelationship (and any other repo) reached by resolveOpsScope: no edges.
+      return { findOne: async () => null, find: async () => [] }
     },
   } as unknown as DataSource
 }
@@ -170,12 +171,18 @@ function expectSetCookieSessionAttributes(setCookie: string | string[] | undefin
 }
 
 /** `clearCookie` may omit `HttpOnly` on the expiry cookie; still assert path + name. */
-function expectClearedQuiverSessionCookie(setCookie: string | string[] | undefined): void {
+function expectClearedQuiverSessionCookie(
+  setCookie: string | string[] | undefined,
+  opts?: { domain?: string },
+): void {
   const list = setCookie == null ? [] : Array.isArray(setCookie) ? setCookie : [setCookie]
   expect(list.length).toBeGreaterThan(0)
   const c = list[0]!.toLowerCase()
   expect(c).toMatch(/quiver\.sid=/)
   expect(c).toMatch(/path=\//)
+  if (opts?.domain != null) {
+    expect(c).toContain(`domain=${opts.domain.toLowerCase()}`)
+  }
 }
 
 function createRouter(ds: DataSource) {
@@ -318,5 +325,28 @@ describe('auth flow: callback, session, logout, Set-Cookie', () => {
     expect(revokeRefreshToken).toHaveBeenCalled()
     expect(revoked[0]).toBe('rt-refresh-1')
     expectClearedQuiverSessionCookie(resOut.headers['set-cookie'])
+  })
+
+  it('POST /auth/logout clears session cookie with Domain when SESSION_COOKIE_DOMAIN is set', async () => {
+    const prevDomain = process.env.SESSION_COOKIE_DOMAIN
+    process.env.SESSION_COOKIE_DOMAIN = '.example.com'
+    try {
+      const u = userHolder.u
+      u.cognitoSub = 'cog-new-sub'
+      u.deactivatedAt = null
+      const dataSource = makeDataSource(u, auditLog)
+      const app = withPassportAndSession(createRouter(dataSource))
+      const state = createSignedOAuthState('https://app.example.com/home', '0'.repeat(32))
+      const agent = request.agent(app)
+      await agent.get('/auth/callback').query({ code: 'c1', state }).expect(302)
+      const resOut = await agent.post('/auth/logout').expect(204)
+      expectClearedQuiverSessionCookie(resOut.headers['set-cookie'], { domain: '.example.com' })
+    } finally {
+      if (prevDomain == null) {
+        delete process.env.SESSION_COOKIE_DOMAIN
+      } else {
+        process.env.SESSION_COOKIE_DOMAIN = prevDomain
+      }
+    }
   })
 })

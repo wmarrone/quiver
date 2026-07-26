@@ -107,8 +107,15 @@ describe('buildShellNav', () => {
         features: operationalFeatures,
       }),
     )
-    expect(practiceTitles).toContain('Facilities management')
-    expect(practiceTitles).toContain('Equipment management')
+    expect(practiceTitles).toContain('Contracts')
+    expect(practiceTitles).toContain('Licenses')
+    expect(practiceTitles).toContain('Contacts')
+    expect(practiceTitles).toContain('Vendors')
+    expect(practiceTitles).toContain('Audiology equipment')
+    expect(practiceTitles).toContain('Business equipment')
+    expect(practiceTitles).not.toContain('Facilities management')
+    expect(practiceTitles).not.toContain('Equipment management')
+    expect(practiceTitles).toContain('Practice profile')
 
     const portfolioLabels = groupLabels(
       'portfolio',
@@ -123,8 +130,30 @@ describe('buildShellNav', () => {
         features: operationalFeatures,
       }),
     )
-    expect(portfolioTitles).toContain('Facilities management')
-    expect(portfolioTitles).toContain('Equipment management')
+    expect(portfolioTitles).toContain('Contracts')
+    expect(portfolioTitles).toContain('Licenses')
+    expect(portfolioTitles).toContain('Contacts')
+    expect(portfolioTitles).toContain('Vendors')
+    expect(portfolioTitles).toContain('Audiology equipment')
+    expect(portfolioTitles).toContain('Business equipment')
+    expect(portfolioTitles).toContain('Practice profile')
+  })
+
+  it('shows Contacts and Vendors for equipment-only grant without Contracts/Licenses', () => {
+    const titles = flattenNavTitles(
+      buildShellNav({
+        shell: 'practice',
+        principal: principal({ orgType: 2, homeOrgType: 2 }),
+        features: ['operational.equipment.manage'],
+      }),
+    )
+    expect(titles).toContain('Contacts')
+    expect(titles).toContain('Vendors')
+    expect(titles).toContain('Audiology equipment')
+    expect(titles).toContain('Business equipment')
+    expect(titles).not.toContain('Contracts')
+    expect(titles).not.toContain('Licenses')
+    expect(titles).not.toContain('Practice profile')
   })
 
   it('includes operator admin under Admin with section subgroups', () => {
@@ -136,13 +165,14 @@ describe('buildShellNav', () => {
     const admin = categoryGroup(groups, 'Admin')
     expect(admin).toBeDefined()
     expect(admin?.items.map((i) => i.title)).toEqual(
-      expect.arrayContaining(['Organizations', 'Auth Domains', 'Feature access']),
+      expect.arrayContaining(['Organizations', 'Auth Domains', 'Feature access', 'Documentation']),
     )
     const t = flattenNavTitles(groups)
     expect(t).toContain('Org network')
     expect(t).toContain('Organizations')
     expect(t).toContain('Auth Domains')
     expect(t).toContain('Feature access')
+    expect(t).toContain('Documentation')
     expect(categoryGroup(groups, 'Clinical')?.items.map((i) => i.title)).toContain(
       'Bullseye Simulator',
     )
@@ -200,6 +230,7 @@ describe('buildShellNav', () => {
       'Users',
       'Locations',
       'Appointment types',
+      'TPA fee mappings',
     ])
 
     const portfolio = buildShellNav({
@@ -214,18 +245,63 @@ describe('buildShellNav', () => {
     expect(categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
       'Users',
       'Appointment types',
+      'TPA fee mappings',
     ])
   })
 
   it('places clinical review and vcp under Clinical and Financial', () => {
     const groups = buildShellNav({
       shell: 'practice',
-      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      // Platform staff (home org) so the legacy VCP links are exposed.
+      principal: principal({ orgType: 2, homeOrgType: PLATFORM }),
       features: ['cdr.clinical-review.read', 'vcp.calculator'],
     })
     expect(groups.map((g) => g.label)).toEqual(['Clinical', 'Financial'])
     expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
-    expect(categoryGroup(groups, 'Financial')?.items[0]?.title).toBe('VCP Calculator')
+    const vcp = categoryGroup(groups, 'Financial')?.items[0]
+    expect(vcp?.title).toBe('VCP')
+    expect(vcp?.items?.map((s) => s.title)).toEqual([
+      'VCP Calculator',
+      'VCP Calculator (Legacy)',
+      'Plans',
+    ])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/legacy', '/vcp/plans'])
+  })
+
+  it('collapses calculator and planner (with legacy) under VCP for platform staff', () => {
+    const groups = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: PLATFORM }),
+      features: ['vcp.calculator', 'vcp.planner'],
+    })
+    const vcp = categoryGroup(groups, 'Financial')?.items[0]
+    expect(vcp?.title).toBe('VCP')
+    expect(vcp?.items?.map((s) => s.title)).toEqual([
+      'VCP Calculator',
+      'VCP Calculator (Legacy)',
+      'VCP Planner',
+      'VCP Planner (Legacy)',
+      'Plans',
+    ])
+    expect(vcp?.items?.map((s) => s.url)).toEqual([
+      '/vcp',
+      '/vcp/legacy',
+      '/vcp/planner',
+      '/vcp/legacy/planner',
+      '/vcp/plans',
+    ])
+  })
+
+  it('collapses calculator and planner under VCP for customers without legacy links', () => {
+    const groups = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features: ['vcp.calculator', 'vcp.planner'],
+    })
+    const vcp = categoryGroup(groups, 'Financial')?.items[0]
+    expect(vcp?.title).toBe('VCP')
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
   })
 
   it('shows practice dashboard only in practice shell and portfolio dashboard only in portfolio shell', () => {

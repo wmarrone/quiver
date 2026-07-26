@@ -20,11 +20,14 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Entity('cdr_visit')
 @Index('IX_cdr_visit_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_visit_org_scheduled_active', ['orgId', 'scheduledAt', 'deactivatedAt'])
+@Index('IX_cdr_visit_org_started_active', ['orgId', 'startedAt', 'deactivatedAt'])
 @Index('IX_cdr_visit_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_visit_patient_scheduled', ['orgId', 'patientId', 'scheduledAt'])
 @Index('IX_cdr_visit_org_location', ['orgId', 'locationId'])
 @Index('IX_cdr_visit_org_provider', ['orgId', 'providerEhrUserId'])
 @Index('IX_cdr_visit_org_appointment_type', ['orgId', 'appointmentTypeId'])
+@Index('IX_cdr_visit_org_anchor_active', ['orgId', 'visitAnchorAt', 'deactivatedAt'])
+@Index('IX_cdr_visit_org_anchor_loc', ['orgId', 'visitAnchorAt', 'deactivatedAt', 'locationId'])
 @Index('UQ_cdr_visit_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrVisit {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -71,6 +74,23 @@ export class CdrVisit {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'started_at' })
   startedAt!: Date | null
+
+  /**
+   * COALESCE(scheduled_at, started_at) — VIRTUAL generated column (DB-owned).
+   * Never written by upsertFact; insert/update are disabled.
+   */
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'visit_anchor_at',
+    insert: false,
+    update: false,
+    select: true,
+    generatedType: 'VIRTUAL',
+    asExpression: 'COALESCE(`scheduled_at`, `started_at`)',
+  })
+  visitAnchorAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ended_at' })
   endedAt!: Date | null

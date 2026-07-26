@@ -1,5 +1,5 @@
-import { VcpCalculatorView } from '@/components/vcp/VcpCalculatorView'
+import { ArchimedesCalculatorView } from '@/components/archimedes/ArchimedesCalculatorView'
 
 export default function VcpCalculatorRoute() {
-  return <VcpCalculatorView />
+  return <ArchimedesCalculatorView />
 }

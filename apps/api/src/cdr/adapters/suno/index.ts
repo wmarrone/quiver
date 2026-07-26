@@ -34,6 +34,7 @@ export {
   hashSunoClinicV1Payload,
 } from './sunoClinicHashRecipe'
 export { projectLocationFromSunoClinicV1 } from './sunoClinicProjections'
+export type { SunoClinicProjection, SunoClinicLocationSeed } from './sunoClinicProjections'
 export {
   SUNO_EHR_USER_V1_HASH_VERSION,
   buildSunoEhrUserV1HashInput,

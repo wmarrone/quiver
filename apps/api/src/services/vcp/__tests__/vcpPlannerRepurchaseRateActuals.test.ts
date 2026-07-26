@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
-import { trailingMonthWindow } from '../vcpTrailingWindow.js'
+import { eachMonthInWindow, trailingMonthWindow } from '../vcpTrailingWindow.js'
 import { queryVcpPlannerRepurchaseRateActuals } from '../vcpPlannerRepurchaseRateActuals.js'
 import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+
+function materializedRowsForWindow(
+  orgIds: number[],
+  window: ReturnType<typeof trailingMonthWindow>,
+) {
+  return orgIds.flatMap((orgId) =>
+    eachMonthInWindow(window).map(({ year, month }) => ({
+      orgId,
+      year,
+      month: month + 1,
+    })),
+  )
+}
 
 describe('queryVcpPlannerRepurchaseRateActuals', () => {
   it('returns null when orgIds is empty', async () => {
@@ -18,14 +31,15 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
   })
 
   it('computes repurchase rate from cohort opps and HAID sales within 90 days', async () => {
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue(materializedRowsForWindow([10], window)),
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
       query: vi.fn().mockResolvedValue([{ repurchaseOppCount: '8', repurchasedCount: '2' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
-    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
 
     const result = await queryVcpPlannerRepurchaseRateActuals(dataSource as never, {
       orgIds: [10],
@@ -42,14 +56,15 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
   })
 
   it('returns null when there are no repurchase opportunities in the window', async () => {
+    const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
     const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue(materializedRowsForWindow([10, 11], window)),
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
       query: vi.fn().mockResolvedValue([{ repurchaseOppCount: '0', repurchasedCount: '0' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
-    const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
 
     const result = await queryVcpPlannerRepurchaseRateActuals(dataSource as never, {
       orgIds: [10, 11],

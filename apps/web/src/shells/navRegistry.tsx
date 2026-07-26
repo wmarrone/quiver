@@ -1,16 +1,25 @@
 import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
+  BadgeCheck,
+  BookOpen,
   Building2,
   Calendar,
   ClipboardList,
   Calculator,
+  CircleDollarSign,
+  Contact,
+  Ear,
+  FileSignature,
+  FolderOpen,
   FlaskConical,
   Fingerprint,
   GitBranch,
+  Landmark,
   LayoutDashboard,
   LayoutGrid,
   MapPin,
   Settings2,
+  Store,
   Stethoscope,
   Table2,
   Target,
@@ -24,12 +33,102 @@ export type NavLinkDefinition = {
   title: string
   url: string
   icon: ReactNode
+  /** When true, sidebar highlights only on exact path match. */
+  matchEnd?: boolean
 }
 
 export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
   title: 'Appointment types',
   url: '/appointment-types',
   icon: <Calendar className="size-4" />,
+}
+
+export const FEE_MAPPING_NAV_LINK: NavLinkDefinition = {
+  title: 'TPA fee mappings',
+  url: '/fee-mappings',
+  icon: <CircleDollarSign className="size-4" />,
+}
+
+export const PRACTICE_PROFILE_NAV_LINK: NavLinkDefinition = {
+  title: 'Practice profile',
+  url: '/org-profile',
+  icon: <Landmark className="size-4" />,
+}
+
+export const CONTACTS_NAV_LINK: NavLinkDefinition = {
+  title: 'Contacts',
+  url: '/operational/facilities/contacts',
+  icon: <Contact className="size-4" />,
+}
+
+export const VENDORS_NAV_LINK: NavLinkDefinition = {
+  title: 'Vendors',
+  url: '/operational/facilities/vendors',
+  icon: <Store className="size-4" />,
+}
+
+export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
+  title: 'Plans',
+  url: '/vcp/plans',
+  icon: <ClipboardList className="size-4" />,
+}
+
+/**
+ * Extra nav links shown in addition to {@link FEATURE_NAV_LINKS} when the feature
+ * is enabled. Used during migrations that keep legacy tools reachable under the
+ * same grant (e.g. equilibrium VCP alongside Archimedes).
+ */
+export const FEATURE_NAV_EXTRA_LINKS: Partial<Record<FeatureKey, readonly NavLinkDefinition[]>> = {
+  'vcp.calculator': [
+    {
+      title: 'VCP Calculator (Legacy)',
+      url: '/vcp/legacy',
+      icon: <Calculator className="size-4" />,
+    },
+  ],
+  'vcp.planner': [
+    {
+      title: 'VCP Planner (Legacy)',
+      url: '/vcp/legacy/planner',
+      icon: <Calculator className="size-4" />,
+    },
+  ],
+}
+
+/**
+ * When present, these links replace the single {@link FEATURE_NAV_LINKS} entry for
+ * the feature and are emitted as flat top-level nav items (see FLAT_SECTIONS).
+ */
+export const FEATURE_NAV_FLAT_LINKS: Partial<Record<FeatureKey, readonly NavLinkDefinition[]>> = {
+  'operational.facilities.manage': [
+    {
+      title: 'Contracts',
+      url: '/operational/facilities/contracts',
+      icon: <FileSignature className="size-4" />,
+    },
+    {
+      title: 'Licenses',
+      url: '/operational/facilities/licenses',
+      icon: <BadgeCheck className="size-4" />,
+    },
+    {
+      title: 'Documents',
+      url: '/operational/documents',
+      icon: <FolderOpen className="size-4" />,
+    },
+  ],
+  'operational.equipment.manage': [
+    {
+      title: 'Audiology equipment',
+      url: '/operational/equipment/audiology',
+      icon: <Ear className="size-4" />,
+    },
+    {
+      title: 'Business equipment',
+      url: '/operational/equipment/business',
+      icon: <Building2 className="size-4" />,
+    },
+  ],
 }
 
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
@@ -93,14 +192,15 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     url: '/financial/portfolio',
     icon: <LayoutDashboard className="size-4" />,
   },
+  // Fallback single-link entries (Record is total). Flat links above take precedence.
   'operational.facilities.manage': {
-    title: 'Facilities management',
-    url: '/operational/facilities',
-    icon: <Building2 className="size-4" />,
+    title: 'Contracts',
+    url: '/operational/facilities/contracts',
+    icon: <FileSignature className="size-4" />,
   },
   'operational.equipment.manage': {
-    title: 'Equipment management',
-    url: '/operational/equipment',
+    title: 'Audiology equipment',
+    url: '/operational/equipment/audiology',
     icon: <Wrench className="size-4" />,
   },
   'guest-workflow-access': {
@@ -110,7 +210,12 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   },
 }
 
-export type OperatorNavSectionKey = 'organizations' | 'identity' | 'access-control' | 'workflows'
+export type OperatorNavSectionKey =
+  | 'organizations'
+  | 'identity'
+  | 'access-control'
+  | 'workflows'
+  | 'docs'
 
 export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkDefinition[]> = {
   organizations: [
@@ -123,6 +228,7 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
       title: 'Organizations',
       url: '/admin/orgs',
       icon: <Building2 className="size-4" />,
+      matchEnd: true,
     },
   ],
   identity: [
@@ -146,6 +252,13 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
       icon: <FlaskConical className="size-4" />,
     },
   ],
+  docs: [
+    {
+      title: 'Documentation',
+      url: '/admin/docs',
+      icon: <BookOpen className="size-4" />,
+    },
+  ],
 }
 
 const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
@@ -153,6 +266,7 @@ const OPERATOR_SECTION_KEYS = new Set<NavSectionKey>([
   'identity',
   'access-control',
   'workflows',
+  'docs',
 ])
 
 export function isOperatorNavSection(section: NavSectionKey): section is OperatorNavSectionKey {

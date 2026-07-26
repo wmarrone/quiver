@@ -1,5 +1,6 @@
 import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
+import { notifyFormErrors } from '@/lib/formErrors'
 import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -119,7 +120,7 @@ export function EditUserDialog({
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit)(e)
+            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
           }}
         >
           <FieldGroup className="gap-4 py-2">
@@ -127,13 +128,15 @@ export function EditUserDialog({
               <FieldLabel htmlFor="edit-user-email">Email</FieldLabel>
               <Input
                 id="edit-user-email"
-                value={user.email}
+                value={user.email ?? ''}
                 readOnly
                 disabled
                 className="font-mono"
               />
               <FieldDescription>
-                Email is tied to sign-in identity for this release.
+                {user.email == null
+                  ? 'No email yet (EHR-imported; invite by adding an email).'
+                  : 'Email is tied to sign-in identity for this release.'}
               </FieldDescription>
             </Field>
             <Controller

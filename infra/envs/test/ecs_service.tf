@@ -60,11 +60,14 @@ module "ecs_service" {
 
   log_group_name = module.observability.api_log_group_name
   log_group_arn  = module.observability.api_log_group_arn
-  # Migration runner reuses the execution role and ships logs to a separate
-  # group. Without this, scripts/cd/run-migration-task.sh fails at task
-  # startup with logs:CreateLogStream AccessDenied on the migrations group.
-  additional_log_group_arns = [module.observability.migrations_log_group_arn]
-  kms_key_arn               = local.central_cmk_arn
+  # Migration + precompute runners reuse the execution role and ship logs to
+  # separate groups. Without these, one-off / scheduled tasks fail at startup
+  # with logs:CreateLogStream AccessDenied.
+  additional_log_group_arns = [
+    module.observability.migrations_log_group_arn,
+    module.observability.precompute_log_group_arn,
+  ]
+  kms_key_arn = local.central_cmk_arn
 
   aws_region = local.aws_region
 
@@ -96,6 +99,10 @@ module "ecs_service" {
     # it when DB_SSL_CA_PATH is set. Unsetting this var would fall back to
     # plaintext — which Aurora would refuse anyway.
     DB_SSL_CA_PATH = "/opt/aws-rds/global-bundle.pem"
+
+    # Operational documents bucket (presigned PUT/GET). See
+    # docs/operational-documents-storage.md.
+    DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
   }
 
   # ECS injects each JSON key from the db-credentials secret as the named env

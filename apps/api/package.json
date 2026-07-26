@@ -11,14 +11,23 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
+    "cleanup:test-orgs": "tsx src/db/cleanupTestOrgs.ts",
+    "seed:sample-data": "node --import tsx src/db/sampleData/run.ts",
+    "seed:sample-data:purge": "node --import tsx src/db/sampleData/purge.ts",
+    "seed:sample-data:verify": "node --import tsx src/db/sampleData/verify.ts",
+    "precompute:run": "node --import tsx src/jobs/precompute/run.ts",
+    "precompute:run:dist": "node dist/jobs/precompute/run.js",
+    "docs:sync": "tsx scripts/syncOperatorDocs.ts",
     "migration:run": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:revert",
     "migrate:run:dist": "node dist/db/migrate.js"
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.750.0",
-    "@aws-sdk/client-ses": "^3.750.0",
+    "@aws-sdk/client-s3": "^3.1037.0",
     "@aws-sdk/client-secrets-manager": "^3.750.0",
+    "@aws-sdk/client-ses": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.1037.0",
     "@quiver/email-branding": "workspace:*",
     "@quiver/types": "workspace:*",
     "@types/cookie-parser": "^1.4.10",
@@ -42,6 +51,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@faker-js/faker": "^9.9.0",
     "@quiver/api-client": "workspace:*",
     "@quiver/eslint-config": "workspace:*",
     "@quiver/tsconfig": "workspace:*",

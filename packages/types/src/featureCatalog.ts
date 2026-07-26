@@ -66,6 +66,7 @@ export type NavSectionKey =
   | 'equipment'
   | 'bullseye'
   | 'workflows'
+  | 'docs'
 
 export type NavSectionDefinition = {
   readonly key: NavSectionKey
@@ -102,6 +103,13 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
   { key: 'workflows', category: 'clinical', label: 'Workflows', sortOrder: 30 },
+  {
+    key: 'docs',
+    category: 'admin',
+    label: 'Documentation',
+    sortOrder: 50,
+    shells: ['operator'],
+  },
 ] as const
 
 export type FeatureSetDefinition = {

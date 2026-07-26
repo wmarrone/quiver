@@ -1,4 +1,5 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
+import { notifyFormErrors } from '@/lib/formErrors'
 import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
@@ -208,7 +209,7 @@ export function OrgForm({
             ...(values.isPracticeGroup === true ? { isPracticeGroup: true } : {}),
           }
           createMut.mutate(body)
-        })}
+        }, notifyFormErrors)}
       >
         <FieldGroup>
           {followUps != null && followUps.length > 0 ? (
@@ -421,7 +422,7 @@ export function OrgForm({
           isPracticeGroup: values.isPracticeGroup,
         }
         editMut.mutate({ slug: org.slug, body })
-      })}
+      }, notifyFormErrors)}
     >
       <FieldGroup>
         <Field data-invalid={editForm.formState.errors.name != null}>

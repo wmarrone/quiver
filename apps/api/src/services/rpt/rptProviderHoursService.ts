@@ -1,8 +1,9 @@
-import { IsNull, type DataSource } from 'typeorm'
+import { In, IsNull, type DataSource } from 'typeorm'
 import type { RptLocationMonthlyHoursSource } from '../../entities/RptLocationMonthlyHours'
 import { RptLocationMonthlyHours } from '../../entities/RptLocationMonthlyHours'
 import { RptProviderLocationAssignment } from '../../entities/RptProviderLocationAssignment'
 import { Location } from '../../entities/Location'
+import { isVcpPlannerLazyMaterialize } from '../../config/env'
 
 const MS_PER_DAY = 86400000
 
@@ -14,6 +15,10 @@ export type CalendarMonth = {
 
 export function calendarMonthFromUtcMonthIndex(year: number, monthIndex0: number): CalendarMonth {
   return { year, month: monthIndex0 + 1 }
+}
+
+export function calendarMonthKey(year: number, month: number): string {
+  return `${year}-${month}`
 }
 
 function isoDateUtc(d: Date): string {
@@ -257,10 +262,160 @@ export class RptProviderHoursService {
       return 0
     }
 
-    const orgTotals = await Promise.all(
-      orgIds.map((orgId) => this.sumOrgLocationHoursForMonth(orgId, year, month)),
+    const byMonth = await this.sumRollupLocationHoursForMonths(orgIds, [{ year, month }])
+    return byMonth.get(calendarMonthKey(year, month)) ?? 0
+  }
+
+  /**
+   * Load every persisted hours cell for `orgIds` × `months`, keyed
+   * `${orgId}:${locationId}:${year}-${month}`.
+   */
+  private async loadHoursCells(
+    orgIds: readonly number[],
+    months: readonly CalendarMonth[],
+    locationId?: number,
+  ): Promise<Map<string, RptLocationMonthlyHours>> {
+    const monthSet = new Set(months.map((m) => calendarMonthKey(m.year, m.month)))
+    const rows = await this.dataSource.getRepository(RptLocationMonthlyHours).find({
+      where: {
+        orgId: In([...orgIds]),
+        ...(locationId != null ? { locationId } : {}),
+        year: In([...new Set(months.map((m) => m.year))]),
+        month: In([...new Set(months.map((m) => m.month))]),
+      },
+    })
+
+    const byCell = new Map<string, RptLocationMonthlyHours>()
+    for (const row of rows) {
+      const key = calendarMonthKey(row.year, row.month)
+      if (!monthSet.has(key)) continue
+      byCell.set(`${row.orgId}:${row.locationId}:${key}`, row)
+    }
+    return byCell
+  }
+
+  /** Active (org, location, month) cells that have no persisted hours row yet. */
+  private async findMissingHoursCells(
+    orgIds: readonly number[],
+    months: readonly CalendarMonth[],
+    existingByCell: Map<string, RptLocationMonthlyHours>,
+    locationId?: number,
+  ): Promise<Array<{ orgId: number; locationId: number; year: number; month: number }>> {
+    const locations = await this.dataSource.getRepository(Location).find({
+      where: {
+        orgId: In([...orgIds]),
+        ...(locationId != null ? { id: locationId } : {}),
+        deactivatedAt: IsNull(),
+      },
+      select: ['id', 'orgId'],
+      order: { id: 'ASC' },
+    })
+
+    const missing: Array<{ orgId: number; locationId: number; year: number; month: number }> = []
+    for (const location of locations) {
+      for (const { year, month } of months) {
+        const cellKey = `${location.orgId}:${location.id}:${calendarMonthKey(year, month)}`
+        if (!existingByCell.has(cellKey)) {
+          missing.push({ orgId: location.orgId, locationId: location.id, year, month })
+        }
+      }
+    }
+    return missing
+  }
+
+  /**
+   * Fill every missing (active location, month) hours cell and return how many
+   * rows were written. This is the precompute job's entry point: unlike the
+   * request path it never consults `VCP_PLANNER_LAZY_MATERIALIZE`, because the
+   * job is what that flag delegates the fills *to*.
+   */
+  async materializeRollupLocationHoursForMonths(
+    orgIds: readonly number[],
+    months: readonly CalendarMonth[],
+  ): Promise<number> {
+    if (orgIds.length === 0 || months.length === 0) {
+      return 0
+    }
+
+    const existingByCell = await this.loadHoursCells(orgIds, months)
+    const missing = await this.findMissingHoursCells(orgIds, months, existingByCell)
+    if (missing.length === 0) {
+      return 0
+    }
+
+    await Promise.all(
+      missing.map(({ orgId, locationId, year, month }) =>
+        this.materializeLocationMonthlyHours(orgId, locationId, year, month),
+      ),
     )
-    return sumHours(orgTotals)
+    return missing.length
+  }
+
+  /**
+   * Batch-load hours across orgs × months: one snapshot query, then materialize
+   * only missing (org, location, month) cells in parallel.
+   * Returns a map keyed by `${year}-${month}` (calendar month 1–12).
+   *
+   * Request-path fills are gated on `VCP_PLANNER_LAZY_MATERIALIZE`; when it is
+   * off, missing cells contribute 0 and the precompute job owns the fills.
+   *
+   * `locationId` narrows the cell universe to one location. It must go through
+   * this method rather than reading the table directly, so that per-location
+   * totals keep the same fill and rounding semantics as the practice roll-up
+   * and `sum(locations)` stays equal to the practice total.
+   */
+  async sumRollupLocationHoursForMonths(
+    orgIds: readonly number[],
+    months: readonly CalendarMonth[],
+    opts: { locationId?: number } = {},
+  ): Promise<Map<string, number>> {
+    const totals = new Map<string, number>()
+    for (const { year, month } of months) {
+      totals.set(calendarMonthKey(year, month), 0)
+    }
+    if (orgIds.length === 0 || months.length === 0) {
+      return totals
+    }
+
+    const { locationId } = opts
+    const existingByCell = await this.loadHoursCells(orgIds, months, locationId)
+    const missing = await this.findMissingHoursCells(orgIds, months, existingByCell, locationId)
+
+    if (missing.length > 0) {
+      if (isVcpPlannerLazyMaterialize()) {
+        const materialized = await Promise.all(
+          missing.map(({ orgId, locationId, year, month }) =>
+            this.materializeLocationMonthlyHours(orgId, locationId, year, month),
+          ),
+        )
+        for (const row of materialized) {
+          existingByCell.set(
+            `${row.orgId}:${row.locationId}:${calendarMonthKey(row.year, row.month)}`,
+            row,
+          )
+        }
+      } else {
+        console.warn(
+          `[rpt-hours] lazy materialize off; ${missing.length} missing hours cell(s) contribute 0 ` +
+            `(precompute owns fills)`,
+        )
+      }
+    }
+
+    const hourBuckets = new Map<string, number[]>()
+    for (const { year, month } of months) {
+      hourBuckets.set(calendarMonthKey(year, month), [])
+    }
+    for (const row of existingByCell.values()) {
+      const key = calendarMonthKey(row.year, row.month)
+      const bucket = hourBuckets.get(key)
+      if (bucket == null) continue
+      bucket.push(parseFloat(row.hours) || 0)
+    }
+    for (const [key, values] of hourBuckets) {
+      totals.set(key, sumHours(values))
+    }
+    return totals
   }
 
   async listActiveLocationIds(orgId: number): Promise<number[]> {

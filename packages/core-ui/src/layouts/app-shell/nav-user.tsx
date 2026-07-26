@@ -47,7 +47,7 @@ function UserDropdownContent({
         <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
           <Avatar className="size-8 rounded-lg">
             <AvatarImage src={user.avatar} alt={user.name} />
-            <AvatarFallback className="rounded-lg">
+            <AvatarFallback className="bg-sidebar-accent text-sidebar-foreground rounded-lg">
               {user.name.slice(0, 2).toUpperCase()}
             </AvatarFallback>
           </Avatar>
@@ -155,7 +155,7 @@ export function NavUser({
             >
               <Avatar className="size-8 rounded-lg">
                 <AvatarImage src={user.avatar} alt={user.name} />
-                <AvatarFallback className="rounded-lg">
+                <AvatarFallback className="bg-sidebar-accent text-sidebar-foreground rounded-lg">
                   {user.name.slice(0, 2).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
@@ -200,15 +200,29 @@ export function HeaderUser({
   return (
     <DropdownMenu tone="sidebar">
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-8 gap-2 px-2">
+        <Button
+          variant="ghost"
+          className={cn(
+            'h-8 gap-2 px-2',
+            onDarkHeader &&
+              'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground',
+          )}
+        >
           <Avatar className="size-7 rounded-lg">
             <AvatarImage src={user.avatar} alt={user.name} />
-            <AvatarFallback className="rounded-lg text-xs">
+            <AvatarFallback
+              className={cn(
+                'rounded-lg text-xs',
+                onDarkHeader && 'bg-sidebar-accent text-sidebar-foreground',
+              )}
+            >
               {user.name.slice(0, 2).toUpperCase()}
             </AvatarFallback>
           </Avatar>
           <div className="hidden flex-col text-left text-xs leading-tight sm:flex">
-            <span className="font-medium">{user.name}</span>
+            <span className={cn('truncate font-medium', onDarkHeader && 'text-sidebar-foreground')}>
+              {user.name}
+            </span>
             <span
               className={cn(
                 'truncate',

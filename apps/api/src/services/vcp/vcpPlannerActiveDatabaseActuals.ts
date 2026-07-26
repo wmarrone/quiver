@@ -1,32 +1,22 @@
 import type { DataSource } from 'typeorm'
 import type { VcpActiveDatabaseMonthlySnapshot } from '@quiver/types'
-import { CdrVisit } from '../../entities/CdrVisit'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   activeDatabaseLookbackRange,
   eachMonthInWindow,
   utcMonthPeriodDates,
   type TrailingMonthWindow,
+  type UtcMonth,
 } from './vcpTrailingWindow'
 
 export const ACTIVE_DATABASE_VISIT_STATUSES = ['completed', 'arrived', 'ready'] as const
 
-const VISIT_ANCHOR_SQL = 'COALESCE(visit.scheduledAt, visit.startedAt)'
-
-export type ActiveDatabaseSnapshotParams = {
-  orgIds: number[]
-  lookbackStart: Date
-  lookbackEndExclusive: Date
-}
-
-export type ActiveDatabaseMonthParams = {
-  orgIds: number[]
-  year: number
-  month: number
-}
+const STATUS_SQL = ACTIVE_DATABASE_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')
 
 export type VcpPlannerActiveDatabaseParams = {
   orgIds: number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export type VcpPlannerActiveDatabaseActuals = {
@@ -34,42 +24,94 @@ export type VcpPlannerActiveDatabaseActuals = {
   activeDatabaseMonthlySeries: VcpActiveDatabaseMonthlySnapshot[]
 }
 
-export async function queryActiveDatabaseCountForSnapshot(
-  dataSource: DataSource,
-  params: ActiveDatabaseSnapshotParams,
-): Promise<number> {
-  const raw = await dataSource
-    .getRepository(CdrVisit)
-    .createQueryBuilder('visit')
-    .select('COUNT(DISTINCT visit.patientId)', 'activeCount')
-    .where('visit.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('visit.deactivatedAt IS NULL')
-    .andWhere('visit.status IN (:...statuses)', {
-      statuses: [...ACTIVE_DATABASE_VISIT_STATUSES],
-    })
-    .andWhere(`${VISIT_ANCHOR_SQL} IS NOT NULL`)
-    .andWhere(`${VISIT_ANCHOR_SQL} >= :lookbackStart`, { lookbackStart: params.lookbackStart })
-    .andWhere(`${VISIT_ANCHOR_SQL} < :lookbackEndExclusive`, {
-      lookbackEndExclusive: params.lookbackEndExclusive,
-    })
-    .getRawOne<{ activeCount: string | number | null }>()
-
-  return parseInt(String(raw?.activeCount ?? 0), 10) || 0
+/** Per-location counts for one snapshot month (0-based month). */
+export type ActiveDatabaseLocationMonthCount = {
+  year: number
+  month: number
+  locationId: number
+  count: number
 }
 
-export async function queryActiveDatabaseCountForMonth(
+function buildSnapshotsUnionSql(months: readonly UtcMonth[]): {
+  sql: string
+  binds: unknown[]
+} {
+  const parts: string[] = []
+  const binds: unknown[] = []
+  for (const { year, month } of months) {
+    const { lookbackStart, lookbackEndExclusive } = activeDatabaseLookbackRange(year, month)
+    parts.push('SELECT ? AS year, ? AS month, ? AS lookback_start, ? AS lookback_end_exclusive')
+    binds.push(year, month, lookbackStart, lookbackEndExclusive)
+  }
+  return { sql: parts.join(' UNION ALL '), binds }
+}
+
+/**
+ * Set-based active-database counts for every snapshot month in the window,
+ * grouped by last-seen location. One query replaces N per-month round trips.
+ */
+export async function queryActiveDatabaseLocationMonthSeries(
   dataSource: DataSource,
-  params: ActiveDatabaseMonthParams,
-): Promise<number> {
-  const { lookbackStart, lookbackEndExclusive } = activeDatabaseLookbackRange(
-    params.year,
-    params.month,
+  params: VcpPlannerActiveDatabaseParams,
+): Promise<ActiveDatabaseLocationMonthCount[]> {
+  const months = eachMonthInWindow(params.window)
+  if (params.orgIds.length === 0 || months.length === 0) {
+    return []
+  }
+
+  const { sql: snapshotsSql, binds: snapshotBinds } = buildSnapshotsUnionSql(months)
+  const locationFilter = params.locationId != null ? 'AND ranked.location_id = ?' : ''
+  const binds: unknown[] = [...snapshotBinds, params.orgIds]
+  if (params.locationId != null) {
+    binds.push(params.locationId)
+  }
+
+  const rows = await dataSource.query<
+    Array<{
+      year: string | number
+      month: string | number
+      locationId: string | number
+      count: string | number
+    }>
+  >(
+    `
+    WITH snapshots AS (
+      ${snapshotsSql}
+    ),
+    ranked AS (
+      SELECT
+        s.year AS year,
+        s.month AS month,
+        visit.patient_id AS patient_id,
+        ${attributedLocationSql('visit.location_id')} AS location_id,
+        ROW_NUMBER() OVER (
+          PARTITION BY s.year, s.month, visit.patient_id
+          ORDER BY visit.visit_anchor_at DESC, visit.id DESC
+        ) AS rn
+      FROM snapshots s
+      INNER JOIN cdr_visit visit
+        ON visit.org_id IN (?)
+        AND visit.deactivated_at IS NULL
+        AND visit.status IN (${STATUS_SQL})
+        AND visit.visit_anchor_at IS NOT NULL
+        AND visit.visit_anchor_at >= s.lookback_start
+        AND visit.visit_anchor_at < s.lookback_end_exclusive
+    )
+    SELECT year, month, location_id AS locationId, COUNT(*) AS count
+    FROM ranked
+    WHERE rn = 1
+      ${locationFilter}
+    GROUP BY year, month, location_id
+    `,
+    binds,
   )
-  return queryActiveDatabaseCountForSnapshot(dataSource, {
-    orgIds: params.orgIds,
-    lookbackStart,
-    lookbackEndExclusive,
-  })
+
+  return rows.map((row) => ({
+    year: Number(row.year),
+    month: Number(row.month),
+    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+    count: parseInt(String(row.count), 10) || 0,
+  }))
 }
 
 export async function queryActiveDatabaseMonthlySeries(
@@ -77,18 +119,23 @@ export async function queryActiveDatabaseMonthlySeries(
   params: VcpPlannerActiveDatabaseParams,
 ): Promise<VcpActiveDatabaseMonthlySnapshot[]> {
   const months = eachMonthInWindow(params.window)
-  const counts = await Promise.all(
-    months.map(({ year, month }) =>
-      queryActiveDatabaseCountForMonth(dataSource, { orgIds: params.orgIds, year, month }),
-    ),
-  )
+  if (months.length === 0) {
+    return []
+  }
 
-  return months.map(({ year, month }, index) => {
+  const locationRows = await queryActiveDatabaseLocationMonthSeries(dataSource, params)
+  const totals = new Map<string, number>()
+  for (const row of locationRows) {
+    const key = `${row.year}-${row.month}`
+    totals.set(key, (totals.get(key) ?? 0) + row.count)
+  }
+
+  return months.map(({ year, month }) => {
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
     return {
       periodStart,
       periodEnd,
-      count: counts[index] ?? 0,
+      count: totals.get(`${year}-${month}`) ?? 0,
     }
   })
 }

@@ -1,8 +1,10 @@
 /** HTTP API DTOs for `/api/users`. */
+import type { UserProvisioningStatusKey } from '../userProvisioningStatuses.js'
+
 export type UserResponse = {
   id: number
   slug: string
-  email: string
+  email: string | null
   firstName: string
   lastName: string
   orgId: number
@@ -10,6 +12,9 @@ export type UserResponse = {
   /** Clinical provider (Audiology / ENT practice only). */
   isProvider: boolean
   cognitoSub: string | null
+  provisioningStatus: UserProvisioningStatusKey
+  /** Linked EHR staff slug in the effective org, when membership.cdr_ehr_user_id is set. */
+  ehrUserSlug: string | null
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -35,4 +40,8 @@ export type PatchUserRequest = {
   locationIds?: number[]
   cognitoSub?: never
   orgId?: never
+}
+
+export type EnsureUserFromEhrUserRequest = {
+  ehrUserSlug: string
 }

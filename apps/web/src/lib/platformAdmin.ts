@@ -15,3 +15,13 @@ export function isOperatorSession(
     impersonation == null
   )
 }
+
+/**
+ * The signed-in user belongs to the platform org (Quiver staff), regardless of
+ * admin flag or impersonation. `homeOrgType` reflects the actor's home org and
+ * stays stable while impersonating, so this remains true even when the platform
+ * user is viewing another org.
+ */
+export function isPlatformStaff(principal: SessionPrincipal | null | undefined): boolean {
+  return principal != null && principal.homeOrgType === PLATFORM_ORG_TYPE_CODE
+}

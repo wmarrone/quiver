@@ -1,0 +1,898 @@
+# Identity & Authentication — Operations & Admin Guide
+
+> Last reviewed against code: 2026-05-14
+>
+> Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
+>
+> Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Features, roles & shells — access control for support](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design — hats, collections, CRM/IWMS, admin UX), [IWMS operations & portfolio scoping](iwms-operations-and-portfolio-scoping.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
+
+This document explains what Quiver's identity system does, how it is operated day-to-day, and what to do when something looks wrong. If you need byte-level detail (table columns, middleware order, exact env variable list), follow the link to the architectural reference above. Everything below describes the system as it is built today.
+
+---
+
+## Table of contents
+
+1. [What this system gives the business](#1-what-this-system-gives-the-business)
+2. [The network of organizations](#2-the-network-of-organizations)
+3. [Roles & permissions matrix](#3-roles--permissions-matrix)
+4. [Cross-organization access](#4-cross-organization-access)
+5. [End-user login experience](#5-end-user-login-experience)
+6. [Just-in-time user provisioning](#6-just-in-time-user-provisioning)
+7. [Operating "as" another org (X-Org-Context)](#7-operating-as-another-org-x-org-context)
+8. [Onboarding a new customer — step by step](#8-onboarding-a-new-customer--step-by-step)
+9. [Day-2 operations](#9-day-2-operations)
+10. [Audit trail](#10-audit-trail)
+11. [Configuration reference (deployment-time)](#11-configuration-reference-deployment-time)
+12. [Local development & smoke testing](#12-local-development--smoke-testing)
+13. [FAQ / troubleshooting](#13-faq--troubleshooting)
+14. [Glossary](#14-glossary)
+15. [Scenario cookbook](#15-scenario-cookbook)
+16. [Org-type decision tree](#16-org-type-decision-tree)
+17. [Arrow graph configuration checklist](#17-arrow-graph-configuration-checklist)
+
+---
+
+## 1. What this system gives the business
+
+Quiver's identity system delivers four capabilities:
+
+- **Customer-branded sign-in.** When a customer sends their staff to log in, those staff see their own employer's identity provider — Google Workspace, Microsoft Entra, Okta, an in-house SAML/OIDC system, or a Quiver-hosted username/password — without Quiver needing per-customer URLs or per-customer code.
+- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same network. Relationships between them — portfolio (equity / legal control), franchise (at the **network** level), support service, buying group (at the **network** level), stakeholder (investor visibility) — are first-class data and drive who can see what.
+- **Two clear administrative tiers.** Quiver staff can administer the platform; customer staff with the admin flag can administer their own organization. They use the same tools; the system enforces the boundary.
+- **A complete audit trail.** Every authenticated action — login, login failure, role change, user creation, cross-organization access denial, identity-provider provisioning — is recorded with who, what, when, where, and which request, suitable for HIPAA review.
+
+---
+
+## 2. The network of organizations
+
+An **organization** ("org") is the basic tenancy unit. Every user, location, and identity-provider mapping belongs to exactly one org. Orgs are tagged with a **type** (eight values today). Types fall into a few **product categories** below; the compact reference table at the end of this section lists every type with its code role.
+
+### 2.1 Platform
+
+**Platform** is Quiver itself: the same `org` row type as customers, but used as the container for **system-wide administration** (platform admins). It stands alone at the top of the tenancy model.
+
+### 2.2 Clinical foundation (HIPAA covered entities)
+
+**Audiology Practice** and **ENT Practice** are the core of the system: HIPAA covered entities where patient care happens and PHI originates. In the admin UI, practice orgs always have **HIPAA covered entity** set (see [`OrgForm.tsx`](../apps/web/src/components/admin/orgs/OrgForm.tsx)).
+
+**Practice (org) ↔ EHR practice instance (1:1).** A Quiver practice org corresponds **one-to-one** to a **practice instance in an EHR vendor system of record** (vendors such as Suno, Sycle, Blueprint, and Auditdata are discussed in [`planning/context/substrates.md`](../planning/context/substrates.md)). A real-world **business** "Practice" may map to **several** Quiver practice orgs when:
+
+- the business runs on **more than one EHR vendor** (common after acquisitions), or
+- the business runs **multiple instances inside the same vendor**, kept logically separate for geography, branding, or acquisition reasons.
+
+When that happens, practice orgs can be grouped under a **Network** org using **Portfolio** relationships (§2.3) so administration, reporting, and access control can treat the business as one while each practice org remains the unit of clinical data and PHI scoping. Alternatively, if the practice is already part of a larger network, the practice orgs can be conceptually grouped through naming conventions and managed via the broader parent network.
+
+The `org` row stores optional **`ehr_system`** (numeric code from `EHR_SYSTEMS` in `@quiver/types`) and **`ehr_practice_id`** (vendor tenant / practice identifier, e.g. Suno `practice.id`); see [`clinical-data-repository-architecture.md`](clinical-data-repository-architecture.md). When `ehr_practice_id` is set, `ehr_system` must be set so ingest can resolve the vendor. Platform and other non-practice org types typically leave both null.
+
+### 2.3 Networks
+
+The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
+
+- **MSO / holding / brand grouping** — multiple legally distinct practices under shared governance.
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one. These Networks may be flagged as a **practice group** (the `is_practice_group` field) to indicate to the admin UI and reporting layer that this Network should be treated like a single practice entity rather than a multi-clinic group.
+- **Regional or national tiers** — a parent Network can hold a child Network using a **Holding** relationship (see relationship types below), enabling structures like mega-holding → national → regional → wrapper network → practices. Cross-org access traverses these chains up to five hops (see §4).
+
+Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, franchise, buying group, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
+
+### 2.4 Administrative org types — financial investment in a network or practice
+
+- **Investor** — direct ownership stake; **Stakeholder** relationships provide portfolio visibility (read-only in cross-org terms; paths that include only Stakeholder force `canAccessPhi: false`).
+- **Franchisor** — typically **no** equity stake; **Franchise** relationships express brand and contract oversight. **Franchise edges always target a Network org**, not an individual practice. At first approximation franchisors resemble investors (no clinical access), but they may also bundle operational services like §2.5; how PHI is surfaced will firm up as franchisor features ship (see §4).
+
+### 2.5 Administrative org types — care delivery / RCM participation (no ownership authority)
+
+- **Buying Group** — group purchasing for a network's member practices. **Buying group edges always target a Network org**, not an individual practice.
+- **Support Service** — RCM, IT, billing, or other delegated back office. May target a **Network** or an individual **practice**.
+
+Financial and clinical access levels for buying groups and support services will be refined as those features are built. Today they use the same hierarchical cross-org model as other non-stakeholder contexts (`full` for org admins, `read` for non-admins, **`restricted`** when the relationship is marked **HIPAA BA**).
+
+**Forward-looking:** real customers sometimes need **per-practice exclusion** inside a network-level franchise or buying-group relationship (e.g. one clinic has a conflicting pre-existing contract). That is **not modeled yet**; see §4.
+
+Orgs connect through **relationships** (next subsection). The admin UI and API enforce **which org types may use which relationship type** via [`relationshipTypeRules.ts`](../packages/types/src/relationshipTypeRules.ts).
+
+### Relationship types (leading → receiving)
+
+Each relationship has a **type** and a direction: one org is the **leading** party (listed first) and the other is the **receiving** party. Cross-org access follows the **leading → receiving** direction along that edge (the reverse is not granted by that edge alone):
+
+| Relationship type | Roles (leading → receiving)              | Typical example                                                                                                                                                                        |
+| ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (MSO) holds Acme Audiology in its portfolio.                                                                                                                              |
+| Franchise         | Franchisor → Franchised network          | Acme Franchisor franchises North Hills Network (brand + contract oversight).                                                                                                           |
+| Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network.                                                                                                       |
+| Buying Group      | Buying group → Covered network           | Acme Buying Group covers North Hills Network for purchasing.                                                                                                                           |
+| Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note).                                                                                                       |
+| Holding           | Parent network → Child network           | Acme National holds Northeast Region Network, which holds Acme Audiology Network. Enables regional tiers and national roll-ups. Cycles (A holds B holds A) are rejected at write time. |
+
+**Portfolio vs franchise vs support service:** **Portfolio** is equity / legal control of a **practice** by a **network** (MSO / holding). **Franchise** is contractual / brand control of a **network** (the franchisor does not own the underlying clinics). **Support service** is delegated operations under contract (RCM, IT, billing) without brand or equity authority.
+
+### Org types — quick reference
+
+| Category            | Org type                         | What it means                                                                                |
+| ------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Platform            | Platform                         | Quiver operator org; platform administrators.                                                |
+| Practice            | Audiology Practice, ENT Practice | HIPAA CE; clinical foundation; optional `ehr_system` / `ehr_practice_id` for vendor binding. |
+| Network             | Network                          | Administrative grouping of practices (MSO, multi-instance business, etc.).                   |
+| Financial structure | Investor, Franchisor             | Investment or franchise brand / contract over a network (or stakeholder to a practice).      |
+| Operations partner  | Buying Group, Support Service    | Buying group targets a **Network** only; support service may target a network or practice.   |
+
+### Diagram — org-type taxonomy
+
+Figures use a **top-to-bottom** layout so they stay readable on letter paper in **portrait** (narrow column). The last box lists **Investor** and **Franchisor** (financial structure, §2.4), then **Buying Group** and **Support Service** (operations partners, §2.5).
+
+```mermaid
+flowchart TB
+  subgraph platformLayer [Platform]
+    direction TB
+    platform[Platform]
+  end
+  subgraph practiceLayer [Clinical foundation HIPAA CE]
+    direction TB
+    audPractice[Audiology Practice]
+    entPractice[ENT Practice]
+  end
+  subgraph networkLayer [Administrative grouping]
+    direction TB
+    network[Network]
+  end
+  subgraph otherOrgTypes [Financial and operations org types]
+    direction TB
+    investor[Investor]
+    franchisor[Franchisor]
+    buyingGroup[Buying Group]
+    supportService[Support Service]
+  end
+```
+
+### Diagram — example ecosystem (Acme), portrait layout
+
+Arrows show **relationship direction for cross-org access traversal** (leading → receiving), not legal ownership for every type. Practice nodes name the **EHR vendor** for illustration; that link is **not** stored on `org` rows today (see §2.2).
+
+The full example is split into **two stacked figures** so each fits a narrow print column without sideways scrolling.
+
+**Figure 2a — Acme Hearing (investor, holding, practices, RCM)**
+
+```mermaid
+flowchart TB
+  acmeCapital["Acme Capital Investor"]
+  acmeNetwork["Acme Network Acme Hearing"]
+  acmeEast["Acme Audiology East practice EHR Sycle"]
+  acmeWest["Acme Audiology West practice EHR Suno"]
+  acmeRcm["Acme RCM Support Service"]
+
+  acmeCapital -->|Stakeholder| acmeNetwork
+  acmeNetwork -->|Portfolio| acmeEast
+  acmeNetwork -->|Portfolio| acmeWest
+  acmeRcm -->|Support service HIPAA BA| acmeEast
+  acmeRcm -->|Support service| acmeNetwork
+```
+
+**Figure 2b — North Hills franchise (franchisor, buying group, practices)**
+
+```mermaid
+flowchart TB
+  acmeFranchisor["Acme Franchisor"]
+  northHillsNet["North Hills Network franchisee"]
+  northHillsA["North Hills Audiology practice EHR Blueprint"]
+  northHillsB["North Hills South practice EHR Blueprint"]
+  acmeBuying["Acme Buying Group"]
+
+  acmeFranchisor -->|Franchise| northHillsNet
+  northHillsNet -->|Portfolio| northHillsA
+  northHillsNet -->|Portfolio| northHillsB
+  acmeBuying -->|Buying group| northHillsNet
+```
+
+### A worked example
+
+> Acme Network owns Acme Audiology (portfolio). Acme RCM provides revenue-cycle support to Acme Audiology. Acme Capital holds a financial stake and needs read-only visibility across the portfolio. Acme Franchisor franchises North Hills Network; Acme Buying Group attaches purchasing to North Hills Network.
+
+Representative relationships:
+
+- **Portfolio:** Acme Network (portfolio parent) → Acme Audiology (practice in portfolio).
+- **Support service:** Acme RCM (service provider) → Acme Audiology (client).
+- **Stakeholder:** Acme Capital (investor) → Acme Network (portfolio company); read-only cross-organization access, with health-information views limited when access is only through this relationship.
+- **Franchise:** Acme Franchisor → North Hills Network.
+- **Buying group:** Acme Buying Group → North Hills Network.
+
+These relationships are what the system uses when an admin from one org tries to see, or operate on, data in another org. See §4.
+
+---
+
+## 3. Roles & permissions matrix
+
+There are three effective roles. Two are explicit (the user has a flag); the third is implicit (the user does not have the flag).
+
+| Role               | How you become one                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| **Platform admin** | Member of the Platform-typed org with the "is admin" flag. Set by another platform admin, or seeded for the first one. |
+| **Org admin**      | Member of any non-Platform org with the "is admin" flag. Set by a platform admin or another org admin in the same org. |
+| **Regular user**   | Member of any org without the "is admin" flag.                                                                         |
+
+What each can do:
+
+| Capability                                                       | Platform admin       | Org admin                                    | Regular user      |
+| ---------------------------------------------------------------- | -------------------- | -------------------------------------------- | ----------------- |
+| Sign in to Quiver                                                | yes                  | yes                                          | yes               |
+| See their own profile / session                                  | yes                  | yes                                          | yes               |
+| Create / edit / deactivate **orgs**                              | yes                  | no                                           | no                |
+| Create / edit / delete **org relationships**                     | yes                  | no                                           | no                |
+| Create / verify / edit / deactivate **auth domains** for any org | yes                  | no                                           | no                |
+| Trigger Cognito reconciliation                                   | yes                  | no                                           | no                |
+| Create / edit / deactivate **users** in their own org            | yes                  | yes                                          | no                |
+| Create / edit / deactivate **locations** in their own org        | yes                  | yes                                          | no                |
+| Operate "as" another org (`X-Org-Context`)                       | yes (any active org) | yes (limited to relationship-reachable orgs) | not exposed today |
+| Read another org's users/locations via cross-organization access | yes                  | yes (depending on relationship — see §4)     | depends           |
+
+Regular users today have a session, can refresh and log out, and can read their own session info. There are no end-user-facing read APIs in this system yet — what regular users see is determined by the application surfaces built on top of Quiver, not by this subsystem.
+
+**Practice providers and product surfacing.** Audiology and ENT practices can mark users as **clinical providers** (separate from the admin flag). That persona participates in **feature defaults** for practices. **Locations** navigation is driven by **feature access** and is on by default for **practice managers** (not necessarily for every “org admin” in non-practice org types). For the features-only model, defaults vs overrides, shells, and operator impersonation, see **[Features, roles & shells](features-roles-and-shells.md)**.
+
+---
+
+## 4. Cross-organization access
+
+Cross-org **access levels** (`full`, `read`, `restricted`) are computed from **relationship contexts** (Portfolio, Franchise, etc.). Which contexts may exist between two org types is enforced separately by **org-type pairing rules** in [`relationshipTypeRules.ts`](../packages/types/src/relationshipTypeRules.ts) — that is why, for example, **Franchise** and **Buying group** relationships always target a **Network**, not a lone practice row.
+
+When an admin from one org tries to act in another org, the system computes how much access the **network of relationships** allows. There are three levels:
+
+| Level          | What it means in plain language                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Full**       | Read and write as if you were a regular admin of the other org. Reserved for "you actually run that org" relationships (e.g., Acme Holdings looking into Acme Audiology). |
+| **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                 |
+| **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship is flagged as a HIPAA Business Associate.                              |
+
+The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most **five hops**. The five-hop ceiling accommodates real-world Network-of-Networks chains such as: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream Stakeholder edge (5 hops total). When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
+
+**PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
+
+#### Product stance vs implementation (franchisors)
+
+**Franchise** contexts use the same hierarchical rules as Portfolio for `canAccessPhi`: unless a specific edge is marked **HIPAA BA** (which caps access at **`restricted`**), franchise paths **do not** automatically suppress PHI the way Stakeholder-only paths do. Product expects franchisors to look like **investors** (ownership / portfolio-style visibility, **no clinical access**) in many workflows, but a franchisor may later bundle **support-service-style** work where controlled PHI access is appropriate.
+
+Until franchisor-specific features ship, use the **HIPAA BA** flag on individual franchise relationships as the main lever, treat new franchisor-facing clinical surfaces as **opt-in via feature access**, and revisit whether the resolver needs a dedicated rule (or a per-edge `restricts_phi`-style field) once requirements are clear.
+
+#### Known limitations (forward-looking)
+
+**Per-practice exclusion** under a network-level **Franchise** or **Buying group** (e.g. one member practice opts out because of a legacy vendor contract) is a known real-world case and is **not represented in data yet**. A future design might use an exclusion join table, JSON on `org_relationship`, or another mechanism; coordinate with engineering when the first workflow needs it.
+
+### Example scenarios
+
+**Scenario 1 — A franchisor reviewing a franchised network.**
+
+Setup: Acme Franchisor has a **Franchise** relationship to **North Hills Network** (franchisor → franchised network). The relationship is **not** marked HIPAA BA.
+
+Result: An admin at Acme Franchisor can act in North Hills Network's context with **full** access (when admin) or **read** access (when a regular user). North Hills Network's admin cannot reciprocally read Acme Franchisor's data — access only goes one way along that relationship. To reach **individual practices** under that network, cross-org traversal continues along **Portfolio** (or other) edges from the network to each practice, subject to the same hop limits as any other path.
+
+**Scenario 2 — A support-service org with a HIPAA BA agreement.**
+
+Setup: Acme RCM has a **Support service** relationship to North Hills Practice (service provider → client), marked HIPAA BA = true.
+
+Result: An admin at Acme RCM gets **restricted** access in North Hills Practice — enough to do their support job but no more. Acme RCM's admin cannot, e.g., delete users in North Hills via the cross-organization channel.
+
+**Scenario 3 — An investor viewing a portfolio (ownership / portfolio visibility, no clinical need).**
+
+Setup: Acme Capital has a **Stakeholder** relationship to Acme Network, and Acme Network has a **Portfolio** relationship to North Hills Practice.
+
+Result: An admin at Acme Capital can operate as North Hills Practice (e.g. request header `X-Org-Context: north-hills`) with **read** access, but **`canAccessPhi` is false** along that path — they should use financial / aggregate product surfaces, not PHI-heavy admin screens.
+
+---
+
+## 5. End-user login experience
+
+What a customer's user actually sees:
+
+1. **They visit the app and click "Sign in".** They land on a single email field. (See [`apps/web/src/routes/auth/AuthInitiatePage.tsx`](../apps/web/src/routes/auth/AuthInitiatePage.tsx).)
+2. **They type their work email.** When they press Continue, the app asks the API to look up an identity route for the email's domain. The API responds with either a redirect URL or "no route found".
+3. **No route found.** The user sees a generic "no identity route found" message. This happens when nobody has set up an auth domain for their email's domain, or when the auth domain is not yet fully active.
+4. **Route found.** The browser is redirected to AWS Cognito's Managed Login. Cognito immediately forwards the user to whichever identity provider was configured (Google Workspace, Entra, an OIDC issuer, a SAML IdP) — or, for Quiver-hosted accounts, shows Cognito's own username/password page. The user authenticates there.
+5. **Cognito redirects back.** The browser comes back to Quiver carrying an authorization code. Quiver exchanges that code for tokens, verifies the ID token, finds the local user record by email, marks first-login if necessary, and creates a session cookie.
+6. **Organization picker (multi-org users only).** If the account has more than one active org membership, Quiver sends them to `/auth/select-org` to choose which organization to use for this session. A single-membership account skips this step; the API sets `session.activeOrgId` automatically.
+7. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, lasts up to 24 hours, and is HttpOnly + Secure + SameSite=Lax. Users with multiple memberships can switch orgs later from the header switcher without signing out.
+8. **Session refresh.** The browser silently refreshes Cognito tokens via `POST /auth/token/refresh` while the session is alive; users do not see this happen unless their refresh token has been revoked.
+9. **Session expiry.** When the session cookie expires (or the refresh fails), the next API call returns `401`. The SPA redirects the user to the email page, where they sign in again.
+   Things the user **never** sees:
+
+- ID tokens, access tokens, or refresh tokens — they never leave the API.
+- Their domain's identity-provider name in Cognito — the SPA only ever has the rendered redirect URL.
+- Whether their email is or is not provisioned — login failures look the same regardless of cause.
+
+---
+
+## 6. Just-in-time user provisioning
+
+### 6.1 What it is
+
+Just-in-time (JIT) provisioning lets a user from a customer's SSO domain log in to Quiver for the first time _without_ needing a platform admin to create their account in advance. On the first successful login, the API automatically creates a local `user` row for them.
+
+JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` flag on the `auth_domain` row). It is only available for federated providers (`google_workspace`, `microsoft_entra`, `oidc_generic`, `saml_generic`). Cognito-native (username/password) auth domains are always invite-only.
+
+### 6.2 What a JIT-provisioned account looks like
+
+| Field          | Value                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_admin`     | `false` — always invite-only to elevate                                                                                                        |
+| `first_name`   | From the IdP's `given_name` claim; empty string if the claim is absent                                                                         |
+| `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
+| `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
+| `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
+| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false)                                                           |
+| `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
+
+### 6.3 Enabling JIT for an auth domain
+
+1. In the admin UI, open the auth domain and toggle **Allow just-in-time user provisioning** to on.
+2. Via the API: `PATCH /api/auth-domains/:slug` with body `{ "providerConfig": {...}, "allowJitProvisioning": true }`.
+
+**Pre-requisite:** the Cognito IdP for that domain must have correct attribute mappings for `email`, `given_name`, and `family_name`. These are automatically included when creating or updating IdPs after migration 1745644800005. If you have an older IdP, trigger a `PATCH` with the current `providerConfig` to push the attribute mapping to Cognito.
+
+### 6.4 After a JIT user first logs in
+
+The user has a valid session and can access the application, but:
+
+- They have **no admin rights**. If they need org-admin access, a platform admin or org admin must flip `is_admin = true`.
+- They are **not assigned to any locations**. Use `PATCH /api/users/:slug` with `locationIds` to assign them.
+- Their `first_name` may be an empty string if the IdP did not send a `given_name` claim. The admin can update it.
+
+### 6.5 Audit trail for JIT provisioning
+
+Every JIT-created user emits a `USER_CREATED` audit row with:
+
+```json
+{
+  "action": "USER_CREATED",
+  "details": {
+    "email": "alice@acme.com",
+    "provisionedVia": "jit",
+    "authDomainSlug": "acme-google",
+    "providerType": "google_workspace",
+    "targetOrgSlug": "acme-practice"
+  }
+}
+```
+
+This is immediately followed by `COGNITO_SUB_LINKED` and `LOGIN_SUCCESS` audit rows in the same login flow — the same sequence as any pre-provisioned user's first login.
+
+### 6.6 Disabling JIT after it was on
+
+Turning `allowJitProvisioning` off on an auth domain does not affect users already created via JIT — they keep working until explicitly deactivated. New first-time logins from that domain will receive `auth_error=not_provisioned` and need to be invited manually.
+
+### 6.7 Shared domains and multiple organizations
+
+Some customers operate more than one Quiver org under the same email domain (for example a franchisor org and a buying-group org). Each auth domain still has **one owning org** (DNS + Cognito lifecycle). Additional orgs are **co-tenants** linked in the **Eligible organizations** section on the auth-domain admin page.
+
+| Concept            | Meaning                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Owner              | The org that created the auth domain; always listed; cannot be removed from eligibility                    |
+| Co-tenant          | Another org allowed to invite users `@domain` and (optionally) receive JIT sign-ins                        |
+| Primary JIT target | Exactly one co-tenant (or the owner) marked **Primary JIT** — first-time SSO users are created in that org |
+
+**Invites:** when you add a user whose domain is shared, the invite form offers an organization picker if more than one eligible org applies.
+
+**Ambiguous JIT:** if JIT is enabled on multiple memberships but none is primary, first-time login fails (audited as `jit_ambiguous`). Mark one membership as primary before enabling JIT on a second org.
+
+---
+
+## 7. Operating "as" another org (X-Org-Context)
+
+Quiver lets an admin (with appropriate permissions) **operate as another organization** — make a request that runs **as if** they were in that org's tenancy. Under the hood this uses the HTTP request header `X-Org-Context: <org-slug>`, which the API consults on every authenticated request.
+
+What happens when the header is set:
+
+- The API verifies the target org exists and is active.
+- The API checks whether you have access to it (you're a platform admin, or you have a path through allowed relationships).
+- If allowed, the rest of the request runs against that org — listing users, creating locations, etc., are scoped to the target.
+- If denied, the API responds `403` (`/problems/cross-org-denied`) and writes an audit row of action `CROSS_ORG_DENIED` (or `ACCESS_DENIED` when the target org doesn't exist or is inactive).
+
+This is the **only** way to operate against another org's data. There is no implicit cross-organization leakage — without the header, every request is scoped to your home org.
+
+Today this header is read by the API and exercised in tests; the production admin SPA does not yet expose a UI affordance for setting it dynamically. Platform admins who need to act in another org typically do so through the platform-admin endpoints that already accept an `:orgSlug` URL segment (e.g., `POST /api/orgs/:orgSlug/auth-domains`).
+
+Every cross-organization action is audited with `effective_org_id` set to the target org, so audit reviewers can always tell when a platform admin operated in a customer org rather than in their own.
+
+### 7.1 Acting as another user (platform impersonation)
+
+**Org context** (`X-Org-Context`) switches which **organization** rows apply for a request, but the **user** is still the signed-in account.
+
+**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner and exposes **Act as user…** from the operator shell.
+
+Operational rules:
+
+- Targets must be **active** users in an **active** org; you cannot impersonate another **platform admin**.
+- **Start** and **stop** write `IMPERSONATION_STARTED` / `IMPERSONATION_STOPPED` audit rows. While impersonating, other audit rows set **`actor_user_id`** to the operator and **`acting_as_user_id`** to the target so SQL can answer “who did what on behalf of whom.”
+- **`GET /api/me/impersonate/candidates`** lists users in a chosen org (operator only) for the picker.
+
+---
+
+## 8. Onboarding a new customer — step by step
+
+This walkthrough assumes you are a platform admin and the customer is a new org with no prior data.
+
+For multi-hat staff, partner vendors, investor packs, earnout/reporting collections, and guided admin UX beyond this checklist, see **[Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md)**. Intent → create → relate → memberships tables live in **§15 Scenario cookbook**; org-type picker guidance in **§16**; Arrow live-config checklist in **§17**.
+
+### Step 1 — Create the organization
+
+UI route: [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx) (scenario-first wizard; Advanced still allows a manual type pick).
+
+Provide:
+
+- **Name** — what shows up in the admin UI.
+- **Type** — pick via scenario or the closest fit from §2 / §16 (Audiology Practice, ENT Practice, Network, etc.).
+- **Slug** (optional) — leave empty to let Quiver generate a URL-safe identifier.
+- **HIPAA Covered Entity** — set when the org is itself a Covered Entity.
+
+The API endpoint underneath is `POST /api/orgs`. Audit row: `ORG_CREATED`.
+
+### Step 2 — Establish relationships
+
+UI route: open the new org via [`/admin/orgs`](../apps/web/src/routes/admin/orgs/index.tsx) → click the org → "Relationships" tab. Component: [RelationshipsPanel](../apps/web/src/components/admin/orgs/RelationshipsPanel.tsx).
+
+Decide what other orgs touch this one. Common patterns:
+
+- A new audiology practice held by an existing **network** (holding / MSO) → add a **Portfolio** relationship from the network (portfolio parent) to the new practice (practice in portfolio). (**Not** HIPAA BA — portfolio parents aren't BAs of practices in their portfolio.)
+- A **franchisor** relationship always targets a **Network** org. If the new site is a single practice, create (or reuse) a **Network** whose portfolio includes that practice, then add **Franchise** from the franchisor to that network — do **not** point Franchise at the practice row directly.
+- A new practice that receives RCM from a support-service org → add a **Support service** relationship from the RCM org to the new practice (or to the practice's parent **Network**). Mark **HIPAA BA = true** if the support service handles PHI under a Business-Associate Agreement.
+- **Buying group** relationships target a **Network** org (same pattern as franchise: ensure a network wraps the member practices, then attach the buying group to the network).
+- An investor needs portfolio read into a network or practice → create an **Investor**-typed org if needed, then add a **Stakeholder** relationship from that investor to each network or practice they should see. Stakeholder relationships **cannot** be HIPAA BA and always imply **read-only** cross-organization access with **health-information views limited** when viewing downstream orgs.
+
+| Real-world situation                         | Relationship to create                                                             |
+| -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| MSO / parent holds clinics in portfolio      | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                    |
+| Franchise program                            | **Franchise:** `franchisor` org → `network` (network holds practices in portfolio) |
+| RCM / billing vendor (operates in your data) | **Support service:** `support_service` org → practice or `network`                 |
+| Group purchasing                             | **Buying group:** `buying_group` org → `network`                                   |
+| Fund / investor visibility                   | **Stakeholder:** `investor` org → `network`, `aud_practice`, or `ent_practice`     |
+
+Each relationship is created via `POST /api/org-relationships`. Audit row: `RELATIONSHIP_CREATED`.
+
+### Onboarding an investor org
+
+1. Create an org of type **Investor** (same admin form as other customer orgs).
+2. Add **Stakeholder** relationships from that investor org to each network or practice they should see (read-only in cross-organization terms).
+3. Do **not** expect HIPAA BA toggles on stakeholder relationships — the product treats investors as **non-PHI** viewers; use financial rollup UIs and APIs that omit `requirePhiAccess`.
+
+### Step 3 — Create the auth domain
+
+UI route: [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/index.tsx) → "New auth domain". The wizard ([AuthDomainCreateWizard](../apps/web/src/components/admin/authDomains/AuthDomainCreateWizard.tsx)) walks you through three steps.
+
+**3a — Identify the domain.**
+
+- Choose the **organization** whose users will sign in via this domain.
+- Enter the **email domain** the customer's users actually use (e.g., `acme-audiology.com`). One auth domain per email domain.
+- Pick the **provider type**:
+
+| Provider type           | Use when                                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Quiver (Cognito native) | The customer wants Quiver-hosted username/password accounts — no external IdP.                                                         |
+| Generic OIDC            | A vanilla OIDC provider (Okta, Auth0, etc.). Requires `client_id`, `client_secret`, and the issuer URL.                                |
+| Google Workspace        | The customer's email is on Google Workspace. Requires `client_id` + `client_secret` from a Google OAuth app. Issuer is fixed.          |
+| Microsoft Entra         | The customer's email is on Microsoft 365 / Entra. Requires `client_id` + `client_secret` and either an explicit issuer or a tenant ID. |
+| Generic SAML            | The customer has a SAML 2.0 IdP. Requires either a metadata URL or a metadata XML blob.                                                |
+
+- Optionally provide a **slug**; otherwise Quiver generates one. The slug is used as the secret-store path key and (after truncation) the Cognito identity-provider name.
+- For **Quiver (Cognito native)** only, you may enable **Email one-time passcode sign-in** so users can choose a code-by-email path in addition to Cognito’s hosted username/password page. This requires the Cognito module’s OTP Lambdas and SES configuration (see [infra/modules/cognito/README.md](../infra/modules/cognito/README.md)).
+
+**3b — Provide provider-specific configuration.**
+
+The wizard shows the right fields for the provider type chosen. When the provider is OIDC-flavored, the `client_secret` is sent up but **never stored on the auth-domain row** — the API immediately writes it to AWS Secrets Manager and keeps only the secret's ARN.
+
+The API endpoint underneath is `POST /api/orgs/:orgSlug/auth-domains`. Audit row: `AUTH_DOMAIN_CREATED`.
+
+**3c — Verify domain ownership.**
+
+The API returns a verification record on creation. The wizard ([DnsVerificationStep](../apps/web/src/components/admin/authDomains/DnsVerificationStep.tsx)) shows you:
+
+- The **host** to add at the customer's DNS (always `_quiver-verify.<their-domain>`).
+- The **value** to put in the TXT record (always begins with `quiver-verify=`).
+
+Send these to the customer with instructions to publish the TXT record at their DNS provider. Once the customer confirms it's published, click **"I've added it — verify"**. Quiver's API does the DNS lookup synchronously (5-second timeout, up to 3 retries) and reports back. Audit rows: `DOMAIN_VERIFY_ATTEMPTED`, then either `DOMAIN_VERIFIED` (success) or `DOMAIN_VERIFY_FAILED` (with the records observed).
+
+**3d — Add co-tenant organizations (optional).**
+
+On the auth-domain detail page, use **Eligible organizations** → **Add organization** when the same email domain should serve users in more than one Quiver org. Set **JIT** and **Primary JIT** per row when first-time SSO should land in a specific org. The owning org's JIT toggle (auth-domain edit dialog) stays the master switch and keeps the owner membership in sync.
+
+### Step 4 — Sync to Cognito (automatic on verify)
+
+On a successful DNS verification, Quiver immediately tries to provision the matching identity provider in Cognito (or, for `cognito_native`, just marks the row active). For federated providers it also **enables that IdP on the central Cognito app client** (`SupportedIdentityProviders`), so Managed Login accepts `identity_provider=<cognitoIdpName>` without a manual console step. The status visible in the admin UI follows this progression — see [SyncStatusBadge](../apps/web/src/components/admin/authDomains/SyncStatusBadge.tsx):
+
+| Status             | Meaning                                                                         |
+| ------------------ | ------------------------------------------------------------------------------- |
+| **Unverified**     | Row created. Customer hasn't proven domain ownership yet.                       |
+| **Verifying**      | DNS lookup in progress.                                                         |
+| **Verified**       | DNS check passed. Cognito provisioning is about to start (or has been retried). |
+| **Provisioning**   | Quiver is calling Cognito to create the identity provider.                      |
+| **Active**         | Done. Users on this email domain can sign in.                                   |
+| **Deprovisioning** | Quiver is removing the identity provider from Cognito (during deletion).        |
+| **Inactive**       | Row is soft-deleted.                                                            |
+
+If Cognito returns an error during provisioning (including failure to attach the IdP to the app client after create), the row falls back to **Verified**, an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error and `details.phase` (`provision`, `attach`, or `attach_rollback`), and the operator can re-trigger by hitting verify again. The customer's DNS record does not have to be re-added.
+
+### Step 5 — Add users and locations
+
+For each end user the customer needs:
+
+1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx).
+2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations.
+3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list (unless the org is the Platform org). For shared domains, pick the correct org in the invite dialog when prompted. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+
+For locations: [`/admin/orgs/:slug/locations`](../apps/web/src/routes/admin/orgs/[slug]/locations.tsx). Each location has a name, a type (`physical` or `virtual`), and optional address/phone fields.
+
+User creation audits `USER_CREATED`. The user record is created with placeholder name `"Pending User"`; the user's actual name fills in from their identity-provider claims on first sign-in.
+
+### Step 6 — Test end-user login
+
+Send the customer's first user the SPA URL. They should be able to:
+
+1. Type their work email on the sign-in page.
+2. Be redirected to their identity provider (or to Cognito's username/password page for `cognito_native`).
+3. Authenticate.
+4. Land back in Quiver.
+
+If anything fails, consult §13.
+
+---
+
+## 9. Day-2 operations
+
+### 9.1 Deactivating an org
+
+`DELETE /api/orgs/:slug` sets `deactivated_at`. The org is **soft-deleted**: data is preserved, the row is hidden from default queries, and any user under that org will be locked out on their next request (the principal middleware re-checks the org's active state every request). Audit: `ORG_DEACTIVATED`.
+
+To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
+
+### 9.2 Deactivating a user
+
+`DELETE /api/users/:slug` sets `deactivated_at`. The user keeps their session cookie but the next API call rejects with `401` because principal reload sees the deactivation. Audit: `USER_DEACTIVATED`.
+
+### 9.3 Deactivating a location
+
+`DELETE /api/locations/:slug` sets `deactivated_at`. The location is hidden from default lists; assignments stay in the join table but only active locations show up in the user's `locationIds`. Audit: `LOCATION_DEACTIVATED`.
+
+### 9.4 Deleting a relationship
+
+`DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, franchise, support service, buying group, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
+
+### 9.5 Reconciling Cognito drift
+
+If you suspect that the Cognito user pool has been edited outside Quiver (manual deletion of an identity provider, or a Terraform apply that reset the app client's supported IdPs before `lifecycle.ignore_changes` was added), call `POST /api/internal/auth-domains/reconcile` or click **Reconcile** in the auth-domain admin UI. The endpoint **re-attaches** federated IdPs that exist in the pool but are unchecked on the app client, then returns `{ drift, repaired, errors }`. Remaining `cognito_idp_missing` rows need DNS **Verify** again to recreate the pool IdP.
+
+### 9.6 Rotating an OIDC client secret
+
+When a customer rotates their OIDC application's client secret, you can update Quiver without a full re-creation:
+
+1. UI: open the auth domain in `/admin/auth-domains/:slug`, choose **Edit**, and supply the new `client_secret`.
+2. API endpoint: `PATCH /api/auth-domains/:slug` with `{ "providerConfig": { ..., "client_secret": "<new>" } }`.
+3. Quiver writes the new secret to Secrets Manager (overwriting the existing one), strips the raw value from the request, and tells Cognito to update the IdP's `client_secret`. Both happen in a single transaction; if Cognito fails, the DB is rolled back and the response is `502 /problems/upstream-error`.
+4. Audit: `AUTH_DOMAIN_UPDATED` on success.
+
+The Secrets Manager path is `quiver/{env}/auth-domain/{slug}/client_secret`. In-process the API caches secrets for 5 minutes, so a fresh login attempt may briefly use the old secret; the cache is forcibly cleared after the rotation write.
+
+### 9.7 Rotating the API's session secret
+
+Update the value at `quiver/{env}/session-secret` in Secrets Manager (or the `SESSION_SECRET` env var on the API task). Restart the API task. Existing sessions are invalidated and users will need to sign in again — this is intended; the secret is what proves the session cookie hasn't been forged.
+
+---
+
+## 10. Audit trail
+
+### 10.1 What gets captured
+
+Every authenticated mutation, every login attempt (successful or not), every cross-organization access attempt (granted or denied), and every auth-domain lifecycle event writes one or more rows to the `audit_log` table. The captured shape is:
+
+- **actor_user_id** — who performed the action (null for pre-login events). When impersonating, this is the **operator**, not the impersonated user.
+- **actor_org_id** — the actor's home org.
+- **acting_as_user_id** — when impersonating, the **target** user the operator is acting for; otherwise null.
+- **effective_org_id** — the org the action ran _in_. When equal to actor's home org, this is a normal action; when different, it tells you the actor was operating cross-organization.
+- **action** — short stable string like `LOGIN_SUCCESS`, `USER_CREATED`, `CROSS_ORG_DENIED`. The full vocabulary is enumerated in the architecture doc (§8.4).
+- **resource_type** + **resource_id** — what was acted on (e.g., `user`, `auth_domain`).
+- **details** — a JSON blob with action-specific info (slug names, change diffs, denial reasons). **Sensitive keys** (anything matching `password`, `token`, `secret`, or `*_secret`) are replaced with `[REDACTED]` before insert.
+- **request_id** — auto-generated (or sourced from `X-Request-Id`), placed inside `details.requestId`. Lets you correlate two audit rows produced by the same HTTP request.
+- **request_path**, **request_method** — what URL was hit.
+- **user_agent** — from the request header, truncated to 512 chars.
+- **ip_address** — from `X-Forwarded-For` (first hop) or `req.ip`.
+- **created_at** — when the row was inserted.
+
+### 10.2 Who can read it
+
+**Today, only people with database access.** There is no `GET /api/audit-logs` route yet. Until that ships:
+
+- Use the database directly (read-only credentials are sufficient).
+- Indexed read patterns include: by actor user, by resource (type + id), by actor org, by effective org, and by **acting_as_user_id** (impersonation). Filter by `created_at` to bound the time window.
+
+### 10.3 Retention
+
+Application code does not delete or archive `audit_log` rows. Database-level retention (vacuum, archival to S3, etc.) is governed at the AWS/Aurora layer per the deployment's compliance posture. CloudTrail covers AWS-side actions independently and is configured per [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) to land in a KMS-encrypted S3 bucket.
+
+### 10.4 What you should expect to see for routine activity
+
+- A single user signing in: `LOGIN_SUCCESS` (and possibly `COGNITO_SUB_LINKED` on first ever login).
+- A user signing out: `LOGOUT`.
+- An admin onboarding a customer: `ORG_CREATED`, several `RELATIONSHIP_CREATED`, `AUTH_DOMAIN_CREATED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, several `USER_CREATED`, several `LOCATION_CREATED`.
+- An audit-worthy denial: `AUTHZ_FORBIDDEN` (non-admin tried an admin route), `ACCESS_DENIED` (non-platform-admin tried a platform-only route), `CROSS_ORG_DENIED` (admin tried to act in an org they had no path to).
+- An IdP issue: `COGNITO_SYNC_FAILED` with `phase: provision | update | deprovision` and an underlying error code/message.
+
+---
+
+## 11. Configuration reference (deployment-time)
+
+This section is for the engineer setting up a new environment (dev, staging, prod). Names and meanings come from [`apps/api/src/config/env.ts`](../apps/api/src/config/env.ts) and [`apps/api/src/services/secrets/SecretsLoader.ts`](../apps/api/src/services/secrets/SecretsLoader.ts).
+
+### 11.1 Required at startup
+
+| Variable                 | Why                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COGNITO_USER_POOL_ID`   | Identifies the Cognito user pool the API talks to; used for JWKS discovery and IdP CRUD.                                                                      |
+| `COGNITO_APP_CLIENT_ID`  | The OAuth client used by the SPA flow; also the `aud` checked on ID tokens.                                                                                   |
+| `COGNITO_OAUTH_BASE_URL` | The base URL of Cognito's hosted UI domain (or your custom domain), e.g., `https://your-domain.auth.us-east-2.amazoncognito.com`. No trailing slash, no path. |
+| Database credentials     | Either via individual env (`DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`) or via the `quiver/{env}/db-credentials` secret.                    |
+
+### 11.2 Optional with sensible defaults
+
+| Variable                               | Default                                   | Notes                                                                                                                                      |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AWS_REGION` (or `AWS_DEFAULT_REGION`) | `us-east-2`                               | HIPAA workloads must use `us-east-2` or `us-west-2` per [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) §4.                               |
+| `QUIVER_ENV` (or `ENV_NAME`)           | `dev`                                     | Used as the prefix for every Secrets Manager name.                                                                                         |
+| `API_PUBLIC_BASE_URL`                  | `http://localhost:3000`                   | Public origin of the API; used to construct `redirect_uri`.                                                                                |
+| `SPA_BASE_URL`                         | `http://localhost:3001`                   | Default origin for post-login redirect.                                                                                                    |
+| `AUTH_REDIRECT_HOST_ALLOWLIST`         | `localhost,localhost:3000,localhost:3001` | Comma-separated hostnames the API will accept as `next` after login.                                                                       |
+| `AUTH_DEFAULT_NEXT_PATH`               | `/`                                       | Path to send users to when no `next` is provided.                                                                                          |
+| `SESSION_COOKIE_NAME`                  | `quiver.sid`                              | Override only if you have to.                                                                                                              |
+| `SESSION_COOKIE_DOMAIN`                | unset                                     | Set when the SPA and API are on different subdomains of the same parent.                                                                   |
+| `SESSION_SECRET`                       | (read from Secrets Manager)               | If ≥ 32 chars, used directly; otherwise loaded from `quiver/{env}/session-secret`.                                                         |
+| `COGNITO_APP_CLIENT_SECRET`            | (read from Secrets Manager)               | Only when the app client is confidential **and** Secrets Manager is unavailable.                                                           |
+| `AUTH_SYSTEM_AUDIT_ORG_ID`             | `1`                                       | Used as `actor_org_id` for pre-login audit rows (e.g., login failures by unknown users). Should be the platform org's id in production.    |
+| `TRUST_PROXY`                          | unset                                     | Set to `1` (or `true`) when the API runs behind a load balancer / reverse proxy so `secure: true` cookies and IP detection work correctly. |
+
+### 11.3 Secrets Manager paths
+
+All four are managed by the API at runtime:
+
+| Path                                            | Contents                                                                                                        |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `quiver/{env}/db-credentials`                   | DB user / password JSON. Read at startup.                                                                       |
+| `quiver/{env}/session-secret`                   | Express session signing secret. Read at startup; cached.                                                        |
+| `quiver/{env}/cognito-app-client`               | `{ clientId, clientSecret }` JSON for the central app client.                                                   |
+| `quiver/{env}/auth-domain/<slug>/client_secret` | OIDC `client_secret` for one auth domain. Created on first auth-domain create; updated on PATCH; never deleted. |
+
+### 11.4 Cognito user pool prerequisites
+
+Before the API can finish handling any login, the user pool must:
+
+- Have one App Client with `client_id = COGNITO_APP_CLIENT_ID`.
+- Allow the OAuth flows: Authorization Code Grant.
+- Allow the OAuth scopes: `openid email profile`.
+- Have a callback URL of `${API_PUBLIC_BASE_URL}/auth/callback`.
+- Have signed-out URL configured to the SPA's logged-out screen if you want a clean Cognito sign-out experience.
+
+The API does **not** create the user pool or its app client; those are infrastructure-as-code concerns and are described in [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md). The API does manage **identity providers within** the pool — that is, the per-customer rows under "Sign-in experience → Federated identity provider sign-in".
+
+### 11.5 IAM permissions for the API task role
+
+The role needs:
+
+- `cognito-idp` permissions for `Describe`, `List`, `Create`, `Update`, `Delete` on identity providers within the configured user pool; `DescribeUserPoolClient` and `UpdateUserPoolClient` on the same user pool (to attach new federated IdPs to the central app client after DNS verify); plus `InitiateAuth` for refresh-token flow.
+- `secretsmanager` permissions for `GetSecretValue`, `CreateSecret`, `PutSecretValue`, `DescribeSecret` on the four name patterns above.
+- Standard CloudWatch Logs write.
+
+A reference policy is at [../docs/iam/api-task-role.policy.json](iam/api-task-role.policy.json).
+
+Per workspace policy, the API runs only via IAM Roles — there are no IAM Users or static access keys involved.
+
+---
+
+## 12. Local development & smoke testing
+
+For full local-bringup instructions, see [../README.md](../README.md) and [../apps/api/README.md](../apps/api/README.md). Brief pointers:
+
+- **Dependencies:** `pnpm install` at the repo root.
+- **Database:** local MySQL (the default `docker compose` setup brings one up). Migrations run via the API package's TypeORM CLI.
+- **Cognito for local development:** point at a non-production user pool you control, with a non-confidential app client (or set `COGNITO_APP_CLIENT_SECRET` for confidential-client testing). DNS verification works against real public DNS — for testing, you can verify against a domain you actually control.
+- **Integration tests:** `pnpm --filter @quiver/api test:integration` runs the integration suite under [../tests/integration/](../tests/integration/), which covers the whole flow with mocked Cognito and DNS resolvers ([../tests/integration/mocks/cognitoMock.ts](../tests/integration/mocks/cognitoMock.ts), [../tests/integration/mocks/dnsMock.ts](../tests/integration/mocks/dnsMock.ts)).
+
+### 12.1 Impersonation-only auth domains (dev / test)
+
+In **dev** and **test**, email domains that are **subdomains of `example.com`** (e.g. `my-clinic.example.com`, not the apex `example.com`) are treated as **impersonation-only**:
+
+- Creating the auth domain skips DNS verification and Cognito provisioning; the row is immediately **active** with **Quiver (Cognito native)**.
+- Operators can **pre-provision users** on that domain and **impersonate** them for UI walkthroughs.
+- **Sign-in is blocked** for those emails — the email-first login route does not send users to Cognito.
+
+In **production** (and other deployed envs), `*.example.com` auth domains are **rejected** at create.
+
+**Workflow:** Admin → org → Auth domains → domain `demo-practice.example.com` → add users → Act as user from the operator shell.
+
+### 12.2 Smoke testing a deployed API
+
+After a deployment, run [../scripts/smoke.ts](../scripts/smoke.ts) to validate basic health and admin reachability. Documentation: [../scripts/README.smoke.md](../scripts/README.smoke.md).
+
+In short:
+
+```bash
+export SMOKE_BASE_URL=https://api-nonprod.example.com
+export QUIVER_SMOKE_SESSION_COOKIE='quiver.sid=s%3A....'   # platform admin session
+pnpm test:smoke
+```
+
+The script exits non-zero on the first failure with a `[smoke] FAIL:` line on stderr. With no session cookie, it still validates `/healthz` and that anonymous `/auth/session` returns `401`.
+
+---
+
+## 13. FAQ / troubleshooting
+
+### 13.0 "This email's domain is not configured for this organization."
+
+The user's email domain must match an **active** auth domain and the target org must be on that domain's eligible-org list. In dev/test, create an impersonation-only domain (`something.example.com`) or complete normal DNS verification for a real domain. See §12.1.
+
+### 13.1 "I logged in but I see nothing."
+
+You signed in successfully, but the local user record is either deactivated, missing, or its org is deactivated. Check:
+
+- Does the email exist in `user`? If not, the SPA sign-in will have surfaced the `auth_error=not_provisioned` query parameter.
+- Is `user.deactivated_at` set? Re-activate via PATCH or in the admin UI.
+- Is `user.org` (the joined org) active? If the org was deactivated, the principal middleware will return `401` on every request.
+
+### 13.2 "DNS verification is stuck on Verifying."
+
+There is **no** background process for verification — verification runs synchronously in response to the operator's "Verify" click. If the row appears stuck:
+
+- Refresh the page; it should be back to `Unverified` (or `Verified`) by now.
+- If the row is genuinely stuck on `verifying`, that means a previous verify call set `verifying` and then crashed before completing. Click verify again — the API treats `verifying` like `unverified` and re-runs the DNS check.
+- Confirm the customer actually published the TXT record at `_quiver-verify.<their-domain>` with the exact value Quiver supplied. Use `dig +short TXT _quiver-verify.<domain>` to inspect what's live.
+
+### 13.3 "Sync status is `failed` (or stuck on `verified`)."
+
+This means DNS verification succeeded but Cognito provisioning could not complete. Check:
+
+- The most recent `COGNITO_SYNC_FAILED` audit row — its `details.code` and `details.message` fields name the underlying problem (missing OIDC config, bad SAML metadata, AWS permission error).
+- That the secret at `quiver/{env}/auth-domain/<slug>/client_secret` actually exists (for OIDC providers).
+- That the API task role has the Cognito IdP CRUD permissions listed in §11.5.
+
+After fixing the root cause, click **Verify** again — `provisionAfterVerify` will retry without requiring the customer to re-add DNS.
+
+### 13.3a "Login option is not available" (Cognito Managed Login)
+
+Users see this when Quiver passes `identity_provider=<cognitoIdpName>` but that IdP is **not enabled on the Cognito app client** (Login pages → Identity providers), even if the IdP still exists under Social and external providers.
+
+1. Click **Reconcile** on the auth domain (or restart the API — boot self-heal runs the same repair).
+2. If `repaired` lists your IdP, retry sign-in.
+3. If drift remains with `cognito_idp_unattached`, check API task IAM for `UpdateUserPoolClient`.
+4. If drift shows `cognito_idp_missing`, the pool IdP was deleted — click **Verify** again on the auth domain.
+
+### 13.4 "A platform admin needs to act on a tenant's data."
+
+Three patterns:
+
+- Use the platform-admin endpoints that already accept an `:orgSlug` segment (org CRUD, auth-domain CRUD, listing relationships for an org).
+- Set the `X-Org-Context: <target-slug>` header on user/location requests to act inside that org. Every action will be audited with `effective_org_id` set to the target.
+- **Impersonate** a specific user (`POST /api/me/impersonate`) when you need the **customer** product surface and that user’s exact feature access — see §7.1.
+
+### 13.5 "My session keeps logging me out / loop."
+
+Common causes, in order of frequency:
+
+- **Cookie is being dropped** (e.g., by a corporate proxy, an ad blocker, or an incorrect `Domain` attribute). Confirm `quiver.sid` is set in the browser dev tools after a successful login.
+- **Time skew** between the API host and Cognito makes ID-token validation reject the token. The verifier allows a 5-second clock tolerance.
+- **`TRUST_PROXY` is not set behind a load balancer** so Express thinks the request came from an internal IP and refuses to set a `secure: true` cookie over what it sees as HTTP.
+- **Refresh token has been revoked** (e.g., user rotated their Cognito password, admin force-signed-them-out in Cognito). Force a full sign-in.
+
+### 13.6 "How do I disable a customer immediately?"
+
+Deactivate the org (`DELETE /api/orgs/:slug`). Within one request the principal middleware will reload that org and reject any session that resolves to it; users will be `401`'d on their next call. To go further (deny **future** logins on top of that), also deactivate the auth domain (`DELETE /api/auth-domains/:slug`); the auth-domain resolver requires `sync_status = active` to issue a redirect URL.
+
+### 13.7 "Can I rename an org's slug?"
+
+Yes — `PATCH /api/orgs/:slug` accepts a new `slug`. URLs that reference the old slug stop resolving once it's renamed; the audit log preserves the old slug in the `details.patch` field. Rename infrequently and only when no in-flight URLs depend on the old name.
+
+### 13.8 "Can I change an auth domain's email domain or provider type?"
+
+No. Both `domain` and `provider_type` are immutable on PATCH. To change either, delete the auth domain and re-create it (the customer will need to re-publish the DNS TXT record). This is intentional: changing either of those fields silently would affect every user signed in via that route.
+
+### 13.9 "How many relationships can be chained for cross-organization access?"
+
+Five hops. All relationship types in use are hierarchical for traversal purposes. The five-hop ceiling accommodates Network-of-Networks chains such as mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge.
+
+### 13.10 "How do I see who deleted a relationship?"
+
+The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. For **hard-deleted** contexts that audit row is the only persistent record; **portfolio** edges are soft-deleted, so the original row also remains (with `deactivated_at` set) and is visible via `includeDeactivated`.
+
+### 13.11 "I tried to add a Holding relationship and got a 'cycle' error."
+
+A **Holding** relationship between two Networks is rejected at write time if it would create a circular chain (A holds B that already holds A, directly or indirectly). Pick a different parent, or end the conflicting existing **Holding** edge first. The rejected attempt is captured in `audit_log` as `ACCESS_DENIED` with `details.reason = 'holding_cycle'`.
+
+---
+
+## 14. Glossary
+
+- **App Client** — A Cognito User Pool concept. The OAuth client identity (and optional secret) the API uses to talk to Cognito.
+- **Auth domain** — A row binding an email domain (e.g., `acme.com`) to an identity provider (e.g., Acme's Google Workspace). Has its own lifecycle from Unverified → Active.
+- **Cognito IdP** — An identity provider configured _inside_ a Cognito user pool. Quiver creates and removes these automatically as auth domains move through their lifecycle.
+- **Cross-organization access** — Permission for an admin from org A to see or operate on data in org B because A and B are connected by relationships.
+- **`canAccessPhi`** — Session / principal flag: `false` when **every** granting cross-org path to the effective org includes at least one **Stakeholder** relationship; PHI routes should refuse or hide content when false.
+- **DNS TXT record** — The text-based DNS record at `_quiver-verify.<domain>` that proves the customer controls their email domain before Quiver provisions an identity provider for it.
+- **Effective org** — The org an action runs _in_. Equals the actor's home org most of the time; differs when `X-Org-Context` switches the context for cross-organization operations.
+- **EHR practice instance** — The practice record inside an EHR vendor's system (e.g. Suno, Sycle, Blueprint, Auditdata) that a **Practice (org)** represents one-to-one by convention; identified in Quiver by optional `org.ehr_system` + `org.ehr_practice_id` when configured.
+- **HIPAA BA** — HIPAA Business Associate. A relationship marked HIPAA BA constrains cross-organization access to "restricted" — enough to do the job, not enough to roam.
+- **Home org** — The org the user actually belongs to (their `User.orgId`). Immutable for the duration of a request.
+- **JIT provisioning** — Just-in-time user provisioning. When enabled on an auth domain, Quiver creates a local user row the first time a federated SSO user logs in, without requiring an admin invitation.
+- **Managed Login** — AWS Cognito's hosted login experience (the renamed Hosted UI). Quiver redirects users into it and back out via OAuth2 Authorization Code.
+- **Organization network** — All organizations and the directed relationships between them (portfolio, franchise, support service, buying group, stakeholder). The word **Network** is overloaded: it also names the **`network` org type** used to group practices administratively (see §2).
+- **Org type** — The tag that describes what kind of business an org is. Types are grouped in §2 into **Platform**, **Practice** (clinical foundation), **Network**, **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). The `Platform` type is special and grants its admins platform-wide privileges.
+- **Practice (business entity)** — A real-world hearing-care or ENT business; may correspond to one or more **Practice (org)** rows; when more than one, usually grouped under a **Network** with Portfolio relationships.
+- **Practice (org)** — A Quiver org of type Audiology Practice or ENT Practice; HIPAA covered entity; models one EHR practice instance (1:1 by convention), with optional `ehr_system` / `ehr_practice_id` on the org row when bound to a vendor.
+- **Relationship type** — The business meaning of a link between two orgs (Portfolio, Franchise, Support service, Buying group, Stakeholder). Each type defines a leading role and a receiving role.
+- **Platform admin** — A user in the Platform-typed org with `is_admin = true`. Can administer everything.
+- **Principal** — The server-side object the API builds from the session on each request: who you are, what org you're in (home and effective), whether you're an admin, whether you're operating cross-organization.
+- **Problem JSON** — RFC 7807 error format, used for every structured error response. Type URIs look like `/problems/auth-required`.
+- **Provider type** — Which kind of identity provider an auth domain points at: `cognito_native`, `oidc_generic`, `google_workspace`, `microsoft_entra`, or `saml_generic`.
+- **Sync status** — The current lifecycle state of an auth domain row, one of: `unverified`, `verifying`, `verified`, `provisioning`, `active`, `deprovisioning`, `inactive`.
+- **`X-Org-Context`** — HTTP header used by an admin to act in an org other than their home org. The API resolves access via the organization network and audits every denial.
+
+---
+
+## 15. Scenario cookbook
+
+Use this table when you know the **business intent** but not which org types and edges to create. For design rationale (multi-hat, collections, clinical vs business families), see [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md).
+
+| Intent                          | Create                                                                    | Relate                                                                                        | Memberships                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Own a new clinic                | Aud/ENT practice                                                          | **Portfolio** from owning Network → practice                                                  | Clinic staff in the practice; regional lead on the Network                                                                          |
+| Multi-EHR one legal practice    | Network via **Practice group (multi-EHR)** scenario (`is_practice_group`) | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network                                                                                                    |
+| Regional structure              | Child Network                                                             | **Holding** from parent Network → child                                                       | Regional president on the child Network                                                                                             |
+| RCM / HR / facilities vendor    | Support service org                                                       | **Support service** → Network or practice; set **HIPAA BA** only when the partner handles PHI | Vendor users in the Support service org only — not practice memberships                                                             |
+| PE / investor visibility        | Investor org                                                              | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only                                                                                             |
+| Earnout / custom reporting pack | Read-only Network (preferred) holding the set                             | Read-only structural edges from the rollup Network                                            | Grantee membership on the rollup Network; do **not** create a fake ownership Network                                                |
+| Same email, two hats            | — (shared auth domain co-tenants first)                                   | Auth domain: every Arrow org that shares the email domain as owner or co-tenant               | Two+ `user_org_membership` rows via admin **Memberships** UI or `POST /api/users/:slug/memberships`; set Admin/Provider **per hat** |
+| Consulting engagement           | Client practice/network + Arrow Consulting (internal Network)             | **Support service** from Consulting → client (BA only if PHI)                                 | Analysts on the Consulting org; work in the client via **X-Org-Context**                                                            |
+
+**Admin UI entry points**
+
+| Step                         | Route                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| Create org (scenario wizard) | [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx)                    |
+| Relationships                | Org detail → Relationships                                                        |
+| Multi-hat memberships        | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`) |
+| Auth domain co-tenants       | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)               |
+
+---
+
+## 16. Org-type decision tree
+
+Answer in order; stop at the first match.
+
+1. **Is this Quiver itself (platform operators)?** → **Platform** (seeded; not creatable in admin).
+2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**.
+3. **Is this a group of clinics (MSO, region, brand, multi-EHR wrapper, or read-only rollup)?** → **Network**. Use Holding for parent→child Network tiers; Portfolio for Network→practice ownership.
+4. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide.
+5. **Is this a PE/VC fund that needs read-only visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
+6. **Is this a franchise brand / program?** → **Franchisor**. Franchise edges always target a **Network**, not a lone practice.
+7. **Is this a group purchasing organization?** → **Buying Group**. Edges always target a **Network**.
+
+**Use when / don’t use when (short)**
+
+| Type                      | Use when                                                              | Don’t use when                                           |
+| ------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
+| Practice                  | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org           |
+| Network                   | Ownership, region, multi-EHR group, or temporary **read-only** rollup | Encoding earnout math or deal stage on the org           |
+| Support Service           | External partner access                                               | Giving partners practice memberships “for convenience”   |
+| Investor                  | Fund visibility                                                       | Expecting clinical / PHI tools via Stakeholder           |
+| Franchisor / Buying Group | Brand or GPO over a **Network**                                       | Pointing Franchise/Buying Group at a single practice row |
+
+---
+
+## 17. Arrow graph configuration checklist
+
+Operator / config work (no product code). Complete before relying on multi-hat staff or partner edges in production.
+
+- [ ] **Holding / Division tree** — parent Networks + Holding edges for regional / brand structure.
+- [ ] **Owned clinics** — each Aud/ENT practice under its owning Network via **Portfolio**.
+- [ ] **Internal Networks** — Arrow Consulting, Arrow Corporate Ops (and other function Networks as needed); prefer separate Networks per function rather than one mega-org with toggles.
+- [ ] **Entra auth domain** — one shared `@arrow…` domain; every Arrow org that should accept those emails is owner or **co-tenant**.
+- [ ] **Multi-hat memberships** — staff who need multiple capacities get one membership per org (Admin/Provider per hat); default org = day-to-day hat.
+- [ ] **Partners** — Support Service orgs + Support Service edges (BA only with a real BAA); no practice memberships for vendors.
+- [ ] **Investors** — Investor orgs + Stakeholder to Network; no practice memberships.
+- [ ] **Smoke** — one employee can switch hats (Working as); a clinic sits under Portfolio; a Support Service partner reaches the Network without practice membership.
+
+Success gate matches [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) Phase 0.
+
+---
+
+_End of operations & admin guide. For implementation-level detail, see the [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md)._

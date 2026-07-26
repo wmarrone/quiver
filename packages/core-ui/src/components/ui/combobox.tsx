@@ -57,7 +57,7 @@ function ComboboxInput({
   showClear?: boolean
 }) {
   return (
-    <InputGroup className={cn('w-auto', className)}>
+    <ComboboxPrimitive.InputGroup render={<InputGroup className={cn('w-auto', className)} />}>
       <ComboboxPrimitive.Input render={<InputGroupInput disabled={disabled} />} {...props} />
       <InputGroupAddon align="inline-end">
         {showTrigger && (
@@ -75,7 +75,7 @@ function ComboboxInput({
         {showClear && <ComboboxClear disabled={disabled} />}
       </InputGroupAddon>
       {children}
-    </InputGroup>
+    </ComboboxPrimitive.InputGroup>
   )
 }
 
@@ -86,14 +86,22 @@ function ComboboxContent({
   align = 'start',
   alignOffset = 0,
   anchor,
+  container,
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<
     ComboboxPrimitive.Positioner.Props,
     'side' | 'align' | 'sideOffset' | 'alignOffset' | 'anchor'
-  >) {
+  > &
+  Pick<ComboboxPrimitive.Portal.Props, 'container'>) {
   return (
-    <ComboboxPrimitive.Portal>
+    <ComboboxPrimitive.Portal container={container}>
+      {/*
+        Radix Dialog/Sheet sets pointer-events:none on body while open. Combobox
+        portals to body by default, so without pointer-events-auto the list is
+        visible but not clickable — selection never commits and the closed input
+        stays empty.
+      */}
       <ComboboxPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}
@@ -101,6 +109,7 @@ function ComboboxContent({
         alignOffset={alignOffset}
         anchor={anchor}
         className="isolate z-50"
+        style={{ pointerEvents: 'auto' }}
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"

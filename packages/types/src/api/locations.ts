@@ -1,10 +1,27 @@
+import type { ClinicTypeKey } from '../clinicTypes.js'
+import type { LocationTenureKey } from '../locationTenures.js'
 import type { LocationType } from '../locationType.js'
+import type { OperatingScheduleKey } from '../operatingSchedules.js'
+import type { OperationalStatusKey } from '../operationalStatuses.js'
+import type { UsTimeZoneId } from '../timeZones.js'
+
+/** One open/closed window for a day of week (times as `HH:MM`). */
+export type LocationHoursEntry = {
+  dayOfWeek: number
+  opensAt: string | null
+  closesAt: string | null
+  isClosed: boolean
+}
 
 /** HTTP API DTOs for `/api/locations`. */
 export type LocationResponse = {
   id: number
   slug: string
   orgId: number
+  /** Owning practice org slug (for aggregated network lists). */
+  ownerOrgSlug: string
+  /** Owning practice display name. */
+  ownerName: string
   name: string
   type: LocationType
   addressLine1: string | null
@@ -14,6 +31,21 @@ export type LocationResponse = {
   postalCode: string | null
   country: string
   phone: string | null
+  clinicType: ClinicTypeKey | null
+  fax: string | null
+  website: string | null
+  taxId: string | null
+  squareFootage: number | null
+  treatmentRoomCount: number | null
+  internalCode: string | null
+  timeZone: UsTimeZoneId | null
+  tenure: LocationTenureKey | null
+  hasMortgage: boolean | null
+  occupiedSince: string | null
+  operatingSchedule: OperatingScheduleKey | null
+  operationalStatus: OperationalStatusKey | null
+  acquiredDate: string | null
+  hours: LocationHoursEntry[]
   openedOn: string | null
   deactivatedAt: string | null
   createdAt: string
@@ -30,6 +62,21 @@ export type CreateLocationRequest = {
   postalCode?: string | null
   country?: string
   phone?: string | null
+  clinicType?: ClinicTypeKey | null
+  fax?: string | null
+  website?: string | null
+  taxId?: string | null
+  squareFootage?: number | null
+  treatmentRoomCount?: number | null
+  internalCode?: string | null
+  timeZone?: UsTimeZoneId | null
+  tenure?: LocationTenureKey | null
+  hasMortgage?: boolean | null
+  occupiedSince?: string | null
+  operatingSchedule?: OperatingScheduleKey | null
+  operationalStatus?: OperationalStatusKey | null
+  acquiredDate?: string | null
+  hours?: LocationHoursEntry[]
   openedOn?: string | null
   orgId?: number
 }
@@ -44,6 +91,21 @@ export type PatchLocationRequest = {
   postalCode?: string | null
   country?: string
   phone?: string | null
+  clinicType?: ClinicTypeKey | null
+  fax?: string | null
+  website?: string | null
+  taxId?: string | null
+  squareFootage?: number | null
+  treatmentRoomCount?: number | null
+  internalCode?: string | null
+  timeZone?: UsTimeZoneId | null
+  tenure?: LocationTenureKey | null
+  hasMortgage?: boolean | null
+  occupiedSince?: string | null
+  operatingSchedule?: OperatingScheduleKey | null
+  operationalStatus?: OperationalStatusKey | null
+  acquiredDate?: string | null
+  hours?: LocationHoursEntry[]
   openedOn?: string | null
   orgId?: never
 }

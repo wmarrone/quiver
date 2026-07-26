@@ -4,7 +4,7 @@ CloudWatch log groups for the API and migration tasks, an on-call SNS topic, and
 
 ## What it builds
 
-- `aws_cloudwatch_log_group` × 2: `/aws/ecs/<prefix>/api` and `/aws/ecs/<prefix>/migrations` (KMS-encrypted with central CMK)
+- `aws_cloudwatch_log_group` × 3: `/aws/ecs/<prefix>/api`, `/aws/ecs/<prefix>/migrations`, and `/aws/ecs/<prefix>/precompute` (KMS-encrypted with central CMK)
 - `aws_sns_topic` `oncall-<env>` (KMS-encrypted)
 - Optional email subscriptions to the topic
 - Alarms (each conditional on the relevant identifier being non-null):

@@ -3,6 +3,12 @@ import type { ReactNode } from 'react'
 export interface NavSubItem {
   title: string
   url: string
+  /**
+   * When true, highlight only on an exact path match (not prefix).
+   * Useful for list roots like `/admin/orgs` that would otherwise stay
+   * active on every `/admin/orgs/:slug/...` child page.
+   */
+  matchEnd?: boolean
 }
 
 export interface NavMainItem {
@@ -10,12 +16,24 @@ export interface NavMainItem {
   url: string
   icon?: ReactNode
   isActive?: boolean
+  /**
+   * When true, highlight only on an exact path match (not prefix).
+   * Useful for list roots like `/admin/orgs` that would otherwise stay
+   * active on every `/admin/orgs/:slug/...` child page.
+   */
+  matchEnd?: boolean
   items?: NavSubItem[]
 }
 
 export interface NavGroup {
   label?: string
   items: NavMainItem[]
+  /**
+   * When true, render a horizontal rule above this group.
+   * Used to visually separate contextual (e.g. org-detail) nav from the
+   * shell's normal nav when both are shown together.
+   */
+  separatorBefore?: boolean
 }
 
 export interface UserItem {

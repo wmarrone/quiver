@@ -1,7 +1,8 @@
 import type { DataSource } from 'typeorm'
 import type { VcpRevenueMonthlySnapshot } from '@quiver/types'
 import { CdrInvoice } from '../../entities/CdrInvoice'
-import { applyVcpPlannerInvoiceRange } from './vcpPlannerInvoiceWindow'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
+import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
 import {
   eachMonthInWindow,
   utcMonthPeriodDates,
@@ -11,6 +12,7 @@ import {
 export type VcpPlannerRevenueParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export type VcpPlannerRevenueActuals = {
@@ -19,49 +21,107 @@ export type VcpPlannerRevenueActuals = {
   revenueMonthlySeries: VcpRevenueMonthlySnapshot[]
 }
 
+export type RevenueLocationMonthRow = {
+  year: number
+  /** Calendar month 1–12. */
+  month: number
+  locationId: number
+  revenueCents: number
+}
+
+type RevenueMonthRow = {
+  year: string | number
+  month: string | number
+  locationId: string | number | null
+  totalCents: string | number | null
+}
+
 export function revenueActualFromCents(revenueCents: number): number {
   return Math.round(revenueCents / 100)
 }
 
-export async function queryRevenueCentsForMonth(
+/**
+ * Location-grained revenue for the trailing window (incl. unattributed).
+ * Practice month totals = SUM over locations.
+ */
+export async function queryRevenueByLocationMonthly(
   dataSource: DataSource,
-  orgIds: readonly number[],
-  year: number,
-  month: number,
-): Promise<number> {
-  const startInclusive = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0))
-  const endExclusive = new Date(Date.UTC(year, month + 1, 1, 0, 0, 0, 0))
+  params: VcpPlannerRevenueParams,
+): Promise<RevenueLocationMonthRow[]> {
+  if (params.orgIds.length === 0) {
+    return []
+  }
 
-  const raw = await applyVcpPlannerInvoiceRange(
-    dataSource
-      .getRepository(CdrInvoice)
-      .createQueryBuilder('invoice')
-      .select('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents'),
-    { orgIds: [...orgIds], startInclusive, endExclusive },
-  ).getRawOne<{ totalCents: string | number | null }>()
+  const qb = dataSource
+    .getRepository(CdrInvoice)
+    .createQueryBuilder('invoice')
+    .select('YEAR(invoice.issuedAt)', 'year')
+    .addSelect('MONTH(invoice.issuedAt)', 'month')
+    .addSelect(attributedLocationSql('invoice.locationId'), 'locationId')
+    .addSelect('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents')
+    .groupBy('YEAR(invoice.issuedAt)')
+    .addGroupBy('MONTH(invoice.issuedAt)')
+    .addGroupBy(attributedLocationSql('invoice.locationId'))
 
-  return parseInt(String(raw?.totalCents ?? 0), 10) || 0
+  applyVcpPlannerInvoiceWindow(qb, {
+    orgIds: [...params.orgIds],
+    window: params.window,
+  })
+
+  const rows = await qb.getRawMany<RevenueMonthRow>()
+  return rows
+    .map((row) => {
+      const year = Number(row.year)
+      const month = Number(row.month)
+      if (!Number.isFinite(year) || !Number.isFinite(month)) return null
+      return {
+        year,
+        month,
+        locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+        revenueCents: parseInt(String(row.totalCents ?? 0), 10) || 0,
+      }
+    })
+    .filter((row): row is RevenueLocationMonthRow => row != null)
 }
 
+/**
+ * Single grouped query for the whole trailing window (location grain rolled up to
+ * practice), then map onto each month (zero-filling gaps).
+ */
 export async function queryRevenueMonthlySeries(
   dataSource: DataSource,
   params: VcpPlannerRevenueParams,
 ): Promise<VcpRevenueMonthlySnapshot[]> {
   const months = eachMonthInWindow(params.window)
-  const series: VcpRevenueMonthlySnapshot[] = []
+  if (params.orgIds.length === 0 || months.length === 0) {
+    return months.map(({ year, month }) => {
+      const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
+      return { periodStart, periodEnd, revenueCents: 0, revenue: 0 }
+    })
+  }
 
-  for (const { year, month } of months) {
-    const revenueCents = await queryRevenueCentsForMonth(dataSource, params.orgIds, year, month)
+  const locationRows = await queryRevenueByLocationMonthly(dataSource, params)
+  const scopedRows =
+    params.locationId != null
+      ? locationRows.filter((row) => row.locationId === params.locationId)
+      : locationRows
+
+  const byMonth = new Map<string, number>()
+  for (const row of scopedRows) {
+    const key = `${row.year}-${row.month}`
+    byMonth.set(key, (byMonth.get(key) ?? 0) + row.revenueCents)
+  }
+
+  return months.map(({ year, month }) => {
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
-    series.push({
+    const revenueCents = byMonth.get(`${year}-${month + 1}`) ?? 0
+    return {
       periodStart,
       periodEnd,
       revenueCents,
       revenue: revenueActualFromCents(revenueCents),
-    })
-  }
-
-  return series
+    }
+  })
 }
 
 export async function queryVcpPlannerRevenueActuals(

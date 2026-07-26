@@ -3,6 +3,8 @@ import type {
   CdrAppointmentTypeMappingRow,
   CdrClinicalMeasuresSyncRunResponse,
   CdrEhrUserResponse,
+  CdrFeeMappingListResponse,
+  CdrFeeMappingRow,
   CdrInvoiceDetailResponse,
   CdrInvoiceListResponse,
   CdrLineItemListResponse,
@@ -13,6 +15,7 @@ import type {
   OrgEhrConnectionSyncResponse,
   PatchCdrAppointmentTypeMappingRequest,
   PatchCdrEhrUserRequest,
+  PutCdrFeeMappingRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -120,6 +123,8 @@ export type CdrApi = {
     body: PatchCdrAppointmentTypeMappingRequest,
     xOrgContext?: string,
   ): Promise<CdrAppointmentTypeMappingRow>
+  listFeeMappings(xOrgContext?: string): Promise<CdrFeeMappingListResponse>
+  putFeeMapping(body: PutCdrFeeMappingRequest, xOrgContext?: string): Promise<CdrFeeMappingRow>
   listEhrUsers(query?: CdrEhrUsersListQuery, xOrgContext?: string): Promise<CdrEhrUserResponse[]>
   patchEhrUser(
     slug: string,
@@ -211,6 +216,19 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         `/api/cdr/appointment-types/${encodeURIComponent(slug)}`,
         { ...ctx(xOrgContext), body },
       )
+    },
+    listFeeMappings(xOrgContext) {
+      return client.request<CdrFeeMappingListResponse>(
+        'GET',
+        '/api/cdr/fee-mappings',
+        ctx(xOrgContext),
+      )
+    },
+    putFeeMapping(body, xOrgContext) {
+      return client.request<CdrFeeMappingRow>('PUT', '/api/cdr/fee-mappings', {
+        ...ctx(xOrgContext),
+        body,
+      })
     },
     listEhrUsers(query, xOrgContext) {
       return client.request<CdrEhrUserResponse[]>('GET', '/api/cdr/ehr-users', {

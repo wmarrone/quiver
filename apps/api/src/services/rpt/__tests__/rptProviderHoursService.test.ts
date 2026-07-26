@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   assignmentOverlapDaysInMonth,
   computeMonthlyHoursFromWeekly,
   inclusiveDaySpan,
   roundHours,
+  RptProviderHoursService,
   sumHours,
+  type CalendarMonth,
 } from '../rptProviderHoursService'
 
 describe('computeMonthlyHoursFromWeekly', () => {
@@ -44,5 +46,118 @@ describe('sumHours', () => {
     expect(roundHours(177.142857)).toBe(177)
     expect(roundHours(177.5)).toBe(178)
     expect(roundHours(10.4)).toBe(10)
+  })
+})
+
+describe('rollup hours fills', () => {
+  const ORG_ID = 10
+  const LOC_A = 1
+  const LOC_B = 2
+  const MONTHS: CalendarMonth[] = [{ year: 2026, month: 5 }]
+
+  /**
+   * `LOC_A` already has a persisted cell for the month; `LOC_B` does not, so it
+   * is the one missing cell each path has to decide whether to fill.
+   */
+  function makeService(): {
+    service: RptProviderHoursService
+    savedRows: Array<Record<string, unknown>>
+  } {
+    const persisted = [
+      {
+        orgId: ORG_ID,
+        locationId: LOC_A,
+        year: 2026,
+        month: 5,
+        hours: '10.00',
+        source: 'computed',
+      },
+    ]
+    const savedRows: Array<Record<string, unknown>> = []
+
+    const dataSource = {
+      getRepository: (entity: { name?: string }) => {
+        switch (entity.name) {
+          case 'Location':
+            return {
+              find: vi.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
+                const id = where?.id
+                return [
+                  { id: LOC_A, orgId: ORG_ID },
+                  { id: LOC_B, orgId: ORG_ID },
+                ].filter((row) => id == null || row.id === id)
+              }),
+            }
+          case 'RptLocationMonthlyHours':
+            return {
+              find: vi.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
+                const locationId = where?.locationId
+                return persisted.filter(
+                  (row) => locationId == null || row.locationId === locationId,
+                )
+              }),
+              findOne: vi.fn(async () => null),
+              create: vi.fn((row: Record<string, unknown>) => row),
+              save: vi.fn(async (row: Record<string, unknown>) => {
+                savedRows.push(row)
+                return row
+              }),
+            }
+          case 'RptProviderLocationAssignment':
+            return { find: vi.fn(async () => []) }
+          default:
+            throw new Error(`Unexpected entity ${entity.name}`)
+        }
+      },
+    }
+
+    return { service: new RptProviderHoursService(dataSource as never), savedRows }
+  }
+
+  const priorLazy = process.env.VCP_PLANNER_LAZY_MATERIALIZE
+  afterEach(() => {
+    if (priorLazy == null) {
+      delete process.env.VCP_PLANNER_LAZY_MATERIALIZE
+    } else {
+      process.env.VCP_PLANNER_LAZY_MATERIALIZE = priorLazy
+    }
+  })
+
+  it('materializes missing cells even when lazy materialize is off', async () => {
+    // The precompute job runs with the flag off in prod — gating its fills on
+    // the flag would make the backfill a silent no-op.
+    process.env.VCP_PLANNER_LAZY_MATERIALIZE = 'false'
+    const { service, savedRows } = makeService()
+
+    const written = await service.materializeRollupLocationHoursForMonths([ORG_ID], MONTHS)
+
+    expect(written).toBe(1)
+    expect(savedRows).toHaveLength(1)
+    expect(savedRows[0]).toMatchObject({ orgId: ORG_ID, locationId: LOC_B, year: 2026, month: 5 })
+  })
+
+  it('leaves missing cells unwritten on the read path when lazy materialize is off', async () => {
+    process.env.VCP_PLANNER_LAZY_MATERIALIZE = 'false'
+    const { service, savedRows } = makeService()
+
+    const totals = await service.sumRollupLocationHoursForMonths([ORG_ID], MONTHS)
+
+    expect(savedRows).toHaveLength(0)
+    expect(totals.get('2026-5')).toBe(10)
+  })
+
+  it('scopes the read path to one location', async () => {
+    process.env.VCP_PLANNER_LAZY_MATERIALIZE = 'false'
+    const { service } = makeService()
+
+    const locA = await service.sumRollupLocationHoursForMonths([ORG_ID], MONTHS, {
+      locationId: LOC_A,
+    })
+    const locB = await service.sumRollupLocationHoursForMonths([ORG_ID], MONTHS, {
+      locationId: LOC_B,
+    })
+
+    expect(locA.get('2026-5')).toBe(10)
+    expect(locB.get('2026-5')).toBe(0)
   })
 })

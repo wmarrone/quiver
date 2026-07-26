@@ -1,22 +1,31 @@
-import type { DataSource } from 'typeorm'
+import { In, type DataSource } from 'typeorm'
 import {
   emptyVcpPlannerFacts,
   type VcpActualsHorizon,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
+import { Location } from '../../entities/Location'
+import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { queryVcpPlannerActiveDatabaseActuals } from './vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerActiveDatabaseDeclineActuals } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryVcpPlannerAverageTransactionPriceActuals } from './vcpPlannerAverageTransactionPriceActuals'
 import { queryVcpPlannerHoursAvailableActuals } from './vcpPlannerHoursAvailableActuals'
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
+import {
+  computeUtilizationActual,
+  queryVcpPlannerUsedProviderHoursActuals,
+} from './vcpPlannerUsedProviderHoursActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
+import { queryVcpPlannerNewPatientChannelActuals } from './vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
 import { queryVcpPlannerTnsActuals } from './vcpPlannerTnsActuals'
+import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActuals'
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
+import { getActualsFromSnapshot } from './vcpPlannerMetricSnapshot'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -39,12 +48,17 @@ function emptyActualsResponse(
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
     averageTransactionPriceActual: null,
+    privateAverageTransactionPriceActual: null,
+    tpaFitFeeActual: null,
+    tpaAddlRevenueActual: null,
     activeDatabaseCountActual: null,
     activeDatabaseMonthlySeries: null,
     activeDatabaseDeclineRateActual: null,
     activeDatabaseDeclineMonthlySeries: null,
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
+    usedProviderHoursActual: null,
+    utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
     patientOppScheduledMonthlySeries: null,
@@ -52,12 +66,42 @@ function emptyActualsResponse(
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
     closeRateActual: null,
+    newPatientTpaCountActual: null,
+    newPatientPrivateCountActual: null,
+    bookedTpaSoldPrivateCountActual: null,
+    bookedPrivateSoldTpaCountActual: null,
+    tpaCloseRateActual: null,
+    newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
     minutesSpentExistingActual: null,
+    existingPatientsSeenActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
+    minutesSpentTpaHelpedActual: null,
+  }
+}
+
+export type GetActualsOptions = {
+  /** Scope results to a single location within the focus org (practice rollup when absent). */
+  locationId?: number
+  asOf?: Date
+}
+
+/**
+ * Requested `locationId` does not belong to any org in the caller's practice
+ * rollup. Every metric query is org-scoped, so an out-of-scope id would
+ * otherwise return an all-zero response indistinguishable from a real quiet
+ * location. Controllers map this to 404.
+ */
+export class VcpPlannerLocationNotInScopeError extends Error {
+  readonly locationId: number
+
+  constructor(locationId: number) {
+    super(`Location ${locationId} is not part of this practice rollup`)
+    this.name = 'VcpPlannerLocationNotInScopeError'
+    this.locationId = locationId
   }
 }
 
@@ -67,11 +111,33 @@ export class VcpPlannerActualsService {
     private readonly rollupService: VcpOrgRollupService,
   ) {}
 
+  /**
+   * The unattributed sentinel (0) is always valid — it is a bucket, not a row.
+   * Deactivated locations stay addressable so historical actuals remain viewable.
+   */
+  private async assertLocationInScope(locationId: number, orgIds: number[]): Promise<void> {
+    if (locationId === UNATTRIBUTED_LOCATION_ID) {
+      return
+    }
+    const match = await this.dataSource.getRepository(Location).findOne({
+      where: { id: locationId, orgId: In(orgIds) },
+      select: ['id'],
+    })
+    if (match == null) {
+      throw new VcpPlannerLocationNotInScopeError(locationId)
+    }
+  }
+
   async getActuals(
     focusOrgId: number,
     horizon: VcpActualsHorizon,
-    asOf: Date = new Date(),
+    options: GetActualsOptions | Date = {},
   ): Promise<VcpPlannerActualsResponse> {
+    // Back-compat: third arg used to be `asOf: Date`.
+    const opts: GetActualsOptions = options instanceof Date ? { asOf: options } : (options ?? {})
+    const asOf = opts.asOf ?? new Date()
+    const locationId = opts.locationId
+
     const window = trailingMonthWindow(horizon, asOf)
     const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
     const computedAt = asOf.toISOString()
@@ -80,31 +146,63 @@ export class VcpPlannerActualsService {
       return emptyActualsResponse(horizon, computedAt, window)
     }
 
-    const windowParams = { orgIds: rollup.orgIds, window }
+    if (locationId != null) {
+      await this.assertLocationInScope(locationId, rollup.orgIds)
+    }
 
-    const revenueActuals = await queryVcpPlannerRevenueActuals(this.dataSource, windowParams)
+    const snapshotResult = await getActualsFromSnapshot(
+      this.dataSource,
+      rollup.orgIds,
+      horizon,
+      rollup.orgSlugs,
+      { locationId, asOf },
+    )
+    if (snapshotResult.ok) {
+      return { ...snapshotResult.actuals, source: 'snapshot' }
+    }
+    console.warn(
+      `[vcp-planner] snapshot miss; falling back to live CDR ` +
+        JSON.stringify({
+          focusOrgId,
+          orgIds: rollup.orgIds,
+          horizon,
+          locationId: locationId ?? null,
+          missReason: snapshotResult.missReason,
+        }),
+    )
+
+    const windowParams = { orgIds: rollup.orgIds, window, locationId }
+
     const [
+      revenueActuals,
       unitActuals,
       atpActuals,
+      tpaEconomicsActuals,
       activeDatabaseActuals,
       declineActuals,
       hoursActuals,
+      usedHoursActuals,
       cohortFacts,
-      opportunityActuals,
       visitTimeActuals,
+      opportunityActuals,
       closeRateActuals,
+      channelActuals,
       repurchaseRateActuals,
       tnsActuals,
     ] = await Promise.all([
+      queryVcpPlannerRevenueActuals(this.dataSource, windowParams),
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
       queryVcpPlannerAverageTransactionPriceActuals(this.dataSource, windowParams),
+      queryVcpPlannerTpaEconomicsActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseActuals(this.dataSource, windowParams),
       queryVcpPlannerActiveDatabaseDeclineActuals(this.dataSource, windowParams),
       queryVcpPlannerHoursAvailableActuals(this.dataSource, windowParams),
+      queryVcpPlannerUsedProviderHoursActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
-      queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
+      queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
       queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
+      queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
       queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
       queryVcpPlannerTnsActuals(this.dataSource, windowParams),
     ])
@@ -116,6 +214,7 @@ export class VcpPlannerActualsService {
       computedAt,
       periodStart: window.periodStart,
       periodEnd: window.periodEnd,
+      source: 'live',
       practiceOrgCount: rollup.orgIds.length,
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,
@@ -125,12 +224,20 @@ export class VcpPlannerActualsService {
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
       tpaUnitPercentActual: unitActuals.tpaUnitPercentActual,
       averageTransactionPriceActual: atpActuals.averageTransactionPriceActual,
+      privateAverageTransactionPriceActual: atpActuals.privateAverageTransactionPriceActual,
+      tpaFitFeeActual: tpaEconomicsActuals.tpaFitFeeActual,
+      tpaAddlRevenueActual: tpaEconomicsActuals.tpaAddlRevenueActual,
       activeDatabaseCountActual: activeDatabaseActuals.activeDatabaseCountActual,
       activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
       activeDatabaseDeclineRateActual: declineActuals.activeDatabaseDeclineRateActual,
       activeDatabaseDeclineMonthlySeries: declineActuals.activeDatabaseDeclineMonthlySeries,
       hoursAvailableActual: hoursActuals.hoursAvailableActual,
       hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
+      usedProviderHoursActual: usedHoursActuals.usedProviderHoursActual,
+      utilizationActual: computeUtilizationActual(
+        usedHoursActuals.usedProviderHoursActual,
+        hoursActuals.hoursAvailableActual,
+      ),
       revenuePerHourActual:
         hoursActuals.hoursAvailableActual == null
           ? null
@@ -141,12 +248,20 @@ export class VcpPlannerActualsService {
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
       closeRateActual: closeRateActuals.closeRateActual,
+      newPatientTpaCountActual: channelActuals.newPatientTpaCountActual,
+      newPatientPrivateCountActual: channelActuals.newPatientPrivateCountActual,
+      bookedTpaSoldPrivateCountActual: channelActuals.bookedTpaSoldPrivateCountActual,
+      bookedPrivateSoldTpaCountActual: channelActuals.bookedPrivateSoldTpaCountActual,
+      tpaCloseRateActual: channelActuals.tpaCloseRateActual,
+      newPatientChannelMonthlySeries: channelActuals.newPatientChannelMonthlySeries,
       repurchaseRateActual: repurchaseRateActuals.repurchaseRateActual,
       patientTestedNotSoldCountActual: tnsActuals.patientTestedNotSoldCountActual,
       facts: cohortFacts,
       minutesSpentExistingActual: visitTimeActuals.minutesSpentExistingActual,
+      existingPatientsSeenActual: visitTimeActuals.existingPatientsSeenActual,
       minutesSpentNewHelpedActual: visitTimeActuals.minutesSpentNewHelpedActual,
       minutesSpentNewNotHelpedActual: visitTimeActuals.minutesSpentNewNotHelpedActual,
+      minutesSpentTpaHelpedActual: visitTimeActuals.minutesSpentTpaHelpedActual,
     }
   }
 }

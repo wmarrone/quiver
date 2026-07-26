@@ -18,6 +18,7 @@ import {
   CdrIngestionRun,
   CdrInvoice,
   CdrLineItem,
+  CdrFeeMapping,
   CdrPayment,
   CdrPatient,
   CdrPatientDevice,
@@ -28,13 +29,30 @@ import {
   OrgEhrConnection,
   ExpressSession,
   FeatureDefault,
+  Contact,
+  Document,
+  Equipment,
+  EquipmentLocation,
+  OpsLicense,
+  OpsLicenseLocation,
+  OpsLicensePractice,
   Location,
+  LocationEhrLink,
+  LocationHours,
   Org,
   OrgFeatureOverride,
+  OrgOperationalProfile,
   OrgRelationship,
   User,
   UserLocation,
   UserOrgMembership,
+  Vendor,
+  VendorContract,
+  VendorContractLocation,
+  VendorContractPractice,
+  VcpPlan,
+  VcpPlanGroup,
+  VcpPlanUnit,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -78,6 +96,8 @@ import { RptLocationMonthlyHours } from '../entities/RptLocationMonthlyHours'
 import { RptOrgMonthlyCohortMaterialized } from '../entities/RptOrgMonthlyCohortMaterialized'
 import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
+import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
+import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -90,6 +110,25 @@ import { QuestionnaireCoreAndTestQuestionnaire1745645100033 } from '../migration
 import { ClinicPersonaAssessment1745645100034 } from '../migrations/1745645100034-ClinicPersonaAssessment'
 import { LaunchDrillDownQuestionnaires1745645100035 } from '../migrations/1745645100035-LaunchDrillDownQuestionnaires'
 import { RetireArrowSpeechIndexFeature1745645100037 } from '../migrations/1745645100037-RetireArrowSpeechIndexFeature'
+import { CdrAppointmentTypePayerChannel1745645100038 } from '../migrations/1745645100038-CdrAppointmentTypePayerChannel'
+import { CdrFeeMapping1745645100039 } from '../migrations/1745645100039-CdrFeeMapping'
+import { CdrFeeMappingUnicodeCollation1745645100040 } from '../migrations/1745645100040-CdrFeeMappingUnicodeCollation'
+import { LocationEhrLink1745645100041 } from '../migrations/1745645100041-LocationEhrLink'
+import { LocationDropInlineEhrIdentity1745645100042 } from '../migrations/1745645100042-LocationDropInlineEhrIdentity'
+import { ContactsAndVendors1745645100043 } from '../migrations/1745645100043-ContactsAndVendors'
+import { LocationEnhancementsAndHours1745645100044 } from '../migrations/1745645100044-LocationEnhancementsAndHours'
+import { OrgOperationalProfile1745645100045 } from '../migrations/1745645100045-OrgOperationalProfile'
+import { EquipmentAndEquipmentLocation1745645100046 } from '../migrations/1745645100046-EquipmentAndEquipmentLocation'
+import { VendorContractAndOpsLicense1745645100047 } from '../migrations/1745645100047-VendorContractAndOpsLicense'
+import { ContactMultipartName1745645100048 } from '../migrations/1745645100048-ContactMultipartName'
+import { IwmsAuditRemediationSchema1745645100049 } from '../migrations/1745645100049-IwmsAuditRemediationSchema'
+import { UserEmailNullableProvisioningStatus1745645100050 } from '../migrations/1745645100050-UserEmailNullableProvisioningStatus'
+import { Document1745645100051 } from '../migrations/1745645100051-Document'
+import { OpsNetworkScopeAppliesToPractices1745645100052 } from '../migrations/1745645100052-OpsNetworkScopeAppliesToPractices'
+import { VcpPlannerInvoiceAndVisitIndexes1745645100053 } from '../migrations/1745645100053-VcpPlannerInvoiceAndVisitIndexes'
+import { RptOrgMonthlyCohortMemberLocation1745645100054 } from '../migrations/1745645100054-RptOrgMonthlyCohortMemberLocation'
+import { CdrVisitVisitAnchorAt1745645100055 } from '../migrations/1745645100055-CdrVisitVisitAnchorAt'
+import { RptOrgPlannerMetricSnapshot1745645100056 } from '../migrations/1745645100056-RptOrgPlannerMetricSnapshot'
 
 // TLS to RDS is gated on DB_SSL_CA_PATH being set. The deployed image bakes
 // in /etc/ssl/rds-global-bundle.pem (see apps/api/Dockerfile); test/prod task
@@ -116,6 +155,7 @@ export const AppDataSource = new DataSource({
   logging: process.env.TYPEORM_LOG_QUERIES === 'true',
   entities: [
     Org,
+    OrgOperationalProfile,
     OrgRelationship,
     FeatureDefault,
     OrgFeatureOverride,
@@ -131,7 +171,20 @@ export const AppDataSource = new DataSource({
     User,
     UserLocation,
     UserOrgMembership,
+    Contact,
+    Document,
+    Equipment,
+    EquipmentLocation,
+    OpsLicense,
+    OpsLicenseLocation,
+    OpsLicensePractice,
     Location,
+    LocationEhrLink,
+    LocationHours,
+    Vendor,
+    VendorContract,
+    VendorContractLocation,
+    VendorContractPractice,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -146,11 +199,16 @@ export const AppDataSource = new DataSource({
     CdrPatientMeasure,
     CdrPatientPolicy,
     CdrVisit,
+    CdrFeeMapping,
     OrgEhrConnection,
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
     RptOrgMonthlyCohortMember,
     RptProviderLocationAssignment,
+    RptOrgPlannerMetricSnapshot,
+    VcpPlan,
+    VcpPlanGroup,
+    VcpPlanUnit,
   ],
   migrations: [
     InitialSchema1745644800000,
@@ -203,6 +261,26 @@ export const AppDataSource = new DataSource({
     ClinicPersonaAssessment1745645100034,
     LaunchDrillDownQuestionnaires1745645100035,
     RetireArrowSpeechIndexFeature1745645100037,
+    CdrAppointmentTypePayerChannel1745645100038,
+    CdrFeeMapping1745645100039,
+    CdrFeeMappingUnicodeCollation1745645100040,
+    LocationEhrLink1745645100041,
+    LocationDropInlineEhrIdentity1745645100042,
+    ContactsAndVendors1745645100043,
+    LocationEnhancementsAndHours1745645100044,
+    OrgOperationalProfile1745645100045,
+    EquipmentAndEquipmentLocation1745645100046,
+    VendorContractAndOpsLicense1745645100047,
+    ContactMultipartName1745645100048,
+    IwmsAuditRemediationSchema1745645100049,
+    UserEmailNullableProvisioningStatus1745645100050,
+    Document1745645100051,
+    OpsNetworkScopeAppliesToPractices1745645100052,
+    VcpPlannerInvoiceAndVisitIndexes1745645100053,
+    RptOrgMonthlyCohortMemberLocation1745645100054,
+    CdrVisitVisitAnchorAt1745645100055,
+    RptOrgPlannerMetricSnapshot1745645100056,
+    VcpPlan1745645100057,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

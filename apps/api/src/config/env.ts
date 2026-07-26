@@ -280,3 +280,44 @@ export function getSunoNoahDecodeTimeoutMs(): number {
   const n = parseInt(process.env.SUNO_NOAH_DECODE_TIMEOUT_MS ?? '5000', 10)
   return Number.isFinite(n) && n > 0 ? n : 5000
 }
+
+/**
+ * Operational documents S3 bucket name (KMS-encrypted).
+ * @see docs/operational-documents-storage.md
+ */
+export function getDocumentsBucketName(): string {
+  const name = process.env.DOCUMENTS_BUCKET_NAME
+  if (name == null || name.length === 0) {
+    throw new Error('DOCUMENTS_BUCKET_NAME is required for operational document storage')
+  }
+  return name
+}
+
+/** Presigned URL TTL in seconds (default 15 minutes). */
+export function getDocumentsUrlTtlSeconds(): number {
+  const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '900', 10)
+  return Number.isFinite(n) && n > 0 ? n : 900
+}
+
+/**
+ * When true, GET /planner/actuals may write missing hours/cohort cells on the
+ * request path. When false, the nightly precompute owns fills and the read
+ * path is read-only (missing cells contribute 0 / empty).
+ * Default: true outside prod; false in prod once nightly precompute is live.
+ *
+ * This gates the *request path only* — `precomputeAllOrgs` materializes hours
+ * and cohorts unconditionally, so the flag never has to be set on the job.
+ */
+export function isVcpPlannerLazyMaterialize(): boolean {
+  const v = process.env.VCP_PLANNER_LAZY_MATERIALIZE
+  if (v != null && v.length > 0) {
+    return v.toLowerCase() !== 'false'
+  }
+  return getEnvName() !== 'prod'
+}
+
+/** Trailing months for nightly/local VCP precompute (default 13 = T12 + current). */
+export function getVcpPlannerPrecomputeTrailingMonths(): number {
+  const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)
+  return Number.isFinite(n) && n > 0 ? n : 13
+}

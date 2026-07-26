@@ -1,11 +1,19 @@
 import { canAccessFeature } from '@/lib/featureAccess'
+import { isPlatformStaff } from '@/lib/platformAdmin'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
 import { featuresInNavSection, navCategoriesOrdered, navSectionsInCategory } from '@quiver/types'
 import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
+  FEATURE_NAV_EXTRA_LINKS,
+  FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
+  FEE_MAPPING_NAV_LINK,
+  PRACTICE_PROFILE_NAV_LINK,
+  CONTACTS_NAV_LINK,
+  VENDORS_NAV_LINK,
+  VCP_PLANS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -18,12 +26,24 @@ export type BuildFeatureNavGroupsOptions = {
   includeLocations: boolean
 }
 
+/** Sections whose links render as flat top-level items instead of a collapsed group. */
+const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment'])
+
 function linkToNavItem(link: NavLinkDefinition): NavMainItem {
-  return { title: link.title, url: link.url, icon: link.icon }
+  return {
+    title: link.title,
+    url: link.url,
+    icon: link.icon,
+    ...(link.matchEnd === true ? { matchEnd: true } : {}),
+  }
 }
 
 function linksToSubItems(links: NavLinkDefinition[]): NavSubItem[] {
-  return links.map((l) => ({ title: l.title, url: l.url }))
+  return links.map((l) => ({
+    title: l.title,
+    url: l.url,
+    ...(l.matchEnd === true ? { matchEnd: true } : {}),
+  }))
 }
 
 /** One flat link, or a collapsible section when multiple links. */
@@ -50,8 +70,16 @@ function shouldIncludeFeature(
   shell: NavShellKey,
   ac: FeatureAccessResponse,
   includeLocations: boolean,
+  operationalScopeOrgCount: number,
 ): boolean {
   if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
+    return false
+  }
+  if (
+    (featureKey === 'operational.facilities.manage' ||
+      featureKey === 'operational.equipment.manage') &&
+    operationalScopeOrgCount === 0
+  ) {
     return false
   }
   if (featureKey === 'financial.dashboard.practice' && shell !== 'practice') {
@@ -76,12 +104,34 @@ function buildSectionLinks(
     return [...OPERATOR_NAV_LINKS[sectionKey]]
   }
 
+  // Extra links (e.g. legacy Equilibrium VCP tools) are only exposed to platform
+  // staff, including while they impersonate another org. Customer users never see
+  // them even though they share the same feature grant.
+  const includeExtras = isPlatformStaff(principal)
+
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
-    if (!shouldIncludeFeature(feat.key, shell, ac, opts.includeLocations)) {
+    if (
+      !shouldIncludeFeature(
+        feat.key,
+        shell,
+        ac,
+        opts.includeLocations,
+        opts.principal.operationalScopeOrgCount ?? 1,
+      )
+    ) {
       continue
     }
-    links.push(FEATURE_NAV_LINKS[feat.key])
+    const flat = FEATURE_NAV_FLAT_LINKS[feat.key]
+    if (flat != null) {
+      links.push(...flat)
+    } else {
+      links.push(FEATURE_NAV_LINKS[feat.key])
+    }
+    const extras = FEATURE_NAV_EXTRA_LINKS[feat.key]
+    if (extras != null && includeExtras) {
+      links.push(...extras)
+    }
   }
   if (
     sectionKey === 'org-admin' &&
@@ -89,6 +139,31 @@ function buildSectionLinks(
       canAccessFeature(ac, 'org-admin.locations.manage'))
   ) {
     links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
+    links.push(FEE_MAPPING_NAV_LINK)
+  }
+  if (sectionKey === 'org-admin' && canAccessFeature(ac, 'operational.facilities.manage')) {
+    // Hide practice profile when IWMS scope is empty (e.g. network with no practices).
+    if ((opts.principal.operationalScopeOrgCount ?? 1) > 0) {
+      links.push(PRACTICE_PROFILE_NAV_LINK)
+    }
+  }
+  if (
+    sectionKey === 'facilities' &&
+    (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
+    (canAccessFeature(ac, 'operational.facilities.manage') ||
+      canAccessFeature(ac, 'operational.equipment.manage'))
+  ) {
+    links.push(CONTACTS_NAV_LINK)
+    links.push(VENDORS_NAV_LINK)
+  }
+  if (
+    sectionKey === 'vcp' &&
+    (canAccessFeature(ac, 'vcp.calculator') || canAccessFeature(ac, 'vcp.planner'))
+  ) {
+    // Insert Plans after Calculator / Planner feature links (once).
+    if (!links.some((l) => l.url === VCP_PLANS_NAV_LINK.url)) {
+      links.push(VCP_PLANS_NAV_LINK)
+    }
   }
   return links
 }
@@ -102,7 +177,11 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
 
     for (const section of navSectionsInCategory(category.key, shell)) {
       const links = buildSectionLinks(opts, section.key)
-      categoryItems.push(...sectionToNavItems(links, section.label))
+      if (FLAT_SECTIONS.has(section.key)) {
+        categoryItems.push(...links.map(linkToNavItem))
+      } else {
+        categoryItems.push(...sectionToNavItems(links, section.label))
+      }
     }
 
     if (categoryItems.length > 0) {

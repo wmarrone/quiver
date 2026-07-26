@@ -14,17 +14,31 @@ export type RptOrgMonthlyCohortType = 'new_patient' | 'repurchase'
 
 @Entity('rpt_org_monthly_cohort_member')
 @Index(
-  'UQ_rpt_org_monthly_cohort_member_org_month_cohort_patient',
-  ['orgId', 'year', 'month', 'cohortType', 'patientId'],
+  'UQ_rpt_org_monthly_cohort_member_org_loc_month_cohort_patient',
+  ['orgId', 'locationId', 'year', 'month', 'cohortType', 'patientId'],
   { unique: true },
 )
 @Index('IX_rpt_org_monthly_cohort_member_org_month', ['orgId', 'year', 'month', 'cohortType'])
+@Index('IX_rpt_org_monthly_cohort_member_org_loc_month', [
+  'orgId',
+  'locationId',
+  'year',
+  'month',
+  'cohortType',
+])
 export class RptOrgMonthlyCohortMember {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string
 
   @Column({ type: 'int', name: 'org_id' })
   orgId!: number
+
+  /**
+   * Attributed location for the cohort event.
+   * 0 = unattributed (source visit.location_id was null).
+   */
+  @Column({ type: 'int', name: 'location_id', default: 0 })
+  locationId!: number
 
   @Column({ type: 'smallint' })
   year!: number

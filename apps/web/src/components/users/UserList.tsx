@@ -95,6 +95,25 @@ function sourceLabel(kind: UnifiedRosterRow['kind']): string {
   }
 }
 
+function provisioningBadge(user: UserResponse | null) {
+  if (user == null) return null
+  if (user.provisioningStatus === 'ehr_imported') {
+    return (
+      <Badge variant="secondary" className="ml-1">
+        EHR — not invited
+      </Badge>
+    )
+  }
+  if (user.provisioningStatus === 'invited') {
+    return (
+      <Badge variant="outline" className="ml-1">
+        Invited
+      </Badge>
+    )
+  }
+  return null
+}
+
 function ehrProviderBadge(ehrUser: CdrEhrUserResponse | null) {
   if (ehrUser == null) {
     return <span className="text-muted-foreground">—</span>
@@ -122,7 +141,7 @@ function rowStatus(row: UnifiedRosterRow): 'active' | 'deactivated' {
 }
 
 function UserMembershipsNavButton({ user, href }: { user: UserResponse; href: string }) {
-  const { visible } = useUserMembershipsNavVisibility(user.slug, user.email)
+  const { visible } = useUserMembershipsNavVisibility(user.slug, user.email ?? undefined)
   if (!visible) {
     return null
   }
@@ -188,13 +207,14 @@ export function UserList({
           ? raw
           : raw.filter((u) => {
               const name = [u.firstName, u.lastName].filter(Boolean).join(' ').toLowerCase()
-              return u.email.toLowerCase().includes(q) || name.includes(q)
+              const email = u.email?.toLowerCase() ?? ''
+              return email.includes(q) || name.includes(q)
             })
       return filtered.map(
         (u): UnifiedRosterRow => ({
           key: `quiver-${u.id}`,
           email: u.email,
-          displayName: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email,
+          displayName: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email || '—',
           quiverUser: u,
           ehrUser: null,
           kind: 'quiver_only',
@@ -361,7 +381,12 @@ export function UserList({
 
                 return (
                   <TableRow key={row.key}>
-                    <TableCell className="font-medium">{row.displayName}</TableCell>
+                    <TableCell className="font-medium">
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {row.displayName}
+                        {provisioningBadge(u)}
+                      </span>
+                    </TableCell>
                     <TableCell className="max-w-[200px] truncate font-mono text-sm">
                       {row.email ?? (
                         <Badge variant="outline" className="font-sans">
