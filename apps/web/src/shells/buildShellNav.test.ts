@@ -260,8 +260,12 @@ describe('buildShellNav', () => {
     expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
     const vcp = categoryGroup(groups, 'Financial')?.items[0]
     expect(vcp?.title).toBe('VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Calculator (Legacy)'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/legacy'])
+    expect(vcp?.items?.map((s) => s.title)).toEqual([
+      'VCP Calculator',
+      'VCP Calculator (Legacy)',
+      'Plans',
+    ])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/legacy', '/vcp/plans'])
   })
 
   it('collapses calculator and planner (with legacy) under VCP for platform staff', () => {
@@ -277,12 +281,14 @@ describe('buildShellNav', () => {
       'VCP Calculator (Legacy)',
       'VCP Planner',
       'VCP Planner (Legacy)',
+      'Plans',
     ])
     expect(vcp?.items?.map((s) => s.url)).toEqual([
       '/vcp',
       '/vcp/legacy',
       '/vcp/planner',
       '/vcp/legacy/planner',
+      '/vcp/plans',
     ])
   })
 
@@ -294,8 +300,8 @@ describe('buildShellNav', () => {
     })
     const vcp = categoryGroup(groups, 'Financial')?.items[0]
     expect(vcp?.title).toBe('VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner'])
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
   })
 
   it('shows practice dashboard only in practice shell and portfolio dashboard only in portfolio shell', () => {
