@@ -1,4 +1,4 @@
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide.svg?raw'
+import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { LoginForm } from './login-form'
 
 export function LoginPage() {

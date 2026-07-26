@@ -7,7 +7,7 @@ import { ChartsPage } from './pages/charts/ChartsPage'
 import { ColorsPage } from './pages/colors/ColorsPage'
 import { ComponentsPage } from './pages/components/ComponentsPage'
 import { useTheme } from './hooks/use-theme'
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide-white.svg?raw'
+import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import {
   BarChart2Icon,
   LayoutDashboardIcon,
