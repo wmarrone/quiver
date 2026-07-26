@@ -145,7 +145,7 @@ export function ArchimedesPlannerView() {
 
   const editValue = useCallback(
     (key: LeverEditKey, value: number | boolean) => {
-      if (activeId === 'actuals' || activeId === 'full') return
+      if (activeId === 'actuals' || activeId === 'max') return
       if (key === 'usedHours') setThroughputSource('hours')
       if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
       if (activeId === 'base') {
@@ -162,7 +162,7 @@ export function ArchimedesPlannerView() {
   useEffect(() => {
     const data = simQuery.data
     if (data == null || base == null || writingBack.current) return
-    if (activeId === 'actuals' || activeId === 'full') return
+    if (activeId === 'actuals' || activeId === 'max') return
 
     const sim = data.scenarios.find((s) => s.id === activeId)?.sim
     if (sim == null) return
@@ -276,7 +276,7 @@ export function ArchimedesPlannerView() {
   return (
     <ArchimedesWorkspace
       title="VCP Planner"
-      description="Start from measured clinic actuals, see the same ratios at full utilization, then model scenarios by adjusting provider hours used and other levers."
+      description="Start from measured clinic actuals, see the same ratios at max utilization, then model scenarios by adjusting provider hours used and other levers."
       subtitle={subtitle}
       headerExtra={
         <ToggleGroup
@@ -328,7 +328,7 @@ export function ArchimedesPlannerView() {
       throughputSource={throughputSource}
       sectionIntro={{
         title: 'Your clinic & scenarios',
-        body: 'Current Actuals shows measured values. Full Utilization scales volume at current ratios to fill all provider hours. Add scenario tabs to change hours used and other levers.',
+        body: 'Current Actuals shows measured values. Max Utilization scales volume at current ratios to fill all provider hours. Add scenario tabs to change hours used and other levers.',
       }}
     />
   )

@@ -67,6 +67,12 @@ export const VENDORS_NAV_LINK: NavLinkDefinition = {
   icon: <Store className="size-4" />,
 }
 
+export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
+  title: 'Plans',
+  url: '/vcp/plans',
+  icon: <ClipboardList className="size-4" />,
+}
+
 /**
  * Extra nav links shown in addition to {@link FEATURE_NAV_LINKS} when the feature
  * is enabled. Used during migrations that keep legacy tools reachable under the

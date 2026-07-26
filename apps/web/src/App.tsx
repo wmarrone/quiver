@@ -64,6 +64,8 @@ import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
+import VcpPlansRoute from '@/routes/vcp/plans'
+import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
 import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
 import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import BullseyeRoute from '@/routes/bullseye/index'
@@ -118,6 +120,12 @@ export default function App() {
                   <Route element={<RequirePlatformStaffLayout />}>
                     <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
                   </Route>
+                </Route>
+                <Route
+                  element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}
+                >
+                  <Route path="/vcp/plans" element={<VcpPlansRoute />} />
+                  <Route path="/vcp/plans/:slug" element={<VcpPlanDetailRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />

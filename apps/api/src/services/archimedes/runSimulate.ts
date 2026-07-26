@@ -43,7 +43,7 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   }
 
   const baseSim = simulateResolved(req.base, horizon, baseThroughputSource)
-  const fullUtilization = simulateResolved(
+  const maxUtilization = simulateResolved(
     { ...req.base, usedHours: Math.max(0, req.base.availableHours) },
     horizon,
     'hours',
@@ -58,11 +58,11 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   let sensitivity: ArchimedesSimulateResponse['sensitivity'] = null
   if (includeSensitivity) {
     const activeScn =
-      activeId === 'base' || activeId === 'actuals' || activeId === 'full'
+      activeId === 'base' || activeId === 'actuals' || activeId === 'max'
         ? null
         : (req.scenarios ?? []).find((s) => s.id === activeId)
     const activeRaw =
-      activeId === 'full'
+      activeId === 'max'
         ? { ...req.base, usedHours: Math.max(0, req.base.availableHours) }
         : activeScn
           ? mergeScenarioInputs(req.base, activeScn.vals)
@@ -70,7 +70,7 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
     // Freeze demand at the resolved mix so tornado trials measure lever impact
     // without the throughput resolver undoing demand perturbations.
     const activeThroughput: ArchimedesThroughputSource =
-      activeId === 'full'
+      activeId === 'max'
         ? 'hours'
         : activeId === 'base' || activeId === 'actuals'
           ? baseThroughputSource
@@ -86,7 +86,7 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
 
   return {
     base: baseSim,
-    fullUtilization,
+    maxUtilization,
     scenarios,
     sensitivity,
     difficulty,

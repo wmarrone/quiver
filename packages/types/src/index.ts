@@ -632,6 +632,37 @@ export type {
   VcpPlannerActualsSource,
   VcpRevenueMonthlySnapshot,
 } from './api/vcpPlanner.js'
+export type {
+  CreateVcpPlanGroupRequest,
+  CreateVcpPlanRequest,
+  CreateVcpPlanUnitRequest,
+  PatchVcpPlanGroupRequest,
+  PatchVcpPlanRequest,
+  PatchVcpPlanUnitRequest,
+  SetVcpPlanStatusRequest,
+  VcpPlanDetailResponse,
+  VcpPlanGroupResponse,
+  VcpPlanGroupSubtotal,
+  VcpPlanListItem,
+  VcpPlanListResponse,
+  VcpPlanLeverOpportunity,
+  VcpPlanMoneyTotal,
+  VcpPlanProjectResponse,
+  VcpPlanUnitModel,
+  VcpPlanUnitProjection,
+  VcpPlanUnitResponse,
+} from './api/vcpPlan.js'
+export { normalizeVcpPlanActiveScenarioId, vcpPlanUnitScopeKey } from './api/vcpPlan.js'
+export {
+  VCP_PLAN_KINDS,
+  VCP_PLAN_STATUS_TRANSITIONS,
+  VCP_PLAN_STATUSES,
+  canTransitionVcpPlanStatus,
+  isVcpPlanKind,
+  isVcpPlanStatus,
+  type VcpPlanKind,
+  type VcpPlanStatus,
+} from './vcp/planStatuses.js'
 export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js'
 export type {
   AppointmentsHarvestStateResponse,
@@ -818,10 +849,13 @@ export {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
   ARCHIMEDES_LEVER_GROUPS,
+  ARCHIMEDES_LEVER_ROWS,
+  ARCHIMEDES_TPA_LEVER_KEYS,
   type ArchimedesInputs,
   type ArchimedesLeverDefinition,
   type ArchimedesLeverGroup,
   type ArchimedesLeverKey,
+  type ArchimedesLeverRowSpec,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
   type ArchimedesScenarioInput,

@@ -31,6 +31,11 @@ export type LabeledSliderProps = {
    * (e.g. Current Actuals when the lever was not hydrated from measured data).
    */
   valueUnavailable?: boolean
+  /**
+   * When true, render the range slider next to the number input (horizontal layout).
+   * Defaults to false (number input stacked under the label).
+   */
+  showSlider?: boolean
   className?: string
 }
 
@@ -49,9 +54,96 @@ function LabeledSlider({
   onReset,
   readOnly = false,
   valueUnavailable = false,
+  showSlider = false,
   className,
 }: LabeledSliderProps) {
   const id = React.useId()
+
+  const labelRow = (
+    <div className="flex min-w-0 items-center gap-1.5">
+      {help != null && help.length > 0 ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground inline-flex size-4 shrink-0 items-center justify-center rounded-full"
+              aria-label={`Help: ${label}`}
+            >
+              <CircleHelpIcon className="size-3.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="max-w-xs text-left font-normal">
+            {help}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+      <Label
+        htmlFor={readOnly ? undefined : id}
+        className="text-foreground truncate text-xs font-medium"
+      >
+        {label}
+      </Label>
+      {action != null ? <div className="flex shrink-0 items-center">{action}</div> : null}
+      {badge != null ? <div className="ml-auto flex shrink-0 justify-end">{badge}</div> : null}
+    </div>
+  )
+
+  const valueControl = readOnly ? (
+    <output
+      aria-label={label}
+      className="text-foreground h-8 w-[4.75rem] shrink-0 text-right text-sm font-semibold tabular-nums leading-8"
+    >
+      {valueUnavailable ? '—' : value.toLocaleString()}
+    </output>
+  ) : (
+    <Input
+      id={id}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => {
+        const raw = e.target.value
+        onValueChange(raw === '' ? 0 : Number.parseFloat(raw))
+      }}
+      className={cn(
+        'h-8 w-[4.75rem] shrink-0 text-right tabular-nums',
+        changed && 'border-primary bg-primary/10 font-semibold',
+      )}
+    />
+  )
+
+  const unitRow = (
+    <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+      {unit}
+      {!readOnly && changed && onReset != null ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="size-6"
+          onClick={onReset}
+          aria-label={`Reset ${label}`}
+          title="Reset"
+        >
+          <RotateCcwIcon className="size-3" />
+        </Button>
+      ) : null}
+    </div>
+  )
+
+  if (!showSlider) {
+    return (
+      <div data-slot="labeled-slider" className={cn('flex flex-col gap-1 py-1.5', className)}>
+        {labelRow}
+        <div className="flex items-center gap-2">
+          {valueControl}
+          {unitRow}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -77,7 +169,7 @@ function LabeledSlider({
         ) : null}
         <Label
           htmlFor={readOnly ? undefined : id}
-          className={cn('text-foreground truncate text-xs font-medium')}
+          className="text-foreground truncate text-xs font-medium"
         >
           {label}
         </Label>
@@ -87,12 +179,7 @@ function LabeledSlider({
       {readOnly ? (
         <>
           <div className="min-w-12 flex-1" aria-hidden />
-          <output
-            aria-label={label}
-            className="text-foreground h-8 w-[4.75rem] shrink-0 self-center text-right text-sm font-semibold tabular-nums leading-8"
-          >
-            {valueUnavailable ? '—' : value.toLocaleString()}
-          </output>
+          {valueControl}
         </>
       ) : (
         <>
@@ -107,23 +194,7 @@ function LabeledSlider({
               if (next != null) onValueChange(next)
             }}
           />
-
-          <Input
-            id={id}
-            type="number"
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            onChange={(e) => {
-              const raw = e.target.value
-              onValueChange(raw === '' ? 0 : Number.parseFloat(raw))
-            }}
-            className={cn(
-              'h-8 w-[4.75rem] shrink-0 text-right tabular-nums',
-              changed && 'border-primary bg-primary/10 font-semibold',
-            )}
-          />
+          {valueControl}
         </>
       )}
 

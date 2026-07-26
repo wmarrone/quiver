@@ -116,7 +116,7 @@ const META: ArchimedesMetaResponse = {
 
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
-  fullUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
+  maxUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
   scenarios: [],
   sensitivity: {
     raw: [

@@ -1,4 +1,9 @@
-import type { ArchimedesInputs, ArchimedesLeverDefinition, ArchimedesLeverKey } from './levers.js'
+import type {
+  ArchimedesInputs,
+  ArchimedesLeverDefinition,
+  ArchimedesLeverGroup,
+  ArchimedesLeverKey,
+} from './levers.js'
 
 export type ArchimedesScenarioInput = {
   id: string
@@ -87,8 +92,8 @@ export type ArchimedesSensitivityRow = {
 
 export type ArchimedesSimulateResponse = {
   base: ArchimedesSimResult
-  /** Base inputs with `usedHours` pinned to `availableHours` (Full Utilization). */
-  fullUtilization: ArchimedesSimResult
+  /** Base inputs with `usedHours` pinned to `availableHours` (Max Utilization). */
+  maxUtilization: ArchimedesSimResult
   scenarios: Array<{ id: string; name: string; color: string; sim: ArchimedesSimResult }>
   sensitivity: {
     raw: ArchimedesSensitivityRow[]
@@ -112,7 +117,7 @@ export type ArchimedesPlannerSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
-  /** `'base'`, `'full'`, `'actuals'`, or a scenario id — which tab sensitivity runs on */
+  /** `'base'`, `'max'`, `'actuals'`, or a scenario id — which tab sensitivity runs on */
   activeId?: string
   /** Two-way throughput link source; see ArchimedesSimulateRequest. */
   throughputSource?: ArchimedesThroughputSource
@@ -132,7 +137,7 @@ export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse & {
 
 export type ArchimedesMetaResponse = {
   levers: ArchimedesLeverDefinition[]
-  groups: readonly string[]
+  groups: readonly ArchimedesLeverGroup[]
   defaults: ArchimedesInputs
   defaultDifficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>

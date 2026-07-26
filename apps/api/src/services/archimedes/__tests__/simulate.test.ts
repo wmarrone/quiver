@@ -97,7 +97,7 @@ describe('runSimulate base line throughput anchoring', () => {
     tpaNew: 4,
   }
 
-  it('baseThroughputSource "hours" pins Current below Full Utilization', () => {
+  it('baseThroughputSource "hours" pins Current below Max Utilization', () => {
     const res = runSimulate({
       base: underUtilized,
       horizon: 36,
@@ -109,9 +109,9 @@ describe('runSimulate base line throughput anchoring', () => {
 
     // Current projects at the measured used hours (~100), Full at available (200).
     expect(res.base.utilNow).toBeLessThan(0.99)
-    expect(res.fullUtilization.utilNow).toBeGreaterThan(res.base.utilNow)
+    expect(res.maxUtilization.utilNow).toBeGreaterThan(res.base.utilNow)
     // Distinct lines: Full cumulative revenue exceeds Current.
-    expect(res.fullUtilization.cumRev).toBeGreaterThan(res.base.cumRev + 1)
+    expect(res.maxUtilization.cumRev).toBeGreaterThan(res.base.cumRev + 1)
   })
 
   it('base line falls back to throughputSource when baseThroughputSource is omitted', () => {
