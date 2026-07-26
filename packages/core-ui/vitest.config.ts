@@ -1,8 +1,20 @@
 import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+import path from 'node:path'
 
 export default defineConfig({
+  plugins: [react()],
   test: {
-    environment: 'node',
-    include: ['src/**/__tests__/**/*.test.ts'],
+    environment: 'jsdom',
+    include: ['src/**/__tests__/**/*.{test,spec}.{ts,tsx}'],
+    setupFiles: ['./src/__tests__/setup.ts'],
+  },
+  resolve: {
+    alias: {
+      '@quiver/core-ui/lib/utils': path.resolve(__dirname, './src/lib/utils.ts'),
+      '@quiver/core-ui/components': path.resolve(__dirname, './src/components'),
+      '@quiver/core-ui/lib': path.resolve(__dirname, './src/lib'),
+      '@quiver/core-ui/hooks': path.resolve(__dirname, './src/hooks'),
+    },
   },
 })

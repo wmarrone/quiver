@@ -13,6 +13,7 @@ import {
   PRACTICE_PROFILE_NAV_LINK,
   CONTACTS_NAV_LINK,
   VENDORS_NAV_LINK,
+  VCP_PLANS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -38,7 +39,11 @@ function linkToNavItem(link: NavLinkDefinition): NavMainItem {
 }
 
 function linksToSubItems(links: NavLinkDefinition[]): NavSubItem[] {
-  return links.map((l) => ({ title: l.title, url: l.url }))
+  return links.map((l) => ({
+    title: l.title,
+    url: l.url,
+    ...(l.matchEnd === true ? { matchEnd: true } : {}),
+  }))
 }
 
 /** One flat link, or a collapsible section when multiple links. */
@@ -150,6 +155,15 @@ function buildSectionLinks(
   ) {
     links.push(CONTACTS_NAV_LINK)
     links.push(VENDORS_NAV_LINK)
+  }
+  if (
+    sectionKey === 'vcp' &&
+    (canAccessFeature(ac, 'vcp.calculator') || canAccessFeature(ac, 'vcp.planner'))
+  ) {
+    // Insert Plans after Calculator / Planner feature links (once).
+    if (!links.some((l) => l.url === VCP_PLANS_NAV_LINK.url)) {
+      links.push(VCP_PLANS_NAV_LINK)
+    }
   }
   return links
 }

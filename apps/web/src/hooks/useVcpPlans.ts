@@ -1,0 +1,155 @@
+import { useOrgContext } from '@/hooks/useOrgContext'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import type {
+  CreateVcpPlanGroupRequest,
+  CreateVcpPlanRequest,
+  CreateVcpPlanUnitRequest,
+  PatchVcpPlanGroupRequest,
+  PatchVcpPlanRequest,
+  PatchVcpPlanUnitRequest,
+  SetVcpPlanStatusRequest,
+  VcpPlanStatus,
+} from '@quiver/types'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+export function vcpPlansQueryKey(xOrgContext: string | undefined, status?: VcpPlanStatus) {
+  return ['vcp', 'plans', xOrgContext, status ?? null] as const
+}
+
+export function vcpPlanDetailQueryKey(xOrgContext: string | undefined, slug: string) {
+  return ['vcp', 'plans', 'detail', xOrgContext, slug] as const
+}
+
+export function vcpPlanProjectQueryKey(
+  xOrgContext: string | undefined,
+  slug: string,
+  updatedAt?: string,
+  months?: 12 | 24 | 36 | 60,
+) {
+  return ['vcp', 'plans', 'project', xOrgContext, slug, updatedAt ?? null, months ?? null] as const
+}
+
+export function useVcpPlansQuery(status?: VcpPlanStatus) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: vcpPlansQueryKey(xOrgContext, status),
+    queryFn: () => client.vcp.listPlans(status != null ? { status } : undefined, xOrgContext),
+  })
+}
+
+export function useVcpPlanDetailQuery(slug: string | undefined) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: vcpPlanDetailQueryKey(xOrgContext, slug ?? ''),
+    queryFn: () => client.vcp.getPlan(slug!, xOrgContext),
+    enabled: slug != null && slug.length > 0,
+  })
+}
+
+/** Auto-refreshes whenever plan `updatedAt` or selected horizon changes. */
+export function useVcpPlanProjectQuery(
+  slug: string | undefined,
+  opts?: { updatedAt?: string; unitCount?: number; months?: 12 | 24 | 36 | 60 },
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const unitCount = opts?.unitCount ?? 0
+  const months = opts?.months
+  return useQuery({
+    queryKey: vcpPlanProjectQueryKey(xOrgContext, slug ?? '', opts?.updatedAt, months),
+    queryFn: () =>
+      client.vcp.projectPlan(slug!, months != null ? { months } : undefined, xOrgContext),
+    enabled: slug != null && slug.length > 0 && unitCount > 0,
+  })
+}
+
+export function useVcpPlanMutations(slug?: string) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const qc = useQueryClient()
+
+  const invalidate = async () => {
+    await qc.invalidateQueries({ queryKey: ['vcp', 'plans'] })
+    if (slug != null) {
+      await qc.invalidateQueries({ queryKey: vcpPlanDetailQueryKey(xOrgContext, slug) })
+    }
+  }
+
+  return {
+    createPlan: useMutation({
+      mutationFn: (body: CreateVcpPlanRequest) => client.vcp.createPlan(body, xOrgContext),
+      onSuccess: invalidate,
+    }),
+    patchPlan: useMutation({
+      mutationFn: (body: PatchVcpPlanRequest) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.patchPlan(slug, body, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    setStatus: useMutation({
+      mutationFn: (body: SetVcpPlanStatusRequest) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.setPlanStatus(slug, body, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    deletePlan: useMutation({
+      mutationFn: () => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.deletePlan(slug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    createGroup: useMutation({
+      mutationFn: (body: CreateVcpPlanGroupRequest) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.createPlanGroup(slug, body, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    patchGroup: useMutation({
+      mutationFn: ({ groupSlug, body }: { groupSlug: string; body: PatchVcpPlanGroupRequest }) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.patchPlanGroup(slug, groupSlug, body, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    deleteGroup: useMutation({
+      mutationFn: (groupSlug: string) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.deletePlanGroup(slug, groupSlug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    createUnit: useMutation({
+      mutationFn: (body: CreateVcpPlanUnitRequest) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.createPlanUnit(slug, body, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    patchUnit: useMutation({
+      mutationFn: ({ unitSlug, body }: { unitSlug: string; body: PatchVcpPlanUnitRequest }) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.patchPlanUnit(slug, unitSlug, body, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    deleteUnit: useMutation({
+      mutationFn: (unitSlug: string) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.deletePlanUnit(slug, unitSlug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    project: useMutation({
+      mutationFn: (months?: 12 | 24 | 36 | 60) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.projectPlan(slug, months != null ? { months } : undefined, xOrgContext)
+      },
+    }),
+  }
+}
