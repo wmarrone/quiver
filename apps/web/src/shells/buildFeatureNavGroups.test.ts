@@ -35,7 +35,7 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.map((g) => g.label)).toEqual(['Financial'])
   })
 
-  it('emits primary and legacy VCP links for platform staff under the same grants', () => {
+  it('emits primary VCP links for platform staff (legacy nav extras currently hidden)', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ homeOrgType: 0 }),
@@ -44,23 +44,11 @@ describe('buildFeatureNavGroups', () => {
     })
     const financial = groups.find((g) => g.label === 'Financial')
     const vcp = financial?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual([
-      'VCP Calculator',
-      'VCP Calculator (Legacy)',
-      'VCP Planner',
-      'VCP Planner (Legacy)',
-      'Plans',
-    ])
-    expect(vcp?.items?.map((s) => s.url)).toEqual([
-      '/vcp',
-      '/vcp/legacy',
-      '/vcp/planner',
-      '/vcp/legacy/planner',
-      '/vcp/plans',
-    ])
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
   })
 
-  it('keeps legacy VCP links for platform staff while impersonating a customer org', () => {
+  it('hides legacy VCP links from platform staff while impersonating (SHOW_LEGACY_VCP_NAV_EXTRAS off)', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       // Effective org is a customer (orgType: 2) but the actor's home org is platform.
@@ -69,8 +57,8 @@ describe('buildFeatureNavGroups', () => {
       includeLocations: true,
     })
     const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toContain('VCP Calculator (Legacy)')
-    expect(vcp?.items?.map((s) => s.title)).toContain('VCP Planner (Legacy)')
+    expect(vcp?.items?.map((s) => s.title)).not.toContain('VCP Calculator (Legacy)')
+    expect(vcp?.items?.map((s) => s.title)).not.toContain('VCP Planner (Legacy)')
   })
 
   it('hides legacy VCP links from non-platform (customer) users', () => {
@@ -85,7 +73,7 @@ describe('buildFeatureNavGroups', () => {
     expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
   })
 
-  it('emits primary and legacy Calculator links for platform staff when only calculator is enabled', () => {
+  it('emits primary Calculator link for platform staff when only calculator is enabled', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ homeOrgType: 0 }),
@@ -94,12 +82,8 @@ describe('buildFeatureNavGroups', () => {
     })
     const financial = groups.find((g) => g.label === 'Financial')
     const vcp = financial?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual([
-      'VCP Calculator',
-      'VCP Calculator (Legacy)',
-      'Plans',
-    ])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/legacy', '/vcp/plans'])
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'Plans'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
   })
 
   it('omits operator-only sections on practice shell', () => {
