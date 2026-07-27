@@ -301,8 +301,8 @@ describe('Archimedes planner smoke', () => {
       expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
     })
     expect(screen.getByText(/2025-07-01 → 2026-06-30 · 2 practice orgs/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Current Actuals/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Max Utilization/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Current Actuals/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Max Utilization/i })).toBeInTheDocument()
 
     await waitFor(() => {
       expect(screen.getByText('Current actuals')).toBeInTheDocument()
@@ -345,7 +345,7 @@ describe('Archimedes planner smoke', () => {
       expect(screen.getByText('Current actuals')).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: /Max Utilization/i }))
+    await user.click(screen.getByRole('tab', { name: /Max Utilization/i }))
     await waitFor(() => {
       expect(screen.getByText('Provider hours used')).toBeInTheDocument()
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
