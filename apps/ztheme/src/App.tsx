@@ -32,6 +32,7 @@ const navMain = [
       { title: 'Badges', url: '/components#badges' },
       { title: 'Cards', url: '/components#cards' },
       { title: 'Alerts', url: '/components#alerts' },
+      { title: 'Callouts', url: '/components#callouts' },
       { title: 'Inputs', url: '/components#inputs' },
       { title: 'Selection', url: '/components#selection' },
       { title: 'Overlays', url: '/components#overlays' },

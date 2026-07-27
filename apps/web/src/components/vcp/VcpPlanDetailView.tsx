@@ -85,8 +85,10 @@ export function VcpPlanDetailView() {
             <Badge variant="outline">{plan.kind}</Badge>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            {plan.units.length} site{plan.units.length === 1 ? '' : 's'} · {plan.groups.length}{' '}
-            group{plan.groups.length === 1 ? '' : 's'}
+            {plan.units.length} site{plan.units.length === 1 ? '' : 's'}
+            {plan.groups.length > 0
+              ? ` · ${plan.groups.length} group${plan.groups.length === 1 ? '' : 's'}`
+              : null}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

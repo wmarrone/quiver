@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from '@quiver/core-ui/lib/utils'
 
-const metricCardVariants = cva('relative text-[var(--metric-color)]', {
+const metricCardVariants = cva('relative', {
   variants: {
     variant: {
       gold: '[--metric-color:var(--gold)]',
@@ -66,7 +66,7 @@ function MetricCardArrow({ className }: { className?: string }) {
     <div
       aria-hidden
       className={cn(
-        'pointer-events-none absolute top-0 z-10 flex items-start',
+        'pointer-events-none absolute top-0 z-10 flex items-start text-[var(--metric-color)]',
         'left-[var(--chamfer)] right-0 h-[var(--card-arrow-height)]',
         className,
       )}
@@ -91,6 +91,48 @@ function MetricCardArrow({ className }: { className?: string }) {
   )
 }
 
+type SignatureCardProps = React.ComponentProps<'div'> &
+  VariantProps<typeof metricCardVariants> & {
+    /** Classes merged onto the chamfered content panel (not the outer wrapper). */
+    contentClassName?: string
+  }
+
+/**
+ * Signature brand chrome only: colored top arrow + chamfered card panel.
+ * Put any layout inside — unlike {@link MetricCard}, this does not prescribe
+ * label / value / delta structure.
+ */
+function SignatureCard({
+  className,
+  contentClassName,
+  variant,
+  children,
+  ...props
+}: SignatureCardProps) {
+  return (
+    <div
+      data-slot="signature-card"
+      data-variant={variant}
+      className={cn(metricCardVariants({ variant }), className)}
+      {...props}
+    >
+      <MetricCardArrow />
+      <div
+        className={cn(
+          'chamfer-tl border-border bg-card shadow-card relative border pt-6',
+          contentClassName,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Prescriptive signature metric: label, value, and optional delta.
+ * For freeform layouts, use {@link SignatureCard} instead.
+ */
 function MetricCard({
   className,
   variant,
@@ -98,17 +140,15 @@ function MetricCard({
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof metricCardVariants>) {
   return (
-    <div
+    <SignatureCard
       data-slot="metric-card"
-      data-variant={variant}
-      className={cn(metricCardVariants({ variant }), className)}
+      variant={variant}
+      className={className}
+      contentClassName="pb-3.5"
       {...props}
     >
-      <MetricCardArrow />
-      <div className="chamfer-tl border-border bg-card shadow-card relative border pb-3.5 pt-6">
-        {children}
-      </div>
-    </div>
+      {children}
+    </SignatureCard>
   )
 }
 
@@ -130,7 +170,7 @@ function MetricCardValue({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="metric-card-value"
       className={cn(
-        'font-heading px-3.5 text-[2rem] font-medium tabular-nums leading-none',
+        'font-heading px-3.5 text-[2rem] font-medium tabular-nums leading-none text-[var(--metric-color)]',
         className,
       )}
       {...props}
@@ -153,6 +193,7 @@ function MetricCardDelta({
 }
 
 export {
+  SignatureCard,
   MetricCard,
   MetricCardArrow,
   MetricCardLabel,
