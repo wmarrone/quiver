@@ -26,7 +26,7 @@ export function MiniCogResultsView({
             className={
               isPositive
                 ? 'mb-6 rounded-xl bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-900 dark:text-amber-100'
-                : 'mb-6 rounded-xl bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-900 dark:text-emerald-100'
+                : 'bg-forest-500/10 text-forest-900 dark:text-forest-100 mb-6 rounded-xl px-4 py-3 text-sm font-medium'
             }
           >
             {score.band ?? 'Unclassified'} —{' '}

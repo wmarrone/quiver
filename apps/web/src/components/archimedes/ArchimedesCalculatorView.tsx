@@ -368,7 +368,7 @@ export function ArchimedesCalculatorView() {
             </div>
           )}
           {saveMessage != null ? (
-            <p className="text-xs text-emerald-700 dark:text-emerald-400">{saveMessage}</p>
+            <p className="text-forest-700 dark:text-forest-400 text-xs">{saveMessage}</p>
           ) : null}
           {saveError != null ? <p className="text-destructive text-xs">{saveError}</p> : null}
         </div>

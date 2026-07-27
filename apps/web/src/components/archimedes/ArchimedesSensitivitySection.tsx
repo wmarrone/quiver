@@ -170,7 +170,7 @@ export function ArchimedesSensitivitySection({
                   <TableCell
                     className={cn(
                       'text-right tabular-nums',
-                      r.impact >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive',
+                      r.impact >= 0 ? 'text-forest-700 dark:text-forest-400' : 'text-destructive',
                     )}
                   >
                     {(r.impact >= 0 ? '+' : '') + fmt$k(r.impact)}

@@ -67,7 +67,7 @@ export function ArchimedesProjectionChart({
       current: { label: baselineLabel, color: CURRENT_COLOR },
     }
     if (showMax) {
-      config.max = { label: 'Max Utilization', color: 'var(--color-emerald-600, #059669)' }
+      config.max = { label: 'Max Utilization', color: 'var(--color-forest-600)' }
     }
     for (const scn of data.scenarios) {
       config[scn.id] = { label: scn.name, color: scn.color }

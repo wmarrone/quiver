@@ -4,6 +4,7 @@ import {
   useRptPatientCohortStatusQuery,
 } from '@/hooks/useRptPatientCohorts'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
   Card,
   CardContent,
@@ -22,7 +23,6 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -154,7 +154,7 @@ export function RptPatientCohortRefreshCard() {
             >
               {recompute.isPending ? (
                 <>
-                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  <Spinner className="mr-2 size-4" />
                   Refreshing…
                 </>
               ) : (

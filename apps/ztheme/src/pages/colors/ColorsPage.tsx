@@ -7,12 +7,19 @@ import { Label } from '@quiver/core-ui/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@quiver/core-ui/components/ui/radio-group'
 import { cn } from '@quiver/core-ui/lib/utils'
 import { PageHeader } from '../../components/PageHeader'
+import { useSectionScrollSpy } from '../../hooks/useSectionScrollSpy'
 import {
   TAILWIND_DEFAULT_SWATCHES,
   TAILWIND_SWATCH_FAMILY_ORDER,
 } from './tailwind-default-swatch-classes'
-import { isTailwindPaletteOverrideFamily } from './tailwind-palette-override-families'
+import {
+  isTailwindPaletteOverrideFamily,
+  tailwindPaletteFamilyKind,
+} from './tailwind-palette-override-families'
 import { BRAND_SWATCH_GROUPS, BRAND_SWATCH_CSS_VARS } from './brand-swatch-groups'
+
+/** Section heading ids in document order (must match SectionBlock `id`s / sidebar hashes). */
+const COLOR_SECTIONS = ['brand', 'semantic', 'chart', 'tailwind'] as const
 
 interface SectionBlockProps {
   id: string
@@ -24,12 +31,10 @@ interface SectionBlockProps {
 
 function SectionBlock({ id, title, badge, description, children }: SectionBlockProps) {
   return (
-    <Card>
+    <Card id={id} className="scroll-mt-20">
       <CardHeader className="border-b">
         <div className="flex items-center gap-3">
-          <h2 id={id} className="scroll-mt-20 text-lg font-semibold">
-            {title}
-          </h2>
+          <h2 className="text-lg font-semibold">{title}</h2>
           {badge && <Badge variant="outline">{badge}</Badge>}
         </div>
         {description && <p className="text-muted-foreground text-sm">{description}</p>}
@@ -342,19 +347,28 @@ function TailwindFamilyRow({
   copyFormat: TailwindCopyFormat
 }) {
   const rows = TAILWIND_DEFAULT_SWATCHES[family] ?? []
-  const isOverride = isTailwindPaletteOverrideFamily(family)
+  const kind = tailwindPaletteFamilyKind(family)
   return (
     <div
       className={cn(
         'hover:bg-muted/25 flex flex-col gap-1.5 px-2 py-2 sm:flex-row sm:items-center sm:gap-3 sm:py-1.5',
-        isOverride && 'border-l-primary border-l-2',
+        kind === 'brand' && 'border-l-gold border-l-2',
+        kind === 'override' && 'border-l-primary border-l-2',
       )}
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:w-28">
         <h3 className="text-foreground text-sm font-semibold capitalize leading-none">{family}</h3>
-        {isOverride ? (
-          <Badge variant="secondary" className="px-1 py-0 text-[10px] font-normal leading-none">
-            override
+        {kind !== null ? (
+          <Badge
+            variant="secondary"
+            className="px-1 py-0 text-[10px] font-normal leading-none"
+            title={
+              kind === 'brand'
+                ? 'Brand family — no stock Tailwind ramp of this name'
+                : 'Stock Tailwind ramp replaced with brand-derived values'
+            }
+          >
+            {kind}
           </Badge>
         ) : null}
       </div>
@@ -416,12 +430,46 @@ export function ColorsPage() {
     setDarkValues(dark)
   }, [])
 
+  useSectionScrollSpy(COLOR_SECTIONS)
+
   return (
     <div className="flex flex-col gap-10 p-4 lg:p-6">
       <PageHeader
         title="Colors"
         description="All design tokens and palettes. Semantic and chart swatches show light (left) and dark (right) values. Click any value to copy."
       />
+
+      <SectionBlock
+        id="brand"
+        title="Brand palette"
+        badge="Brand Guide v2.0"
+        description="Flat brand tokens from the Arrow Audiology Brand Guide — Golden Treasure, Nightfall, Green Suede, semantic states, and warm surfaces. Use these for UI meaning; use the Tailwind ramps below for shade scales."
+      >
+        <div className="flex flex-col gap-8">
+          {BRAND_SWATCH_GROUPS.map((group) => (
+            <div key={group.id} className="flex flex-col gap-3">
+              <div>
+                <h3 className="text-h3 scroll-mt-20" id={`brand-${group.id}`}>
+                  {group.label}
+                </h3>
+                <p className="text-muted-foreground mt-1 text-sm">{group.description}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {group.tokens.map((token) => (
+                  <BrandFlatSwatch
+                    key={token.cssVar}
+                    name={token.name}
+                    cssVar={token.cssVar}
+                    referenceHex={token.referenceHex}
+                    role={token.role}
+                    value={brandValues[token.cssVar] ?? ''}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SectionBlock>
 
       <SectionBlock id="semantic" title="Semantic Tokens" badge="shadcn base">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -466,38 +514,6 @@ export function ColorsPage() {
       </SectionBlock>
 
       <SectionBlock
-        id="brand"
-        title="Brand palette"
-        badge="Brand Guide v2.0"
-        description="Flat brand tokens from the Arrow Audiology Brand Guide — Golden Treasure, Nightfall, Green Suede, semantic states, and warm surfaces. Use these for UI meaning; use the Tailwind ramps below for shade scales."
-      >
-        <div className="flex flex-col gap-8">
-          {BRAND_SWATCH_GROUPS.map((group) => (
-            <div key={group.id} className="flex flex-col gap-3">
-              <div>
-                <h3 className="text-h3 scroll-mt-20" id={`brand-${group.id}`}>
-                  {group.label}
-                </h3>
-                <p className="text-muted-foreground mt-1 text-sm">{group.description}</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {group.tokens.map((token) => (
-                  <BrandFlatSwatch
-                    key={token.cssVar}
-                    name={token.name}
-                    cssVar={token.cssVar}
-                    referenceHex={token.referenceHex}
-                    role={token.role}
-                    value={brandValues[token.cssVar] ?? ''}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </SectionBlock>
-
-      <SectionBlock
         id="tailwind"
         title="Tailwind palette"
         badge="defaults + overrides"
@@ -507,16 +523,22 @@ export function ColorsPage() {
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
               {'@import "tailwindcss"'}
             </code>
-            ). Five brand-aligned families — <span className="font-medium">gold</span>,{' '}
-            <span className="font-medium">night</span>, <span className="font-medium">forest</span>,{' '}
-            <span className="font-medium">amber</span> (warning), and{' '}
-            <span className="font-medium">red</span> (danger) — are replaced with OKLCH ramps
-            interpolated from Brand Guide anchor hex values in{' '}
+            ), except for seven families defined in{' '}
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
               packages/core-ui/src/styles/globals.css
             </code>{' '}
-            (see <span className="font-medium">override</span> badge on those rows). All other
-            families use Tailwind defaults. Values resolve from{' '}
+            as OKLCH ramps anchored on Brand Guide hex values. Rows badged{' '}
+            <span className="font-medium">brand</span> — <span className="font-medium">gold</span>,{' '}
+            <span className="font-medium">night</span>, <span className="font-medium">forest</span>{' '}
+            — have no stock Tailwind equivalent. Rows badged{' '}
+            <span className="font-medium">override</span> —{' '}
+            <span className="font-medium">amber</span> (warning),{' '}
+            <span className="font-medium">red</span> (danger), and{' '}
+            <span className="font-medium">pink</span> / <span className="font-medium">violet</span>{' '}
+            (non-valence pairs) — replace a Tailwind ramp, so{' '}
+            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">bg-red-500</code>{' '}
+            renders Danger rather than Tailwind red. Every unbadged family is stock Tailwind and
+            off-palette. Values resolve from{' '}
             <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
               {'--color-{family}-{shade}'}
             </code>
@@ -555,7 +577,7 @@ export function ColorsPage() {
                 htmlFor="tailwind-overrides-only"
                 className="text-muted-foreground text-xs font-normal"
               >
-                Overrides only
+                Brand + overrides only
               </Label>
             </div>
           </div>

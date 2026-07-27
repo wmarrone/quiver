@@ -19,6 +19,7 @@ import type {
 } from '@quiver/types'
 import { EHR_SYSTEM_BY_CODE, INCREMENTAL_HARVEST_KINDS } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
@@ -52,7 +53,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
-import { Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -426,9 +426,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     disabled={!connection?.bearerTokenConfigured || testMutation.isPending}
                     onClick={() => void handleTest()}
                   >
-                    {testMutation.isPending ? (
-                      <Loader2 className="mr-2 size-4 animate-spin" />
-                    ) : null}
+                    {testMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
                     Test connection
                   </Button>
                   {connection?.bearerTokenConfigured ? (
@@ -460,9 +458,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 disabled={!connection?.bearerTokenConfigured || running || syncMutation.isPending}
                 onClick={() => void handleSync('incremental')}
               >
-                {syncMutation.isPending || running ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : null}
+                {syncMutation.isPending || running ? <Spinner className="mr-2 size-4" /> : null}
                 Bring current
               </Button>
               <Button
@@ -484,9 +480,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 }
                 onClick={() => setAppointmentSyncDialogOpen(true)}
               >
-                {syncAppointmentsMutation.isPending ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : null}
+                {syncAppointmentsMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
                 Sync appointments from date
               </Button>
               <Button
@@ -501,7 +495,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 onClick={() => setClinicalMeasuresSyncDialogOpen(true)}
               >
                 {syncClinicalMeasuresMutation.isPending ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  <Spinner className="mr-2 size-4" />
                 ) : null}
                 Sync all clinical measures
               </Button>

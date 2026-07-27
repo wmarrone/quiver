@@ -25,9 +25,9 @@ import {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
 } from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
-import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -189,7 +189,7 @@ export function BullseyeView() {
           }
         >
           {computeMutation.isPending || asiComputeMutation.isPending ? (
-            <Loader2 className="mr-2 size-4 animate-spin" />
+            <Spinner className="mr-2 size-4" />
           ) : null}
           Compute score
         </Button>
