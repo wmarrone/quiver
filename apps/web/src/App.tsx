@@ -47,7 +47,8 @@ import AdminDocsListRoute from '@/routes/admin/docs/index'
 import AdminDocDetailRoute from '@/routes/admin/docs/[slug]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
-import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
+// Demo: only used by unwired legacy VCP routes
+// import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import FeeMappingsRoute from '@/routes/fee-mappings/index'
@@ -66,8 +67,9 @@ import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
 import VcpPlansRoute from '@/routes/vcp/plans'
 import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
-import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
-import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
+// Demo: legacy VCP routes temporarily unwired (modules kept).
+// import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
+// import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
@@ -111,15 +113,19 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                  {/* Demo: legacy calculator temporarily unwired
                   <Route element={<RequirePlatformStaffLayout />}>
                     <Route path="/vcp/legacy" element={<VcpLegacyCalculatorRoute />} />
                   </Route>
+                  */}
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                   <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+                  {/* Demo: legacy planner temporarily unwired
                   <Route element={<RequirePlatformStaffLayout />}>
                     <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
                   </Route>
+                  */}
                 </Route>
                 <Route
                   element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}
@@ -265,7 +271,9 @@ export default function App() {
                     </Route>
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />
+                      {/* Demo: legacy planner temporarily unwired
                       <Route path="vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
+                      */}
                     </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />

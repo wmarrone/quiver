@@ -79,7 +79,7 @@ export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
  * same grant (e.g. equilibrium VCP alongside Archimedes).
  *
  * Flip {@link SHOW_LEGACY_VCP_NAV_EXTRAS} to re-expose these in the sidebar.
- * Routes/views at `/vcp/legacy` and `/vcp/legacy/planner` remain available.
+ * Temporarily false for demo; route modules remain in the tree.
  */
 export const SHOW_LEGACY_VCP_NAV_EXTRAS = false
 
