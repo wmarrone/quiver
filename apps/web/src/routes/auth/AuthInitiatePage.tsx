@@ -1,9 +1,22 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { AuthShell } from '@quiver/core-ui/layouts'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
-import { Label } from '@quiver/core-ui/components/ui/label'
 import { toast } from 'sonner'
 
 type Step = 'email' | 'choose' | 'otp'
@@ -16,7 +29,6 @@ export function AuthInitiatePage() {
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null)
   const [otpAttemptId, setOtpAttemptId] = useState<string | null>(null)
   const client = useApiClient()
-  const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/'
 
@@ -90,92 +102,122 @@ export function AuthInitiatePage() {
 
   if (step === 'choose' && redirectUrl != null) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-        <div className="w-full max-w-sm space-y-2 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">How would you like to sign in?</h1>
-          <p className="text-muted-foreground text-sm">{email.trim()}</p>
-        </div>
-        <div className="flex w-full max-w-sm flex-col gap-3">
-          <Button type="button" onClick={onUsePassword} disabled={pending}>
-            Continue with password
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => void onRequestOtp()}
-            disabled={pending}
-          >
-            {pending ? 'Sending…' : 'Email me a code'}
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => navigate('/')}>
-            Cancel
-          </Button>
-        </div>
-      </div>
+      <AuthShell>
+        <Card>
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl">How would you like to sign in?</CardTitle>
+            <CardDescription>{email.trim()}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup>
+              <Field>
+                <Button type="button" onClick={onUsePassword} disabled={pending}>
+                  Continue with password
+                </Button>
+              </Field>
+              <Field>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void onRequestOtp()}
+                  disabled={pending}
+                >
+                  {pending ? 'Sending…' : 'Email me a code'}
+                </Button>
+              </Field>
+              <Field>
+                <Button type="button" variant="ghost" onClick={() => setStep('email')}>
+                  Back
+                </Button>
+              </Field>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+      </AuthShell>
     )
   }
 
   if (step === 'otp') {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-        <div className="w-full max-w-sm space-y-2 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">Enter your code</h1>
-          <p className="text-muted-foreground text-sm">
-            We sent a one-time code to {email.trim()}. Codes expire in about 10 minutes.
-          </p>
-        </div>
-        <form className="flex w-full max-w-sm flex-col gap-4" onSubmit={(e) => void onSubmitOtp(e)}>
-          <div className="space-y-2">
-            <Label htmlFor="code">One-time code</Label>
-            <Input
-              id="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]*"
-              maxLength={8}
-              value={code}
-              onChange={(ev) => setCode(ev.target.value)}
-              required
-            />
-          </div>
-          <Button type="submit" disabled={pending}>
-            {pending ? 'Signing in…' : 'Sign in'}
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => setStep('choose')}>
-            Back
-          </Button>
-        </form>
-      </div>
+      <AuthShell>
+        <Card>
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl">Enter your code</CardTitle>
+            <CardDescription>
+              We sent a one-time code to {email.trim()}. Codes expire in about 10 minutes.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={(e) => void onSubmitOtp(e)}>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="code">One-time code</FieldLabel>
+                  <Input
+                    id="code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]*"
+                    maxLength={8}
+                    value={code}
+                    onChange={(ev) => setCode(ev.target.value)}
+                    required
+                    className="bg-background"
+                  />
+                </Field>
+                <Field>
+                  <Button type="submit" disabled={pending}>
+                    {pending ? 'Signing in…' : 'Sign in'}
+                  </Button>
+                </Field>
+                <Field>
+                  <Button type="button" variant="ghost" onClick={() => setStep('choose')}>
+                    Back
+                  </Button>
+                </Field>
+              </FieldGroup>
+            </form>
+          </CardContent>
+        </Card>
+      </AuthShell>
     )
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-      <div className="w-full max-w-sm space-y-2 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-        <p className="text-muted-foreground text-sm">
-          Enter your work email to continue to Quiver.
-        </p>
-      </div>
-      <form className="flex w-full max-w-sm flex-col gap-4" onSubmit={(e) => void onSubmitEmail(e)}>
-        <div className="space-y-2">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(ev) => setEmail(ev.target.value)}
-            required
-          />
-        </div>
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Continuing…' : 'Continue'}
-        </Button>
-        <Button type="button" variant="ghost" onClick={() => navigate('/')}>
-          Cancel
-        </Button>
-      </form>
-    </div>
+    <AuthShell>
+      <Card>
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">Sign in</CardTitle>
+          <CardDescription>Enter your work email to continue</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={(e) => void onSubmitEmail(e)}>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="email">Email</FieldLabel>
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@arrowaudiology.com"
+                  value={email}
+                  onChange={(ev) => setEmail(ev.target.value)}
+                  required
+                  className="bg-background"
+                />
+              </Field>
+              <Field>
+                <Button type="submit" disabled={pending}>
+                  {pending ? 'Continuing…' : 'Continue'}
+                </Button>
+                <FieldDescription className="text-center">
+                  We&apos;ll check how your organization signs in, then send a code or ask for your
+                  password.
+                </FieldDescription>
+              </Field>
+            </FieldGroup>
+          </form>
+        </CardContent>
+      </Card>
+    </AuthShell>
   )
 }
