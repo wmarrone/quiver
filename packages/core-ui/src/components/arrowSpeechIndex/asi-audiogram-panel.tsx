@@ -150,11 +150,11 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
         </p>
         <div className="text-muted-foreground flex flex-wrap gap-4 text-xs">
           <span className="flex items-center gap-1">
-            <span className="inline-block size-2 rounded-full bg-emerald-500/80" />
+            <span className="bg-forest-500/80 inline-block size-2 rounded-full" />
             Audible speech energy
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block size-2 rounded-full bg-slate-400/35" />
+            <span className="bg-night-mist-border inline-block size-2 rounded-full" />
             Inaudible / masked
           </span>
           <span className="flex items-center gap-1">

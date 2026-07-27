@@ -9,10 +9,7 @@ export function ImpersonationOnlyBadge({ className }: ImpersonationOnlyBadgeProp
   return (
     <Badge
       variant="outline"
-      className={cn(
-        'border-violet-500/30 bg-violet-500/10 text-violet-800 dark:text-violet-300',
-        className,
-      )}
+      className={cn('border-warning-border bg-warning-tint text-warning-foreground', className)}
       aria-label="Impersonation only"
     >
       Impersonation only

@@ -57,16 +57,10 @@ export const BRAND_SWATCH_GROUPS: BrandSwatchGroup[] = [
     description: 'Grounds the palette — nav, dark hero surfaces, secondary data.',
     tokens: [
       {
-        name: 'night-dark',
-        cssVar: '--night-dark',
-        referenceHex: '#1a1e28',
-        role: 'Nightfall Dark (nav / hero)',
-      },
-      {
         name: 'night',
         cssVar: '--night',
         referenceHex: '#2a364e',
-        role: 'Nightfall (Valspar, shared with Hub)',
+        role: 'Nightfall (Valspar 8003-46G) — primary, shared with Hub',
       },
       {
         name: 'night-steel',
@@ -130,6 +124,18 @@ export const BRAND_SWATCH_GROUPS: BrandSwatchGroup[] = [
         referenceHex: '#c0392b',
         role: 'Danger / destructive',
       },
+      {
+        name: 'destructive-tint',
+        cssVar: '--destructive-tint',
+        referenceHex: '#fceeed',
+        role: 'Danger Tint',
+      },
+      {
+        name: 'destructive-border',
+        cssVar: '--destructive-border',
+        referenceHex: '#f7c1c1',
+        role: 'Danger Border',
+      },
       { name: 'warning', cssVar: '--warning', referenceHex: '#d97706', role: 'Warning amber' },
       {
         name: 'warning-tint',
@@ -146,6 +152,12 @@ export const BRAND_SWATCH_GROUPS: BrandSwatchGroup[] = [
       { name: 'info', cssVar: '--info', referenceHex: '#4a5a78', role: 'Info (Nightfall Steel)' },
       { name: 'info-tint', cssVar: '--info-tint', referenceHex: '#e8ecf4', role: 'Info Tint' },
       {
+        name: 'info-border',
+        cssVar: '--info-border',
+        referenceHex: '#c8d0e0',
+        role: 'Info Border',
+      },
+      {
         name: 'success',
         cssVar: '--success',
         referenceHex: '#016c51',
@@ -156,6 +168,38 @@ export const BRAND_SWATCH_GROUPS: BrandSwatchGroup[] = [
         cssVar: '--success-tint',
         referenceHex: '#e0f5ee',
         role: 'Success Tint',
+      },
+      {
+        name: 'success-border',
+        cssVar: '--success-border',
+        referenceHex: '#9fdece',
+        role: 'Success Border',
+      },
+    ],
+  },
+  {
+    id: 'text',
+    label: 'Text',
+    description:
+      'Guide 03 · Neutrals. Gold fails AA for small text on white — never set body copy in gold.',
+    tokens: [
+      {
+        name: 'foreground',
+        cssVar: '--foreground',
+        referenceHex: '#2a364e',
+        role: 'Text primary (Nightfall)',
+      },
+      {
+        name: 'muted-foreground',
+        cssVar: '--muted-foreground',
+        referenceHex: '#8892a4',
+        role: 'Text secondary',
+      },
+      {
+        name: 'subtle-foreground',
+        cssVar: '--subtle-foreground',
+        referenceHex: '#b4b2a9',
+        role: 'Text muted (placeholders, captions, metadata)',
       },
     ],
   },

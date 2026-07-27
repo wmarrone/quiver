@@ -37,6 +37,7 @@ const navMain = [
       { title: 'Overlays', url: '/components#overlays' },
       { title: 'Navigation', url: '/components#navigation' },
       { title: 'Data Display', url: '/components#data-display' },
+      { title: 'Tree', url: '/components#tree' },
       { title: 'Feedback', url: '/components#feedback' },
     ],
   },

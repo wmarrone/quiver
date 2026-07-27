@@ -43,7 +43,7 @@ export function ArchimedesDifficultyBadge({
     badge = (
       <Badge
         variant="secondary"
-        className={cn(badgeBaseClass, 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400')}
+        className={cn(badgeBaseClass, 'bg-forest-600/15 text-forest-700 dark:text-forest-400')}
         aria-label={ariaLabel}
       >
         {difficulty}

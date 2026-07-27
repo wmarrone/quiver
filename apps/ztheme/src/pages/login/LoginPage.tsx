@@ -8,7 +8,7 @@ export function LoginPage() {
         <div className="flex justify-center gap-2 md:justify-start">
           <a
             href="/"
-            className="text-night-dark flex items-center gap-2 font-medium"
+            className="text-night flex items-center gap-2 font-medium"
             aria-label="Arrow Audiology"
           >
             <span
@@ -25,8 +25,10 @@ export function LoginPage() {
           </div>
         </div>
       </div>
-      <div className="bg-night-dark relative hidden overflow-hidden lg:block">
-        <div className="absolute inset-0 bg-[linear-gradient(135deg,oklch(0.236_0.02_267.8)_0%,oklch(0.333_0.046_263.7)_100%)]" />
+      <div className="bg-night relative hidden overflow-hidden lg:block">
+        {/* Deepened end derived from Nightfall itself rather than the retired
+            Nightfall Dark, so the hero stays on-palette if --night ever moves. */}
+        <div className="absolute inset-0 bg-[linear-gradient(135deg,color-mix(in_oklab,var(--night)_70%,black)_0%,var(--night)_100%)]" />
         <div className="relative flex h-full flex-col justify-center px-12 text-white">
           <p className="text-gold text-caption mb-3">Arrow Audiology Platform</p>
           <h1 className="text-display mb-4 max-w-md text-white">

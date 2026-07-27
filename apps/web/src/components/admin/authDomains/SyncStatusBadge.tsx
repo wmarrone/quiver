@@ -24,27 +24,29 @@ const STATUS_CONFIG: Record<StatusKey, StatusConfig> = {
     label: 'Unverified',
     className: 'bg-muted text-muted-foreground border-border',
   },
+  // In-flight and intermediate states share Info (Nightfall Steel); the spinner and
+  // label distinguish them. Green Suede is reserved for the terminal Active state.
   verifying: {
     label: 'Verifying',
-    className: 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300',
+    className: 'border-info-border bg-info-tint text-info-foreground',
     spin: true,
   },
   verified: {
     label: 'Verified',
-    className: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-800 dark:text-yellow-300',
+    className: 'border-info-border bg-info-tint text-info-foreground',
   },
   provisioning: {
     label: 'Provisioning',
-    className: 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300',
+    className: 'border-info-border bg-info-tint text-info-foreground',
     spin: true,
   },
   active: {
     label: 'Active',
-    className: 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300',
+    className: 'border-success-border bg-success-tint text-success-foreground',
   },
   deprovisioning: {
     label: 'Deprovisioning',
-    className: 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300',
+    className: 'border-warning-border bg-warning-tint text-warning-foreground',
     spin: true,
   },
   inactive: {

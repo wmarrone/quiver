@@ -394,7 +394,7 @@ export function ArchimedesWorkspace({
                     : 'text-muted-foreground hover:border-border hover:text-foreground',
                 )}
               >
-                <span className="size-2.5 rounded-full bg-emerald-600" />
+                <span className="bg-forest-600 size-2.5 rounded-full" />
                 Max Utilization
               </button>
             </>

@@ -4,6 +4,7 @@ import { SidebarInset, SidebarProvider } from '../../components/ui/sidebar'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import { AppSidebar } from './app-sidebar'
+import { HashScrollTo } from './HashScrollTo'
 import { SiteHeader } from './site-header'
 import type { AppShellConfig, OrgSwitcherConfig } from './types'
 
@@ -30,8 +31,8 @@ export function AppShell({
 }: AppShellProps) {
   return (
     <TooltipProvider>
-      <div className="[--header-height:--spacing(14)]">
-        <SidebarProvider className="flex flex-col">
+      <div className="flex h-svh flex-col overflow-hidden [--header-height:--spacing(14)]">
+        <SidebarProvider className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <SiteHeader
             title={title}
             theme={theme}
@@ -42,10 +43,16 @@ export function AppShell({
           />
           <div className="flex min-h-0 min-w-0 flex-1">
             <AppSidebar config={config} />
-            <SidebarInset className={cn('min-w-0 p-4 sm:p-6', sidebarInsetClassName)}>
+            <SidebarInset
+              className={cn(
+                'min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6',
+                sidebarInsetClassName,
+              )}
+            >
+              <HashScrollTo />
               <div
                 data-slot="sidebar-inset-body"
-                className="flex min-h-0 w-full min-w-0 flex-1 flex-col [&>*]:flex [&>*]:min-h-0 [&>*]:min-w-0 [&>*]:flex-1 [&>*]:flex-col"
+                className="flex w-full min-w-0 flex-col [&>*]:min-w-0"
               >
                 <Outlet />
               </div>

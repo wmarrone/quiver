@@ -151,7 +151,7 @@ export function buildPlanSuggestedActions(
 
 const compareConfig = {
   baseline: { label: 'Baseline', color: 'var(--color-stone-500, #78716c)' },
-  plan: { label: 'Plan', color: 'var(--color-emerald-700, #047857)' },
+  plan: { label: 'Plan', color: 'var(--color-forest-700, #047857)' },
 } satisfies ChartConfig
 
 export type VcpPlanProjectionDashboardProps = {
@@ -316,14 +316,14 @@ function deltaTone(delta: number): 'up' | 'down' | 'flat' {
 }
 
 function toneClass(tone: 'up' | 'down' | 'flat'): string {
-  if (tone === 'up') return 'text-emerald-700 dark:text-emerald-400'
-  if (tone === 'down') return 'text-rose-700 dark:text-rose-400'
+  if (tone === 'up') return 'text-forest-700 dark:text-forest-400'
+  if (tone === 'down') return 'text-red-700 dark:text-red-400'
   return 'text-muted-foreground'
 }
 
 const stackConfig = {
   baseline: { label: 'Baseline', color: 'var(--color-stone-500, #78716c)' },
-  lift: { label: 'Plan lift', color: 'var(--color-emerald-700, #047857)' },
+  lift: { label: 'Plan lift', color: 'var(--color-forest-700, #047857)' },
 } satisfies ChartConfig
 
 function BaselinePlanChart({
@@ -608,7 +608,7 @@ function SiteTrajectoryCard({
       <div className="mt-3 flex min-h-0 flex-1 flex-col justify-center gap-3">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <div className="text-2xl font-semibold tabular-nums tracking-tight text-emerald-800 sm:text-3xl dark:text-emerald-400">
+            <div className="text-forest-800 dark:text-forest-400 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
               {growing}
             </div>
             <div className="text-muted-foreground mt-0.5 text-xs font-medium uppercase tracking-wide">
@@ -616,7 +616,7 @@ function SiteTrajectoryCard({
             </div>
           </div>
           <div>
-            <div className="text-2xl font-semibold tabular-nums tracking-tight text-rose-800 sm:text-3xl dark:text-rose-400">
+            <div className="text-2xl font-semibold tabular-nums tracking-tight text-red-800 sm:text-3xl dark:text-red-400">
               {shrinking}
             </div>
             <div className="text-muted-foreground mt-0.5 text-xs font-medium uppercase tracking-wide">
@@ -683,7 +683,7 @@ function ActionIcon({ tone }: { tone: PlanSuggestedAction['tone'] }) {
   if (tone === 'positive') {
     return (
       <Sparkles
-        className="mt-0.5 size-3.5 shrink-0 text-emerald-700 dark:text-emerald-400"
+        className="text-forest-700 dark:text-forest-400 mt-0.5 size-3.5 shrink-0"
         aria-hidden
       />
     )

@@ -147,7 +147,7 @@ export function CardsSection() {
           <CardHeader>
             <CardTitle>Product Rating</CardTitle>
             <CardAction>
-              <div className="flex items-center gap-1 text-yellow-400">
+              <div className="text-gold flex items-center gap-1">
                 <StarIcon className="size-4 fill-current" />
                 <span className="text-sm font-medium">4.8</span>
               </div>
