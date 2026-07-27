@@ -4,7 +4,6 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
-import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
@@ -272,7 +271,6 @@ function renderAppAt(initialEntry: string) {
             <Route element={<ShellSelector />}>
               <Route path="/vcp" element={<VcpCalculatorRoute />} />
               <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
-              <Route path="/vcp/legacy" element={<VcpLegacyCalculatorRoute />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -294,11 +292,5 @@ describe('vcp routes smoke', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /^VCP Planner$/i })).toBeInTheDocument()
     })
-  })
-
-  it('renders legacy VCP Calculator at /vcp/legacy', () => {
-    renderAppAt('/vcp/legacy')
-    expect(screen.getByRole('heading', { name: /VCP Calculator \(Legacy\)/i })).toBeInTheDocument()
-    expect(screen.getByText('ANNUAL REVENUE')).toBeInTheDocument()
   })
 })
