@@ -3,7 +3,7 @@ import { LoginForm } from './login-form'
 
 export function LoginPage() {
   return (
-    <AuthShell>
+    <AuthShell tagline>
       <LoginForm />
     </AuthShell>
   )

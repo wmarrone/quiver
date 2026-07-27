@@ -39,7 +39,7 @@ export function SelectOrgPage() {
 
   if (sessionLoading || orgsLoading) {
     return (
-      <AuthShell contentClassName="max-w-md">
+      <AuthShell tagline contentClassName="max-w-md">
         <div className="flex flex-col gap-4">
           <Skeleton className="h-10 w-64" />
           <Skeleton className="h-48 w-full" />
@@ -62,7 +62,7 @@ export function SelectOrgPage() {
   }
 
   return (
-    <AuthShell contentClassName="max-w-md">
+    <AuthShell tagline contentClassName="max-w-md">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

@@ -102,7 +102,7 @@ export function AuthInitiatePage() {
 
   if (step === 'choose' && redirectUrl != null) {
     return (
-      <AuthShell>
+      <AuthShell tagline>
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-2xl">How would you like to sign in?</CardTitle>
@@ -139,7 +139,7 @@ export function AuthInitiatePage() {
 
   if (step === 'otp') {
     return (
-      <AuthShell>
+      <AuthShell tagline>
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-2xl">Enter your code</CardTitle>
@@ -183,7 +183,7 @@ export function AuthInitiatePage() {
   }
 
   return (
-    <AuthShell>
+    <AuthShell tagline>
       <Card>
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">Sign in</CardTitle>
