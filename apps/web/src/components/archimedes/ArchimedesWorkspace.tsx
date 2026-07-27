@@ -11,6 +11,7 @@ import {
   ArchimedesProjectionChart,
   type ArchimedesChartMode,
 } from '@/components/archimedes/ArchimedesProjectionChart'
+import { ArchimedesScenarioColorPicker } from '@/components/archimedes/ArchimedesScenarioColorPicker'
 import { ArchimedesSensitivitySection } from '@/components/archimedes/ArchimedesSensitivitySection'
 import { ArchimedesTrendButton } from '@/components/archimedes/ArchimedesTrendButton'
 import { ArchimedesTrendDialog } from '@/components/archimedes/ArchimedesTrendDialog'
@@ -31,7 +32,14 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -55,7 +63,7 @@ import type {
   VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { ARCHIMEDES_LEVER_ROWS } from '@quiver/types'
-import { Settings2Icon, XIcon } from 'lucide-react'
+import { CopyIcon, Settings2Icon, Trash2Icon, XIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
@@ -75,7 +83,9 @@ export type ArchimedesWorkspaceProps = {
   onActiveIdChange: (id: string) => void
   onAddScenario: () => void
   onDeleteScenario: (id: string) => void
+  onDuplicateScenario: (id: string) => void
   onRenameScenario: (id: string, name: string) => void
+  onChangeScenarioColor: (id: string, color: string) => void
   onEditValue: (key: LeverEditKey, value: number | boolean) => void
   onResetScenarioVal: (id: string, key: LeverEditKey) => void
   onDeclineIsAnnualChange: (annual: boolean) => void
@@ -116,7 +126,9 @@ export function ArchimedesWorkspace({
   onActiveIdChange,
   onAddScenario,
   onDeleteScenario,
+  onDuplicateScenario,
   onRenameScenario,
+  onChangeScenarioColor,
   onEditValue,
   onResetScenarioVal,
   onDeclineIsAnnualChange,
@@ -308,6 +320,7 @@ export function ArchimedesWorkspace({
             : m.help
         }
         changed={changed}
+        accentColor={changed ? (activeScn?.color ?? undefined) : undefined}
         readOnly={readOnly}
         valueUnavailable={!isMeasured(m.key)}
         onReset={changed ? () => onResetScenarioVal(activeId, m.key) : undefined}
@@ -437,10 +450,10 @@ export function ArchimedesWorkspace({
                       Current actuals
                       <Badge variant="secondary">measured</Badge>
                     </CardTitle>
-                    <p className="text-muted-foreground text-sm">
+                    <CardDescription className="col-span-full">
                       Your clinic as measured over the selected T3/T12 window. Read-only — add a
                       scenario to model changes.
-                    </p>
+                    </CardDescription>
                   </>
                 ) : isBaseTab ? (
                   <>
@@ -448,10 +461,10 @@ export function ArchimedesWorkspace({
                       {baselineName}
                       <Badge variant="secondary">live</Badge>
                     </CardTitle>
-                    <p className="text-muted-foreground text-sm">
+                    <CardDescription className="col-span-full">
                       Your starting numbers. Type a value — results update after a short pause. Add
                       a scenario to test changes against this baseline. Badges show difficulty.
-                    </p>
+                    </CardDescription>
                   </>
                 ) : isMaxTab ? (
                   <>
@@ -459,18 +472,19 @@ export function ArchimedesWorkspace({
                       Max utilization
                       <Badge variant="secondary">read-only</Badge>
                     </CardTitle>
-                    <p className="text-muted-foreground text-sm">
+                    <CardDescription className="col-span-full">
                       Same ratios as current actuals, with provider hours used set to all available
                       hours. Volume scales up freely to fill capacity. Add a scenario to change
                       levers.
-                    </p>
+                    </CardDescription>
                   </>
                 ) : activeScn != null ? (
                   <>
                     <div className="flex items-center gap-2">
-                      <span
-                        className="size-3 shrink-0 rounded-full"
-                        style={{ backgroundColor: activeScn.color }}
+                      <ArchimedesScenarioColorPicker
+                        color={activeScn.color}
+                        label={activeScn.name}
+                        onColorChange={(color) => onChangeScenarioColor(activeScn.id, color)}
                       />
                       <Input
                         className="h-8 flex-1 font-semibold"
@@ -480,23 +494,33 @@ export function ArchimedesWorkspace({
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="icon-sm"
+                        onClick={() => onDuplicateScenario(activeScn.id)}
+                        aria-label={`Duplicate ${activeScn.name}`}
+                        title="Duplicate scenario"
+                      >
+                        <CopyIcon className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
                         className="text-destructive"
                         onClick={() => onDeleteScenario(activeScn.id)}
+                        aria-label={`Remove ${activeScn.name}`}
+                        title="Remove scenario"
                       >
-                        Remove
+                        <Trash2Icon className="size-3.5" />
                       </Button>
                     </div>
-                    <p className="text-muted-foreground text-sm">
+                    <CardDescription className="col-span-full">
                       Adjust only what you want to test — unchanged levers follow current numbers.
                       Changed levers are highlighted; click reset to revert one.
-                    </p>
+                    </CardDescription>
                   </>
                 ) : null}
-              </CardHeader>
-              <CardContent className="flex flex-col gap-1">
                 {!hideTpaToggle ? (
-                  <div className="border-border mb-2 flex items-center justify-end border-b pb-2">
+                  <CardAction className="row-span-1 self-center">
                     <Label className="text-foreground text-xs font-medium normal-case tracking-normal">
                       <Checkbox
                         checked={tpaOn}
@@ -507,8 +531,11 @@ export function ArchimedesWorkspace({
                         <span className="text-primary font-bold"> · differs from Current</span>
                       ) : null}
                     </Label>
-                  </div>
-                ) : !tpaOn ? (
+                  </CardAction>
+                ) : null}
+              </CardHeader>
+              <CardContent className="flex flex-col gap-1">
+                {hideTpaToggle && !tpaOn ? (
                   <p className="text-muted-foreground mb-2 text-xs">
                     No TPA patient data for this window — modeled as private-pay only.
                   </p>
@@ -543,6 +570,9 @@ export function ArchimedesWorkspace({
                                 unit="hrs / month"
                                 help="Provider hours currently used for patient care each month. Raising this scales patient volume at your current private:TPA mix to fill those hours — useful for modeling what happens when empty slots are filled."
                                 changed={usedHoursChanged}
+                                accentColor={
+                                  usedHoursChanged ? (activeScn?.color ?? undefined) : undefined
+                                }
                                 readOnly={allLeversReadOnly}
                                 valueUnavailable={!usedHoursMeasured}
                                 onReset={

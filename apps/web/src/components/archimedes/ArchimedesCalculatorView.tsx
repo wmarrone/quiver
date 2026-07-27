@@ -7,6 +7,14 @@ import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
@@ -45,6 +53,7 @@ export function ArchimedesCalculatorView() {
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
+  const [showSavePlan, setShowSavePlan] = useState(false)
   const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
   const [savePlanName, setSavePlanName] = useState('')
   const [saveUnitLabel, setSaveUnitLabel] = useState('Primary site')
@@ -203,8 +212,34 @@ export function ArchimedesCalculatorView() {
     [activeId],
   )
 
+  const duplicateScenario = useCallback(
+    (id: string) => {
+      const source = scenarios.find((s) => s.id === id)
+      if (source == null) return
+      const newId = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      setScenarios((list) => [
+        ...list,
+        {
+          id: newId,
+          name: `${source.name} (copy)`,
+          color,
+          vals: { ...source.vals },
+        },
+      ])
+      setActiveId(newId)
+      setThroughputSource('hours')
+    },
+    [scenarios],
+  )
+
   const renameScenario = useCallback((id: string, name: string) => {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, name } : s)))
+  }, [])
+
+  const changeScenarioColor = useCallback((id: string, color: string) => {
+    setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
 
   const buildUnitModel = useCallback((): VcpPlanUnitModel | null => {
@@ -289,16 +324,101 @@ export function ArchimedesCalculatorView() {
   const savePending = createMutations.createPlan.isPending || planMutations.patchUnit.isPending
 
   return (
-    <ArchimedesWorkspace
-      title="VCP Calculator"
-      description="Model clinic revenue and find the levers that move it most. Use provider hours used to see what happens when empty schedule slots are filled — capacity is the hidden constraint."
-      headerExtra={
-        <div className="flex flex-col items-stretch gap-2 sm:items-end">
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" asChild>
-              <Link to="/vcp/plans">Plans</Link>
+    <>
+      {!editingExisting ? (
+        <Dialog open={showSavePlan} onOpenChange={setShowSavePlan}>
+          <DialogContent className="sm:max-w-md" showCloseButton>
+            <DialogHeader>
+              <DialogTitle>Save as plan</DialogTitle>
+              <DialogDescription>
+                Create a plan from your current calculator baseline and scenarios.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="save-plan-name">Plan name</Label>
+                <Input
+                  id="save-plan-name"
+                  value={savePlanName}
+                  onChange={(e) => setSavePlanName(e.target.value)}
+                  placeholder="FY27 model"
+                  autoFocus
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="save-unit-label">Site label</Label>
+                <Input
+                  id="save-unit-label"
+                  value={saveUnitLabel}
+                  onChange={(e) => setSaveUnitLabel(e.target.value)}
+                  placeholder="Primary site"
+                />
+              </div>
+              {saveError != null ? <p className="text-destructive text-sm">{saveError}</p> : null}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setShowSavePlan(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={savePlanName.trim().length === 0 || savePending}
+                onClick={() => void onSaveAsPlan()}
+              >
+                {savePending ? <Spinner className="size-4" /> : 'Save as plan'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      <ArchimedesWorkspace
+        title="VCP Calculator"
+        description="Model clinic revenue and find the levers that move it most. Use provider hours used to see what happens when empty schedule slots are filled — capacity is the hidden constraint."
+        subtitle={
+          editingExisting ? (
+            <>
+              Editing unit on plan{' '}
+              <Link to={`/vcp/plans/${planSlugParam}`} className="text-primary hover:underline">
+                {planDetailQuery.data?.name ?? planSlugParam}
+              </Link>
+              {saveMessage != null ? (
+                <span className="text-forest-700 dark:text-forest-400"> · {saveMessage}</span>
+              ) : null}
+              {saveError != null ? <span className="text-destructive"> · {saveError}</span> : null}
+            </>
+          ) : saveMessage != null || saveError != null ? (
+            <>
+              {saveMessage != null ? (
+                <span className="text-forest-700 dark:text-forest-400">{saveMessage}</span>
+              ) : null}
+              {saveError != null ? <span className="text-destructive">{saveError}</span> : null}
+            </>
+          ) : undefined
+        }
+        headerExtra={
+          !editingExisting ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSaveError(null)
+                setShowSavePlan(true)
+              }}
+            >
+              Save as plan
             </Button>
-            {editingExisting ? (
+          ) : (
+            <>
+              <Input
+                id="save-unit-label"
+                className="h-8 w-40"
+                value={saveUnitLabel}
+                onChange={(e) => setSaveUnitLabel(e.target.value)}
+                placeholder="Site label"
+                aria-label="Site label"
+              />
               <Button
                 type="button"
                 size="sm"
@@ -307,102 +427,42 @@ export function ArchimedesCalculatorView() {
               >
                 {savePending ? <Spinner className="size-4" /> : 'Save to plan unit'}
               </Button>
-            ) : null}
-          </div>
-          {!editingExisting ? (
-            <div className="border-border bg-muted/40 flex w-full max-w-md flex-col gap-2 rounded-lg border p-2.5 sm:w-[22rem]">
-              <div className="text-xs font-semibold">Save as plan</div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="save-plan-name" className="text-xs">
-                  Plan name
-                </Label>
-                <Input
-                  id="save-plan-name"
-                  className="h-8"
-                  value={savePlanName}
-                  onChange={(e) => setSavePlanName(e.target.value)}
-                  placeholder="FY27 model"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="save-unit-label" className="text-xs">
-                  Site label
-                </Label>
-                <Input
-                  id="save-unit-label"
-                  className="h-8"
-                  value={saveUnitLabel}
-                  onChange={(e) => setSaveUnitLabel(e.target.value)}
-                  placeholder="Primary site"
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                disabled={savePlanName.trim().length === 0 || savePending}
-                onClick={() => void onSaveAsPlan()}
-              >
-                {savePending ? <Spinner className="size-4" /> : 'Save as plan'}
-              </Button>
-            </div>
-          ) : (
-            <div className="border-border bg-muted/40 flex w-full max-w-md flex-col gap-2 rounded-lg border p-2.5 sm:w-[22rem]">
-              <div className="text-muted-foreground text-xs">
-                Editing unit on plan{' '}
-                <Link to={`/vcp/plans/${planSlugParam}`} className="text-primary hover:underline">
-                  {planDetailQuery.data?.name ?? planSlugParam}
-                </Link>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="save-unit-label" className="text-xs">
-                  Site label
-                </Label>
-                <Input
-                  id="save-unit-label"
-                  className="h-8"
-                  value={saveUnitLabel}
-                  onChange={(e) => setSaveUnitLabel(e.target.value)}
-                  placeholder="Primary site"
-                />
-              </div>
-            </div>
-          )}
-          {saveMessage != null ? (
-            <p className="text-forest-700 dark:text-forest-400 text-xs">{saveMessage}</p>
-          ) : null}
-          {saveError != null ? <p className="text-destructive text-xs">{saveError}</p> : null}
-        </div>
-      }
-      meta={meta}
-      base={base}
-      difficulty={difficulty}
-      onDifficultyChange={(key, value) =>
-        setDifficulty((d) => (d == null ? d : { ...d, [key]: value }))
-      }
-      onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
-      scenarios={scenarios}
-      activeId={activeId}
-      onActiveIdChange={setActiveId}
-      onAddScenario={addScenario}
-      onDeleteScenario={delScenario}
-      onRenameScenario={renameScenario}
-      onEditValue={editValue}
-      onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
-      onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
-      projectionMonths={projectionMonths}
-      onProjectionMonthsChange={setProjectionMonths}
-      tornadoPct={tornadoPct}
-      onTornadoPctChange={setTornadoPct}
-      chartMode={chartMode}
-      onChartModeChange={setChartMode}
-      showDifficulty={showDifficulty}
-      onShowDifficultyChange={setShowDifficulty}
-      simData={simQuery.data}
-      simLoading={simQuery.isLoading}
-      simFetching={simQuery.isFetching}
-      simError={simQuery.error instanceof Error ? simQuery.error : null}
-      mode="calculator"
-      throughputSource={throughputSource}
-    />
+            </>
+          )
+        }
+        meta={meta}
+        base={base}
+        difficulty={difficulty}
+        onDifficultyChange={(key, value) =>
+          setDifficulty((d) => (d == null ? d : { ...d, [key]: value }))
+        }
+        onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
+        scenarios={scenarios}
+        activeId={activeId}
+        onActiveIdChange={setActiveId}
+        onAddScenario={addScenario}
+        onDeleteScenario={delScenario}
+        onDuplicateScenario={duplicateScenario}
+        onRenameScenario={renameScenario}
+        onChangeScenarioColor={changeScenarioColor}
+        onEditValue={editValue}
+        onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
+        onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
+        projectionMonths={projectionMonths}
+        onProjectionMonthsChange={setProjectionMonths}
+        tornadoPct={tornadoPct}
+        onTornadoPctChange={setTornadoPct}
+        chartMode={chartMode}
+        onChartModeChange={setChartMode}
+        showDifficulty={showDifficulty}
+        onShowDifficultyChange={setShowDifficulty}
+        simData={simQuery.data}
+        simLoading={simQuery.isLoading}
+        simFetching={simQuery.isFetching}
+        simError={simQuery.error instanceof Error ? simQuery.error : null}
+        mode="calculator"
+        throughputSource={throughputSource}
+      />
+    </>
   )
 }
