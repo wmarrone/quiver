@@ -53,9 +53,10 @@ export function AuthShell({ children, homeHref = '/', contentClassName, tagline 
       </div>
 
       <div className="bg-night relative hidden overflow-hidden lg:block">
-        {/* Flat Night field — matches the clinic-wall treatment; avoid a second
-            black mix so the panel stays on-palette if --night moves. */}
-        <div className="bg-night absolute inset-0" />
+        {/* Night field with a deepened top-left corner. The dark end is mixed
+            from --night itself rather than a literal hex, so the panel stays
+            on-palette if Nightfall ever moves. */}
+        <div className="absolute inset-0 bg-[linear-gradient(135deg,color-mix(in_oklab,var(--night)_70%,black)_0%,var(--night)_100%)]" />
         {/* Logomark as texture: oversized, bottom-right, low contrast — ground,
             not a second logo. The stacked lockup carries the message. */}
         <div
