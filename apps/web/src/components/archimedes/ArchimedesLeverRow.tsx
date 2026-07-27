@@ -18,6 +18,8 @@ export type ArchimedesLeverRowProps = {
   help?: string
   changed?: boolean
   onReset?: () => void
+  /** Scenario accent for changed-field border / reset tint. */
+  accentColor?: string
   readOnly?: boolean
   /** When true with readOnly, show — instead of the numeric value. */
   valueUnavailable?: boolean
@@ -81,6 +83,7 @@ export function ArchimedesLeverRow({
   help,
   changed,
   onReset,
+  accentColor,
   readOnly,
   valueUnavailable,
   action,
@@ -98,6 +101,7 @@ export function ArchimedesLeverRow({
       help={help}
       changed={changed}
       onReset={onReset}
+      accentColor={accentColor}
       readOnly={readOnly}
       valueUnavailable={valueUnavailable}
       action={action}

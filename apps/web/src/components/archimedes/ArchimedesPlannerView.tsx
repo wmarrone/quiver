@@ -209,8 +209,34 @@ export function ArchimedesPlannerView() {
     [activeId],
   )
 
+  const duplicateScenario = useCallback(
+    (id: string) => {
+      const source = scenarios.find((s) => s.id === id)
+      if (source == null) return
+      const newId = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      setScenarios((list) => [
+        ...list,
+        {
+          id: newId,
+          name: `${source.name} (copy)`,
+          color,
+          vals: { ...source.vals },
+        },
+      ])
+      setActiveId(newId)
+      setThroughputSource('demand')
+    },
+    [scenarios],
+  )
+
   const renameScenario = useCallback((id: string, name: string) => {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, name } : s)))
+  }, [])
+
+  const changeScenarioColor = useCallback((id: string, color: string) => {
+    setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
 
   const onActualsHorizonChange = useCallback((value: string) => {
@@ -303,7 +329,9 @@ export function ArchimedesPlannerView() {
       onActiveIdChange={setActiveId}
       onAddScenario={addScenario}
       onDeleteScenario={delScenario}
+      onDuplicateScenario={duplicateScenario}
       onRenameScenario={renameScenario}
+      onChangeScenarioColor={changeScenarioColor}
       onEditValue={editValue}
       onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
       onDeclineIsAnnualChange={(annual) => {

@@ -24,6 +24,11 @@ export type LabeledSliderProps = {
   help?: string
   changed?: boolean
   onReset?: () => void
+  /**
+   * When `changed`, tint the input border/ring and reset control with this color
+   * (e.g. the active scenario swatch). Falls back to primary when omitted.
+   */
+  accentColor?: string
   /** When true, slider and numeric input are disabled and muted; reset is hidden. */
   readOnly?: boolean
   /**
@@ -52,12 +57,14 @@ function LabeledSlider({
   help,
   changed = false,
   onReset,
+  accentColor,
   readOnly = false,
   valueUnavailable = false,
   showSlider = false,
   className,
 }: LabeledSliderProps) {
   const id = React.useId()
+  const useAccent = changed && accentColor != null && accentColor.length > 0
 
   const labelRow = (
     <div className="flex min-w-0 items-center gap-1.5">
@@ -109,27 +116,39 @@ function LabeledSlider({
       }}
       className={cn(
         'h-8 w-[4.75rem] shrink-0 text-right tabular-nums',
-        changed && 'border-primary bg-primary/10 font-semibold',
+        changed && !useAccent && 'border-primary ring-primary/40 ring-1',
       )}
+      style={
+        useAccent
+          ? {
+              borderColor: accentColor,
+              boxShadow: `0 0 0 1px color-mix(in oklab, ${accentColor} 40%, transparent)`,
+            }
+          : undefined
+      }
     />
   )
+
+  const resetButton =
+    !readOnly && changed && onReset != null ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className={cn('size-6', !useAccent && 'text-primary hover:text-primary')}
+        style={useAccent ? { color: accentColor } : undefined}
+        onClick={onReset}
+        aria-label={`Reset ${label}`}
+        title="Reset to current"
+      >
+        <RotateCcwIcon className="size-3.5" />
+      </Button>
+    ) : null
 
   const unitRow = (
     <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
       {unit}
-      {!readOnly && changed && onReset != null ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="size-6"
-          onClick={onReset}
-          aria-label={`Reset ${label}`}
-          title="Reset"
-        >
-          <RotateCcwIcon className="size-3" />
-        </Button>
-      ) : null}
+      {resetButton}
     </div>
   )
 
@@ -200,19 +219,7 @@ function LabeledSlider({
 
       <div className="text-muted-foreground flex min-w-[4.5rem] shrink-0 items-center gap-1 text-xs">
         {unit}
-        {!readOnly && changed && onReset != null ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-6"
-            onClick={onReset}
-            aria-label={`Reset ${label}`}
-            title="Reset"
-          >
-            <RotateCcwIcon className="size-3" />
-          </Button>
-        ) : null}
+        {resetButton}
       </div>
 
       {badge != null ? <div className="flex shrink-0 justify-end">{badge}</div> : null}

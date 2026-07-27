@@ -16,9 +16,9 @@ export type ArchimedesLeverKey =
   | 'activeDatabase'
 
 export const ARCHIMEDES_LEVER_GROUPS = [
+  'Demand',
   'Capacity',
   'Efficiency',
-  'Demand',
   'Conversion',
   'Retention',
 ] as const
@@ -61,13 +61,13 @@ export type ArchimedesLeverRowSpec = {
 export const ARCHIMEDES_LEVER_ROWS: Readonly<
   Record<ArchimedesLeverGroup, readonly ArchimedesLeverRowSpec[]>
 > = {
+  Demand: [{ privateKey: 'availNew', tpaKey: 'tpaNew' }],
   Capacity: [],
   Efficiency: [
     { privateKey: 'timeNewHelped', tpaKey: 'tpaTimeHelped' },
     { privateKey: 'timeNewNotHelped' },
     { privateKey: 'timeOnExisting' },
   ],
-  Demand: [{ privateKey: 'availNew', tpaKey: 'tpaNew' }],
   Conversion: [
     { privateKey: 'closeRate', tpaKey: 'tpaCloseRate' },
     { privateKey: 'atp', tpaKey: 'tpaFitFee' },
