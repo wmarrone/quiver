@@ -1,4 +1,5 @@
 import { getAppEnv, getAppVersion } from '@/lib/env'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
 
 /**
  * Small fixed-position build version stamp. Renders on every page (including
@@ -7,20 +8,16 @@ import { getAppEnv, getAppVersion } from '@/lib/env'
  * which the deploy workflow bakes in at SPA build time.
  *
  * Color-coded by env so test vs prod are obvious at a glance:
- *   - dev   : neutral muted
- *   - test  : amber (build is mutable, last-commit-wins)
- *   - prod  : emerald (build is tag-immutable)
+ *   - dev   : neutral muted (outline)
+ *   - test  : warning (build is mutable, last-commit-wins)
+ *   - prod  : success (build is tag-immutable)
  */
 export function VersionFooter() {
   const version = getAppVersion()
   const env = getAppEnv()
 
-  const envClass =
-    env === 'production' || env === 'prod'
-      ? 'bg-forest-50 text-forest-700 dark:bg-forest-950/40 dark:text-forest-300'
-      : env === 'test'
-        ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-        : 'bg-muted text-muted-foreground'
+  const envVariant =
+    env === 'production' || env === 'prod' ? 'success' : env === 'test' ? 'warning' : 'outline'
 
   return (
     <div
@@ -29,7 +26,9 @@ export function VersionFooter() {
       aria-label={`Build ${version} (${env})`}
       title={`Build ${version} · env ${env}`}
     >
-      <span className={`rounded px-1.5 py-0.5 ${envClass}`}>{env}</span>
+      <Badge variant={envVariant} className="h-auto rounded px-1.5 py-0.5 font-normal">
+        {env}
+      </Badge>
       <span className="text-muted-foreground/70 bg-background/60 rounded px-1.5 py-0.5 backdrop-blur">
         {version}
       </span>

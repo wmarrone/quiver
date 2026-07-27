@@ -1,7 +1,6 @@
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { LabeledSlider } from '@quiver/core-ui/components/ui/labeled-slider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
-import { cn } from '@quiver/core-ui/lib/utils'
 import type { ReactNode } from 'react'
 
 export type ArchimedesDifficulty = 1 | 2 | 3 | 4 | 5
@@ -41,11 +40,7 @@ export function ArchimedesDifficultyBadge({
   let badge: ReactNode
   if (difficulty <= 2) {
     badge = (
-      <Badge
-        variant="secondary"
-        className={cn(badgeBaseClass, 'bg-forest-600/15 text-forest-700 dark:text-forest-400')}
-        aria-label={ariaLabel}
-      >
+      <Badge variant="success" className={badgeBaseClass} aria-label={ariaLabel}>
         {difficulty}
       </Badge>
     )

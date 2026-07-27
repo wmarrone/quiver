@@ -150,8 +150,8 @@ export function buildPlanSuggestedActions(
 }
 
 const compareConfig = {
-  baseline: { label: 'Baseline', color: 'var(--color-stone-500, #78716c)' },
-  plan: { label: 'Plan', color: 'var(--color-forest-700, #047857)' },
+  baseline: { label: 'Baseline', color: 'var(--muted-foreground)' },
+  plan: { label: 'Plan', color: 'var(--color-forest-700)' },
 } satisfies ChartConfig
 
 export type VcpPlanProjectionDashboardProps = {
@@ -257,10 +257,7 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
         <div className="flex min-w-0 flex-col gap-4">
           <aside className="border-border/80 bg-muted/25 flex min-w-0 flex-col rounded-xl border p-3">
             <div className="mb-2 flex items-center gap-1.5">
-              <Lightbulb
-                className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400"
-                aria-hidden
-              />
+              <Lightbulb className="text-warning size-3.5 shrink-0" aria-hidden />
               <h3 className="text-sm font-semibold tracking-tight">Suggested actions</h3>
             </div>
             {actions.length === 0 ? (
@@ -316,14 +313,14 @@ function deltaTone(delta: number): 'up' | 'down' | 'flat' {
 }
 
 function toneClass(tone: 'up' | 'down' | 'flat'): string {
-  if (tone === 'up') return 'text-forest-700 dark:text-forest-400'
-  if (tone === 'down') return 'text-red-700 dark:text-red-400'
+  if (tone === 'up') return 'text-forest'
+  if (tone === 'down') return 'text-destructive'
   return 'text-muted-foreground'
 }
 
 const stackConfig = {
-  baseline: { label: 'Baseline', color: 'var(--color-stone-500, #78716c)' },
-  lift: { label: 'Plan lift', color: 'var(--color-forest-700, #047857)' },
+  baseline: { label: 'Baseline', color: 'var(--muted-foreground)' },
+  lift: { label: 'Plan lift', color: 'var(--color-forest-700)' },
 } satisfies ChartConfig
 
 function BaselinePlanChart({
@@ -681,20 +678,10 @@ function SiteContributionList({
 
 function ActionIcon({ tone }: { tone: PlanSuggestedAction['tone'] }) {
   if (tone === 'positive') {
-    return (
-      <Sparkles
-        className="text-forest-700 dark:text-forest-400 mt-0.5 size-3.5 shrink-0"
-        aria-hidden
-      />
-    )
+    return <Sparkles className="text-forest mt-0.5 size-3.5 shrink-0" aria-hidden />
   }
   if (tone === 'caution') {
-    return (
-      <AlertTriangle
-        className="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-400"
-        aria-hidden
-      />
-    )
+    return <AlertTriangle className="text-warning mt-0.5 size-3.5 shrink-0" aria-hidden />
   }
   return <Lightbulb className="text-muted-foreground mt-0.5 size-3.5 shrink-0" aria-hidden />
 }

@@ -1,3 +1,14 @@
+import { useState } from 'react'
+import { XIcon } from 'lucide-react'
+import {
+  ActionTab,
+  ActionTabAction,
+  ActionTabIndicator,
+  ActionTabs,
+  ActionTabsList,
+  ActionTabsTrailing,
+} from '@quiver/core-ui/components/ui/action-tabs'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quiver/core-ui/components/ui/tabs'
 import {
   Accordion,
@@ -23,6 +34,76 @@ import {
   PaginationPrevious,
 } from '@quiver/core-ui/components/ui/pagination'
 import { DemoGrid } from './ButtonsSection'
+
+type DemoScenario = { id: string; name: string; color: string }
+
+const INITIAL_SCENARIOS: DemoScenario[] = [
+  { id: 's1', name: 'Scenario A', color: 'var(--chart-1)' },
+  { id: 's2', name: 'Scenario B', color: 'var(--chart-3)' },
+]
+
+function ActionTabsDemo() {
+  const [activeId, setActiveId] = useState('base')
+  const [scenarios, setScenarios] = useState(INITIAL_SCENARIOS)
+
+  return (
+    <div className="col-span-full flex flex-col gap-3">
+      <p className="text-muted-foreground text-sm">
+        Use ActionTabs when a strip needs nested actions (close) or a trailing non-tab control.
+        Prefer Tabs for standard panel switching.
+      </p>
+      <ActionTabs value={activeId} onValueChange={setActiveId}>
+        <ActionTabsList>
+          <ActionTab value="base">
+            <ActionTabIndicator className="bg-foreground" />
+            Baseline
+          </ActionTab>
+          {scenarios.map((s) => (
+            <ActionTab key={s.id} value={s.id}>
+              <ActionTabIndicator style={{ backgroundColor: s.color }} />
+              {s.name}
+              <ActionTabAction
+                aria-label={`Remove ${s.name}`}
+                onClick={() => {
+                  setScenarios((prev) => prev.filter((x) => x.id !== s.id))
+                  if (activeId === s.id) setActiveId('base')
+                }}
+              >
+                <XIcon className="size-3" />
+              </ActionTabAction>
+            </ActionTab>
+          ))}
+          <ActionTabsTrailing>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="border-dashed"
+              onClick={() => {
+                const n = scenarios.length + 1
+                const id = `s${Date.now()}`
+                setScenarios((prev) => [
+                  ...prev,
+                  {
+                    id,
+                    name: `Scenario ${String.fromCharCode(64 + n)}`,
+                    color: `var(--chart-${((n - 1) % 10) + 1})`,
+                  },
+                ])
+                setActiveId(id)
+              }}
+            >
+              + Add scenario
+            </Button>
+          </ActionTabsTrailing>
+        </ActionTabsList>
+      </ActionTabs>
+      <p className="text-sm">
+        Active: <span className="font-medium">{activeId}</span>
+      </p>
+    </div>
+  )
+}
 
 export function NavigationSection() {
   return (
@@ -52,6 +133,10 @@ export function NavigationSection() {
             </TabsContent>
           </Tabs>
         </div>
+      </DemoGrid>
+
+      <DemoGrid label="ActionTabs">
+        <ActionTabsDemo />
       </DemoGrid>
 
       <DemoGrid label="Accordion">

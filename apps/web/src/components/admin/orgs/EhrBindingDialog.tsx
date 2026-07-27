@@ -5,6 +5,7 @@ import { EHR_SYSTEMS, ehrBindingFormSchema, type EhrBindingFormValues } from '@q
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
   Dialog,
   DialogContent,
@@ -30,7 +31,6 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useForm } from 'react-hook-form'
 import { useEffect } from 'react'
-import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 const EHR_NONE_VALUE = '__none__'
@@ -160,7 +160,7 @@ export function EhrBindingDialog({ org, open, onOpenChange }: EhrBindingDialogPr
               Cancel
             </Button>
             <Button type="submit" disabled={saveMut.isPending}>
-              {saveMut.isPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+              {saveMut.isPending ? <Spinner className="mr-2 size-4" /> : null}
               Save
             </Button>
           </DialogFooter>

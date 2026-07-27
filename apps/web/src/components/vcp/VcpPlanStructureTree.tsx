@@ -547,7 +547,7 @@ function UnitScenarioSelect({
 function GrowthCell({ kind }: { kind: GrowthKind }) {
   if (kind === 'growing') {
     return (
-      <span className="text-forest-700 dark:text-forest-400 inline-flex items-center justify-end gap-1 text-sm font-semibold">
+      <span className="text-forest inline-flex items-center justify-end gap-1 text-sm font-semibold">
         <TrendingUp className="size-3.5 shrink-0" aria-hidden />
         Growing
       </span>
@@ -555,7 +555,7 @@ function GrowthCell({ kind }: { kind: GrowthKind }) {
   }
   if (kind === 'shrinking') {
     return (
-      <span className="inline-flex items-center justify-end gap-1 text-sm font-semibold text-red-700 dark:text-red-400">
+      <span className="text-destructive inline-flex items-center justify-end gap-1 text-sm font-semibold">
         <TrendingDown className="size-3.5 shrink-0" aria-hidden />
         Shrinking
       </span>
