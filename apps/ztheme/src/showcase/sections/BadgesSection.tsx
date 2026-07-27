@@ -5,8 +5,9 @@ export function BadgesSection() {
   return (
     <div className="flex flex-col gap-6">
       <DemoRow label="Brand variants">
-        <Badge>Default (Gold)</Badge>
-        <Badge variant="secondary">Secondary (Nightfall)</Badge>
+        <Badge>Default (Nightfall)</Badge>
+        <Badge variant="gold">Gold accent</Badge>
+        <Badge variant="secondary">Secondary (Mist)</Badge>
         <Badge variant="outline">Outline</Badge>
         <Badge variant="destructive">Destructive</Badge>
       </DemoRow>

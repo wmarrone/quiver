@@ -22,8 +22,9 @@ import {
 import { useArrowSpeechIndexSimulateMutation } from '@/hooks/useArrowSpeechIndexCompute'
 import { useBullseyeSimulateMutation } from '@/hooks/useBullseyeCompute'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
-import { Loader2, Settings2 } from 'lucide-react'
+import { Settings2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 export function BullseyeSimulatorView() {
@@ -88,7 +89,7 @@ export function BullseyeSimulatorView() {
             )}
             {isLoading ? (
               <span className="ml-2 inline-flex items-center gap-1">
-                <Loader2 className="size-3 animate-spin" />
+                <Spinner className="size-3" />
                 Computing…
               </span>
             ) : null}

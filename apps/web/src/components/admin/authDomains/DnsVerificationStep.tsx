@@ -3,7 +3,7 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import type { AuthDomainResponse, AuthDomainVerificationRecord } from '@quiver/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Loader2 } from 'lucide-react'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { toast } from 'sonner'
 
 type DnsVerificationStepProps = {
@@ -79,7 +79,7 @@ export function DnsVerificationStep({
         >
           {verifyMut.isPending ? (
             <>
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              <Spinner className="size-4" aria-hidden="true" />
               Verifying…
             </>
           ) : (

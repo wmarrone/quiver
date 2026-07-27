@@ -23,9 +23,9 @@ import {
   type CdrPatientMeasureItem,
 } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
-import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -199,9 +199,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
             disabled={syncMutation.isPending || syncing || detail.patient.ehrId == null}
             onClick={() => void handleSyncMeasures()}
           >
-            {syncMutation.isPending || syncing ? (
-              <Loader2 className="mr-2 size-4 animate-spin" />
-            ) : null}
+            {syncMutation.isPending || syncing ? <Spinner className="mr-2 size-4" /> : null}
             Sync from EHR
           </Button>
         ) : null}
@@ -209,7 +207,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
       <CardContent>
         {syncing ? (
           <p className="text-muted-foreground mb-3 flex items-center gap-2 text-sm">
-            <Loader2 className="size-4 animate-spin" />
+            <Spinner className="size-4" />
             Syncing from EHR…
           </p>
         ) : null}

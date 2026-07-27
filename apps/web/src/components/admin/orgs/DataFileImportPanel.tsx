@@ -6,6 +6,7 @@ import {
 } from '@/hooks/useOrgEhrConnection'
 import type { OrgResponse, CdrIngestionRunSummary } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
@@ -23,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Loader2, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
 
@@ -203,7 +204,7 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
               onClick={() => billingCsvInputRef.current?.click()}
             >
               {importBillingCsvMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
+                <Spinner className="mr-2 size-4" />
               ) : (
                 <Upload className="mr-2 size-4" />
               )}
@@ -236,7 +237,7 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
               onClick={() => paymentsCsvInputRef.current?.click()}
             >
               {importPaymentsCsvMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
+                <Spinner className="mr-2 size-4" />
               ) : (
                 <Upload className="mr-2 size-4" />
               )}
@@ -269,7 +270,7 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
               onClick={() => noahKbXmlInputRef.current?.click()}
             >
               {importNoahKbXmlMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
+                <Spinner className="mr-2 size-4" />
               ) : (
                 <Upload className="mr-2 size-4" />
               )}

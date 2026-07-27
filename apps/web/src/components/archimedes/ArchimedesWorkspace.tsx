@@ -20,6 +20,14 @@ import {
   isArchimedesLeverTrendKey,
   type ArchimedesTrendMetricKey,
 } from '@/components/archimedes/archimedesTrends'
+import {
+  ActionTab,
+  ActionTabAction,
+  ActionTabIndicator,
+  ActionTabs,
+  ActionTabsList,
+  ActionTabsTrailing,
+} from '@quiver/core-ui/components/ui/action-tabs'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -37,7 +45,6 @@ import {
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
-import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesInputs,
   ArchimedesLeverKey,
@@ -368,97 +375,52 @@ export function ArchimedesWorkspace({
           </div>
         </div>
 
-        <div className="border-border flex flex-wrap items-end gap-1 border-b">
-          {isPlanner ? (
-            <>
-              <button
+        <ActionTabs value={activeId} onValueChange={onActiveIdChange}>
+          <ActionTabsList>
+            {isPlanner ? (
+              <>
+                <ActionTab value="actuals">
+                  <ActionTabIndicator className="bg-foreground" />
+                  Current Actuals
+                </ActionTab>
+                <ActionTab value="max">
+                  <ActionTabIndicator className="bg-forest-600" />
+                  Max Utilization
+                </ActionTab>
+              </>
+            ) : (
+              <ActionTab value="base">
+                <ActionTabIndicator className="bg-foreground" />
+                {baselineName}
+              </ActionTab>
+            )}
+            {scenarios.map((s) => (
+              <ActionTab key={s.id} value={s.id}>
+                <ActionTabIndicator style={{ backgroundColor: s.color }} />
+                {s.name}
+                <ActionTabAction
+                  title="Remove scenario"
+                  aria-label={`Remove ${s.name}`}
+                  onClick={() => onDeleteScenario(s.id)}
+                >
+                  <XIcon className="size-3" />
+                </ActionTabAction>
+              </ActionTab>
+            ))}
+            <ActionTabsTrailing>
+              <Button
                 type="button"
-                onClick={() => onActiveIdChange('actuals')}
-                className={cn(
-                  '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
-                  activeId === 'actuals'
-                    ? 'border-b-primary text-foreground'
-                    : 'text-muted-foreground hover:border-border hover:text-foreground',
-                )}
+                variant="outline"
+                size="sm"
+                className="border-dashed"
+                onClick={onAddScenario}
               >
-                <span className="bg-foreground size-2.5 rounded-full" />
-                Current Actuals
-              </button>
-              <button
-                type="button"
-                onClick={() => onActiveIdChange('max')}
-                className={cn(
-                  '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
-                  activeId === 'max'
-                    ? 'border-b-primary text-foreground'
-                    : 'text-muted-foreground hover:border-border hover:text-foreground',
-                )}
-              >
-                <span className="size-2.5 rounded-full bg-emerald-600" />
-                Max Utilization
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onActiveIdChange('base')}
-              className={cn(
-                '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
-                activeId === 'base'
-                  ? 'border-b-primary text-foreground'
-                  : 'text-muted-foreground hover:border-border hover:text-foreground',
-              )}
-            >
-              <span className="bg-foreground size-2.5 rounded-full" />
-              {baselineName}
-            </button>
-          )}
-          {scenarios.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => onActiveIdChange(s.id)}
-              className={cn(
-                '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-semibold transition-colors',
-                activeId === s.id
-                  ? 'border-b-primary text-foreground'
-                  : 'text-muted-foreground hover:border-border hover:text-foreground',
-              )}
-            >
-              <span className="size-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-              {s.name}
-              <span
-                role="button"
-                tabIndex={0}
-                title="Remove scenario"
-                className="hover:bg-muted -mr-1 rounded p-0.5 opacity-55 hover:opacity-100"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onDeleteScenario(s.id)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    onDeleteScenario(s.id)
-                  }
-                }}
-              >
-                <XIcon className="size-3" />
-              </span>
-            </button>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mb-1.5 ml-2 border-dashed"
-            onClick={onAddScenario}
-          >
-            + Add scenario
-          </Button>
-          {simFetching ? <Spinner className="text-muted-foreground mb-2 size-4" /> : null}
-        </div>
+                + Add scenario
+              </Button>
+              {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
+            </ActionTabsTrailing>
+          </ActionTabsList>
+        </ActionTabs>
 
         {isActualsTab && actuals == null ? (
           <div className="flex items-center justify-center gap-2 py-20">

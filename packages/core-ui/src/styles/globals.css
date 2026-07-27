@@ -36,6 +36,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-border: var(--destructive-border);
+  --color-destructive-tint: var(--destructive-tint);
   --color-destructive: var(--destructive);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-border: var(--warning-border);
@@ -51,6 +53,7 @@
   --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
+  --color-subtle-foreground: var(--subtle-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -72,7 +75,6 @@
   --color-night-mist-border: var(--night-mist-border);
   --color-night-mist: var(--night-mist);
   --color-night-steel: var(--night-steel);
-  --color-night-dark: var(--night-dark);
   --color-night: var(--night);
   --color-forest-border: var(--forest-border);
   --color-forest-tint: var(--forest-tint);
@@ -89,64 +91,99 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Brand chromatic ramps — OKLCH interpolated from Brand Guide v2.0 anchor hex values */
-/* Anchors: gold #ffbd27 @500 · night #2a364e @700 · forest #016c51 @600 · amber #d97706 @600 (warning) · red #c0392b @600 (danger) */
+/* Brand chromatic ramps — OKLCH, generated from Brand Guide v2.0 anchor hex values.
+   Every stop is gamut-mapped: the chroma written here is the most the sRGB gamut
+   can actually hold at that lightness, so nothing is silently clamped by the browser.
+   Ramps run L 0.98 (50) down to L 0.22 (950) — the floor stops short of black so the
+   darkest stops stay recognisably coloured rather than collapsing into each other.
+   Anchors: gold #ffbd27 @500 · night #2a364e @700 · forest #016c51 @600
+            amber #d97706 @600 (warning) · red #c0392b @600 (danger)
+   pink & violet override Tailwind's stock ramps, pulled back to the brand's chroma
+   range so non-valence category pairs (e.g. bullseye over/under) stay on-system. */
 @theme {
-  --color-gold-50: oklch(0.98 0.01 81.6);
-  --color-gold-100: oklch(0.951 0.041 81.6);
-  --color-gold-200: oklch(0.923 0.072 81.6);
-  --color-gold-300: oklch(0.894 0.103 81.6);
+  --color-gold-50: oklch(0.98 0.009 81.6);
+  --color-gold-100: oklch(0.951 0.04 81.6);
+  --color-gold-200: oklch(0.923 0.071 81.6);
+  --color-gold-300: oklch(0.894 0.102 81.6);
   --color-gold-400: oklch(0.866 0.133 81.6);
-  --color-gold-500: oklch(0.837 0.164 81.6);
-  --color-gold-600: oklch(0.698 0.141 81.6);
-  --color-gold-700: oklch(0.558 0.118 81.6);
-  --color-gold-800: oklch(0.419 0.095 81.6);
-  --color-gold-900: oklch(0.279 0.072 81.6);
-  --color-gold-950: oklch(0.14 0.049 81.6);
-  --color-night-50: oklch(0.98 0.004 263.7);
-  --color-night-100: oklch(0.888 0.01 263.7);
-  --color-night-200: oklch(0.795 0.016 263.7);
-  --color-night-300: oklch(0.703 0.022 263.7);
-  --color-night-400: oklch(0.61 0.028 263.7);
-  --color-night-500: oklch(0.518 0.034 263.7);
-  --color-night-600: oklch(0.426 0.04 263.7);
-  --color-night-700: oklch(0.333 0.046 263.7);
-  --color-night-800: oklch(0.269 0.035 263.7);
-  --color-night-900: oklch(0.204 0.024 263.7);
-  --color-night-950: oklch(0.14 0.014 263.7);
-  --color-forest-50: oklch(0.98 0.006 168.1);
-  --color-forest-100: oklch(0.895 0.021 168.1);
-  --color-forest-200: oklch(0.811 0.036 168.1);
+  --color-gold-500: oklch(0.837 0.164 81.6); /* anchor */
+  --color-gold-600: oklch(0.714 0.147 81.6);
+  --color-gold-700: oklch(0.59 0.122 81.6);
+  --color-gold-800: oklch(0.467 0.097 81.6);
+  --color-gold-900: oklch(0.343 0.073 81.6);
+  --color-gold-950: oklch(0.22 0.051 81.6);
+
+  --color-night-50: oklch(0.98 0.002 263.7);
+  --color-night-100: oklch(0.888 0.008 263.7);
+  --color-night-200: oklch(0.795 0.015 263.7);
+  --color-night-300: oklch(0.703 0.021 263.7);
+  --color-night-400: oklch(0.61 0.027 263.7);
+  --color-night-500: oklch(0.518 0.033 263.7);
+  --color-night-600: oklch(0.426 0.039 263.7);
+  --color-night-700: oklch(0.333 0.045 263.7); /* anchor */
+  --color-night-800: oklch(0.296 0.039 263.7);
+  --color-night-900: oklch(0.258 0.032 263.7);
+  --color-night-950: oklch(0.22 0.026 263.7);
+
+  --color-forest-50: oklch(0.98 0.005 168.1);
+  --color-forest-100: oklch(0.895 0.02 168.1);
+  --color-forest-200: oklch(0.811 0.035 168.1);
   --color-forest-300: oklch(0.726 0.05 168.1);
   --color-forest-400: oklch(0.641 0.065 168.1);
   --color-forest-500: oklch(0.557 0.08 168.1);
-  --color-forest-600: oklch(0.472 0.095 168.1);
-  --color-forest-700: oklch(0.389 0.079 168.1);
-  --color-forest-800: oklch(0.306 0.062 168.1);
-  --color-forest-900: oklch(0.223 0.045 168.1);
-  --color-forest-950: oklch(0.14 0.029 168.1);
+  --color-forest-600: oklch(0.472 0.095 168.1); /* anchor */
+  --color-forest-700: oklch(0.409 0.084 168.1);
+  --color-forest-800: oklch(0.346 0.071 168.1);
+  --color-forest-900: oklch(0.283 0.059 168.1);
+  --color-forest-950: oklch(0.22 0.048 168.1);
+
   --color-amber-50: oklch(0.98 0.009 58.3);
   --color-amber-100: oklch(0.928 0.034 58.3);
-  --color-amber-200: oklch(0.875 0.059 58.3);
+  --color-amber-200: oklch(0.875 0.058 58.3);
   --color-amber-300: oklch(0.823 0.083 58.3);
   --color-amber-400: oklch(0.771 0.108 58.3);
-  --color-amber-500: oklch(0.718 0.133 58.3);
-  --color-amber-600: oklch(0.666 0.157 58.3);
-  --color-amber-700: oklch(0.534 0.13 58.3);
-  --color-amber-800: oklch(0.403 0.102 58.3);
-  --color-amber-900: oklch(0.271 0.075 58.3);
-  --color-amber-950: oklch(0.14 0.047 58.3);
-  --color-red-50: oklch(0.98 0.01 29.7);
-  --color-red-100: oklch(0.907 0.038 29.7);
-  --color-red-200: oklch(0.834 0.065 29.7);
+  --color-amber-500: oklch(0.718 0.132 58.3);
+  --color-amber-600: oklch(0.666 0.157 58.3); /* anchor */
+  --color-amber-700: oklch(0.554 0.133 58.3);
+  --color-amber-800: oklch(0.443 0.107 58.3);
+  --color-amber-900: oklch(0.331 0.082 58.3);
+  --color-amber-950: oklch(0.22 0.06 58.3);
+
+  --color-red-50: oklch(0.98 0.009 29.7);
+  --color-red-100: oklch(0.907 0.037 29.7);
+  --color-red-200: oklch(0.834 0.064 29.7);
   --color-red-300: oklch(0.762 0.092 29.7);
   --color-red-400: oklch(0.689 0.119 29.7);
-  --color-red-500: oklch(0.616 0.147 29.7);
-  --color-red-600: oklch(0.543 0.174 29.7);
-  --color-red-700: oklch(0.443 0.144 29.7);
-  --color-red-800: oklch(0.342 0.113 29.7);
-  --color-red-900: oklch(0.241 0.083 29.7);
-  --color-red-950: oklch(0.14 0.052 29.7);
+  --color-red-500: oklch(0.616 0.146 29.7);
+  --color-red-600: oklch(0.543 0.174 29.7); /* anchor */
+  --color-red-700: oklch(0.463 0.155 29.7);
+  --color-red-800: oklch(0.382 0.137 29.7);
+  --color-red-900: oklch(0.301 0.119 29.7);
+  --color-red-950: oklch(0.22 0.097 29.7);
+
+  --color-pink-50: oklch(0.98 0.009 350);
+  --color-pink-100: oklch(0.91 0.033 350);
+  --color-pink-200: oklch(0.84 0.057 350);
+  --color-pink-300: oklch(0.77 0.082 350);
+  --color-pink-400: oklch(0.7 0.106 350);
+  --color-pink-500: oklch(0.63 0.13 350);
+  --color-pink-600: oklch(0.56 0.155 350); /* anchor */
+  --color-pink-700: oklch(0.475 0.138 350);
+  --color-pink-800: oklch(0.39 0.122 350);
+  --color-pink-900: oklch(0.305 0.106 350);
+  --color-pink-950: oklch(0.22 0.089 350);
+
+  --color-violet-50: oklch(0.98 0.009 293);
+  --color-violet-100: oklch(0.903 0.032 293);
+  --color-violet-200: oklch(0.827 0.055 293);
+  --color-violet-300: oklch(0.75 0.079 293);
+  --color-violet-400: oklch(0.673 0.102 293);
+  --color-violet-500: oklch(0.597 0.126 293);
+  --color-violet-600: oklch(0.52 0.15 293); /* anchor */
+  --color-violet-700: oklch(0.445 0.134 293);
+  --color-violet-800: oklch(0.37 0.118 293);
+  --color-violet-900: oklch(0.295 0.102 293);
+  --color-violet-950: oklch(0.22 0.087 293);
 }
 
 /* ─── Arrow Audiology brand tokens (Brand Guide v2.0, Jul 2026) ───────────── */
@@ -165,10 +202,15 @@
   --secondary-foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --muted: oklch(0.955 0.011 89.7); /* #f3f0e8 warm muted */
   --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 text secondary */
+  --subtle-foreground: oklch(
+    0.763 0.013 96.5
+  ); /* #b4b2a9 text muted — placeholders, captions, metadata */
   --accent: oklch(0.962 0.062 95.4); /* #fff3c4 gold tint (accent hover/highlight) */
   --accent-foreground: oklch(0.605 0.125 80.6); /* #a87800 gold text on tint */
   --destructive: oklch(0.543 0.174 29.7); /* #c0392b Danger */
-  --destructive-foreground: oklch(1 0 0); /* #ffffff */
+  --destructive-tint: oklch(0.96 0.015 22.4); /* #fceeed */
+  --destructive-border: oklch(0.859 0.062 18.4); /* #f7c1c1 */
+  --destructive-foreground: oklch(1 0 0); /* #ffffff (on solid fill, not on tint) */
   --warning: oklch(0.666 0.157 58.3); /* #d97706 Warning amber */
   --warning-tint: oklch(0.962 0.058 95.6); /* #fef3c7 */
   --warning-border: oklch(0.879 0.153 91.6); /* #fcd34d */
@@ -178,7 +220,7 @@
   --info-border: oklch(0.856 0.024 264.4); /* #c8d0e0 */
   --info-foreground: oklch(0.333 0.046 263.7); /* #2a364e */
   --success: oklch(0.472 0.095 168.1); /* #016c51 Green Suede */
-  --success-tint: oklch(0.953 0.028 174.5); /* #e0f5ee */
+  --success-tint: oklch(0.953 0.024 173.8); /* #e0f5ee */
   --success-border: oklch(0.853 0.068 177.1); /* #9fdece */
   --success-foreground: oklch(0.374 0.074 169.2); /* #014d3a */
   --border: oklch(0.92 0.012 84.6); /* #e8e4dc warm border */
@@ -191,20 +233,27 @@
   --gold-tint: oklch(0.962 0.062 95.4); /* #fff3c4 */
   --gold-border: oklch(0.882 0.128 88.2); /* #f5d97a */
   --gold-text: oklch(0.605 0.125 80.6); /* #a87800 */
-  --night-dark: oklch(0.333 0.046 263.7); /* #2a364e (Nightfall Dark retired → Nightfall) */
   --night: oklch(0.333 0.046 263.7); /* #2a364e */
   --night-steel: oklch(0.467 0.053 262.7); /* #4a5a78 */
   --night-mist: oklch(0.942 0.012 264.5); /* #e8ecf4 */
   --night-mist-border: oklch(0.856 0.024 264.4); /* #c8d0e0 */
   --forest: oklch(0.472 0.095 168.1); /* #016c51 */
   --forest-deep: oklch(0.374 0.074 169.2); /* #014d3a */
-  --forest-tint: oklch(0.953 0.028 174.5); /* #e0f5ee */
+  --forest-tint: oklch(0.953 0.024 173.8); /* #e0f5ee */
   --forest-border: oklch(0.853 0.068 177.1); /* #9fdece */
+
+  /* Signature chamfer geometry — see .chamfer-tl and MetricCardArrow.
+     Default sized for cards; shorter surfaces (alerts) override --chamfer
+     locally so the two cuts can't meet in the middle of a short left edge. */
+  --chamfer: 20px;
+  --card-arrow-height: 0.625rem; /* 10px — half-height of the horizontal arrow */
 
   /* Surfaces & elevation */
   --surface-subtle: oklch(0.962 0.008 89.5); /* #f4f2ed */
-  --shadow-brand: 0 4px 24px rgba(26, 30, 40, 0.08);
-  --shadow-card: 0 1px 3px rgba(26, 30, 40, 0.06), 0 1px 2px rgba(26, 30, 40, 0.04);
+  /* Shadow colour is Nightfall #2a364e = rgb(42 54 78). Previously rgb(26 30 40),
+     the retired Nightfall Dark — re-based so no retired value survives. */
+  --shadow-brand: 0 4px 24px rgba(42, 54, 78, 0.08);
+  --shadow-card: 0 1px 3px rgba(42, 54, 78, 0.06), 0 1px 2px rgba(42, 54, 78, 0.04);
 
   /* Chart slots — 1 gold accent, 2 nightfall, 3 forest, 4 danger, 5 amber; 6–10 in-palette */
   --chart-1: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
@@ -245,9 +294,12 @@
   --secondary-foreground: oklch(0.942 0.012 264.5);
   --muted: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 */
+  --subtle-foreground: oklch(0.548 0.022 262.3); /* dimmer than secondary on dark */
   --accent: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --accent-foreground: oklch(0.942 0.012 264.5);
   --destructive: oklch(0.658 0.154 28.2); /* #e0675a brightened danger */
+  --destructive-tint: oklch(0.3 0.06 28.2);
+  --destructive-border: oklch(0.45 0.1 28.2);
   --destructive-foreground: oklch(1 0 0);
   --warning: oklch(0.777 0.146 71.5); /* #f0a53a brightened */
   --warning-tint: oklch(0.45 0.06 61.2);
@@ -270,7 +322,6 @@
   --gold-tint: oklch(0.35 0.06 80.6);
   --gold-border: oklch(0.55 0.1 81.6);
   --gold-text: oklch(0.837 0.164 81.6);
-  --night-dark: oklch(0.333 0.046 263.7); /* Nightfall Dark retired → Nightfall */
   --night: oklch(0.333 0.046 263.7);
   --night-steel: oklch(0.643 0.056 265.6);
   --night-mist: oklch(0.373 0.051 264.9);
@@ -326,9 +377,47 @@
 }
 
 @layer utilities {
-  .card-chamfer {
-    clip-path: polygon(20px 0%, 100% 0%, 100% 100%, 0% 100%, 0% 20px);
-    border-radius: 0 0 0.5rem 0.5rem;
+  /* Signature surface shape: the upper-left corner cut at 45deg to echo the
+     arrow's fletching slashes (which are themselves exactly 45deg). Every other
+     corner stays square. Size via --chamfer.
+
+     Baseline path uses clip-path, which also clips away the border and any
+     box-shadow. The ::before below redraws the diagonal hairline, taking
+     `border-color: inherit` so it tracks whatever border colour the variant
+     set. Requires the element to be positioned (both consumers are already
+     `relative`). Nudged 0.5px inward so the clip doesn't halve it. */
+  .chamfer-tl {
+    clip-path: polygon(var(--chamfer) 0%, 100% 0%, 100% 100%, 0% 100%, 0% var(--chamfer));
+    border-radius: 0;
+  }
+
+  .chamfer-tl::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: var(--chamfer);
+    width: calc(var(--chamfer) * 1.4142);
+    border-top: 1px solid;
+    border-color: inherit;
+    transform-origin: 0 0;
+    transform: translate(0.5px, 0.5px) rotate(-45deg);
+    pointer-events: none;
+  }
+
+  /* Progressive enhancement: Chrome/Edge 139+ bevel corners natively, which
+     keeps the real border and box-shadow. Drop the clip-path and the synthetic
+     hairline there. Safari and Firefox have no timeline yet, so the fallback
+     above is what most users see — keep both working. */
+  @supports (corner-shape: bevel) {
+    .chamfer-tl {
+      clip-path: none;
+      corner-shape: bevel;
+      border-radius: var(--chamfer) 0 0 0;
+    }
+
+    .chamfer-tl::before {
+      content: none;
+    }
   }
 
   .text-display {

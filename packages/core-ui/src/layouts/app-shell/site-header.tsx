@@ -36,7 +36,7 @@ export function SiteHeader({
   const isPlainText = typeof pageLabel === 'string'
 
   return (
-    <header className="bg-night-dark border-gold sticky top-0 z-50 flex w-full items-center border-b-2 shadow-sm">
+    <header className="bg-night border-gold sticky top-0 z-50 flex w-full items-center border-b-2 shadow-sm">
       <div className="h-(--header-height) flex w-full items-center gap-2 px-4">
         <Button
           className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground size-8"

@@ -36,6 +36,24 @@ import {
   type ChartConfig,
 } from '@quiver/core-ui/components/ui/chart'
 import { PageHeader } from '../../components/PageHeader'
+import { useSectionScrollSpy } from '../../hooks/useSectionScrollSpy'
+
+/** Section heading ids in document order (must match ChartSection `id`s). */
+const CHART_SECTIONS = [
+  'area',
+  'area-multi',
+  'bar',
+  'line',
+  'pie',
+  'radar',
+  'radial',
+  'families',
+] as const
+
+/** Sidebar only has “Area Charts” → #area; keep that hash for the multi-series block. */
+function hashForChartSection(sectionId: string): string {
+  return sectionId === 'area-multi' ? 'area' : sectionId
+}
 
 // ── Shared data ───────────────────────────────────────────────────────────────
 
@@ -252,11 +270,9 @@ function ChartSection({
   children: React.ReactNode
 }) {
   return (
-    <Card>
+    <Card id={id} className="scroll-mt-20">
       <CardHeader className="border-b">
-        <h2 id={id} className="scroll-mt-20 text-lg font-semibold">
-          {title}
-        </h2>
+        <h2 className="text-lg font-semibold">{title}</h2>
       </CardHeader>
       <CardContent className="pt-4">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
@@ -268,6 +284,8 @@ function ChartSection({
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function ChartsPage() {
+  useSectionScrollSpy(CHART_SECTIONS, { hashForSection: hashForChartSection })
+
   return (
     <div className="flex flex-col gap-10 p-4 lg:p-6">
       <PageHeader

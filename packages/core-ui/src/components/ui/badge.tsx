@@ -9,8 +9,13 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground [a]:hover:bg-gold-deep',
+        // Nightfall, per --primary. Badges are usually plural on a page, so the
+        // default stays the primary colour; gold is the accent variant below and
+        // the guide asks for one dominant gold element per view.
+        default: 'bg-primary text-primary-foreground [a]:hover:bg-night-600',
         secondary: 'bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80',
+        // Accent badge — Golden Treasure needs a dark label; gold on white fails AA.
+        gold: 'bg-gold text-night [a]:hover:bg-gold-deep',
         destructive:
           'bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20',
         success:

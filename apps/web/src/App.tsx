@@ -82,7 +82,7 @@ import BusinessEquipmentRoute from '@/routes/operational/business'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
-import { Toaster } from 'sonner'
+import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 export default function App() {
@@ -293,7 +293,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/auth/initiate" replace />} />
           </Routes>
-          <Toaster richColors closeButton />
+          <Toaster closeButton />
           <VersionFooter />
         </AppQueryClientProvider>
       </ApiClientProvider>

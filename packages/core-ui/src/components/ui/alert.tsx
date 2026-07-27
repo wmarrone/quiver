@@ -4,13 +4,15 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@quiver/core-ui/lib/utils'
 
 const alertVariants = cva(
-  "group/alert relative grid w-full gap-0.5 rounded-lg border px-2.5 py-2 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
+  // chamfer-tl at 10px rather than the 20px card default: an alert's left edge
+  // is only ~36px tall, so a 20px cut would consume most of its accent bar.
+  "group/alert chamfer-tl relative grid w-full gap-0.5 border px-2.5 py-2 text-left text-sm [--chamfer:0.625rem] has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default: 'bg-card text-card-foreground border-border',
         destructive:
-          'border-destructive/30 bg-destructive/10 text-destructive border-l-[3px] border-l-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current',
+          'border-destructive-border bg-destructive-tint text-destructive border-l-[3px] border-l-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current',
         warning:
           'border-warning-border bg-warning-tint text-warning-foreground border-l-[3px] border-l-warning *:data-[slot=alert-description]:text-warning-foreground/80 *:[svg]:text-current',
         info: 'border-info-border bg-info-tint text-info-foreground border-l-[3px] border-l-info *:data-[slot=alert-description]:text-info-foreground/80 *:[svg]:text-current',

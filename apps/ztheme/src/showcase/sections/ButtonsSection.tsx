@@ -19,9 +19,9 @@ import {
 } from '@quiver/core-ui/components/ui/dropdown-menu'
 import { Separator } from '@quiver/core-ui/components/ui/separator'
 
-function SectionTitle({ id, children }: { id: string; children: React.ReactNode }) {
+function SectionTitle({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="text-foreground scroll-mt-20 text-xl font-semibold">
+    <h2 id={id} className="text-foreground text-xl font-semibold">
       {children}
     </h2>
   )

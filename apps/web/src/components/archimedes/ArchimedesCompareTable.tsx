@@ -53,7 +53,7 @@ function CompareRow({
           delta == null
             ? undefined
             : delta >= 0
-              ? 'text-emerald-700 dark:text-emerald-400'
+              ? 'text-forest-700 dark:text-forest-400'
               : 'text-destructive',
         )}
       >
@@ -112,7 +112,7 @@ export function ArchimedesCompareTable({
             {showMax ? (
               <CompareRow
                 active={activeId === 'max'}
-                swatchClass="bg-emerald-600"
+                swatchClass="bg-forest-600"
                 name="Max Utilization"
                 sim={data.maxUtilization}
                 delta={data.maxUtilization.cumRev - data.base.cumRev}
