@@ -1,4 +1,4 @@
-import { fmt$, fmt$k } from '@/components/archimedes/format'
+import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from '@quiver/core-ui/components/charts'
 import {
   ChartContainer,
@@ -8,6 +8,8 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@quiver/core-ui/components/ui/chart'
+import { Callout, CalloutHeader, CalloutTitle } from '@quiver/core-ui/components/ui/callout'
+import { SignatureCard } from '@quiver/core-ui/components/ui/metric-card'
 import type { VcpPlanDetailResponse, VcpPlanProjectResponse } from '@quiver/types'
 import {
   AlertTriangle,
@@ -194,48 +196,55 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
       }))
   }, [projection.units])
 
-  const growingCount = projection.units.filter(
-    (u) => u.sim.finalAnnual > u.sim.annualNow + 1,
-  ).length
-  const shrinkingCount = projection.units.filter(
-    (u) => u.sim.finalAnnual < u.sim.annualNow - 1,
-  ).length
-  const flatCount = Math.max(0, total.unitCount - growingCount - shrinkingCount)
+  const patientsNow = projection.units.reduce((s, u) => s + (u.sim.series[0]?.DB ?? 0), 0)
+  const patientsHorizon = projection.units.reduce((s, u) => s + u.sim.finalDB, 0)
+  const dbGrowingCount = projection.units.filter((u) => {
+    const now = u.sim.series[0]?.DB ?? 0
+    return u.sim.finalDB > now + 0.5
+  }).length
+  const dbShrinkingCount = projection.units.filter((u) => {
+    const now = u.sim.series[0]?.DB ?? 0
+    return u.sim.finalDB < now - 0.5
+  }).length
+  const dbFlatCount = Math.max(0, total.unitCount - dbGrowingCount - dbShrinkingCount)
+  const utilSummary = useMemo(() => summarizePlanUtilization(projection), [projection])
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)_minmax(0,1.35fr)_minmax(0,0.9fr)]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)]">
         <PlanRevenueCard
           cumRev={total.cumRev}
           cumLift={cumLift}
           revPerHour={revPerHourAvg}
           horizonMonths={projection.projectionMonths}
         />
-        <ChangeKpi
-          label="Annual at horizon"
-          fromLabel="Baseline"
-          toLabel="Plan"
-          from={baseline.finalAnnual}
-          to={total.finalAnnual}
-          delta={annualLift}
+        <HorizonKpi
+          planAnnual={total.finalAnnual}
+          baselineAnnual={baseline.finalAnnual}
+          planMonthly={total.finalMonthly}
+          baselineMonthly={baseline.finalMonthly}
+          annualDelta={annualLift}
+          monthlyDelta={monthlyLift}
           horizonMonths={projection.projectionMonths}
-          cadence="annual"
         />
-        <ChangeKpi
-          label="Monthly at horizon"
-          fromLabel="Baseline"
-          toLabel="Plan"
-          from={baseline.finalMonthly}
-          to={total.finalMonthly}
-          delta={monthlyLift}
-          horizonMonths={projection.projectionMonths}
-          cadence="monthly"
-        />
-        <SiteTrajectoryCard
-          growing={growingCount}
-          shrinking={shrinkingCount}
-          flat={flatCount}
+        <DatabaseTrajectoryCard
+          patientsNow={patientsNow}
+          patientsHorizon={patientsHorizon}
+          growing={dbGrowingCount}
+          shrinking={dbShrinkingCount}
+          flat={dbFlatCount}
           total={total.unitCount}
+          horizonMonths={projection.projectionMonths}
+        />
+        <UtilizationCard
+          utilNow={utilSummary.utilNow}
+          utilHorizon={utilSummary.utilHorizon}
+          above={utilSummary.above}
+          below={utilSummary.below}
+          siteCount={total.unitCount}
+          horizonMonths={projection.projectionMonths}
+          target={UTIL_TARGET}
+          band={UTIL_OUTLIER_BAND}
         />
       </div>
 
@@ -255,11 +264,11 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <aside className="border-border/80 bg-muted/25 flex min-w-0 flex-col rounded-xl border p-3">
-            <div className="mb-2 flex items-center gap-1.5">
-              <Lightbulb className="text-warning size-3.5 shrink-0" aria-hidden />
-              <h3 className="text-sm font-semibold tracking-tight">Suggested actions</h3>
-            </div>
+          <Callout className="min-w-0">
+            <CalloutHeader>
+              <Lightbulb aria-hidden />
+              <CalloutTitle>Suggested actions</CalloutTitle>
+            </CalloutHeader>
             {actions.length === 0 ? (
               <p className="text-muted-foreground text-sm">
                 Looking solid — no automatic suggestions for this breakout.
@@ -288,7 +297,7 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
                 ))}
               </ul>
             )}
-          </aside>
+          </Callout>
 
           <SiteContributionList sites={siteBars} />
         </div>
@@ -305,6 +314,55 @@ function averageRevPerHour(projection: VcpPlanProjectResponse): number | null {
   return (
     withRate.reduce((s, u) => s + u.sim.revPerHourNow * Math.max(u.sim.annualNow, 1), 0) / weightSum
   )
+}
+
+/** Target utilization; outliers are sites more than `UTIL_OUTLIER_BAND` away. */
+const UTIL_TARGET = 0.8
+const UTIL_OUTLIER_BAND = 0.1
+
+function availableHoursFromSim(sim: VcpPlanProjectResponse['units'][number]['sim']): number {
+  if (sim.utilNow > 1e-9) return sim.usedHoursResolved / sim.utilNow
+  return 0
+}
+
+function hoursWeightedUtil(
+  units: VcpPlanProjectResponse['units'],
+  pick: 'now' | 'horizon',
+): number | null {
+  let used = 0
+  let avail = 0
+  for (const u of units) {
+    const hours = availableHoursFromSim(u.sim)
+    if (hours <= 0) continue
+    const util = pick === 'now' ? u.sim.utilNow : u.sim.finalUtil
+    used += util * hours
+    avail += hours
+  }
+  if (avail <= 0) return null
+  return used / avail
+}
+
+function summarizePlanUtilization(projection: VcpPlanProjectResponse): {
+  utilNow: number | null
+  utilHorizon: number | null
+  above: number
+  below: number
+} {
+  const low = UTIL_TARGET - UTIL_OUTLIER_BAND
+  const high = UTIL_TARGET + UTIL_OUTLIER_BAND
+  let above = 0
+  let below = 0
+  for (const u of projection.units) {
+    const util = u.sim.finalUtil
+    if (util > high) above += 1
+    else if (util < low) below += 1
+  }
+  return {
+    utilNow: hoursWeightedUtil(projection.units, 'now'),
+    utilHorizon: hoursWeightedUtil(projection.units, 'horizon'),
+    above,
+    below,
+  }
 }
 
 function deltaTone(delta: number): 'up' | 'down' | 'flat' {
@@ -451,16 +509,20 @@ function PlanRevenueCard({
   const liftTone = deltaTone(cumLift)
 
   return (
-    <div className="bg-muted/40 flex min-h-[9.5rem] flex-col rounded-xl px-4 py-3 sm:min-h-[11rem]">
+    <SignatureCard
+      variant="gold"
+      className="h-full"
+      contentClassName="flex h-full flex-col px-3.5 pb-3.5"
+    >
       <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
         Plan revenue
       </div>
-      <div className="mt-3 flex min-h-0 flex-1 flex-col justify-center gap-3">
+      <div className="mt-3 flex min-h-0 flex-1 flex-col justify-start gap-3">
         <div>
           <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
             Cumulative
           </div>
-          <div className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
+          <div className="text-foreground mt-0.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
             {fmt$k(cumRev)}
           </div>
           <div className={`mt-1 text-xs tabular-nums ${toneClass(liftTone)}`}>
@@ -478,162 +540,273 @@ function PlanRevenueCard({
           </div>
         </div>
       </div>
-    </div>
+    </SignatureCard>
   )
 }
 
-/** Tall card: Plan (emphasized) then Baseline on the left; impact story on the right. */
-function ChangeKpi({
-  label,
-  fromLabel,
-  toLabel,
-  from,
-  to,
-  delta,
+function HorizonKpi({
+  planAnnual,
+  baselineAnnual,
+  planMonthly,
+  baselineMonthly,
+  annualDelta,
+  monthlyDelta,
   horizonMonths,
-  cadence,
 }: {
-  label: string
-  fromLabel: string
-  toLabel: string
-  from: number
-  to: number
-  delta: number
+  planAnnual: number
+  baselineAnnual: number
+  planMonthly: number
+  baselineMonthly: number
+  annualDelta: number
+  monthlyDelta: number
   horizonMonths: number
-  cadence: 'annual' | 'monthly'
 }) {
-  const tone = deltaTone(delta)
-  const pctChange = from !== 0 ? delta / Math.abs(from) : delta === 0 ? 0 : 1
-  const impact = impactCopy({ tone, delta, pctChange, horizonMonths, cadence })
+  const tone = deltaTone(annualDelta)
+  const pctChange =
+    baselineAnnual !== 0 ? annualDelta / Math.abs(baselineAnnual) : annualDelta === 0 ? 0 : 1
+  const pctLabel = `${Math.round(Math.abs(pctChange) * 100)}%`
+  const detail =
+    tone === 'flat'
+      ? `No run-rate change at month ${horizonMonths}. Activate site scenarios to model lift.`
+      : tone === 'up'
+        ? `Plan raises annual run-rate by ${fmt$(annualDelta)} (${fmt$(monthlyDelta)} monthly) by the end of the ${horizonMonths}-month horizon.`
+        : `Plan finishes ${fmt$(Math.abs(annualDelta))} below Baseline annually (${fmt$(Math.abs(monthlyDelta))} monthly) at month ${horizonMonths}.`
 
   return (
-    <div className="bg-muted/40 flex min-h-[9.5rem] flex-col rounded-xl px-4 py-3 sm:min-h-[11rem]">
+    <SignatureCard
+      variant="forest"
+      className="h-full"
+      contentClassName="flex h-full flex-col px-3.5 pb-3.5"
+    >
       <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        {label}
+        Run Rate at {horizonMonths} Month Horizon
       </div>
-      <div className="mt-3 flex min-h-0 flex-1 items-stretch gap-4">
-        <div className="flex min-w-0 shrink-0 flex-col justify-center gap-3">
+      <div className="mt-3 flex min-h-0 flex-1 items-start gap-4">
+        <div className="flex min-w-0 shrink-0 flex-col justify-start gap-3">
           <div>
             <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-              {toLabel}
+              Plan
             </div>
             <div className="text-foreground mt-0.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
-              {fmt$(to)}
+              {fmt$(planAnnual)}
+            </div>
+            <div className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+              {fmt$(planMonthly)} <span className="uppercase tracking-wide">monthly</span>
             </div>
           </div>
           <div>
             <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-              {fromLabel}
+              Baseline
             </div>
             <div className="text-muted-foreground mt-0.5 text-lg font-semibold tabular-nums tracking-tight sm:text-xl">
-              {fmt$(from)}
+              {fmt$(baselineAnnual)}
+            </div>
+            <div className="text-muted-foreground/80 mt-0.5 text-[11px] tabular-nums">
+              {fmt$(baselineMonthly)} <span className="uppercase tracking-wide">monthly</span>
             </div>
           </div>
         </div>
 
         <div
-          className={`border-border/70 flex min-w-0 flex-1 flex-col justify-center border-l pl-4 ${toneClass(tone)}`}
+          className={`border-border/70 flex min-w-0 flex-1 flex-col justify-start border-l pl-4 ${toneClass(tone)}`}
         >
-          <div className="flex items-center gap-1.5 text-sm font-semibold tabular-nums tracking-tight">
-            {tone === 'up' ? (
-              <TrendingUp className="size-4 shrink-0" aria-hidden />
-            ) : tone === 'down' ? (
-              <TrendingDown className="size-4 shrink-0" aria-hidden />
-            ) : null}
-            <span>{tone === 'flat' ? 'No lift' : `${delta > 0 ? '+' : ''}${fmt$(delta)}`}</span>
+          <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+            Change
           </div>
-          <p className="text-foreground/80 mt-1.5 text-xs leading-snug">{impact.headline}</p>
-          <p className="text-muted-foreground mt-1 text-[11px] leading-snug">{impact.detail}</p>
+          <div className="mt-0.5 flex items-center gap-1.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
+            {tone === 'up' ? (
+              <TrendingUp className="size-6 shrink-0" aria-hidden />
+            ) : tone === 'down' ? (
+              <TrendingDown className="size-6 shrink-0" aria-hidden />
+            ) : null}
+            <span>{tone === 'flat' ? 'No lift' : `${annualDelta > 0 ? '+' : '−'}${pctLabel}`}</span>
+          </div>
+          <p className="text-muted-foreground mt-1.5 text-[11px] leading-snug">{detail}</p>
         </div>
       </div>
-    </div>
+    </SignatureCard>
   )
 }
 
-function impactCopy({
-  tone,
-  delta,
-  pctChange,
-  horizonMonths,
-  cadence,
-}: {
-  tone: 'up' | 'down' | 'flat'
-  delta: number
-  pctChange: number
-  horizonMonths: number
-  cadence: 'annual' | 'monthly'
-}): { headline: string; detail: string } {
-  const rate = cadence === 'annual' ? 'annual run-rate' : 'monthly run-rate'
-  const pctLabel = `${Math.round(Math.abs(pctChange) * 100)}%`
-
-  if (tone === 'flat') {
-    return {
-      headline: 'Plan matches Baseline',
-      detail: `No ${rate} change at month ${horizonMonths}. Activate site scenarios to model lift.`,
-    }
-  }
-  if (tone === 'up') {
-    return {
-      headline: `+${pctLabel} vs Baseline`,
-      detail: `Plan raises ${rate} by ${fmt$(delta)} by the end of the ${horizonMonths}-month horizon.`,
-    }
-  }
-  return {
-    headline: `−${pctLabel} vs Baseline`,
-    detail: `Plan finishes ${fmt$(Math.abs(delta))} below Baseline ${rate} at month ${horizonMonths}.`,
-  }
-}
-
-function SiteTrajectoryCard({
+function DatabaseTrajectoryCard({
+  patientsNow,
+  patientsHorizon,
   growing,
   shrinking,
   flat,
   total,
+  horizonMonths,
 }: {
+  patientsNow: number
+  patientsHorizon: number
   growing: number
   shrinking: number
   flat: number
   total: number
+  horizonMonths: number
 }) {
-  const lean = growing > shrinking ? 'up' : shrinking > growing ? 'down' : ('flat' as const)
+  const patientDelta = patientsHorizon - patientsNow
+  const tone = deltaTone(patientDelta)
+  const pctChange =
+    patientsNow !== 0 ? patientDelta / Math.abs(patientsNow) : patientDelta === 0 ? 0 : 1
+  const pctLabel = `${Math.round(Math.abs(pctChange) * 100)}%`
+  const siteLean = growing > shrinking ? 'up' : shrinking > growing ? 'down' : ('flat' as const)
+
+  const detail =
+    total === 0
+      ? 'No sites in this plan yet.'
+      : tone === 'flat'
+        ? `Active database is unchanged at month ${horizonMonths}.`
+        : tone === 'up'
+          ? `Active database grows by ${Math.round(patientDelta).toLocaleString()} patients by month ${horizonMonths}.`
+          : `Active database falls by ${Math.round(Math.abs(patientDelta)).toLocaleString()} patients by month ${horizonMonths}.`
+
+  const siteDetail =
+    total === 0
+      ? null
+      : siteLean === 'up'
+        ? `${growing} growing · ${shrinking} shrinking`
+        : siteLean === 'down'
+          ? `${shrinking} shrinking · ${growing} growing — review those scenarios`
+          : flat === total
+            ? 'All sites flat over the horizon'
+            : `${growing} growing · ${shrinking} shrinking · balanced`
 
   return (
-    <div className="bg-muted/40 flex min-h-[9.5rem] flex-col rounded-xl px-4 py-3 sm:min-h-[11rem]">
+    <SignatureCard
+      variant="nightfall"
+      className="h-full"
+      contentClassName="flex h-full flex-col px-3.5 pb-3.5"
+    >
       <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        Site trajectory
+        Database Trajectory
       </div>
-      <div className="mt-3 flex min-h-0 flex-1 flex-col justify-center gap-3">
-        <div className="grid grid-cols-2 gap-3">
+      <div className="mt-3 flex min-h-0 flex-1 items-start gap-4">
+        <div className="flex min-w-0 shrink-0 flex-col justify-start gap-3">
           <div>
-            <div className="text-forest-800 dark:text-forest-400 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
-              {growing}
+            <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+              Horizon
             </div>
-            <div className="text-muted-foreground mt-0.5 text-xs font-medium uppercase tracking-wide">
-              Growing
+            <div className="text-foreground mt-0.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
+              {Math.round(patientsHorizon).toLocaleString()}
             </div>
           </div>
           <div>
-            <div className="text-2xl font-semibold tabular-nums tracking-tight text-red-800 sm:text-3xl dark:text-red-400">
-              {shrinking}
+            <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+              Baseline
             </div>
-            <div className="text-muted-foreground mt-0.5 text-xs font-medium uppercase tracking-wide">
-              Shrinking
+            <div className="text-muted-foreground mt-0.5 text-lg font-semibold tabular-nums tracking-tight sm:text-xl">
+              {Math.round(patientsNow).toLocaleString()}
             </div>
           </div>
         </div>
-        <p className={`text-xs leading-snug ${toneClass(lean)}`}>
-          {total === 0
-            ? 'No sites in this plan yet.'
-            : lean === 'up'
-              ? 'More sites grow than shrink over the horizon.'
-              : lean === 'down'
-                ? 'More sites shrink than grow — review those scenarios.'
-                : flat === total
-                  ? 'All sites are flat over the horizon.'
-                  : 'Growing and shrinking sites are balanced.'}
-        </p>
+
+        <div
+          className={`border-border/70 flex min-w-0 flex-1 flex-col justify-start border-l pl-4 ${toneClass(tone)}`}
+        >
+          <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+            Change
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
+            {tone === 'up' ? (
+              <TrendingUp className="size-6 shrink-0" aria-hidden />
+            ) : tone === 'down' ? (
+              <TrendingDown className="size-6 shrink-0" aria-hidden />
+            ) : null}
+            <span>{tone === 'flat' ? 'Flat' : `${patientDelta > 0 ? '+' : '−'}${pctLabel}`}</span>
+          </div>
+          <p className="text-muted-foreground mt-1.5 text-[11px] leading-snug">{detail}</p>
+          {siteDetail != null ? (
+            <p className={`mt-1 text-[11px] leading-snug ${toneClass(siteLean)}`}>{siteDetail}</p>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </SignatureCard>
+  )
+}
+
+function UtilizationCard({
+  utilNow,
+  utilHorizon,
+  above,
+  below,
+  siteCount,
+  horizonMonths,
+  target,
+  band,
+}: {
+  utilNow: number | null
+  utilHorizon: number | null
+  above: number
+  below: number
+  siteCount: number
+  horizonMonths: number
+  target: number
+  band: number
+}) {
+  const outliers = above + below
+  const deltaFromTarget =
+    utilHorizon != null ? utilHorizon - target : utilNow != null ? utilNow - target : 0
+  const tone =
+    utilHorizon == null && utilNow == null
+      ? ('flat' as const)
+      : Math.abs(deltaFromTarget) < 0.02
+        ? ('flat' as const)
+        : deltaFromTarget > 0
+          ? ('up' as const)
+          : ('down' as const)
+  const lowPct = Math.round((target - band) * 100)
+  const highPct = Math.round((target + band) * 100)
+
+  return (
+    <SignatureCard
+      variant={outliers > 0 ? 'danger' : 'forest'}
+      className="h-full"
+      contentClassName="flex h-full flex-col px-3.5 pb-3.5"
+    >
+      <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+        Utilization
+      </div>
+      <div className="mt-3 flex min-h-0 flex-1 flex-col justify-start gap-3">
+        <div>
+          <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+            Average
+          </div>
+          <div
+            className={`mt-0.5 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl ${toneClass(tone)}`}
+          >
+            {utilHorizon != null ? pct(utilHorizon) : '—'}
+          </div>
+          <div className="text-muted-foreground mt-0.5 text-xs leading-snug">
+            Hours-weighted at mo {horizonMonths}
+            {utilNow != null ? ` · ${pct(utilNow)} now` : ''}
+          </div>
+          <div className="text-muted-foreground mt-0.5 text-[11px]">Target {pct(target)}</div>
+        </div>
+
+        <div>
+          <div className="flex items-baseline gap-2">
+            <span
+              className={`text-lg font-semibold tabular-nums tracking-tight sm:text-xl ${
+                outliers > 0 ? 'text-warning' : 'text-muted-foreground'
+              }`}
+            >
+              {outliers}
+            </span>
+            <span className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+              Outliers
+            </span>
+          </div>
+          <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
+            {siteCount === 0
+              ? 'No sites in this plan yet.'
+              : outliers === 0
+                ? `All sites within ${lowPct}–${highPct}% (±${Math.round(band * 100)}pp of ${pct(target)}).`
+                : `${above} above ${highPct}% · ${below} below ${lowPct}%`}
+          </p>
+        </div>
+      </div>
+    </SignatureCard>
   )
 }
 

@@ -3,6 +3,7 @@ import {
   MetricCardDelta,
   MetricCardLabel,
   MetricCardValue,
+  SignatureCard,
 } from '@quiver/core-ui/components/ui/metric-card'
 import {
   Card,
@@ -47,6 +48,23 @@ export function CardsSection() {
           <MetricCardValue>4</MetricCardValue>
           <MetricCardDelta tone="warn">⚠ flagged</MetricCardDelta>
         </MetricCard>
+      </DemoGrid>
+
+      <DemoGrid label="Signature card shell (freeform content)">
+        <SignatureCard variant="nightfall" contentClassName="px-3.5 pb-3.5">
+          <div className="text-muted-foreground text-[0.625rem] font-medium uppercase tracking-[0.05em]">
+            Custom layout
+          </div>
+          <div className="mt-2 flex items-start gap-4">
+            <div>
+              <div className="text-2xl font-semibold tabular-nums">12.4k</div>
+              <div className="text-muted-foreground text-xs">Horizon</div>
+            </div>
+            <div className="border-border text-muted-foreground border-l pl-4 text-xs">
+              Shell only — bring your own structure.
+            </div>
+          </div>
+        </SignatureCard>
       </DemoGrid>
 
       <DemoGrid label="Basic variants">

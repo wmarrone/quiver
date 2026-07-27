@@ -7,6 +7,7 @@ import { ButtonsSection, ButtonGroupsSection } from '../../showcase/sections/But
 import { BadgesSection } from '../../showcase/sections/BadgesSection'
 import { CardsSection } from '../../showcase/sections/CardsSection'
 import { AlertsSection } from '../../showcase/sections/AlertsSection'
+import { CalloutsSection } from '../../showcase/sections/CalloutsSection'
 import { InputsSection } from '../../showcase/sections/InputsSection'
 import { SelectionSection } from '../../showcase/sections/SelectionSection'
 import { OverlaysSection } from '../../showcase/sections/OverlaysSection'
@@ -22,6 +23,7 @@ const COMPONENT_SECTIONS = [
   'badges',
   'cards',
   'alerts',
+  'callouts',
   'inputs',
   'selection',
   'overlays',
@@ -81,6 +83,10 @@ export function ComponentsPage() {
 
       <SectionBlock id="alerts" title="Alerts">
         <AlertsSection />
+      </SectionBlock>
+
+      <SectionBlock id="callouts" title="Callouts">
+        <CalloutsSection />
       </SectionBlock>
 
       <SectionBlock id="inputs" title="Inputs">
