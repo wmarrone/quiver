@@ -33,7 +33,7 @@ export const DEFAULT_INPUTS: ArchimedesInputs = {
   atp: 4800,
   repurchaseRate: 1.2,
   declineRate: 10,
-  timeNewHelped: 300,
+  timeNewHelped: 180,
   timeNewNotHelped: 60,
   timeOnExisting: 45,
   activeDatabase: 1000,
@@ -45,7 +45,7 @@ export const DEFAULT_INPUTS: ArchimedesInputs = {
   tpaCloseRate: 80,
   tpaFitFee: 650,
   tpaAddlRevenue: 150,
-  tpaTimeHelped: 300,
+  tpaTimeHelped: 120,
 }
 
 export const DIFF_LABEL: Record<1 | 2 | 3 | 4 | 5, string> = {
