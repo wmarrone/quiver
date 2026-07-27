@@ -7,6 +7,7 @@ import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
   FEATURE_NAV_EXTRA_LINKS,
+  SHOW_LEGACY_VCP_NAV_EXTRAS,
   FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
@@ -106,8 +107,9 @@ function buildSectionLinks(
 
   // Extra links (e.g. legacy Equilibrium VCP tools) are only exposed to platform
   // staff, including while they impersonate another org. Customer users never see
-  // them even though they share the same feature grant.
-  const includeExtras = isPlatformStaff(principal)
+  // them even though they share the same feature grant. Currently also gated by
+  // SHOW_LEGACY_VCP_NAV_EXTRAS (sidebar hidden; routes kept).
+  const includeExtras = SHOW_LEGACY_VCP_NAV_EXTRAS && isPlatformStaff(principal)
 
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {

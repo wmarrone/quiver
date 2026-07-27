@@ -77,7 +77,12 @@ export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
  * Extra nav links shown in addition to {@link FEATURE_NAV_LINKS} when the feature
  * is enabled. Used during migrations that keep legacy tools reachable under the
  * same grant (e.g. equilibrium VCP alongside Archimedes).
+ *
+ * Flip {@link SHOW_LEGACY_VCP_NAV_EXTRAS} to re-expose these in the sidebar.
+ * Routes/views at `/vcp/legacy` and `/vcp/legacy/planner` remain available.
  */
+export const SHOW_LEGACY_VCP_NAV_EXTRAS = false
+
 export const FEATURE_NAV_EXTRA_LINKS: Partial<Record<FeatureKey, readonly NavLinkDefinition[]>> = {
   'vcp.calculator': [
     {
