@@ -31,6 +31,19 @@ describe('simulateArchimedes', () => {
     expect(sim.series[0]!.revTpa).toBe(0)
   })
 
+  it('exposes monthly channel HAID on series and now/final sim fields', () => {
+    const sim = simulateArchimedes(DEFAULT_INPUTS, 36)
+    const first = sim.series[0]!
+    const last = sim.series[sim.series.length - 1]!
+    expect(first.haidPriv + first.haidTpa).toBeCloseTo(first.newBuyers + first.repurchasers, 5)
+    expect(first.haidPriv).toBeGreaterThanOrEqual(first.buyersPriv)
+    expect(first.haidTpa).toBeGreaterThanOrEqual(first.fitsTpa)
+    expect(sim.haidPrivNow).toBe(first.haidPriv)
+    expect(sim.haidTpaNow).toBe(first.haidTpa)
+    expect(sim.haidPrivFinal).toBe(last.haidPriv)
+    expect(sim.haidTpaFinal).toBe(last.haidTpa)
+  })
+
   it('existingSeenRate < 1 frees capacity the whole-database assumption over-consumes', () => {
     // Large database × full timeOnExisting saturates capacity when we (wrongly)
     // assume every DB patient is seen every year (existingSeenRate = 1).

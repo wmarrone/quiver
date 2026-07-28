@@ -37,7 +37,15 @@ const PLAN: VcpPlanDetailResponse = {
       locationSlug: null,
       locationName: null,
       scopeKey: null,
-      model: { base: {} as never },
+      model: {
+        base: {
+          closeRate: 55,
+          declineRate: 10,
+          atp: 4800,
+          declineIsAnnual: true,
+          tpaEnabled: false,
+        } as never,
+      },
       sortOrder: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -61,8 +69,13 @@ const PROJECTION: VcpPlanProjectResponse = {
         annualNow: 120_000,
         finalMonthly: 12_000,
         finalAnnual: 144_000,
+        finalDB: 1100,
+        utilNow: 0.8,
+        finalUtil: 0.9,
+        wastedNow: 4,
         revPerHourNow: 250,
-        series: [],
+        usedHoursResolved: 32,
+        series: [{ DB: 1000 }],
       } as unknown as VcpPlanProjectResponse['units'][number]['sim'],
       baselineSim: {
         cumRev: 100_000,
@@ -70,8 +83,13 @@ const PROJECTION: VcpPlanProjectResponse = {
         annualNow: 120_000,
         finalMonthly: 10_000,
         finalAnnual: 120_000,
+        finalDB: 1000,
+        utilNow: 0.8,
+        finalUtil: 0.8,
+        wastedNow: 4,
         revPerHourNow: 250,
-        series: [],
+        usedHoursResolved: 32,
+        series: [{ DB: 1000 }],
       } as unknown as VcpPlanProjectResponse['units'][number]['sim'],
       topLevers: [
         {
@@ -148,8 +166,18 @@ describe('VcpPlanStructureTree smoke', () => {
     expect(main).toBeInTheDocument()
     expect(within(main).getByText('Baseline')).toBeInTheDocument()
     expect(within(main).getByText('$120k')).toBeInTheDocument()
-    expect(within(main).getByText('$250')).toBeInTheDocument()
+    expect(within(main).getByText('$144,000')).toBeInTheDocument()
+    // Δ% is plan vs baseline (not horizon vs month-1).
+    expect(within(main).getAllByText('+20%')).toHaveLength(2) // annual + $/hour
+    expect(within(main).getByText('$300')).toBeInTheDocument()
+    expect(within(main).getByText('90%')).toBeInTheDocument()
     expect(within(main).getByText('Growing')).toBeInTheDocument()
+    expect(within(main).getByText('4')).toBeInTheDocument() // Waste
+    expect(within(main).getByText('10%')).toBeInTheDocument() // Decline
+    expect(within(main).getByText('55%')).toBeInTheDocument() // Close
+    expect(screen.getByText('Waste')).toBeInTheDocument()
+    expect(screen.getByText('Decline')).toBeInTheDocument()
+    expect(screen.getByText('Close')).toBeInTheDocument()
 
     const north = screen.getByRole('treeitem', { name: /Practice North/i })
     await user.click(within(north).getByRole('button', { name: 'Add site' }))
@@ -163,6 +191,96 @@ describe('VcpPlanStructureTree smoke', () => {
       label: 'West',
       groupSlug: 'north',
     })
+  })
+
+  it('labels Trend from database trajectory, not revenue', () => {
+    const projection: VcpPlanProjectResponse = {
+      ...PROJECTION,
+      units: [
+        {
+          ...PROJECTION.units[0]!,
+          sim: {
+            ...PROJECTION.units[0]!.sim,
+            // Revenue rising…
+            annualNow: 100_000,
+            finalAnnual: 150_000,
+            // …but active database shrinking.
+            finalDB: 900,
+            series: [{ DB: 1000 }] as never,
+          },
+        },
+      ],
+    }
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={PLAN}
+          projection={projection}
+          onCreateGroup={vi.fn(async () => PLAN)}
+          onCreateUnit={vi.fn(async () => PLAN)}
+          onPatchUnit={vi.fn(async () => PLAN)}
+          onDeleteGroup={vi.fn()}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    const main = screen.getByRole('treeitem', { name: /Main/i })
+    expect(within(main).getByText('Shrinking')).toBeInTheDocument()
+    expect(within(main).queryByText('Growing')).not.toBeInTheDocument()
+  })
+
+  it('shows positive annual Δ% when plan beats baseline even if plan declines vs month-1', () => {
+    const projection: VcpPlanProjectResponse = {
+      ...PROJECTION,
+      units: [
+        {
+          ...PROJECTION.units[0]!,
+          // Plan ends below its own month-1 run rate, but still above baseline.
+          sim: {
+            ...PROJECTION.units[0]!.sim,
+            annualNow: 3_000_000,
+            finalAnnual: 2_847_696,
+            finalMonthly: 2_847_696 / 12,
+          },
+          baselineSim: {
+            ...PROJECTION.units[0]!.baselineSim,
+            finalAnnual: 2_700_000,
+            finalMonthly: 2_700_000 / 12,
+          },
+        },
+      ],
+      planTotal: {
+        ...PROJECTION.planTotal,
+        annualNow: 3_000_000,
+        finalAnnual: 2_847_696,
+      },
+      planBaseline: {
+        ...PROJECTION.planBaseline,
+        finalAnnual: 2_700_000,
+      },
+    }
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={PLAN}
+          projection={projection}
+          onCreateGroup={vi.fn(async () => PLAN)}
+          onCreateUnit={vi.fn(async () => PLAN)}
+          onPatchUnit={vi.fn(async () => PLAN)}
+          onDeleteGroup={vi.fn()}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    const main = screen.getByRole('treeitem', { name: /Main/i })
+    expect(within(main).getByText('$2,847,696')).toBeInTheDocument()
+    // (2847696 - 2700000) / 2700000 ≈ +5.5% → rounds to +5% (annual + $/hour)
+    expect(within(main).getAllByText('+5%').length).toBeGreaterThanOrEqual(1)
+    expect(within(main).queryByText('−3%')).not.toBeInTheDocument()
   })
 
   it('shows a scenario dropdown and patches activeScenarioId when changed', async () => {
