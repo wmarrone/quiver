@@ -28,6 +28,7 @@ import {
 import { Callout, CalloutHeader, CalloutTitle } from '@quiver/core-ui/components/ui/callout'
 import { SignatureCard } from '@quiver/core-ui/components/ui/metric-card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   VcpPlanDetailResponse,
@@ -1246,33 +1247,35 @@ function TopLeversPanel({
   tornadoPct: number
 }) {
   return (
-    <div className="border-border/80 flex min-w-0 flex-col gap-2.5 rounded-xl border p-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold tracking-tight">Top levers</h3>
-        <span className="text-muted-foreground text-xs">+{tornadoPct}% · effort-adj.</span>
+    <TooltipProvider>
+      <div className="border-border/80 flex min-w-0 flex-col gap-2.5 rounded-xl border p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold tracking-tight">Top levers</h3>
+          <span className="text-muted-foreground text-xs">+{tornadoPct}% · effort-adj.</span>
+        </div>
+        {levers.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {levers.map((lever) => (
+              <li
+                key={lever.key}
+                className="flex items-center justify-between gap-2 text-xs leading-snug"
+              >
+                <span className="min-w-0 truncate font-medium">{lever.label}</span>
+                <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 tabular-nums">
+                  {fmt$k(lever.impact)}
+                  <ArchimedesDifficultyBadge
+                    difficulty={clampDifficulty(lever.diff)}
+                    labels={DIFFICULTY_LABELS}
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-      {levers.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
-      ) : (
-        <ul className="flex flex-col gap-1.5">
-          {levers.map((lever) => (
-            <li
-              key={lever.key}
-              className="flex items-center justify-between gap-2 text-xs leading-snug"
-            >
-              <span className="min-w-0 truncate font-medium">{lever.label}</span>
-              <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 tabular-nums">
-                {fmt$k(lever.impact)}
-                <ArchimedesDifficultyBadge
-                  difficulty={clampDifficulty(lever.diff)}
-                  labels={DIFFICULTY_LABELS}
-                />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    </TooltipProvider>
   )
 }
 
