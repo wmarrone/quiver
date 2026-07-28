@@ -1,9 +1,8 @@
 import { In, IsNull, QueryFailedError, type DataSource, type EntityManager } from 'typeorm'
 import {
   canTransitionVcpPlanStatus,
-  normalizeVcpPlanActiveScenarioId,
+  effectiveUnitInputs,
   vcpPlanUnitScopeKey,
-  type ArchimedesInputs,
   type ArchimedesLeverKey,
   type CreateVcpPlanGroupRequest,
   type CreateVcpPlanRequest,
@@ -37,8 +36,10 @@ import { computeArchimedesSensitivity } from '../archimedes/sensitivity'
 import { simulateArchimedes } from '../archimedes/simulate'
 import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
 
-const UNIT_TOP_LEVERS = 3
-const PLAN_TOP_LEVERS = 3
+/** Per-site sensitivity rows kept for plan rollup / suggested actions. */
+const UNIT_TOP_LEVERS = 5
+/** Plan-wide lever list shown on Plan Details (must be ≤ unit pool after rollup). */
+const PLAN_TOP_LEVERS = 5
 
 export class VcpPlanNotFoundError extends Error {
   constructor() {
@@ -69,15 +70,7 @@ function emptyModel(): VcpPlanUnitModel {
   return { base: { ...DEFAULT_INPUTS } }
 }
 
-/** Effective engine inputs for a unit (exported for tests). */
-export function effectiveUnitInputs(model: VcpPlanUnitModel): ArchimedesInputs {
-  const base = { ...model.base }
-  const activeId = normalizeVcpPlanActiveScenarioId(model.activeScenarioId)
-  if (activeId == null) return base
-  const scn = model.scenarios?.find((s) => s.id === activeId)
-  if (scn == null) return base
-  return { ...base, ...scn.vals } as ArchimedesInputs
-}
+export { effectiveUnitInputs } from '@quiver/types'
 
 /** Prefer an explicit unit tornado % when all units agree; else default 10. */
 export function resolvePlanTornadoPct(unitTornados: Array<5 | 10 | 20 | undefined>): 5 | 10 | 20 {

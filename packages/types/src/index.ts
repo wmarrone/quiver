@@ -652,7 +652,11 @@ export type {
   VcpPlanUnitProjection,
   VcpPlanUnitResponse,
 } from './api/vcpPlan.js'
-export { normalizeVcpPlanActiveScenarioId, vcpPlanUnitScopeKey } from './api/vcpPlan.js'
+export {
+  effectiveUnitInputs,
+  normalizeVcpPlanActiveScenarioId,
+  vcpPlanUnitScopeKey,
+} from './api/vcpPlan.js'
 export {
   VCP_PLAN_KINDS,
   VCP_PLAN_STATUS_TRANSITIONS,

@@ -27,6 +27,10 @@ function sim(
     totalWasted: 0,
     wastedPrivNow: 0,
     wastedTpaNow: 0,
+    haidPrivNow: 0,
+    haidTpaNow: 0,
+    haidPrivFinal: 0,
+    haidTpaFinal: 0,
     revPerHourNow: 200,
     tpaRevShareNow: 0,
     availNewResolved: 0,
@@ -48,6 +52,8 @@ function month(month: number, cumRev: number, revenue: number) {
     fitsTpa: 0,
     buyersPriv: 0,
     repurchasers: 0,
+    haidPriv: 0,
+    haidTpa: 0,
     wasted: 0,
     wastedPriv: 0,
     wastedTpa: 0,
@@ -105,7 +111,7 @@ const PLAN: VcpPlanDetailResponse = {
 }
 
 describe('aggregatePlanCompareSeries', () => {
-  it('rolls up Baseline and Plan cumulative and monthly series separately', () => {
+  it('rolls up Baseline and Plan cumulative, monthly, and database series', () => {
     const projection: VcpPlanProjectResponse = {
       projectionMonths: 12,
       tornadoPct: 10,
@@ -115,10 +121,16 @@ describe('aggregatePlanCompareSeries', () => {
           label: 'Alpha',
           groupSlug: null,
           baselineSim: sim({
-            series: [month(1, 100, 100), month(2, 200, 100)],
+            series: [
+              { ...month(1, 100, 100), DB: 1000 },
+              { ...month(2, 200, 100), DB: 980 },
+            ],
           }),
           sim: sim({
-            series: [month(1, 120, 120), month(2, 250, 130)],
+            series: [
+              { ...month(1, 120, 120), DB: 1000 },
+              { ...month(2, 250, 130), DB: 1050 },
+            ],
           }),
           topLevers: [CLOSE_LEVER],
         },
@@ -149,6 +161,8 @@ describe('aggregatePlanCompareSeries', () => {
         planCum: 120,
         baselineMonthly: 100,
         planMonthly: 120,
+        baselineDB: 1000,
+        planDB: 1000,
       },
       {
         month: 2,
@@ -156,6 +170,8 @@ describe('aggregatePlanCompareSeries', () => {
         planCum: 250,
         baselineMonthly: 100,
         planMonthly: 130,
+        baselineDB: 980,
+        planDB: 1050,
       },
     ])
   })
@@ -201,5 +217,59 @@ describe('buildPlanSuggestedActions', () => {
     expect(actions.some((a) => a.id.startsWith('site-lever-a-'))).toBe(true)
     expect(actions.some((a) => a.id === 'status-draft')).toBe(false)
     expect(actions.some((a) => a.id === 'organize-groups')).toBe(false)
+  })
+
+  it('flags shrinking sites from active database, not annual revenue', () => {
+    const projection: VcpPlanProjectResponse = {
+      projectionMonths: 36,
+      tornadoPct: 10,
+      units: [
+        {
+          unitSlug: 'a',
+          label: 'Alpha',
+          groupSlug: null,
+          baselineSim: sim({ series: [month(0, 0, 0)], finalDB: 1000 }),
+          // Revenue grows; DB shrinks — should still surface shrinking-sites.
+          sim: sim({
+            series: [month(0, 0, 0)],
+            annualNow: 100_000,
+            finalAnnual: 150_000,
+            finalDB: 800,
+            cumRev: 200_000,
+          }),
+          topLevers: [CLOSE_LEVER],
+        },
+      ],
+      groupSubtotals: [],
+      planTotal: {
+        cumRev: 200_000,
+        monthlyNow: 10_000,
+        annualNow: 100_000,
+        finalMonthly: 12_500,
+        finalAnnual: 150_000,
+        unitCount: 1,
+      },
+      planBaseline: {
+        cumRev: 180_000,
+        monthlyNow: 9_000,
+        annualNow: 100_000,
+        finalMonthly: 9_000,
+        finalAnnual: 100_000,
+      },
+      planTopLevers: [],
+    }
+
+    // month() hardcodes DB: 10 — override series[0].DB for a clear decline.
+    projection.units[0]!.sim.series = [
+      {
+        ...month(0, 0, 0),
+        DB: 1000,
+      },
+    ]
+
+    const actions = buildPlanSuggestedActions(PLAN, projection)
+    const shrinking = actions.find((a) => a.id === 'shrinking-sites')
+    expect(shrinking).toBeDefined()
+    expect(shrinking?.title).toBe('Alpha is shrinking')
   })
 })
