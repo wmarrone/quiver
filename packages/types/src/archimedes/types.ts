@@ -53,6 +53,10 @@ export type ArchimedesMonthPoint = {
   fitsTpa: number
   buyersPriv: number
   repurchasers: number
+  /** Private-pay HAID units this month (new buyers + repurchase). */
+  haidPriv: number
+  /** TPA HAID units this month (fits + repurchase). */
+  haidTpa: number
   wasted: number
   wastedPriv: number
   wastedTpa: number
@@ -73,6 +77,14 @@ export type ArchimedesSimResult = {
   totalWasted: number
   wastedPrivNow: number
   wastedTpaNow: number
+  /** Monthly private-pay HAID run-rate at month 1. */
+  haidPrivNow: number
+  /** Monthly TPA HAID run-rate at month 1. */
+  haidTpaNow: number
+  /** Monthly private-pay HAID run-rate at horizon. */
+  haidPrivFinal: number
+  /** Monthly TPA HAID run-rate at horizon. */
+  haidTpaFinal: number
   revPerHourNow: number
   tpaRevShareNow: number
   /** Demand after throughput resolution (equals input when mode is off). */

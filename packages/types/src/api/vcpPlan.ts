@@ -210,3 +210,13 @@ export function normalizeVcpPlanActiveScenarioId(
   if (activeId === 'max' || activeId === 'actuals') return null
   return activeId
 }
+
+/** Effective engine inputs for a unit (base merged with active scenario vals). */
+export function effectiveUnitInputs(model: VcpPlanUnitModel): ArchimedesInputs {
+  const base = { ...model.base }
+  const activeId = normalizeVcpPlanActiveScenarioId(model.activeScenarioId)
+  if (activeId == null) return base
+  const scn = model.scenarios?.find((s) => s.id === activeId)
+  if (scn == null) return base
+  return { ...base, ...scn.vals } as ArchimedesInputs
+}

@@ -58,14 +58,16 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
     const usedNew = seenPriv * blendPriv + seenTpa * blendTpa
     const buyersPriv = seenPriv * close
     const fitsTpa = seenTpa * tpaClose
+    const haidPriv = buyersPriv + repPriv
+    const haidTpa = fitsTpa + repTpa
     const wastedPriv = oppPriv * (1 - newF)
     const wastedTpa = oppTpa * (1 - newF)
     const wasted = wastedPriv + wastedTpa
 
     const usedMin = existMin + repPriv * tHelpedPriv + repTpa * tHelpedTpa + usedNew
     const util = minutesAvail > 0 ? usedMin / minutesAvail : 0
-    const revPriv = (buyersPriv + repPriv) * valPriv
-    const revTpa = (fitsTpa + repTpa) * valTpa
+    const revPriv = haidPriv * valPriv
+    const revTpa = haidTpa * valTpa
     const revenue = revPriv + revTpa
     cumRev += revenue
     totalWasted += wasted
@@ -80,6 +82,8 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
       fitsTpa,
       buyersPriv,
       repurchasers: repPriv + repTpa,
+      haidPriv,
+      haidTpa,
       wasted,
       wastedPriv,
       wastedTpa,
@@ -105,6 +109,10 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
     totalWasted,
     wastedPrivNow: first.wastedPriv,
     wastedTpaNow: first.wastedTpa,
+    haidPrivNow: first.haidPriv,
+    haidTpaNow: first.haidTpa,
+    haidPrivFinal: last.haidPriv,
+    haidTpaFinal: last.haidTpa,
     revPerHourNow: first.revenue / safeHrs,
     tpaRevShareNow: first.revenue > 0 ? first.revTpa / first.revenue : 0,
     // Echo demand / derived hours (throughput resolution happens in runSimulate).
