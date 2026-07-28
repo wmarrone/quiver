@@ -144,18 +144,18 @@ export function ArchimedesPlannerView() {
   )
 
   const editValue = useCallback(
-    (key: LeverEditKey, value: number | boolean) => {
-      if (activeId === 'actuals' || activeId === 'max') return
+    (targetId: string, key: LeverEditKey, value: number | boolean) => {
+      if (targetId === 'actuals' || targetId === 'max') return
       if (key === 'usedHours') setThroughputSource('hours')
       if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
-      if (activeId === 'base') {
+      if (targetId === 'base') {
         if (key !== 'tpaEnabled' && key !== 'usedHours' && pulledKeys.includes(key)) return
         setLever(key, value)
       } else {
-        updScenarioVal(activeId, key, value)
+        updScenarioVal(targetId, key, value)
       }
     },
-    [activeId, pulledKeys, setLever, updScenarioVal],
+    [pulledKeys, setLever, updScenarioVal],
   )
 
   // Two-way link on scenario tabs only (system tabs are read-only / descriptive).

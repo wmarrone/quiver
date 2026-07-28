@@ -12,6 +12,7 @@ import {
   type ArchimedesChartMode,
 } from '@/components/archimedes/ArchimedesProjectionChart'
 import { ArchimedesScenarioColorPicker } from '@/components/archimedes/ArchimedesScenarioColorPicker'
+import { ArchimedesScenarioGrid } from '@/components/archimedes/ArchimedesScenarioGrid'
 import { ArchimedesSensitivitySection } from '@/components/archimedes/ArchimedesSensitivitySection'
 import { ArchimedesTrendButton } from '@/components/archimedes/ArchimedesTrendButton'
 import { ArchimedesTrendDialog } from '@/components/archimedes/ArchimedesTrendDialog'
@@ -64,7 +65,8 @@ import type {
 } from '@quiver/types'
 import { ARCHIMEDES_LEVER_ROWS } from '@quiver/types'
 import { CopyIcon, Settings2Icon, Trash2Icon, XIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
@@ -86,7 +88,7 @@ export type ArchimedesWorkspaceProps = {
   onDuplicateScenario: (id: string) => void
   onRenameScenario: (id: string, name: string) => void
   onChangeScenarioColor: (id: string, color: string) => void
-  onEditValue: (key: LeverEditKey, value: number | boolean) => void
+  onEditValue: (targetId: string, key: LeverEditKey, value: number | boolean) => void
   onResetScenarioVal: (id: string, key: LeverEditKey) => void
   onDeclineIsAnnualChange: (annual: boolean) => void
   projectionMonths: 12 | 24 | 36 | 60
@@ -109,6 +111,9 @@ export type ArchimedesWorkspaceProps = {
   /** Planner shows Current Actuals + Max Utilization system tabs. */
   mode?: 'calculator' | 'planner'
   throughputSource?: ArchimedesThroughputSource
+  /** Experimental Calculator layout: classic left panel vs bottom scenario grid. */
+  layoutMode?: 'classic' | 'grid'
+  onLayoutModeChange?: (mode: 'classic' | 'grid') => void
 }
 
 export function ArchimedesWorkspace({
@@ -152,10 +157,16 @@ export function ArchimedesWorkspace({
   actuals = null,
   mode = 'calculator',
   throughputSource = 'hours',
+  layoutMode = 'classic',
+  onLayoutModeChange,
 }: ArchimedesWorkspaceProps) {
   const [activeTrendKey, setActiveTrendKey] = useState<ArchimedesTrendMetricKey | null>(null)
+  const scenarioDockRef = useRef<HTMLDivElement>(null)
+  const [scenarioDockHeight, setScenarioDockHeight] = useState(0)
+  const [scenarioDockLeft, setScenarioDockLeft] = useState(0)
 
   const isPlanner = mode === 'planner'
+  const isGridLayout = layoutMode === 'grid' && !isPlanner
   const isActualsTab = activeId === 'actuals'
   const isMaxTab = activeId === 'max'
   const isBaseTab = activeId === 'base'
@@ -307,7 +318,7 @@ export function ArchimedesWorkspace({
         key={m.key}
         label={m.label}
         value={isDemandLever ? demandValue : activeInputs[m.key]}
-        onValueChange={(v) => onEditValue(m.key, v)}
+        onValueChange={(v) => onEditValue(activeId, m.key, v)}
         min={m.min}
         max={m.max}
         step={m.step}
@@ -336,9 +347,48 @@ export function ArchimedesWorkspace({
     )
   }
 
+  // Float the scenario dock above the window bottom, inset by the left nav rail width.
+  useEffect(() => {
+    if (!isGridLayout) {
+      setScenarioDockLeft(0)
+      return
+    }
+    const gap = document.querySelector<HTMLElement>('[data-slot="sidebar-gap"]')
+    if (gap == null) {
+      setScenarioDockLeft(0)
+      return
+    }
+    const update = () => setScenarioDockLeft(gap.getBoundingClientRect().width)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(gap)
+    return () => ro.disconnect()
+  }, [isGridLayout])
+
+  useLayoutEffect(() => {
+    if (!isGridLayout) {
+      setScenarioDockHeight(0)
+      return
+    }
+    const el = scenarioDockRef.current
+    if (el == null) return
+    const update = () => setScenarioDockHeight(el.getBoundingClientRect().height)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [isGridLayout])
+
   return (
     <TooltipProvider>
-      <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-5"
+        style={
+          isGridLayout && scenarioDockHeight > 0
+            ? { paddingBottom: scenarioDockHeight + 16 }
+            : undefined
+        }
+      >
         <ArchimedesDifficultyDialog
           open={showDifficulty}
           onOpenChange={onShowDifficultyChange}
@@ -359,6 +409,21 @@ export function ArchimedesWorkspace({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
+            {onLayoutModeChange != null && !isPlanner ? (
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={layoutMode}
+                onValueChange={(v) => {
+                  if (v === 'classic' || v === 'grid') onLayoutModeChange(v)
+                }}
+                aria-label="Workspace layout"
+              >
+                <ToggleGroupItem value="classic">Classic</ToggleGroupItem>
+                <ToggleGroupItem value="grid">Compare grid</ToggleGroupItem>
+              </ToggleGroup>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -388,54 +453,85 @@ export function ArchimedesWorkspace({
           </div>
         </div>
 
-        <ActionTabs value={activeId} onValueChange={onActiveIdChange}>
-          <ActionTabsList>
-            {isPlanner ? (
-              <>
-                <ActionTab value="actuals">
+        {!isGridLayout ? (
+          <ActionTabs value={activeId} onValueChange={onActiveIdChange}>
+            <ActionTabsList>
+              {isPlanner ? (
+                <>
+                  <ActionTab value="actuals">
+                    <ActionTabIndicator className="bg-foreground" />
+                    Current Actuals
+                  </ActionTab>
+                  <ActionTab value="max">
+                    <ActionTabIndicator className="bg-forest-600" />
+                    Max Utilization
+                  </ActionTab>
+                </>
+              ) : (
+                <ActionTab value="base">
                   <ActionTabIndicator className="bg-foreground" />
-                  Current Actuals
+                  {baselineName}
                 </ActionTab>
-                <ActionTab value="max">
-                  <ActionTabIndicator className="bg-forest-600" />
-                  Max Utilization
+              )}
+              {scenarios.map((s) => (
+                <ActionTab key={s.id} value={s.id}>
+                  <ActionTabIndicator style={{ backgroundColor: s.color }} />
+                  {s.name}
+                  <ActionTabAction
+                    title="Remove scenario"
+                    aria-label={`Remove ${s.name}`}
+                    onClick={() => onDeleteScenario(s.id)}
+                  >
+                    <XIcon className="size-3" />
+                  </ActionTabAction>
                 </ActionTab>
-              </>
-            ) : (
-              <ActionTab value="base">
-                <ActionTabIndicator className="bg-foreground" />
-                {baselineName}
-              </ActionTab>
-            )}
-            {scenarios.map((s) => (
-              <ActionTab key={s.id} value={s.id}>
-                <ActionTabIndicator style={{ backgroundColor: s.color }} />
-                {s.name}
-                <ActionTabAction
-                  title="Remove scenario"
-                  aria-label={`Remove ${s.name}`}
-                  onClick={() => onDeleteScenario(s.id)}
+              ))}
+              <ActionTabsTrailing>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="border-dashed"
+                  onClick={onAddScenario}
                 >
-                  <XIcon className="size-3" />
-                </ActionTabAction>
-              </ActionTab>
-            ))}
-            <ActionTabsTrailing>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="border-dashed"
-                onClick={onAddScenario}
-              >
-                + Add scenario
-              </Button>
-              {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
-            </ActionTabsTrailing>
-          </ActionTabsList>
-        </ActionTabs>
+                  + Add scenario
+                </Button>
+                {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
+              </ActionTabsTrailing>
+            </ActionTabsList>
+          </ActionTabs>
+        ) : null}
 
-        {isActualsTab && actuals == null ? (
+        {isGridLayout ? (
+          <div className="flex flex-col gap-3.5">
+            {simData != null ? (
+              <>
+                <ArchimedesProjectionChart
+                  data={simData}
+                  horizon={projectionMonths}
+                  onHorizonChange={onProjectionMonthsChange}
+                  chartMode={chartMode}
+                  onChartModeChange={onChartModeChange}
+                  activeId={activeId}
+                  mode={mode}
+                />
+                {activeSim != null ? (
+                  <ArchimedesKpiGrid
+                    sim={activeSim}
+                    inputs={activeInputs}
+                    horizon={projectionMonths}
+                    activeName={activeName}
+                  />
+                ) : null}
+              </>
+            ) : simLoading ? (
+              <div className="flex items-center justify-center gap-2 py-20">
+                <Spinner className="size-5" />
+                <span className="text-muted-foreground text-sm">Running simulation…</span>
+              </div>
+            ) : null}
+          </div>
+        ) : isActualsTab && actuals == null ? (
           <div className="flex items-center justify-center gap-2 py-20">
             <Spinner className="size-5" />
             <span className="text-muted-foreground text-sm">Loading actuals…</span>
@@ -524,7 +620,9 @@ export function ArchimedesWorkspace({
                     <Label className="text-foreground text-xs font-medium normal-case tracking-normal">
                       <Checkbox
                         checked={tpaOn}
-                        onCheckedChange={(checked) => onEditValue('tpaEnabled', checked === true)}
+                        onCheckedChange={(checked) =>
+                          onEditValue(activeId, 'tpaEnabled', checked === true)
+                        }
                       />
                       See TPA patients
                       {tpaEnabledChanged ? (
@@ -561,7 +659,7 @@ export function ArchimedesWorkspace({
                               <ArchimedesLeverRow
                                 label="Provider hours used"
                                 value={usedHoursValue}
-                                onValueChange={(v) => onEditValue('usedHours', v)}
+                                onValueChange={(v) => onEditValue(activeId, 'usedHours', v)}
                                 min={0}
                                 max={Math.max(0, activeInputs.availableHours || 0)}
                                 step={1}
@@ -632,8 +730,10 @@ export function ArchimedesWorkspace({
                                         value={sameCare ? 'same' : minimized ? 'min' : ''}
                                         onValueChange={(v) => {
                                           if (allLeversReadOnly) return
-                                          if (v === 'same') onEditValue('tpaTimeHelped', privT)
-                                          if (v === 'min') onEditValue('tpaTimeHelped', miniVal)
+                                          if (v === 'same')
+                                            onEditValue(activeId, 'tpaTimeHelped', privT)
+                                          if (v === 'min')
+                                            onEditValue(activeId, 'tpaTimeHelped', miniVal)
                                         }}
                                       >
                                         <ToggleGroupItem value="same" disabled={allLeversReadOnly}>
@@ -777,6 +877,34 @@ export function ArchimedesWorkspace({
         ) : null}
 
         <ArchimedesMethodDetails />
+
+        {isGridLayout
+          ? createPortal(
+              <TooltipProvider>
+                <div
+                  ref={scenarioDockRef}
+                  className="bg-background/95 border-border fixed bottom-0 right-0 z-40 border-t px-4 pb-4 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur-sm sm:px-6 sm:pb-6"
+                  style={{ left: scenarioDockLeft }}
+                >
+                  <ArchimedesScenarioGrid
+                    base={base}
+                    scenarios={scenarios}
+                    activeId={activeId}
+                    onActiveIdChange={onActiveIdChange}
+                    onAddScenario={onAddScenario}
+                    onDeleteScenario={onDeleteScenario}
+                    onDuplicateScenario={onDuplicateScenario}
+                    onRenameScenario={onRenameScenario}
+                    onChangeScenarioColor={onChangeScenarioColor}
+                    onEditValue={onEditValue}
+                    onResetScenarioVal={onResetScenarioVal}
+                    simFetching={simFetching}
+                  />
+                </div>
+              </TooltipProvider>,
+              document.body,
+            )
+          : null}
 
         {activeTrend != null ? (
           <ArchimedesTrendDialog

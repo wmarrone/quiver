@@ -54,6 +54,7 @@ export function ArchimedesCalculatorView() {
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
   const [showSavePlan, setShowSavePlan] = useState(false)
+  const [layoutMode, setLayoutMode] = useState<'classic' | 'grid'>('classic')
   const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
   const [savePlanName, setSavePlanName] = useState('')
   const [saveUnitLabel, setSaveUnitLabel] = useState('Primary site')
@@ -136,16 +137,16 @@ export function ArchimedesCalculatorView() {
   )
 
   const editValue = useCallback(
-    (key: LeverEditKey, value: number | boolean) => {
+    (targetId: string, key: LeverEditKey, value: number | boolean) => {
       if (key === 'usedHours') setThroughputSource('hours')
       if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
-      if (activeId === 'base') {
+      if (targetId === 'base') {
         setLever(key, value)
       } else {
-        updScenarioVal(activeId, key, value)
+        updScenarioVal(targetId, key, value)
       }
     },
-    [activeId, setLever, updScenarioVal],
+    [setLever, updScenarioVal],
   )
 
   // Two-way hours↔demand link via server echo.
@@ -462,6 +463,8 @@ export function ArchimedesCalculatorView() {
         simError={simQuery.error instanceof Error ? simQuery.error : null}
         mode="calculator"
         throughputSource={throughputSource}
+        layoutMode={layoutMode}
+        onLayoutModeChange={setLayoutMode}
       />
     </>
   )
