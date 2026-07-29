@@ -31,7 +31,6 @@ export type ArchimedesSensitivitySectionProps = {
   tornadoPct: 5 | 10 | 20
   onTornadoPctChange: (pct: 5 | 10 | 20) => void
   horizon: number
-  activeName: string
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>
 }
 
@@ -49,24 +48,10 @@ export function ArchimedesSensitivitySection({
   tornadoPct,
   onTornadoPctChange,
   horizon,
-  activeName,
   diffLabels,
 }: ArchimedesSensitivitySectionProps) {
   return (
     <section className="flex flex-col gap-3.5">
-      <div className="flex items-start gap-3">
-        <div className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold">
-          2
-        </div>
-        <div>
-          <h2 className="text-lg font-semibold">Which levers move the needle most?</h2>
-          <p className="text-muted-foreground text-sm">
-            Ranked for the active tab — {activeName}. Each lever is improved on its own, holding
-            everything else fixed.
-          </p>
-        </div>
-      </div>
-
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
           <div className="max-w-xl">

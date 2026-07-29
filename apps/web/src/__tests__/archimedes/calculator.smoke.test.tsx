@@ -188,16 +188,16 @@ describe('Archimedes calculator smoke', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
     })
-    expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
-    expect(screen.getByText('Provider hours used')).toBeInTheDocument()
+    expect(screen.getByText('New private')).toBeInTheDocument()
+    expect(screen.getByText('Hrs used')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByText('Capacity used now')).toBeInTheDocument()
     })
 
     // Calculator keeps all levers editable (including throughput) and does not show actuals trend buttons
-    expect(screen.getByLabelText('New private-pay opportunities')).not.toBeDisabled()
-    expect(screen.getByLabelText('Provider hours used')).not.toBeDisabled()
-    expect(screen.getByLabelText('Close rate')).not.toBeDisabled()
+    expect(screen.getByLabelText(/New private-pay opportunities for Baseline/i)).not.toBeDisabled()
+    expect(screen.getByLabelText(/Provider hours used for Baseline/i)).not.toBeDisabled()
+    expect(screen.getByLabelText(/Close rate for Baseline/i)).not.toBeDisabled()
     expect(
       screen.queryByRole('button', { name: /View new patient trend/i }),
     ).not.toBeInTheDocument()

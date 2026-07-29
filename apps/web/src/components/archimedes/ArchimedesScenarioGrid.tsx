@@ -24,8 +24,8 @@ import {
   ARCHIMEDES_LEVER_ROWS,
   ARCHIMEDES_TPA_LEVER_KEYS,
 } from '@quiver/types'
-import { CopyIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
-import { useMemo, type CSSProperties } from 'react'
+import { CopyIcon, PencilIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
@@ -106,6 +106,15 @@ function groupSpans(cols: GridColumn[]): { group: ArchimedesLeverGroup; span: nu
   return out
 }
 
+/** Vertical rules that separate Demand / Capacity / Efficiency / … sections. */
+function groupEdgeClass(cols: GridColumn[], index: number): string {
+  const col = cols[index]
+  if (col == null) return ''
+  const isStart = index === 0 || cols[index - 1]?.group !== col.group
+  const isEnd = index === cols.length - 1 || cols[index + 1]?.group !== col.group
+  return cn(isStart && 'border-border border-l', isEnd && 'border-border border-r')
+}
+
 function resolveInputs(
   base: ArchimedesInputs,
   scenario: ArchimedesScenarioInput | null,
@@ -143,6 +152,7 @@ function LeverCell({
   changed,
   accentColor,
   disabled = false,
+  className,
   onEditValue,
   onReset,
 }: {
@@ -153,6 +163,7 @@ function LeverCell({
   changed: boolean
   accentColor?: string
   disabled?: boolean
+  className?: string
   onEditValue: (targetId: string, key: LeverEditKey, value: number | boolean) => void
   onReset?: () => void
 }) {
@@ -176,11 +187,15 @@ function LeverCell({
       : undefined
 
   if (disabled) {
-    return <TableCell className="text-muted-foreground p-1.5 text-center text-xs">—</TableCell>
+    return (
+      <TableCell className={cn('text-muted-foreground p-1.5 text-center text-xs', className)}>
+        —
+      </TableCell>
+    )
   }
 
   return (
-    <TableCell className="p-1.5">
+    <TableCell className={cn('p-1.5', className)}>
       <div className="flex items-center gap-0.5">
         <Tooltip>
           <TooltipTrigger asChild>
@@ -267,14 +282,22 @@ export function ArchimedesScenarioGrid({
   const showTpaColumns = rows.some((r) => rowTpaOn(r.scenario))
   const columns = useMemo(() => buildColumns(showTpaColumns), [showTpaColumns])
   const spans = useMemo(() => groupSpans(columns), [columns])
+  const [editingNameId, setEditingNameId] = useState<string | null>(null)
+  const nameInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (editingNameId == null) return
+    nameInputRef.current?.focus()
+    nameInputRef.current?.select()
+  }, [editingNameId])
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground text-xs">
-          Inputs stay docked at the bottom — select a row to focus the chart above. TPA is per
-          scenario.
-        </p>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <h3 className="text-base font-semibold tracking-tight sm:text-lg">Scenario inputs</h3>
+          <p className="text-muted-foreground text-xs">Select a row to focus the chart above.</p>
+        </div>
         <div className="flex items-center gap-2">
           {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
           <Button
@@ -299,7 +322,10 @@ export function ArchimedesScenarioGrid({
               >
                 Scenario
               </TableHead>
-              <TableHead rowSpan={2} className="h-8 w-16 px-1.5 align-bottom text-xs font-medium">
+              <TableHead
+                rowSpan={2}
+                className="border-border h-8 w-16 border-r px-1.5 align-bottom text-xs font-medium"
+              >
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="cursor-default">TPA</span>
@@ -311,27 +337,33 @@ export function ArchimedesScenarioGrid({
                 <TableHead
                   key={g.group}
                   colSpan={g.span}
-                  className="text-muted-foreground h-7 border-b-0 px-2 text-center text-[10px] font-semibold uppercase tracking-wide"
+                  className="text-muted-foreground border-border h-7 border-b-0 border-l border-r px-2 text-center text-[10px] font-semibold uppercase tracking-wide"
                 >
                   {g.group}
                 </TableHead>
               ))}
               <TableHead
                 rowSpan={2}
-                className="bg-background sticky right-0 z-30 w-20 border-l align-bottom"
+                className="bg-background border-border sticky right-0 z-30 w-20 border-l align-bottom"
               >
                 Actions
               </TableHead>
             </TableRow>
             <TableRow className="hover:bg-transparent">
-              {columns.map((col) => {
+              {columns.map((col, colIndex) => {
                 const key = col.kind === 'lever' ? col.key : 'usedHours'
                 const fullLabel =
                   col.kind === 'lever'
                     ? ARCHIMEDES_LEVER_DEFINITION_BY_KEY[col.key].label
                     : 'Provider hours used'
                 return (
-                  <TableHead key={key} className="h-8 px-1.5 text-xs font-medium">
+                  <TableHead
+                    key={key}
+                    className={cn(
+                      'h-8 px-1.5 text-xs font-medium',
+                      groupEdgeClass(columns, colIndex),
+                    )}
+                  >
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span
@@ -378,14 +410,40 @@ export function ArchimedesScenarioGrid({
                       )}
                       {isBase ? (
                         <span className="text-sm font-medium">{row.name}</span>
-                      ) : (
+                      ) : editingNameId === row.id ? (
                         <Input
+                          ref={nameInputRef}
                           className="h-7 min-w-0 flex-1 px-1.5 text-xs font-medium"
                           value={row.name}
                           aria-label="Scenario name"
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => onRenameScenario(row.id, e.target.value)}
+                          onBlur={() => setEditingNameId(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === 'Escape') {
+                              e.preventDefault()
+                              setEditingNameId(null)
+                            }
+                          }}
                         />
+                      ) : (
+                        <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                          <span className="truncate text-sm font-medium">{row.name}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-6 shrink-0"
+                            title="Rename scenario"
+                            aria-label={`Rename ${row.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setEditingNameId(row.id)
+                            }}
+                          >
+                            <PencilIcon className="size-3" />
+                          </Button>
+                        </div>
                       )}
                       {active ? (
                         <span className="bg-primary text-primary-foreground rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide">
@@ -394,7 +452,7 @@ export function ArchimedesScenarioGrid({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="p-1.5">
+                  <TableCell className="border-border border-r p-1.5">
                     <div className="flex items-center gap-1">
                       <Checkbox
                         id={`grid-tpa-${row.id}`}
@@ -426,7 +484,7 @@ export function ArchimedesScenarioGrid({
                       ) : null}
                     </div>
                   </TableCell>
-                  {columns.map((col) => {
+                  {columns.map((col, colIndex) => {
                     const editKey: LeverEditKey = col.kind === 'lever' ? col.key : 'usedHours'
                     const isTpaLever = col.kind === 'lever' && TPA_KEY_SET.has(col.key)
                     const value =
@@ -451,6 +509,7 @@ export function ArchimedesScenarioGrid({
                         changed={changed}
                         accentColor={row.color ?? undefined}
                         disabled={isTpaLever && !tpaOn}
+                        className={groupEdgeClass(columns, colIndex)}
                         onEditValue={onEditValue}
                         onReset={changed ? () => onResetScenarioVal(row.id, editKey) : undefined}
                       />

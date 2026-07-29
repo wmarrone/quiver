@@ -111,9 +111,6 @@ export type ArchimedesWorkspaceProps = {
   /** Planner shows Current Actuals + Max Utilization system tabs. */
   mode?: 'calculator' | 'planner'
   throughputSource?: ArchimedesThroughputSource
-  /** Experimental Calculator layout: classic left panel vs bottom scenario grid. */
-  layoutMode?: 'classic' | 'grid'
-  onLayoutModeChange?: (mode: 'classic' | 'grid') => void
 }
 
 export function ArchimedesWorkspace({
@@ -151,14 +148,12 @@ export function ArchimedesWorkspace({
   simError,
   sectionIntro = {
     title: 'Your clinic & scenarios',
-    body: "Start on Baseline and enter your clinic's data. Add tabs to test changes — each scenario inherits the baseline; adjust only what you want.",
+    body: "Enter your clinic's baseline in the bottom grid, then add scenario rows to compare changes. Select a row to focus the chart.",
   },
   lockedKeys,
   actuals = null,
   mode = 'calculator',
   throughputSource = 'hours',
-  layoutMode = 'classic',
-  onLayoutModeChange,
 }: ArchimedesWorkspaceProps) {
   const [activeTrendKey, setActiveTrendKey] = useState<ArchimedesTrendMetricKey | null>(null)
   const scenarioDockRef = useRef<HTMLDivElement>(null)
@@ -166,7 +161,7 @@ export function ArchimedesWorkspace({
   const [scenarioDockLeft, setScenarioDockLeft] = useState(0)
 
   const isPlanner = mode === 'planner'
-  const isGridLayout = layoutMode === 'grid' && !isPlanner
+  const isGridLayout = !isPlanner
   const isActualsTab = activeId === 'actuals'
   const isMaxTab = activeId === 'max'
   const isBaseTab = activeId === 'base'
@@ -409,21 +404,6 @@ export function ArchimedesWorkspace({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
-            {onLayoutModeChange != null && !isPlanner ? (
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                value={layoutMode}
-                onValueChange={(v) => {
-                  if (v === 'classic' || v === 'grid') onLayoutModeChange(v)
-                }}
-                aria-label="Workspace layout"
-              >
-                <ToggleGroupItem value="classic">Classic</ToggleGroupItem>
-                <ToggleGroupItem value="grid">Compare grid</ToggleGroupItem>
-              </ToggleGroup>
-            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -443,15 +423,12 @@ export function ArchimedesWorkspace({
           </Alert>
         ) : null}
 
-        <div className="flex items-start gap-3">
-          <div className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold">
-            1
-          </div>
+        {!isGridLayout ? (
           <div>
             <h2 className="text-lg font-semibold">{sectionIntro.title}</h2>
             <p className="text-muted-foreground text-sm">{sectionIntro.body}</p>
           </div>
-        </div>
+        ) : null}
 
         {!isGridLayout ? (
           <ActionTabs value={activeId} onValueChange={onActiveIdChange}>
@@ -503,9 +480,9 @@ export function ArchimedesWorkspace({
         ) : null}
 
         {isGridLayout ? (
-          <div className="flex flex-col gap-3.5">
-            {simData != null ? (
-              <>
+          simData != null ? (
+            <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
+              <div className="flex min-w-0 flex-col gap-3.5 xl:col-span-1">
                 <ArchimedesProjectionChart
                   data={simData}
                   horizon={projectionMonths}
@@ -523,14 +500,26 @@ export function ArchimedesWorkspace({
                     activeName={activeName}
                   />
                 ) : null}
-              </>
-            ) : simLoading ? (
-              <div className="flex items-center justify-center gap-2 py-20">
-                <Spinner className="size-5" />
-                <span className="text-muted-foreground text-sm">Running simulation…</span>
               </div>
-            ) : null}
-          </div>
+              <div className="min-w-0 xl:col-span-2">
+                {simData.sensitivity != null ? (
+                  <ArchimedesSensitivitySection
+                    raw={simData.sensitivity.raw}
+                    adjusted={simData.sensitivity.adjusted}
+                    tornadoPct={tornadoPct}
+                    onTornadoPctChange={onTornadoPctChange}
+                    horizon={projectionMonths}
+                    diffLabels={diffLabels}
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : simLoading ? (
+            <div className="flex items-center justify-center gap-2 py-20">
+              <Spinner className="size-5" />
+              <span className="text-muted-foreground text-sm">Running simulation…</span>
+            </div>
+          ) : null
         ) : isActualsTab && actuals == null ? (
           <div className="flex items-center justify-center gap-2 py-20">
             <Spinner className="size-5" />
@@ -864,14 +853,13 @@ export function ArchimedesWorkspace({
           />
         ) : null}
 
-        {showSimulationChrome && simData?.sensitivity != null ? (
+        {showSimulationChrome && simData?.sensitivity != null && !isGridLayout ? (
           <ArchimedesSensitivitySection
             raw={simData.sensitivity.raw}
             adjusted={simData.sensitivity.adjusted}
             tornadoPct={tornadoPct}
             onTornadoPctChange={onTornadoPctChange}
             horizon={projectionMonths}
-            activeName={activeName}
             diffLabels={diffLabels}
           />
         ) : null}
@@ -883,7 +871,7 @@ export function ArchimedesWorkspace({
               <TooltipProvider>
                 <div
                   ref={scenarioDockRef}
-                  className="bg-background/95 border-border fixed bottom-0 right-0 z-40 border-t px-4 pb-4 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur-sm sm:px-6 sm:pb-6"
+                  className="bg-background/95 border-foreground/30 fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm sm:px-6 sm:pb-6"
                   style={{ left: scenarioDockLeft }}
                 >
                   <ArchimedesScenarioGrid

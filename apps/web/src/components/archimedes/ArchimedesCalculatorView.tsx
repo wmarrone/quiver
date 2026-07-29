@@ -54,7 +54,6 @@ export function ArchimedesCalculatorView() {
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
   const [showSavePlan, setShowSavePlan] = useState(false)
-  const [layoutMode, setLayoutMode] = useState<'classic' | 'grid'>('classic')
   const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
   const [savePlanName, setSavePlanName] = useState('')
   const [saveUnitLabel, setSaveUnitLabel] = useState('Primary site')
@@ -463,8 +462,6 @@ export function ArchimedesCalculatorView() {
         simError={simQuery.error instanceof Error ? simQuery.error : null}
         mode="calculator"
         throughputSource={throughputSource}
-        layoutMode={layoutMode}
-        onLayoutModeChange={setLayoutMode}
       />
     </>
   )
