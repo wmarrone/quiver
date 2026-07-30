@@ -245,16 +245,8 @@ export function ArchimedesPlannerView() {
   const createScenarioFromLever = useCallback(
     (key: ArchimedesLeverKey) => {
       if (base == null) return
-      // Dock selection is the copy source; Actuals/Max fall back to Baseline.
-      const sourceScn =
-        activeId === 'base' || activeId === 'actuals' || activeId === 'max'
-          ? null
-          : (scenarios.find((s) => s.id === activeId) ?? null)
-      const sourceInputs =
-        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
-      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
-      const vals: ArchimedesScenarioInput['vals'] =
-        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
+      // Always fork from Baseline; use Duplicate in the dock to copy a scenario.
+      const nv = improvedLeverValue(base, key, tornadoPct)
       const id = `scn-${Date.now()}`
       const color =
         ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
@@ -265,13 +257,13 @@ export function ArchimedesPlannerView() {
           id,
           name: improvedLeverScenarioName(label, key, tornadoPct),
           color,
-          vals,
+          vals: { [key]: nv },
         },
       ])
       setActiveId(id)
       setThroughputSource('demand')
     },
-    [activeId, base, scenarios, tornadoPct],
+    [base, scenarios.length, tornadoPct],
   )
 
   const onActualsHorizonChange = useCallback((value: string) => {
@@ -360,8 +352,6 @@ export function ArchimedesPlannerView() {
       }
       onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
       scenarios={scenarios}
-      activeId={activeId}
-      onActiveIdChange={setActiveId}
       onAddScenario={addScenario}
       onDeleteScenario={delScenario}
       onDuplicateScenario={duplicateScenario}

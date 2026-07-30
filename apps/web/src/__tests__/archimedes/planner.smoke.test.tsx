@@ -331,7 +331,7 @@ describe('Archimedes planner smoke', () => {
       screen.queryByRole('spinbutton', { name: /Close rate for Current Actuals/i }),
     ).not.toBeInTheDocument()
 
-    // New scenario from lever is always available (Actuals/Max fall back to Baseline)
+    // New scenario from lever always forks Baseline (no dock copy-source selection)
     expect(screen.getByRole('button', { name: /New scenario from Close rate/i })).toBeEnabled()
   })
 
@@ -343,15 +343,9 @@ describe('Archimedes planner smoke', () => {
       expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
     })
 
-    // Compare rows are no longer selectable — click Max Utilization in the dock
-    const maxDock = screen.getByLabelText(/Provider hours used for Max Utilization/i)
-    await user.click(maxDock.closest('tr') ?? maxDock)
-
-    await waitFor(() => {
-      expect(screen.getByLabelText(/Provider hours used for Max Utilization/i)).toHaveTextContent(
-        '140',
-      )
-    })
+    expect(screen.getByLabelText(/Provider hours used for Max Utilization/i)).toHaveTextContent(
+      '140',
+    )
     expect(
       screen.queryByRole('spinbutton', { name: /Provider hours used for Max Utilization/i }),
     ).not.toBeInTheDocument()

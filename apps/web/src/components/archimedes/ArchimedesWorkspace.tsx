@@ -48,8 +48,6 @@ export type ArchimedesWorkspaceProps = {
   onDifficultyChange: (key: ArchimedesLeverKey, value: ArchimedesDifficulty) => void
   onDifficultyReset: () => void
   scenarios: ArchimedesScenarioInput[]
-  activeId: string
-  onActiveIdChange: (id: string) => void
   onAddScenario: () => void
   onDeleteScenario: (id: string) => void
   onDuplicateScenario: (id: string) => void
@@ -91,8 +89,6 @@ export function ArchimedesWorkspace({
   onDifficultyChange,
   onDifficultyReset,
   scenarios,
-  activeId,
-  onActiveIdChange,
   onAddScenario,
   onDeleteScenario,
   onDuplicateScenario,
@@ -176,7 +172,10 @@ export function ArchimedesWorkspace({
 
         <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+              <ArchimedesMethodDetails />
+            </div>
             <p className="text-muted-foreground mt-1 max-w-2xl text-sm">{description}</p>
             {subtitle != null ? (
               <p className="text-muted-foreground mt-1 text-xs">{subtitle}</p>
@@ -260,7 +259,6 @@ export function ArchimedesWorkspace({
                   data={simData}
                   tornadoPct={tornadoPct}
                   onTornadoPctChange={onTornadoPctChange}
-                  horizon={projectionMonths}
                   diffLabels={diffLabels}
                   onCreateScenarioFromLever={onCreateScenarioFromLever}
                   mode={mode}
@@ -275,20 +273,16 @@ export function ArchimedesWorkspace({
           </div>
         ) : null}
 
-        <ArchimedesMethodDetails />
-
         {createPortal(
           <TooltipProvider>
             <div
               ref={scenarioDockRef}
-              className="bg-background/95 border-foreground/30 fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm sm:px-6 sm:pb-6"
+              className="bg-background/95 border-primary fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm sm:px-6 sm:pb-6"
               style={{ left: scenarioDockLeft }}
             >
               <ArchimedesScenarioGrid
                 base={base}
                 scenarios={scenarios}
-                activeId={activeId}
-                onActiveIdChange={onActiveIdChange}
                 onAddScenario={onAddScenario}
                 onDeleteScenario={onDeleteScenario}
                 onDuplicateScenario={onDuplicateScenario}

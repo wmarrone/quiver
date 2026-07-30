@@ -6,7 +6,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@quiver/core-ui/components/ui/chart'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import type { ArchimedesSimulateResponse } from '@quiver/types'
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from '@quiver/core-ui/components/charts'
@@ -64,10 +64,13 @@ export function ArchimedesProjectionChart({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-        <CardTitle>Projection over time</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="text-foreground text-sm font-semibold tracking-tight">
+            Projection over time
+          </div>
+          <div className="text-muted-foreground text-xs leading-snug">All scenarios</div>
+        </div>
         <ToggleGroup
           type="single"
           variant="outline"
@@ -81,7 +84,8 @@ export function ArchimedesProjectionChart({
           <ToggleGroupItem value="revenue">Monthly $</ToggleGroupItem>
           <ToggleGroupItem value="DB">Database</ToggleGroupItem>
         </ToggleGroup>
-
+      </CardHeader>
+      <CardContent>
         <ChartContainer config={chartConfig} className="aspect-auto h-[258px] w-full">
           <LineChart data={chartData} margin={{ top: 6, right: 10, left: 6, bottom: 5 }}>
             <CartesianGrid vertical={false} />

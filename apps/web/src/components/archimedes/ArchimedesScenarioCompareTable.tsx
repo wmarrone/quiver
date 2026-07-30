@@ -6,15 +6,18 @@ import {
   relativeChangeTone,
 } from '@/components/vcp/vcpBreakoutMetrics'
 import { dbGrowthKind, dbNowFromSim, type DbGrowthKind } from '@/components/vcp/vcpDbGrowth'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import {
   Table,
   TableBody,
   TableCell,
+  TableGroupHead,
   TableHead,
   TableHeader,
   TableRow,
+  type TableEdge,
 } from '@quiver/core-ui/components/ui/table'
+import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesInputs,
@@ -23,7 +26,7 @@ import type {
   ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { useMemo, type CSSProperties, type ReactNode } from 'react'
 
 export type ArchimedesScenarioCompareTableProps = {
   data: ArchimedesSimulateResponse
@@ -44,6 +47,72 @@ type CompareRow = {
   inputs: ArchimedesInputs
   /** Em-dash Δ% (baseline / current numbers / actuals). */
   isBaselineDelta: boolean
+}
+
+type CompareColKey =
+  | 'cum'
+  | 'annual'
+  | 'annualDelta'
+  | 'rph'
+  | 'rphDelta'
+  | 'util'
+  | 'patients'
+  | 'trend'
+  | 'waste'
+  | 'demand'
+  | 'closePp'
+  | 'closeTpa'
+  | 'atpPp'
+  | 'atpTpa'
+  | 'decline'
+  | 'repurchase'
+
+type CompareCol = {
+  key: CompareColKey
+  label: string
+  /** null = standalone column (rowSpan 2); string = grouped band. */
+  group: string | null
+  title?: string
+}
+
+function compareColumns(horizonMonths: number): CompareCol[] {
+  return [
+    { key: 'cum', label: `Cum. $ (${horizonMonths}mo)`, group: null },
+    { key: 'annual', label: 'Value', group: 'Final annual' },
+    { key: 'annualDelta', label: 'Δ%', group: 'Final annual', title: 'vs baseline' },
+    { key: 'rph', label: 'Value', group: '$/hour' },
+    { key: 'rphDelta', label: 'Δ%', group: '$/hour', title: 'vs baseline' },
+    { key: 'util', label: 'Util', group: null },
+    { key: 'patients', label: 'Patients', group: 'Database' },
+    { key: 'trend', label: 'Trend', group: 'Database' },
+    { key: 'waste', label: 'Waste', group: null, title: 'New opps wasted / mo' },
+    {
+      key: 'demand',
+      label: 'Demand',
+      group: null,
+      title: 'New private + TPA opportunities / mo',
+    },
+    { key: 'closePp', label: 'PP', group: 'Close' },
+    { key: 'closeTpa', label: 'TPA', group: 'Close' },
+    { key: 'atpPp', label: 'PP', group: 'ATP' },
+    { key: 'atpTpa', label: 'TPA fit', group: 'ATP', title: 'TPA fitting fee' },
+    { key: 'decline', label: 'Decline', group: null },
+    {
+      key: 'repurchase',
+      label: 'Repurchase',
+      group: null,
+      title: 'Database repurchase rate',
+    },
+  ]
+}
+
+function colGroupKey(col: CompareCol): string {
+  return col.group ?? `__${col.key}`
+}
+
+function colEdge(cols: CompareCol[], index: number): TableEdge {
+  if (cols[index]?.group == null) return 'none'
+  return groupEdge(cols, index, colGroupKey)
 }
 
 function toneClass(tone: 'up' | 'down' | 'flat'): string {
@@ -100,6 +169,67 @@ function fmtInputPct(v: number): string {
   return `${Math.round(v)}%`
 }
 
+function demandTotal(sim: ArchimedesSimResult): number {
+  return sim.availNewResolved + sim.tpaNewResolved
+}
+
+function cellValue(
+  key: CompareColKey,
+  row: CompareRow,
+  baselineSim: ArchimedesSimResult,
+  baselineRph: number | null,
+): { node: ReactNode; title?: string } {
+  const rph = finalRevPerHourFromSim(row.sim)
+  const annualChange = row.isBaselineDelta
+    ? null
+    : relativeChange(baselineSim.finalAnnual, row.sim.finalAnnual)
+  const rphChange =
+    row.isBaselineDelta || baselineRph == null || rph == null
+      ? null
+      : relativeChange(baselineRph, rph)
+  const growth = dbGrowthKind(dbNowFromSim(row.sim), row.sim.finalDB)
+  const tpaOn = row.inputs.tpaEnabled !== false
+  const demand = demandTotal(row.sim)
+
+  switch (key) {
+    case 'cum':
+      return { node: fmt$k(row.sim.cumRev) }
+    case 'annual':
+      return { node: fmt$(row.sim.finalAnnual) }
+    case 'annualDelta':
+      return { node: <ChangePctCell change={annualChange} /> }
+    case 'rph':
+      return { node: rph != null ? fmt$(rph) : '—' }
+    case 'rphDelta':
+      return { node: <ChangePctCell change={rphChange} /> }
+    case 'util':
+      return { node: pct(row.sim.finalUtil) }
+    case 'patients':
+      return { node: Math.round(row.sim.finalDB).toLocaleString() }
+    case 'trend':
+      return { node: <GrowthCell kind={growth} /> }
+    case 'waste':
+      return { node: Math.round(row.sim.wastedNow).toLocaleString() }
+    case 'demand':
+      return {
+        node: Math.round(demand).toLocaleString(),
+        title: `${Math.round(row.sim.availNewResolved)} private · ${Math.round(row.sim.tpaNewResolved)} TPA`,
+      }
+    case 'closePp':
+      return { node: fmtInputPct(row.inputs.closeRate) }
+    case 'closeTpa':
+      return { node: tpaOn ? fmtInputPct(row.inputs.tpaCloseRate) : '—' }
+    case 'atpPp':
+      return { node: fmt$(row.inputs.atp) }
+    case 'atpTpa':
+      return { node: tpaOn ? fmt$(row.inputs.tpaFitFee) : '—' }
+    case 'decline':
+      return { node: fmtInputPct(row.inputs.declineRate) }
+    case 'repurchase':
+      return { node: `${row.inputs.repurchaseRate.toFixed(1)}%` }
+  }
+}
+
 export function ArchimedesScenarioCompareTable({
   data,
   base,
@@ -111,6 +241,9 @@ export function ArchimedesScenarioCompareTable({
   const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
   const baselineSim = data.base
   const baselineRph = finalRevPerHourFromSim(baselineSim)
+  const columns = useMemo(() => compareColumns(horizonMonths), [horizonMonths])
+  const spans = useMemo(() => groupSpans(columns, colGroupKey), [columns])
+  const groupedColumns = useMemo(() => columns.filter((c) => c.group != null), [columns])
 
   const rows: CompareRow[] = []
   if (mode === 'planner' && showActualsRow) {
@@ -156,116 +289,93 @@ export function ArchimedesScenarioCompareTable({
   return (
     <Card>
       <CardHeader className="space-y-0 pb-2">
-        <CardTitle className="text-base">Compare scenarios</CardTitle>
-        <p className="text-muted-foreground text-sm">All scenarios at month {horizonMonths}.</p>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="text-foreground text-sm font-semibold tracking-tight">
+            Compare scenarios
+          </div>
+          <div className="text-muted-foreground text-xs leading-snug">
+            All scenarios at month {horizonMonths}
+          </div>
+        </div>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <Table>
+      <CardContent>
+        <Table className="min-w-max">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead rowSpan={2} className="min-w-36 align-bottom">
+              <TableHead rowSpan={2} size="compact" className="min-w-36 align-bottom">
                 Scenario
               </TableHead>
-              <TableHead rowSpan={2} className="text-right align-bottom">
-                Cum. $ ({horizonMonths}mo)
-              </TableHead>
-              <TableHead colSpan={2} className="border-border border-x text-center font-semibold">
-                Final annual
-              </TableHead>
-              <TableHead colSpan={2} className="border-border border-x text-center font-semibold">
-                $/hour
-              </TableHead>
-              <TableHead rowSpan={2} className="text-right align-bottom">
-                Util
-              </TableHead>
-              <TableHead rowSpan={2} className="text-right align-bottom">
-                Trend
-              </TableHead>
-              <TableHead
-                rowSpan={2}
-                className="text-right align-bottom"
-                title="New opps wasted / mo"
-              >
-                Waste
-              </TableHead>
-              <TableHead rowSpan={2} className="text-right align-bottom">
-                Decline
-              </TableHead>
-              <TableHead rowSpan={2} className="text-right align-bottom">
-                Close
-              </TableHead>
+              {spans.map((span) => {
+                if (span.group.startsWith('__')) {
+                  const col = columns.find((c) => colGroupKey(c) === span.group)
+                  if (col == null) return null
+                  return (
+                    <TableHead
+                      key={col.key}
+                      rowSpan={2}
+                      size="compact"
+                      align="right"
+                      className="align-bottom"
+                      title={col.title}
+                    >
+                      {col.label}
+                    </TableHead>
+                  )
+                }
+                return (
+                  <TableGroupHead key={span.group} colSpan={span.span}>
+                    {span.group}
+                  </TableGroupHead>
+                )
+              })}
             </TableRow>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="border-border border-l text-right font-medium">Value</TableHead>
-              <TableHead
-                className="border-border border-r text-right font-medium"
-                title="vs baseline"
-              >
-                Δ%
-              </TableHead>
-              <TableHead className="border-border border-l text-right font-medium">Value</TableHead>
-              <TableHead
-                className="border-border border-r text-right font-medium"
-                title="vs baseline"
-              >
-                Δ%
-              </TableHead>
+              {groupedColumns.map((col) => {
+                const index = columns.findIndex((c) => c.key === col.key)
+                return (
+                  <TableHead
+                    key={col.key}
+                    size="compact"
+                    align="right"
+                    edge={colEdge(columns, index)}
+                    title={col.title}
+                  >
+                    {col.label}
+                  </TableHead>
+                )
+              })}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((row) => {
-              const rph = finalRevPerHourFromSim(row.sim)
-              const annualChange = row.isBaselineDelta
-                ? null
-                : relativeChange(baselineSim.finalAnnual, row.sim.finalAnnual)
-              const rphChange =
-                row.isBaselineDelta || baselineRph == null || rph == null
-                  ? null
-                  : relativeChange(baselineRph, rph)
-              const growth = dbGrowthKind(dbNowFromSim(row.sim), row.sim.finalDB)
-              return (
-                <TableRow key={row.id}>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2">
-                      <span
-                        className={cn('size-2.5 shrink-0 rounded-full', row.swatchClass)}
-                        style={row.swatchStyle}
-                        aria-hidden
-                      />
-                      <span className="font-medium">{row.name}</span>
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{fmt$k(row.sim.cumRev)}</TableCell>
-                  <TableCell className="border-border border-l text-right tabular-nums">
-                    {fmt$(row.sim.finalAnnual)}
-                  </TableCell>
-                  <TableCell className="border-border border-r text-right">
-                    <ChangePctCell change={annualChange} />
-                  </TableCell>
-                  <TableCell className="border-border border-l text-right tabular-nums">
-                    {rph != null ? fmt$(rph) : '—'}
-                  </TableCell>
-                  <TableCell className="border-border border-r text-right">
-                    <ChangePctCell change={rphChange} />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {pct(row.sim.finalUtil)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <GrowthCell kind={growth} />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {Math.round(row.sim.wastedNow).toLocaleString()}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {fmtInputPct(row.inputs.declineRate)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {fmtInputPct(row.inputs.closeRate)}
-                  </TableCell>
-                </TableRow>
-              )
-            })}
+            {rows.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell size="compact">
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className={cn('size-2.5 shrink-0 rounded-full', row.swatchClass)}
+                      style={row.swatchStyle}
+                      aria-hidden
+                    />
+                    <span className="font-medium">{row.name}</span>
+                  </span>
+                </TableCell>
+                {columns.map((col, index) => {
+                  const { node, title } = cellValue(col.key, row, baselineSim, baselineRph)
+                  return (
+                    <TableCell
+                      key={col.key}
+                      size="compact"
+                      align="right"
+                      edge={colEdge(columns, index)}
+                      className="tabular-nums"
+                      title={title ?? col.title}
+                    >
+                      {node}
+                    </TableCell>
+                  )
+                })}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </CardContent>

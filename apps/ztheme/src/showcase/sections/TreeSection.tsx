@@ -1,6 +1,15 @@
 import * as React from 'react'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Table,
+  TableCell,
+  TableGroupHead,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { Tree, TreeItem, TreeItemActions } from '@quiver/core-ui/components/ui/tree'
 import {
   FileIcon,
@@ -294,11 +303,165 @@ function DataGridTreeExample() {
   )
 }
 
+type BreakoutCol = {
+  key: 'patients' | 'revenue' | 'status'
+  label: string
+  group: 'Volume' | 'Status'
+  align?: 'left' | 'right'
+}
+
+const breakoutCols: BreakoutCol[] = [
+  { key: 'patients', label: 'Patients', group: 'Volume', align: 'right' },
+  { key: 'revenue', label: 'Revenue', group: 'Volume', align: 'right' },
+  { key: 'status', label: 'Status', group: 'Status', align: 'right' },
+]
+
+const breakoutSpans = groupSpans(breakoutCols, (c) => c.group)
+
+function TreegridExample() {
+  const [selectedId, setSelectedId] = React.useState<string | null>('springfield')
+  const [expandedIds, setExpandedIds] = React.useState<string[]>(['midwest', 'springfield'])
+  const expanded = new Set(expandedIds)
+
+  const metricCells = (metrics: RowMetrics, emphasize = false) => {
+    const valueClass = emphasize
+      ? 'text-foreground font-semibold tabular-nums'
+      : 'text-foreground/90 font-semibold tabular-nums'
+    return breakoutCols.map((col, i) => {
+      const edge = groupEdge(breakoutCols, i, (c) => c.group)
+      if (col.key === 'status') {
+        return (
+          <TableCell key={col.key} align="right" edge={edge} size="compact">
+            <Badge variant={statusVariant(metrics.status)} className="text-[10px]">
+              {metrics.status}
+            </Badge>
+          </TableCell>
+        )
+      }
+      return (
+        <TableCell key={col.key} align="right" edge={edge} size="compact" className={valueClass}>
+          {col.key === 'patients' ? metrics.patients.toLocaleString() : metrics.revenue}
+        </TableCell>
+      )
+    })
+  }
+
+  const nameLabel = (name: string, subtitle: string) => (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate font-medium">{name}</span>
+      <span className="text-muted-foreground truncate text-xs font-normal">{subtitle}</span>
+    </span>
+  )
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SubTitle>Treegrid table</SubTitle>
+      <p className="text-muted-foreground text-sm">
+        <code className="text-xs">Tree variant=&quot;table&quot;</code> renders a{' '}
+        <code className="text-xs">tbody</code> inside a grouped{' '}
+        <code className="text-xs">role=&quot;treegrid&quot;</code> table — same header language as
+        Scenario inputs.
+      </p>
+      <Table role="treegrid" aria-label="Clinic performance treegrid" className="min-w-max">
+        <TableHeader sticky>
+          <TableRow className="hover:bg-transparent">
+            <TableHead rowSpan={2} sticky="left" size="compact" className="align-bottom">
+              Name
+            </TableHead>
+            {breakoutSpans.map((g) => (
+              <TableGroupHead key={g.group} colSpan={g.span}>
+                {g.group}
+              </TableGroupHead>
+            ))}
+            <TableHead rowSpan={2} sticky="right" size="compact" className="align-bottom">
+              Actions
+            </TableHead>
+          </TableRow>
+          <TableRow className="hover:bg-transparent">
+            {breakoutCols.map((col, i) => (
+              <TableHead
+                key={col.key}
+                size="compact"
+                align={col.align}
+                edge={groupEdge(breakoutCols, i, (c) => c.group)}
+              >
+                {col.label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <Tree
+          variant="table"
+          selectedId={selectedId}
+          onSelectedIdChange={setSelectedId}
+          expandedIds={expandedIds}
+          onExpandedIdsChange={setExpandedIds}
+        >
+          <TreeItem
+            id="midwest"
+            label={nameLabel('Midwest Region', 'Region')}
+            icon={folderIcon(expanded.has('midwest'))}
+            cells={metricCells({ patients: 1842, revenue: '$1.24M', status: 'Active' })}
+          >
+            <TreeItemActions>
+              <Button type="button" variant="ghost" size="icon-xs" aria-label="Add">
+                <PlusIcon />
+              </Button>
+            </TreeItemActions>
+            <TreeItem
+              id="springfield"
+              label={nameLabel('Springfield', 'Clinic')}
+              icon={<MapPinIcon />}
+              cells={metricCells({ patients: 968, revenue: '$642k', status: 'Active' }, true)}
+            >
+              <TreeItemActions>
+                <Button type="button" variant="ghost" size="icon-xs" aria-label="Edit">
+                  <PencilIcon />
+                </Button>
+              </TreeItemActions>
+              <TreeItem
+                id="dr-chen"
+                label={nameLabel('Dr. Chen', 'Provider')}
+                icon={<FileIcon />}
+                isLeaf
+                cells={metricCells({ patients: 412, revenue: '$278k', status: 'Active' }, true)}
+              >
+                <TreeItemActions>
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label="Delete">
+                    <Trash2Icon />
+                  </Button>
+                </TreeItemActions>
+              </TreeItem>
+            </TreeItem>
+            <TreeItem
+              id="columbia"
+              label={nameLabel('Columbia', 'Clinic')}
+              icon={<MapPinIcon />}
+              isLeaf
+              cells={metricCells({ patients: 874, revenue: '$598k', status: 'Inactive' }, true)}
+            >
+              <TreeItemActions>
+                <Button type="button" variant="ghost" size="icon-xs" aria-label="Edit Columbia">
+                  <PencilIcon />
+                </Button>
+              </TreeItemActions>
+            </TreeItem>
+          </TreeItem>
+        </Tree>
+      </Table>
+      <p className="text-muted-foreground text-sm">
+        Selected: <span className="text-foreground font-medium">{selectedId ?? 'none'}</span>
+      </p>
+    </div>
+  )
+}
+
 export function TreeSection() {
   return (
     <div className="flex flex-col gap-8">
       <BasicTreeExample />
       <DataGridTreeExample />
+      <TreegridExample />
     </div>
   )
 }

@@ -14,7 +14,7 @@ import {
   type ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -221,7 +221,16 @@ describe('Archimedes calculator smoke', () => {
     await waitFor(() => {
       expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
     })
-    expect(screen.getByText('Final annual')).toBeInTheDocument()
+    const compareCard = screen
+      .getByText('Compare scenarios')
+      .closest('[data-slot="card"]') as HTMLElement | null
+    expect(compareCard).not.toBeNull()
+    expect(within(compareCard!).getByText('Final annual')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Database')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Demand')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Close')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('ATP')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Repurchase')).toBeInTheDocument()
     expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
     expect(screen.getByText(/Run rate at mo 36/i)).toBeInTheDocument()
     expect(screen.getByText('Lever impact by scenario')).toBeInTheDocument()

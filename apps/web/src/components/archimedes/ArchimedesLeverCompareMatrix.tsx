@@ -1,12 +1,6 @@
 import { ArchimedesDifficultyBadge } from '@/components/archimedes/ArchimedesLeverRow'
-import { ArchimedesSensitivitySection } from '@/components/archimedes/ArchimedesSensitivitySection'
 import { fmt$k } from '@/components/archimedes/format'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@quiver/core-ui/components/ui/collapsible'
 import {
   Select,
   SelectContent,
@@ -29,14 +23,31 @@ import type {
   ArchimedesSensitivityBundle,
   ArchimedesSimulateResponse,
 } from '@quiver/types'
-import { ChevronDownIcon, PlusIcon } from 'lucide-react'
-import { useMemo, useState, type CSSProperties } from 'react'
+import { PlusIcon } from 'lucide-react'
+import { useMemo, type CSSProperties } from 'react'
 
 function clampDifficulty(diff: number): 1 | 2 | 3 | 4 | 5 {
   const n = Math.round(diff)
   if (n <= 1) return 1
   if (n >= 5) return 5
   return n as 2 | 3 | 4
+}
+
+type ImpactRank = 'best' | 'better' | 'good'
+
+function ImpactRankBadge({ rank }: { rank: ImpactRank }) {
+  const label = rank === 'best' ? 'Best' : rank === 'better' ? 'Better' : 'Good'
+  return (
+    <span
+      className={cn(
+        'shrink-0 rounded px-1 py-px text-[9px] font-semibold uppercase tracking-wide',
+        rank === 'best' && 'bg-foreground text-background',
+        (rank === 'better' || rank === 'good') && 'bg-muted text-foreground',
+      )}
+    >
+      {label}
+    </span>
+  )
 }
 
 type Column = {
@@ -51,7 +62,6 @@ export type ArchimedesLeverCompareMatrixProps = {
   data: ArchimedesSimulateResponse
   tornadoPct: 5 | 10 | 20
   onTornadoPctChange: (pct: 5 | 10 | 20) => void
-  horizon: number
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>
   onCreateScenarioFromLever: (key: ArchimedesLeverKey) => void
   /** Calculator labels Baseline; Planner labels Current Numbers. */
@@ -62,12 +72,10 @@ export function ArchimedesLeverCompareMatrix({
   data,
   tornadoPct,
   onTornadoPctChange,
-  horizon,
   diffLabels,
   onCreateScenarioFromLever,
   mode = 'calculator',
 }: ArchimedesLeverCompareMatrixProps) {
-  const [fullOpen, setFullOpen] = useState(false)
   const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
 
   const columns: Column[] = useMemo(() => {
@@ -97,22 +105,25 @@ export function ArchimedesLeverCompareMatrix({
 
   const impactByCol = useMemo(() => {
     const map = new Map<string, Map<ArchimedesLeverKey, number>>()
-    const bestByCol = new Map<string, ArchimedesLeverKey | null>()
+    /** Per scenario: lever → Good / Better / Best (top 3 by impact). */
+    const rankByCol = new Map<string, Map<ArchimedesLeverKey, 'good' | 'better' | 'best'>>()
+    const rankLabels = ['best', 'better', 'good'] as const
     for (const col of columns) {
       const byKey = new Map<ArchimedesLeverKey, number>()
-      let bestKey: ArchimedesLeverKey | null = null
-      let bestImpact = -Infinity
       for (const row of col.sensitivity?.adjusted ?? []) {
         byKey.set(row.key, row.impact)
-        if (row.impact > bestImpact) {
-          bestImpact = row.impact
-          bestKey = row.key
-        }
       }
       map.set(col.id, byKey)
-      bestByCol.set(col.id, bestKey)
+
+      const ranked = [...byKey.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+      const ranks = new Map<ArchimedesLeverKey, 'good' | 'better' | 'best'>()
+      ranked.forEach(([key], i) => {
+        const label = rankLabels[i]
+        if (label != null) ranks.set(key, label)
+      })
+      rankByCol.set(col.id, ranks)
     }
-    return { map, bestByCol }
+    return { map, rankByCol }
   }, [columns])
 
   const leverMeta = useMemo(() => {
@@ -135,139 +146,108 @@ export function ArchimedesLeverCompareMatrix({
 
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-3">
-        <div className="border-border/80 flex min-w-0 flex-col gap-2.5 rounded-xl border p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <h3 className="text-sm font-semibold tracking-tight">Lever impact by scenario</h3>
-              <span className="text-muted-foreground text-xs">
-                Effort-adjusted · best lever per column emphasized · create a scenario from a lever
-              </span>
+      <div className="bg-card border-border shadow-card flex min-w-0 flex-col gap-2.5 rounded-xl border px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <div className="text-foreground text-sm font-semibold tracking-tight">
+              Lever impact by scenario
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-muted-foreground text-xs">Improve by</span>
-              <Select
-                value={String(tornadoPct)}
-                onValueChange={(v) => onTornadoPctChange(Number.parseInt(v, 10) as 5 | 10 | 20)}
-              >
-                <SelectTrigger size="sm" className="w-22">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="5">5%</SelectItem>
-                  <SelectItem value="10">10%</SelectItem>
-                  <SelectItem value="20">20%</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <div className="text-muted-foreground text-xs leading-snug">Effort-adjusted</div>
           </div>
-
-          {leverKeys.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="bg-background sticky left-0 z-10 min-w-52">
-                      Lever
-                    </TableHead>
-                    {columns.map((col) => (
-                      <TableHead key={col.id} className="min-w-24 text-right">
-                        <span className="inline-flex items-center justify-end gap-1.5">
-                          <span
-                            className={cn('size-2 shrink-0 rounded-full', col.swatchClass)}
-                            style={col.swatchStyle}
-                            aria-hidden
-                          />
-                          <span className="truncate font-medium">{col.name}</span>
-                        </span>
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {leverKeys.map((key) => {
-                    const meta = leverMeta.get(key)
-                    return (
-                      <TableRow key={key}>
-                        <TableCell className="bg-background sticky left-0 z-10">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex min-w-0 items-center gap-1.5">
-                              <span className="truncate text-xs font-medium">
-                                {meta?.label ?? key}
-                              </span>
-                              {meta != null ? (
-                                <ArchimedesDifficultyBadge
-                                  difficulty={clampDifficulty(meta.diff)}
-                                  labels={diffLabels}
-                                />
-                              ) : null}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 shrink-0 gap-1 px-2 text-xs"
-                              title={`New scenario with ${meta?.label ?? key} improved by ${tornadoPct}%`}
-                              aria-label={`New scenario from ${meta?.label ?? key}`}
-                              onClick={() => onCreateScenarioFromLever(key)}
-                            >
-                              <PlusIcon className="size-3" />
-                              New scenario
-                            </Button>
-                          </div>
-                        </TableCell>
-                        {columns.map((col) => {
-                          const impact = impactByCol.map.get(col.id)?.get(key)
-                          const isBest = impactByCol.bestByCol.get(col.id) === key
-                          return (
-                            <TableCell
-                              key={col.id}
-                              className={cn(
-                                'text-right text-xs tabular-nums',
-                                isBest && impact != null && 'bg-muted/60 font-semibold',
-                              )}
-                            >
-                              {impact == null ? (
-                                <span className="text-muted-foreground">—</span>
-                              ) : (
-                                fmt$k(impact)
-                              )}
-                            </TableCell>
-                          )
-                        })}
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <span className="text-muted-foreground text-xs">Improve by</span>
+            <Select
+              value={String(tornadoPct)}
+              onValueChange={(v) => onTornadoPctChange(Number.parseInt(v, 10) as 5 | 10 | 20)}
+            >
+              <SelectTrigger size="sm" className="w-22">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="5">5%</SelectItem>
+                <SelectItem value="10">10%</SelectItem>
+                <SelectItem value="20">20%</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
-        {data.sensitivity != null ? (
-          <Collapsible open={fullOpen} onOpenChange={setFullOpen}>
-            <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" className="gap-1 self-start">
-                <ChevronDownIcon
-                  className={`size-3.5 transition-transform ${fullOpen ? 'rotate-180' : ''}`}
-                />
-                Full sensitivity ({baselineName})
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-2">
-              <ArchimedesSensitivitySection
-                raw={data.sensitivity.raw}
-                adjusted={data.sensitivity.adjusted}
-                tornadoPct={tornadoPct}
-                onTornadoPctChange={onTornadoPctChange}
-                horizon={horizon}
-                diffLabels={diffLabels}
-              />
-            </CollapsibleContent>
-          </Collapsible>
-        ) : null}
+        {leverKeys.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
+        ) : (
+          // Header (~2.5rem) + ~5.5 body rows (~2.75rem each with the New scenario control).
+          <Table maxHeight="calc(2.5rem + 5.5 * 2.75rem)" className="min-w-max">
+            <TableHeader sticky>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="min-w-52">Lever</TableHead>
+                {columns.map((col) => (
+                  <TableHead key={col.id} className="min-w-24 text-right">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <span
+                        className={cn('size-2 shrink-0 rounded-full', col.swatchClass)}
+                        style={col.swatchStyle}
+                        aria-hidden
+                      />
+                      <span className="truncate font-medium">{col.name}</span>
+                    </span>
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {leverKeys.map((key) => {
+                const meta = leverMeta.get(key)
+                return (
+                  <TableRow key={key}>
+                    <TableCell>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-xs font-medium">{meta?.label ?? key}</span>
+                          {meta != null ? (
+                            <ArchimedesDifficultyBadge
+                              difficulty={clampDifficulty(meta.diff)}
+                              labels={diffLabels}
+                            />
+                          ) : null}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 shrink-0 gap-1 px-2 text-xs"
+                          title={`New scenario with ${meta?.label ?? key} improved by ${tornadoPct}%`}
+                          aria-label={`New scenario from ${meta?.label ?? key}`}
+                          onClick={() => onCreateScenarioFromLever(key)}
+                        >
+                          <PlusIcon className="size-3" />
+                          New scenario
+                        </Button>
+                      </div>
+                    </TableCell>
+                    {columns.map((col) => {
+                      const impact = impactByCol.map.get(col.id)?.get(key)
+                      const rank = impactByCol.rankByCol.get(col.id)?.get(key)
+                      return (
+                        <TableCell key={col.id} className="text-right text-xs tabular-nums">
+                          {impact == null ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <span className="inline-flex items-center justify-end gap-1.5">
+                              {rank != null ? <ImpactRankBadge rank={rank} /> : null}
+                              <span className={cn(rank != null && 'font-semibold')}>
+                                {fmt$k(impact)}
+                              </span>
+                            </span>
+                          )}
+                        </TableCell>
+                      )
+                    })}
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
       </div>
     </TooltipProvider>
   )

@@ -1,15 +1,14 @@
 import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
 import {
-  formatRelativeChangePct,
-  relativeChange,
-  relativeChangeTone,
-} from '@/components/vcp/vcpBreakoutMetrics'
+  MetricCardShell,
+  ScenarioMetricRow,
+  bestIds,
+} from '@/components/archimedes/archimedesScenarioMetricChrome'
+import { relativeChange } from '@/components/vcp/vcpBreakoutMetrics'
 import { dbGrowthKind, dbNowFromSim } from '@/components/vcp/vcpDbGrowth'
-import { SignatureCard } from '@quiver/core-ui/components/ui/metric-card'
-import { cn } from '@quiver/core-ui/lib/utils'
 import type { ArchimedesSimResult, ArchimedesSimulateResponse } from '@quiver/types'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 
 type ScenarioEntry = {
   id: string
@@ -18,85 +17,6 @@ type ScenarioEntry = {
   swatchStyle?: CSSProperties
   sim: ArchimedesSimResult
   isBaseline: boolean
-}
-
-function toneClass(tone: 'up' | 'down' | 'flat'): string {
-  if (tone === 'up') return 'text-forest'
-  if (tone === 'down') return 'text-destructive'
-  return 'text-muted-foreground'
-}
-
-function ScenarioMetricRow({
-  name,
-  swatchClass,
-  swatchStyle,
-  value,
-  delta,
-  hint,
-}: {
-  name: string
-  swatchClass?: string
-  swatchStyle?: CSSProperties
-  value: string
-  delta: number | null
-  hint?: ReactNode
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 text-xs leading-snug">
-      <span className="inline-flex min-w-0 items-center gap-1.5">
-        <span
-          className={cn('size-2 shrink-0 rounded-full', swatchClass)}
-          style={swatchStyle}
-          aria-hidden
-        />
-        <span className="truncate font-medium">{name}</span>
-      </span>
-      <span className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
-        <span className="font-semibold">{value}</span>
-        {delta == null ? (
-          <span className="text-muted-foreground w-10 text-right">—</span>
-        ) : (
-          <span
-            className={cn('w-10 text-right font-semibold', toneClass(relativeChangeTone(delta)))}
-          >
-            {formatRelativeChangePct(delta)}
-          </span>
-        )}
-        {hint}
-      </span>
-    </div>
-  )
-}
-
-function MetricCardShell({
-  variant,
-  title,
-  leader,
-  leaderHint,
-  children,
-}: {
-  variant: 'gold' | 'forest' | 'nightfall' | 'danger'
-  title: string
-  leader: string
-  leaderHint?: string
-  children: ReactNode
-}) {
-  return (
-    <SignatureCard variant={variant} contentClassName="flex flex-col gap-3 px-4 pb-4">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-          {title}
-        </div>
-        <div className="text-foreground text-2xl font-semibold tabular-nums tracking-tight">
-          {leader}
-        </div>
-        {leaderHint != null ? (
-          <div className="text-muted-foreground text-xs leading-snug">{leaderHint}</div>
-        ) : null}
-      </div>
-      <div className="flex flex-col gap-1.5">{children}</div>
-    </SignatureCard>
-  )
 }
 
 export type ArchimedesScenarioMetricCardsProps = {
@@ -139,20 +59,15 @@ export function ArchimedesScenarioMetricCards({
     })
   }
 
-  const bestCum = Math.max(...entries.map((e) => e.sim.cumRev))
-  const bestAnnual = Math.max(...entries.map((e) => e.sim.finalAnnual))
-  const bestDb = Math.max(...entries.map((e) => e.sim.finalDB))
+  const bestCumIds = bestIds(entries, (e) => e.sim.cumRev)
+  const bestAnnualIds = bestIds(entries, (e) => e.sim.finalAnnual)
+  const bestDbIds = bestIds(entries, (e) => e.sim.finalDB)
   const anyCapped = entries.some((e) => e.sim.finalUtil >= 0.8 - 1e-9)
-  const bestUtil = Math.max(...entries.map((e) => e.sim.finalUtil))
+  const bestUtilIds = bestIds(entries, (e) => e.sim.finalUtil)
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCardShell
-        variant="gold"
-        title={`Cumulative revenue · ${horizonMonths} mo`}
-        leader={fmt$k(bestCum)}
-        leaderHint="Best across scenarios"
-      >
+      <MetricCardShell variant="gold" title={`Cumulative revenue · ${horizonMonths} mo`}>
         {entries.map((e) => (
           <ScenarioMetricRow
             key={`cum-${e.id}`}
@@ -161,16 +76,12 @@ export function ArchimedesScenarioMetricCards({
             swatchStyle={e.swatchStyle}
             value={fmt$k(e.sim.cumRev)}
             delta={e.isBaseline ? null : relativeChange(data.base.cumRev, e.sim.cumRev)}
+            isBest={bestCumIds.has(e.id)}
           />
         ))}
       </MetricCardShell>
 
-      <MetricCardShell
-        variant="forest"
-        title={`Run rate at mo ${horizonMonths}`}
-        leader={fmt$(bestAnnual)}
-        leaderHint={`${fmt$(bestAnnual / 12)} / mo`}
-      >
+      <MetricCardShell variant="forest" title={`Run rate at mo ${horizonMonths}`}>
         {entries.map((e) => (
           <ScenarioMetricRow
             key={`rr-${e.id}`}
@@ -179,6 +90,7 @@ export function ArchimedesScenarioMetricCards({
             swatchStyle={e.swatchStyle}
             value={fmt$(e.sim.finalAnnual)}
             delta={e.isBaseline ? null : relativeChange(data.base.finalAnnual, e.sim.finalAnnual)}
+            isBest={bestAnnualIds.has(e.id)}
             hint={
               <span className="text-muted-foreground hidden text-[10px] sm:inline">
                 {fmt$(e.sim.finalMonthly)}/mo
@@ -191,8 +103,7 @@ export function ArchimedesScenarioMetricCards({
       <MetricCardShell
         variant="nightfall"
         title={`Database at mo ${horizonMonths}`}
-        leader={Math.round(bestDb).toLocaleString()}
-        leaderHint="Active patients"
+        subtitle="Active patients"
       >
         {entries.map((e) => {
           const growth = dbGrowthKind(dbNowFromSim(e.sim), e.sim.finalDB)
@@ -204,6 +115,7 @@ export function ArchimedesScenarioMetricCards({
               swatchStyle={e.swatchStyle}
               value={Math.round(e.sim.finalDB).toLocaleString()}
               delta={e.isBaseline ? null : relativeChange(data.base.finalDB, e.sim.finalDB)}
+              isBest={bestDbIds.has(e.id)}
               hint={
                 growth === 'growing' ? (
                   <TrendingUp className="text-forest size-3" aria-label="Growing" />
@@ -221,8 +133,7 @@ export function ArchimedesScenarioMetricCards({
       <MetricCardShell
         variant={anyCapped ? 'danger' : 'gold'}
         title={`Utilization at mo ${horizonMonths}`}
-        leader={pct(bestUtil)}
-        leaderHint={anyCapped ? 'At or above 80% target' : 'vs 80% target'}
+        subtitle={anyCapped ? 'At or above 80% target' : 'vs 80% target'}
       >
         {entries.map((e) => (
           <ScenarioMetricRow
@@ -232,6 +143,7 @@ export function ArchimedesScenarioMetricCards({
             swatchStyle={e.swatchStyle}
             value={pct(e.sim.finalUtil)}
             delta={e.isBaseline ? null : relativeChange(data.base.finalUtil, e.sim.finalUtil)}
+            isBest={bestUtilIds.has(e.id)}
             hint={
               e.sim.wastedNow > 0.5 ? (
                 <span className="text-destructive text-[10px]">

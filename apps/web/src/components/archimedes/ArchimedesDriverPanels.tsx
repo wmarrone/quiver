@@ -1,8 +1,39 @@
 import { pct } from '@/components/archimedes/format'
-import { DriverPanel, MixDonut, MixLegend } from '@/components/vcp/vcpDriverVisuals'
+import { ScenarioMetricRow, bestIds } from '@/components/archimedes/archimedesScenarioMetricChrome'
+import { relativeChange } from '@/components/vcp/vcpBreakoutMetrics'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { ArchimedesSimResult, ArchimedesSimulateResponse } from '@quiver/types'
-import type { CSSProperties } from 'react'
+import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
+import type { CSSProperties, ReactNode } from 'react'
+
+function DriverComparePanel({
+  title,
+  subtitle,
+  alert = false,
+  children,
+}: {
+  title: string
+  subtitle?: string
+  alert?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div
+      className={cn(
+        'bg-card border-border shadow-card flex min-w-0 flex-col gap-2.5 rounded-xl border px-4 py-3.5',
+        alert && 'border-destructive bg-destructive/5',
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <div className="text-foreground text-sm font-semibold tracking-tight">{title}</div>
+        {subtitle != null ? (
+          <div className="text-muted-foreground text-xs leading-snug">{subtitle}</div>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-0.5">{children}</div>
+    </div>
+  )
+}
 
 type ScenarioEntry = {
   id: string
@@ -10,31 +41,23 @@ type ScenarioEntry = {
   swatchClass?: string
   swatchStyle?: CSSProperties
   sim: ArchimedesSimResult
+  isBaseline: boolean
 }
 
 function fmtInt(v: number): string {
   return Math.round(v).toLocaleString()
 }
 
-function ScenarioSwatch({
-  name,
-  swatchClass,
-  swatchStyle,
-}: {
-  name: string
-  swatchClass?: string
-  swatchStyle?: CSSProperties
-}) {
-  return (
-    <span className="inline-flex max-w-full items-center gap-1 truncate text-[10px] font-medium">
-      <span
-        className={cn('size-1.5 shrink-0 rounded-full', swatchClass)}
-        style={swatchStyle}
-        aria-hidden
-      />
-      <span className="truncate">{name}</span>
-    </span>
-  )
+function demandTotal(sim: ArchimedesSimResult): number {
+  return sim.availNewResolved + sim.tpaNewResolved
+}
+
+function haidStartAnnual(sim: ArchimedesSimResult): number {
+  return (sim.haidPrivNow + sim.haidTpaNow) * 12
+}
+
+function haidEndAnnual(sim: ArchimedesSimResult): number {
+  return (sim.haidPrivFinal + sim.haidTpaFinal) * 12
 }
 
 export type ArchimedesDriverPanelsProps = {
@@ -55,6 +78,7 @@ export function ArchimedesDriverPanels({
       name: baselineName,
       swatchClass: 'bg-foreground',
       sim: data.base,
+      isBaseline: true,
     },
   ]
   if (mode === 'planner') {
@@ -63,6 +87,7 @@ export function ArchimedesDriverPanels({
       name: 'Max Utilization',
       swatchClass: 'bg-forest-600',
       sim: data.maxUtilization,
+      isBaseline: false,
     })
   }
   for (const scn of data.scenarios) {
@@ -71,110 +96,106 @@ export function ArchimedesDriverPanels({
       name: scn.name,
       swatchStyle: { backgroundColor: scn.color },
       sim: scn.sim,
+      isBaseline: false,
     })
   }
 
+  const baselineDemand = demandTotal(data.base)
+  const baselineHaidEnd = haidEndAnnual(data.base)
+  const baselinePrivShare = 1 - data.base.tpaRevShareNow
   const anyWaste = entries.some((e) => e.sim.wastedNow > 0.5)
+  const bestDemandIds = bestIds(entries, (e) => demandTotal(e.sim))
+  const bestHaidIds = bestIds(entries, (e) => haidEndAnnual(e.sim))
+  const bestPrivMixIds = bestIds(entries, (e) => 1 - e.sim.tpaRevShareNow)
 
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-      <DriverPanel title="New demand / mo (now)" alert={anyWaste}>
-        <div className="flex flex-wrap gap-3">
-          {entries.map((e) => {
-            const total = e.sim.availNewResolved + e.sim.tpaNewResolved
-            const privShare = total > 0 ? e.sim.availNewResolved / total : 1
-            const waste = e.sim.wastedNow > 0.5
-            return (
-              <div
-                key={`demand-${e.id}`}
-                className={cn(
-                  'flex min-w-28 flex-1 flex-col items-center gap-1.5 rounded-lg p-1.5',
-                  waste && 'bg-destructive/5',
-                )}
-              >
-                <ScenarioSwatch
-                  name={e.name}
-                  swatchClass={e.swatchClass}
-                  swatchStyle={e.swatchStyle}
-                />
-                <MixDonut privateShare={privShare} centerLabel={pct(privShare)} size="md" />
-                <MixLegend
-                  privateLabel={`${fmtInt(e.sim.availNewResolved)} priv`}
-                  tpaLabel={`${fmtInt(e.sim.tpaNewResolved)} TPA`}
-                />
-                {waste ? (
-                  <span className="text-destructive text-[10px] tabular-nums">
-                    {fmtInt(e.sim.wastedNow)} waste now
+      <DriverComparePanel title="New demand / mo" subtitle="now" alert={anyWaste}>
+        {entries.map((e) => {
+          const total = demandTotal(e.sim)
+          const waste = e.sim.wastedNow > 0.5
+          return (
+            <ScenarioMetricRow
+              key={`demand-${e.id}`}
+              name={e.name}
+              swatchClass={e.swatchClass}
+              swatchStyle={e.swatchStyle}
+              value={fmtInt(total)}
+              delta={e.isBaseline ? null : relativeChange(baselineDemand, total)}
+              isBest={bestDemandIds.has(e.id)}
+              hint={
+                <span
+                  className={
+                    waste
+                      ? 'text-destructive text-[10px] tabular-nums'
+                      : 'text-muted-foreground text-[10px] tabular-nums'
+                  }
+                >
+                  {fmtInt(e.sim.availNewResolved)} priv · {fmtInt(e.sim.tpaNewResolved)} TPA
+                  {waste ? ` · ${fmtInt(e.sim.wastedNow)} waste` : ''}
+                </span>
+              }
+            />
+          )
+        })}
+      </DriverComparePanel>
+
+      <DriverComparePanel title="HAID units / yr" subtitle={`Start → mo ${horizonMonths}`}>
+        {entries.map((e) => {
+          const start = haidStartAnnual(e.sim)
+          const end = haidEndAnnual(e.sim)
+          const trajectory = end - start
+          const trajKind =
+            Math.abs(trajectory) <= 0.5 ? 'flat' : trajectory > 0 ? 'growing' : 'shrinking'
+          return (
+            <ScenarioMetricRow
+              key={`haid-${e.id}`}
+              name={e.name}
+              swatchClass={e.swatchClass}
+              swatchStyle={e.swatchStyle}
+              value={fmtInt(end)}
+              delta={e.isBaseline ? null : relativeChange(baselineHaidEnd, end)}
+              isBest={bestHaidIds.has(e.id)}
+              hint={
+                <span className="inline-flex items-center gap-1 text-[10px] tabular-nums">
+                  <span className="text-muted-foreground">
+                    {fmtInt(start)}→{fmtInt(end)}
                   </span>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      </DriverPanel>
+                  {trajKind === 'growing' ? (
+                    <TrendingUp className="text-forest size-3" aria-label="Growing" />
+                  ) : trajKind === 'shrinking' ? (
+                    <TrendingDown className="text-destructive size-3" aria-label="Shrinking" />
+                  ) : (
+                    <Minus className="text-muted-foreground size-3" aria-label="Flat" />
+                  )}
+                </span>
+              }
+            />
+          )
+        })}
+      </DriverComparePanel>
 
-      <DriverPanel title="HAID units / yr">
-        <p className="text-muted-foreground -mt-1 text-[10px]">Start → mo {horizonMonths}</p>
-        <div className="flex flex-wrap gap-3">
-          {entries.map((e) => {
-            const startPriv = e.sim.haidPrivNow * 12
-            const startTpa = e.sim.haidTpaNow * 12
-            const endPriv = e.sim.haidPrivFinal * 12
-            const endTpa = e.sim.haidTpaFinal * 12
-            const startTotal = startPriv + startTpa
-            const endTotal = endPriv + endTpa
-            const privShare = endTotal > 0 ? endPriv / endTotal : 1
-            return (
-              <div
-                key={`haid-${e.id}`}
-                className="flex min-w-28 flex-1 flex-col items-center gap-1.5 p-1.5"
-              >
-                <ScenarioSwatch
-                  name={e.name}
-                  swatchClass={e.swatchClass}
-                  swatchStyle={e.swatchStyle}
-                />
-                <MixDonut privateShare={privShare} centerLabel={pct(privShare)} size="md" />
-                <div className="text-foreground text-xs font-semibold tabular-nums">
-                  {fmtInt(startTotal)}
-                  <span className="text-muted-foreground mx-0.5 font-normal">→</span>
-                  {fmtInt(endTotal)}
-                </div>
-                <MixLegend
-                  privateLabel={`${fmtInt(endPriv)} priv`}
-                  tpaLabel={`${fmtInt(endTpa)} TPA`}
-                />
-              </div>
-            )
-          })}
-        </div>
-      </DriverPanel>
-
-      <DriverPanel title="Revenue mix (now)">
-        <div className="flex flex-wrap gap-3">
-          {entries.map((e) => {
-            const tpaRev = e.sim.tpaRevShareNow
-            const privShare = 1 - tpaRev
-            return (
-              <div
-                key={`rev-${e.id}`}
-                className="flex min-w-28 flex-1 flex-col items-center gap-1.5 p-1.5"
-              >
-                <ScenarioSwatch
-                  name={e.name}
-                  swatchClass={e.swatchClass}
-                  swatchStyle={e.swatchStyle}
-                />
-                <MixDonut privateShare={privShare} centerLabel={pct(privShare)} size="md" />
-                <MixLegend
-                  privateLabel={`${pct(privShare)} private`}
-                  tpaLabel={`${pct(tpaRev)} TPA`}
-                />
-              </div>
-            )
-          })}
-        </div>
-      </DriverPanel>
+      <DriverComparePanel title="Revenue mix" subtitle="now · private share">
+        {entries.map((e) => {
+          const privShare = 1 - e.sim.tpaRevShareNow
+          return (
+            <ScenarioMetricRow
+              key={`rev-${e.id}`}
+              name={e.name}
+              swatchClass={e.swatchClass}
+              swatchStyle={e.swatchStyle}
+              value={pct(privShare)}
+              delta={e.isBaseline ? null : relativeChange(baselinePrivShare, privShare)}
+              isBest={bestPrivMixIds.has(e.id)}
+              hint={
+                <span className="text-muted-foreground text-[10px] tabular-nums">
+                  {pct(e.sim.tpaRevShareNow)} TPA
+                </span>
+              }
+            />
+          )
+        })}
+      </DriverComparePanel>
     </div>
   )
 }
