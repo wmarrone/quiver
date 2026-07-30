@@ -123,8 +123,22 @@ const CLOSE_SENSITIVITY: ArchimedesSensitivityBundle = {
       adjusted: 10000,
       diff: 5,
     },
+    {
+      key: 'availNew',
+      label: 'New private-pay opportunities',
+      impact: 40000,
+      adjusted: 40000,
+      diff: 1,
+    },
   ],
   adjusted: [
+    {
+      key: 'availNew',
+      label: 'New private-pay opportunities',
+      impact: 40000,
+      adjusted: 40000,
+      diff: 1,
+    },
     {
       key: 'closeRate',
       label: 'Close rate',
@@ -227,9 +241,12 @@ describe('Archimedes calculator smoke', () => {
     expect(compareCard).not.toBeNull()
     expect(within(compareCard!).getByText('Final annual')).toBeInTheDocument()
     expect(within(compareCard!).getByText('Database')).toBeInTheDocument()
-    expect(within(compareCard!).getByText('Demand')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Opportunities')).toBeInTheDocument()
     expect(within(compareCard!).getByText('Close')).toBeInTheDocument()
     expect(within(compareCard!).getByText('ATP')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Retention')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Waste')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Decline')).toBeInTheDocument()
     expect(within(compareCard!).getByText('Repurchase')).toBeInTheDocument()
     expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
     expect(screen.getByText(/Run rate at mo 36/i)).toBeInTheDocument()
@@ -271,6 +288,46 @@ describe('Archimedes calculator smoke', () => {
       expect(archimedesMocks.simulate).toHaveBeenCalled()
       const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as { horizon?: number }
       expect(body.horizon).toBe(12)
+    })
+  })
+
+  it('seeds the improved lever value and requests demand mode when creating from a lever', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /New scenario from New private-pay opportunities/i }),
+      ).toBeEnabled()
+    })
+
+    archimedesMocks.simulate.mockClear()
+    await user.click(
+      screen.getByRole('button', { name: /New scenario from New private-pay opportunities/i }),
+    )
+
+    const scenarioName = /New private-pay opportunities \+10%/i
+    await waitFor(() => {
+      expect(screen.getByText(scenarioName)).toBeInTheDocument()
+    })
+
+    // Display rounds step≥1 levers; state still carries 25 * 1.1 = 27.5.
+    const demandInput = screen.getByLabelText(
+      /New private-pay opportunities for New private-pay opportunities \+10%/i,
+    ) as HTMLInputElement
+    expect(demandInput.value).toBe('28')
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as {
+        throughputSource?: string
+        scenarios?: Array<{ name: string; vals: Record<string, number> }>
+      }
+      expect(body.throughputSource).toBe('demand')
+      const created = body.scenarios?.find((s) =>
+        /New private-pay opportunities \+10%/i.test(s.name),
+      )
+      expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
     })
   })
 })

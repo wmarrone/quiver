@@ -16,7 +16,12 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesLeverKey,
@@ -64,6 +69,8 @@ export type ArchimedesLeverCompareMatrixProps = {
   onTornadoPctChange: (pct: 5 | 10 | 20) => void
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>
   onCreateScenarioFromLever: (key: ArchimedesLeverKey) => void
+  /** Levers already at their bound — improving them would create a no-op scenario. */
+  noopLeverKeys?: ReadonlySet<ArchimedesLeverKey>
   /** Calculator labels Baseline; Planner labels Current Numbers. */
   mode?: 'calculator' | 'planner'
 }
@@ -74,6 +81,7 @@ export function ArchimedesLeverCompareMatrix({
   onTornadoPctChange,
   diffLabels,
   onCreateScenarioFromLever,
+  noopLeverKeys,
   mode = 'calculator',
 }: ArchimedesLeverCompareMatrixProps) {
   const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
@@ -197,6 +205,11 @@ export function ArchimedesLeverCompareMatrix({
             <TableBody>
               {leverKeys.map((key) => {
                 const meta = leverMeta.get(key)
+                const isNoop = noopLeverKeys?.has(key) === true
+                const createLabel = meta?.label ?? key
+                const createTitle = isNoop
+                  ? `${createLabel} is already at its limit — improving by ${tornadoPct}% would not change the value`
+                  : `New scenario with ${createLabel} improved by ${tornadoPct}%`
                 return (
                   <TableRow key={key}>
                     <TableCell>
@@ -210,18 +223,27 @@ export function ArchimedesLeverCompareMatrix({
                             />
                           ) : null}
                         </span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 shrink-0 gap-1 px-2 text-xs"
-                          title={`New scenario with ${meta?.label ?? key} improved by ${tornadoPct}%`}
-                          aria-label={`New scenario from ${meta?.label ?? key}`}
-                          onClick={() => onCreateScenarioFromLever(key)}
-                        >
-                          <PlusIcon className="size-3" />
-                          New scenario
-                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="inline-flex">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                className="size-7 shrink-0"
+                                disabled={isNoop}
+                                title={createTitle}
+                                aria-label={`New scenario from ${createLabel}`}
+                                onClick={() => onCreateScenarioFromLever(key)}
+                              >
+                                <PlusIcon className="size-3.5" />
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="max-w-xs">
+                            {createTitle}
+                          </TooltipContent>
+                        </Tooltip>
                       </div>
                     </TableCell>
                     {columns.map((col) => {

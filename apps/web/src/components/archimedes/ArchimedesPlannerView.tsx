@@ -14,6 +14,8 @@ import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import {
   ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  isLeverImprovementNoop,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
   type ArchimedesPlannerSimulateRequest,
@@ -242,9 +244,19 @@ export function ArchimedesPlannerView() {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
 
+  const noopLeverKeys = useMemo((): ReadonlySet<ArchimedesLeverKey> => {
+    if (base == null) return new Set()
+    return new Set(
+      ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
+        isLeverImprovementNoop(base, d.key, tornadoPct),
+      ).map((d) => d.key),
+    )
+  }, [base, tornadoPct])
+
   const createScenarioFromLever = useCallback(
     (key: ArchimedesLeverKey) => {
       if (base == null) return
+      if (isLeverImprovementNoop(base, key, tornadoPct)) return
       // Always fork from Baseline; use Duplicate in the dock to copy a scenario.
       const nv = improvedLeverValue(base, key, tornadoPct)
       const id = `scn-${Date.now()}`
@@ -364,6 +376,7 @@ export function ArchimedesPlannerView() {
         setLever('declineIsAnnual', annual)
       }}
       onCreateScenarioFromLever={createScenarioFromLever}
+      noopLeverKeys={noopLeverKeys}
       projectionMonths={projectionMonths}
       onProjectionMonthsChange={setProjectionMonths}
       tornadoPct={tornadoPct}

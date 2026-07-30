@@ -855,6 +855,8 @@ export {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
   ARCHIMEDES_TPA_LEVER_KEYS,
+  improvedLeverValue,
+  isLeverImprovementNoop,
   type ArchimedesInputs,
   type ArchimedesLeverDefinition,
   type ArchimedesLeverGroup,

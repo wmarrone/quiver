@@ -59,7 +59,8 @@ type CompareColKey =
   | 'patients'
   | 'trend'
   | 'waste'
-  | 'demand'
+  | 'demandPp'
+  | 'demandTpa'
   | 'closePp'
   | 'closeTpa'
   | 'atpPp'
@@ -85,22 +86,28 @@ function compareColumns(horizonMonths: number): CompareCol[] {
     { key: 'util', label: 'Util', group: null },
     { key: 'patients', label: 'Patients', group: 'Database' },
     { key: 'trend', label: 'Trend', group: 'Database' },
-    { key: 'waste', label: 'Waste', group: null, title: 'New opps wasted / mo' },
+    { key: 'waste', label: 'Waste', group: 'Opportunities', title: 'New opps wasted / mo' },
     {
-      key: 'demand',
-      label: 'Demand',
-      group: null,
-      title: 'New private + TPA opportunities / mo',
+      key: 'demandPp',
+      label: 'PP',
+      group: 'Opportunities',
+      title: 'New private-pay opportunities / mo',
+    },
+    {
+      key: 'demandTpa',
+      label: 'TPA',
+      group: 'Opportunities',
+      title: 'New TPA opportunities / mo',
     },
     { key: 'closePp', label: 'PP', group: 'Close' },
     { key: 'closeTpa', label: 'TPA', group: 'Close' },
     { key: 'atpPp', label: 'PP', group: 'ATP' },
     { key: 'atpTpa', label: 'TPA fit', group: 'ATP', title: 'TPA fitting fee' },
-    { key: 'decline', label: 'Decline', group: null },
+    { key: 'decline', label: 'Decline', group: 'Retention' },
     {
       key: 'repurchase',
       label: 'Repurchase',
-      group: null,
+      group: 'Retention',
       title: 'Database repurchase rate',
     },
   ]
@@ -169,10 +176,6 @@ function fmtInputPct(v: number): string {
   return `${Math.round(v)}%`
 }
 
-function demandTotal(sim: ArchimedesSimResult): number {
-  return sim.availNewResolved + sim.tpaNewResolved
-}
-
 function cellValue(
   key: CompareColKey,
   row: CompareRow,
@@ -189,7 +192,6 @@ function cellValue(
       : relativeChange(baselineRph, rph)
   const growth = dbGrowthKind(dbNowFromSim(row.sim), row.sim.finalDB)
   const tpaOn = row.inputs.tpaEnabled !== false
-  const demand = demandTotal(row.sim)
 
   switch (key) {
     case 'cum':
@@ -210,10 +212,11 @@ function cellValue(
       return { node: <GrowthCell kind={growth} /> }
     case 'waste':
       return { node: Math.round(row.sim.wastedNow).toLocaleString() }
-    case 'demand':
+    case 'demandPp':
+      return { node: Math.round(row.sim.availNewResolved).toLocaleString() }
+    case 'demandTpa':
       return {
-        node: Math.round(demand).toLocaleString(),
-        title: `${Math.round(row.sim.availNewResolved)} private · ${Math.round(row.sim.tpaNewResolved)} TPA`,
+        node: tpaOn ? Math.round(row.sim.tpaNewResolved).toLocaleString() : '—',
       }
     case 'closePp':
       return { node: fmtInputPct(row.inputs.closeRate) }

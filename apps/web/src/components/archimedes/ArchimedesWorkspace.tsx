@@ -57,6 +57,8 @@ export type ArchimedesWorkspaceProps = {
   onResetScenarioVal: (id: string, key: LeverEditKey) => void
   onDeclineIsAnnualChange: (annual: boolean) => void
   onCreateScenarioFromLever: (key: ArchimedesLeverKey) => void
+  /** Levers already at their bound — improving them would create a no-op scenario. */
+  noopLeverKeys?: ReadonlySet<ArchimedesLeverKey>
   projectionMonths: 12 | 24 | 36 | 60
   onProjectionMonthsChange: (months: 12 | 24 | 36 | 60) => void
   tornadoPct: 5 | 10 | 20
@@ -98,6 +100,7 @@ export function ArchimedesWorkspace({
   onResetScenarioVal,
   onDeclineIsAnnualChange: _onDeclineIsAnnualChange,
   onCreateScenarioFromLever,
+  noopLeverKeys,
   projectionMonths,
   onProjectionMonthsChange,
   tornadoPct,
@@ -261,6 +264,7 @@ export function ArchimedesWorkspace({
                   onTornadoPctChange={onTornadoPctChange}
                   diffLabels={diffLabels}
                   onCreateScenarioFromLever={onCreateScenarioFromLever}
+                  noopLeverKeys={noopLeverKeys}
                   mode={mode}
                 />
               </div>

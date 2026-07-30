@@ -10,6 +10,7 @@ export {
   type ArchimedesLeverKey,
   type ArchimedesLeverRowSpec,
 } from './levers.js'
+export { improvedLeverValue, isLeverImprovementNoop } from './improvedLever.js'
 export type {
   ArchimedesMetaResponse,
   ArchimedesMonthPoint,

@@ -23,6 +23,9 @@ import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  isLeverImprovementNoop,
   normalizeVcpPlanActiveScenarioId,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
@@ -30,7 +33,6 @@ import {
   type ArchimedesSimulateRequest,
   type ArchimedesThroughputSource,
   type VcpPlanUnitModel,
-  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -157,10 +159,11 @@ export function ArchimedesCalculatorView() {
     const data = simQuery.data
     if (data == null || base == null || writingBack.current) return
 
-    const sim =
-      activeId === 'base'
-        ? data.base
-        : (data.scenarios.find((s) => s.id === activeId)?.sim ?? data.base)
+    // Never fall back to Baseline when the active row is a scenario — a newly
+    // created scenario is not in the cached response yet, and writing Baseline
+    // echoes would wipe the seeded lever override.
+    const sim = activeId === 'base' ? data.base : data.scenarios.find((s) => s.id === activeId)?.sim
+    if (sim == null) return
 
     writingBack.current = true
     try {
@@ -246,9 +249,19 @@ export function ArchimedesCalculatorView() {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
 
+  const noopLeverKeys = useMemo((): ReadonlySet<ArchimedesLeverKey> => {
+    if (base == null) return new Set()
+    return new Set(
+      ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
+        isLeverImprovementNoop(base, d.key, tornadoPct),
+      ).map((d) => d.key),
+    )
+  }, [base, tornadoPct])
+
   const createScenarioFromLever = useCallback(
     (key: ArchimedesLeverKey) => {
       if (base == null) return
+      if (isLeverImprovementNoop(base, key, tornadoPct)) return
       // Always fork from Baseline; use Duplicate in the dock to copy a scenario.
       const nv = improvedLeverValue(base, key, tornadoPct)
       const id = `scn-${Date.now()}`
@@ -265,7 +278,9 @@ export function ArchimedesCalculatorView() {
         },
       ])
       setActiveId(id)
-      setThroughputSource('hours')
+      // Demand mode so the seeded lever improvement is not re-solved away by the
+      // hours↔demand throughput resolver (matches Planner + tornado trials).
+      setThroughputSource('demand')
     },
     [base, scenarios.length, tornadoPct],
   )
@@ -475,6 +490,7 @@ export function ArchimedesCalculatorView() {
         onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
         onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
         onCreateScenarioFromLever={createScenarioFromLever}
+        noopLeverKeys={noopLeverKeys}
         projectionMonths={projectionMonths}
         onProjectionMonthsChange={setProjectionMonths}
         tornadoPct={tornadoPct}
