@@ -19,7 +19,13 @@ import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
+import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesInputs,
   ArchimedesLeverKey,
@@ -29,9 +35,23 @@ import type {
   ArchimedesThroughputSource,
   VcpPlannerActualsResponse,
 } from '@quiver/types'
-import { Settings2Icon } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronUpIcon, PinIcon, PinOffIcon, Settings2Icon } from 'lucide-react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
+
+const DOCK_PINNED_KEY = 'archimedes-scenario-dock-pinned'
+
+function readDockPinned(): boolean {
+  if (typeof window === 'undefined') return true
+  return window.localStorage.getItem(DOCK_PINNED_KEY) !== '0'
+}
 
 export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
@@ -120,8 +140,11 @@ export function ArchimedesWorkspace({
 }: ArchimedesWorkspaceProps) {
   const [activeTrendKey, setActiveTrendKey] = useState<ArchimedesTrendMetricKey | null>(null)
   const scenarioDockRef = useRef<HTMLDivElement>(null)
+  const dockHeaderRef = useRef<HTMLDivElement>(null)
   const [scenarioDockHeight, setScenarioDockHeight] = useState(0)
+  const [dockPeekHeight, setDockPeekHeight] = useState(0)
   const [scenarioDockLeft, setScenarioDockLeft] = useState(0)
+  const [dockPinned, setDockPinned] = useState(readDockPinned)
 
   const isPlanner = mode === 'planner'
 
@@ -132,6 +155,10 @@ export function ArchimedesWorkspace({
     activeTrendKey != null && actuals != null
       ? getArchimedesTrendChart(activeTrendKey, actuals)
       : null
+
+  useEffect(() => {
+    window.localStorage.setItem(DOCK_PINNED_KEY, dockPinned ? '1' : '0')
+  }, [dockPinned])
 
   // Float the scenario dock above the window bottom, inset by the left nav rail width.
   useEffect(() => {
@@ -150,18 +177,32 @@ export function ArchimedesWorkspace({
   useLayoutEffect(() => {
     const el = scenarioDockRef.current
     if (el == null) return
-    const update = () => setScenarioDockHeight(el.getBoundingClientRect().height)
+    const update = () => {
+      const header = dockHeaderRef.current
+      const peek = header == null ? 0 : header.offsetTop + header.offsetHeight + 8
+      setScenarioDockHeight(el.getBoundingClientRect().height)
+      setDockPeekHeight(peek)
+    }
     update()
     const ro = new ResizeObserver(update)
     ro.observe(el)
+    const header = dockHeaderRef.current
+    if (header != null) ro.observe(header)
     return () => ro.disconnect()
   }, [])
+
+  const reservedDockHeight = dockPinned ? scenarioDockHeight : dockPeekHeight
+  const dockHiddenOffset = Math.max(0, scenarioDockHeight - dockPeekHeight)
+  const dockStyle = {
+    left: scenarioDockLeft,
+    '--dock-hidden-offset': `${dockHiddenOffset}px`,
+  } as CSSProperties
 
   return (
     <TooltipProvider>
       <div
         className="flex min-h-0 flex-1 flex-col gap-5"
-        style={scenarioDockHeight > 0 ? { paddingBottom: scenarioDockHeight + 16 } : undefined}
+        style={reservedDockHeight > 0 ? { paddingBottom: reservedDockHeight + 16 } : undefined}
       >
         <ArchimedesDifficultyDialog
           open={showDifficulty}
@@ -281,8 +322,12 @@ export function ArchimedesWorkspace({
           <TooltipProvider>
             <div
               ref={scenarioDockRef}
-              className="bg-background/95 border-primary fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm sm:px-6 sm:pb-6"
-              style={{ left: scenarioDockLeft }}
+              className={cn(
+                'bg-background/95 border-primary group fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm transition-transform duration-200 sm:px-6 sm:pb-6',
+                !dockPinned &&
+                  'translate-y-(--dock-hidden-offset) focus-within:translate-y-0 hover:translate-y-0',
+              )}
+              style={dockStyle}
             >
               <ArchimedesScenarioGrid
                 base={base}
@@ -297,6 +342,42 @@ export function ArchimedesWorkspace({
                 simFetching={simFetching}
                 mode={mode}
                 lockedKeys={lockedKeys}
+                headerRef={dockHeaderRef}
+                headerActions={
+                  <>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-pressed={dockPinned}
+                          aria-label={
+                            dockPinned ? 'Auto-hide scenario inputs' : 'Pin scenario inputs'
+                          }
+                          onClick={() => setDockPinned((v) => !v)}
+                        >
+                          {dockPinned ? (
+                            <PinIcon className="size-3.5" />
+                          ) : (
+                            <PinOffIcon className="size-3.5" />
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">
+                        {dockPinned
+                          ? 'Auto-hide dock — show header only until hovered'
+                          : 'Pin dock open'}
+                      </TooltipContent>
+                    </Tooltip>
+                    {!dockPinned ? (
+                      <ChevronUpIcon
+                        className="text-muted-foreground size-4 shrink-0 transition-transform group-focus-within:rotate-180 group-hover:rotate-180"
+                        aria-hidden
+                      />
+                    ) : null}
+                  </>
+                }
               />
             </div>
           </TooltipProvider>,

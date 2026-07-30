@@ -16,7 +16,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
@@ -223,6 +223,10 @@ function renderCalculator() {
 }
 
 describe('Archimedes calculator smoke', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem('archimedes-scenario-dock-pinned')
+  })
+
   it('renders metric cards, lever matrix, compare table, and horizon header', async () => {
     renderCalculator()
 
@@ -454,5 +458,26 @@ describe('Archimedes calculator smoke', () => {
         }),
       ).toBeDisabled()
     })
+  })
+
+  it('exposes a pin toggle that starts pressed and can auto-hide the dock', async () => {
+    const user = userEvent.setup()
+    window.localStorage.removeItem('archimedes-scenario-dock-pinned')
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Scenario inputs/i })).toBeInTheDocument()
+    })
+
+    const pinToggle = screen.getByRole('button', { name: /Auto-hide scenario inputs/i })
+    expect(pinToggle).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(pinToggle)
+
+    await waitFor(() => {
+      const unpinned = screen.getByRole('button', { name: /Pin scenario inputs/i })
+      expect(unpinned).toHaveAttribute('aria-pressed', 'false')
+    })
+    expect(window.localStorage.getItem('archimedes-scenario-dock-pinned')).toBe('0')
   })
 })

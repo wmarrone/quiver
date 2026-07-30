@@ -29,7 +29,15 @@ import {
   ARCHIMEDES_TPA_LEVER_KEYS,
 } from '@quiver/types'
 import { CopyIcon, PencilIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from 'react'
 
 type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
@@ -125,6 +133,10 @@ export type ArchimedesScenarioGridProps = {
   mode?: 'calculator' | 'planner'
   /** Planner: levers hydrated from actuals — locked on Current Numbers, measured on Actuals. */
   lockedKeys?: ArchimedesLeverKey[]
+  /** Ref to the Scenario inputs header strip (for dock peek measurement). */
+  headerRef?: Ref<HTMLDivElement>
+  /** Extra controls rendered before the "Scenario inputs" heading. */
+  headerActions?: ReactNode
 }
 
 type GridRow = {
@@ -274,6 +286,8 @@ export function ArchimedesScenarioGrid({
   simFetching = false,
   mode = 'calculator',
   lockedKeys,
+  headerRef,
+  headerActions,
 }: ArchimedesScenarioGridProps) {
   const isPlanner = mode === 'planner'
   const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
@@ -324,8 +338,9 @@ export function ArchimedesScenarioGrid({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+      <div ref={headerRef} className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {headerActions}
           <h3 className="text-base font-semibold tracking-tight sm:text-lg">Scenario inputs</h3>
         </div>
         <div className="flex items-center gap-2">
