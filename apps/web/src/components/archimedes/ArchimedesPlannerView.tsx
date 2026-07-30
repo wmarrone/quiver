@@ -2,19 +2,26 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/archimedes/archimedesSc
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/archimedes/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/archimedes/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
+import {
+  improvedLeverScenarioName,
+  improvedLeverValue,
+} from '@/components/archimedes/improvedLeverValue'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesPlannerActuals } from '@/hooks/useArchimedesPlannerActuals'
 import { useArchimedesPlannerSimulate } from '@/hooks/useArchimedesPlannerSimulate'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import type {
-  ArchimedesInputs,
-  ArchimedesLeverKey,
-  ArchimedesPlannerSimulateRequest,
-  ArchimedesScenarioInput,
-  ArchimedesThroughputSource,
-  VcpActualsHorizon,
+import {
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  isLeverImprovementNoop,
+  type ArchimedesInputs,
+  type ArchimedesLeverKey,
+  type ArchimedesPlannerSimulateRequest,
+  type ArchimedesScenarioInput,
+  type ArchimedesThroughputSource,
+  type VcpActualsHorizon,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -71,7 +78,6 @@ export function ArchimedesPlannerView() {
       projectionMonths,
       tornadoPct,
       difficulty,
-      activeId,
       includeSensitivity: true,
       throughputSource,
     }
@@ -82,7 +88,6 @@ export function ArchimedesPlannerView() {
     projectionMonths,
     tornadoPct,
     difficulty,
-    activeId,
     throughputSource,
   ])
 
@@ -144,18 +149,18 @@ export function ArchimedesPlannerView() {
   )
 
   const editValue = useCallback(
-    (key: LeverEditKey, value: number | boolean) => {
-      if (activeId === 'actuals' || activeId === 'max') return
+    (targetId: string, key: LeverEditKey, value: number | boolean) => {
+      if (targetId === 'actuals' || targetId === 'max') return
       if (key === 'usedHours') setThroughputSource('hours')
       if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
-      if (activeId === 'base') {
+      if (targetId === 'base') {
         if (key !== 'tpaEnabled' && key !== 'usedHours' && pulledKeys.includes(key)) return
         setLever(key, value)
       } else {
-        updScenarioVal(activeId, key, value)
+        updScenarioVal(targetId, key, value)
       }
     },
-    [activeId, pulledKeys, setLever, updScenarioVal],
+    [pulledKeys, setLever, updScenarioVal],
   )
 
   // Two-way link on scenario tabs only (system tabs are read-only / descriptive).
@@ -238,6 +243,59 @@ export function ArchimedesPlannerView() {
   const changeScenarioColor = useCallback((id: string, color: string) => {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
+
+  const sourceInputsById = useMemo(() => {
+    const m = new Map<string, ArchimedesInputs>()
+    if (base == null) return m
+    m.set('base', base)
+    for (const s of scenarios) m.set(s.id, { ...base, ...s.vals } as ArchimedesInputs)
+    return m
+  }, [base, scenarios])
+
+  const noopLeverKeysBySource = useMemo(() => {
+    const m = new Map<string, ReadonlySet<ArchimedesLeverKey>>()
+    for (const [id, inputs] of sourceInputsById) {
+      m.set(
+        id,
+        new Set(
+          ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
+            isLeverImprovementNoop(inputs, d.key, tornadoPct),
+          ).map((d) => d.key),
+        ),
+      )
+    }
+    return m
+  }, [sourceInputsById, tornadoPct])
+
+  const createScenarioFromLever = useCallback(
+    (key: ArchimedesLeverKey, sourceId: string) => {
+      if (base == null) return
+      const sourceScn =
+        sourceId === 'base' ? null : (scenarios.find((s) => s.id === sourceId) ?? null)
+      const sourceInputs =
+        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
+      if (isLeverImprovementNoop(sourceInputs, key, tornadoPct)) return
+      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
+      const vals: ArchimedesScenarioInput['vals'] =
+        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
+      const id = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      const label = ARCHIMEDES_LEVER_DEFINITION_BY_KEY[key].label
+      setScenarios((list) => [
+        ...list,
+        {
+          id,
+          name: improvedLeverScenarioName(label, key, tornadoPct, sourceScn?.name),
+          color,
+          vals,
+        },
+      ])
+      setActiveId(id)
+      setThroughputSource('demand')
+    },
+    [base, scenarios, tornadoPct],
+  )
 
   const onActualsHorizonChange = useCallback((value: string) => {
     if (value !== 'T3' && value !== 'T12') return
@@ -325,8 +383,6 @@ export function ArchimedesPlannerView() {
       }
       onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
       scenarios={scenarios}
-      activeId={activeId}
-      onActiveIdChange={setActiveId}
       onAddScenario={addScenario}
       onDeleteScenario={delScenario}
       onDuplicateScenario={duplicateScenario}
@@ -338,6 +394,8 @@ export function ArchimedesPlannerView() {
         if (pulledKeys.includes('declineRate')) return
         setLever('declineIsAnnual', annual)
       }}
+      onCreateScenarioFromLever={createScenarioFromLever}
+      noopLeverKeysBySource={noopLeverKeysBySource}
       projectionMonths={projectionMonths}
       onProjectionMonthsChange={setProjectionMonths}
       tornadoPct={tornadoPct}
@@ -354,10 +412,6 @@ export function ArchimedesPlannerView() {
       actuals={actualsQuery.data ?? null}
       mode="planner"
       throughputSource={throughputSource}
-      sectionIntro={{
-        title: 'Your clinic & scenarios',
-        body: 'Current Actuals shows measured values. Max Utilization scales volume at current ratios to fill all provider hours. Add scenario tabs to change hours used and other levers.',
-      }}
     />
   )
 }

@@ -70,7 +70,6 @@ const simulateBodySchema = z
     tornadoPct: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
-    activeId: z.string().optional(),
     throughputSource: throughputSourceSchema.optional(),
     baseThroughputSource: throughputSourceSchema.optional(),
   })
@@ -85,7 +84,6 @@ const plannerSimulateBodySchema = z
     tornadoPct: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
-    activeId: z.string().optional(),
     throughputSource: throughputSourceSchema.optional(),
   })
   .strict()
@@ -132,7 +130,6 @@ export function createArchimedesController(dataSource: DataSource): {
         tornadoPct,
         difficulty,
         includeSensitivity,
-        activeId,
         throughputSource,
       } = parsed.data
 
@@ -150,7 +147,6 @@ export function createArchimedesController(dataSource: DataSource): {
         tornadoPct,
         difficulty,
         includeSensitivity,
-        activeId,
         throughputSource,
         // Current Actuals always means "continue at the measured used hours":
         // pin the base line to hours mode regardless of the scenario toggle.

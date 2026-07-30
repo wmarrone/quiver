@@ -14,6 +14,7 @@
     "./components/questionnaire": "./src/components/questionnaire/index.ts",
     "./components/charts": "./src/components/charts/index.ts",
     "./lib/utils": "./src/lib/utils.ts",
+    "./lib/tableGroups": "./src/lib/tableGroups.ts",
     "./hooks/*": "./src/hooks/*.ts",
     "./styles/globals.css": "./src/styles/globals.css",
     "./layouts": "./src/layouts/index.ts",

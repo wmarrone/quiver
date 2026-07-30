@@ -1,21 +1,46 @@
+import { Button } from '@quiver/core-ui/components/ui/button'
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@quiver/core-ui/components/ui/accordion'
-import { Card, CardContent } from '@quiver/core-ui/components/ui/card'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
+import { cn } from '@quiver/core-ui/lib/utils'
+import { CircleHelp } from 'lucide-react'
+import { useState } from 'react'
 
-export function ArchimedesMethodDetails() {
+export function ArchimedesMethodDetails({ className }: { className?: string }) {
+  const [open, setOpen] = useState(false)
+
   return (
-    <Card>
-      <CardContent className="px-4 py-0">
-        <Accordion type="single" collapsible>
-          <AccordionItem value="method" className="border-0">
-            <AccordionTrigger className="py-3 text-sm font-semibold hover:no-underline">
-              How the engine works
-            </AccordionTrigger>
-            <AccordionContent className="text-muted-foreground flex flex-col gap-2.5 text-sm">
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            className={cn('text-muted-foreground shrink-0', className)}
+            onClick={() => setOpen(true)}
+            aria-label="Help: how the engine works"
+          >
+            <CircleHelp className="size-4" aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>How the engine works</TooltipContent>
+      </Tooltip>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[min(90vh,640px)] min-h-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+          <DialogHeader className="shrink-0 space-y-2 px-6 pt-6">
+            <DialogTitle>How the engine works</DialogTitle>
+            <DialogDescription className="text-pretty">
+              A short overview of how VCP projections turn clinic inputs into monthly results.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="text-muted-foreground min-h-0 flex-1 overflow-y-auto px-6 pb-6 text-sm">
+            <div className="flex flex-col gap-2.5 pt-2">
               <p>
                 <span className="text-foreground font-medium">Monthly engine.</span> Inputs are
                 normalized to months. Annual figures convert (existing-patient time ÷12, annual
@@ -37,10 +62,10 @@ export function ArchimedesMethodDetails() {
                 the active database loses patients to decline and gains new buyers, so a growing
                 database tightens capacity for new acquisition over time.
               </p>
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
-      </CardContent>
-    </Card>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

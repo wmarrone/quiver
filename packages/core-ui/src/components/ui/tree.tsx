@@ -3,6 +3,8 @@ import { ChevronRightIcon } from 'lucide-react'
 
 import { cn } from '@quiver/core-ui/lib/utils'
 
+export type TreeVariant = 'list' | 'table'
+
 type TreeContextValue = {
   selectedId: string | null
   onSelectedIdChange: (id: string) => void
@@ -10,7 +12,8 @@ type TreeContextValue = {
   setExpanded: (id: string, expanded: boolean) => void
   focusedId: string | null
   setFocusedId: (id: string | null) => void
-  rootRef: React.RefObject<HTMLDivElement | null>
+  rootRef: React.RefObject<HTMLElement | null>
+  variant: TreeVariant
 }
 
 const TreeContext = React.createContext<TreeContextValue | null>(null)
@@ -24,25 +27,30 @@ function useTreeContext(): TreeContextValue {
   return ctx
 }
 
-export type TreeProps = Omit<React.ComponentProps<'div'>, 'children'> & {
+export type TreeProps = {
   selectedId: string | null
   onSelectedIdChange: (id: string) => void
   expandedIds: readonly string[]
   onExpandedIdsChange: (ids: string[]) => void
+  /** `list` (default) renders a div tree; `table` renders a tbody for use inside a treegrid table. */
+  variant?: TreeVariant
   children?: React.ReactNode
-}
+  className?: string
+  onKeyDown?: React.KeyboardEventHandler<HTMLElement>
+} & Omit<React.HTMLAttributes<HTMLElement>, 'children' | 'onKeyDown'>
 
 function Tree({
   selectedId,
   onSelectedIdChange,
   expandedIds,
   onExpandedIdsChange,
+  variant = 'list',
   className,
   children,
   onKeyDown,
   ...props
 }: TreeProps) {
-  const rootRef = React.useRef<HTMLDivElement | null>(null)
+  const rootRef = React.useRef<HTMLElement | null>(null)
   const [focusedId, setFocusedId] = React.useState<string | null>(selectedId)
 
   const expandedSet = React.useMemo(() => new Set(expandedIds), [expandedIds])
@@ -66,11 +74,12 @@ function Tree({
       focusedId,
       setFocusedId,
       rootRef,
+      variant,
     }),
-    [selectedId, onSelectedIdChange, expandedSet, setExpanded, focusedId],
+    [selectedId, onSelectedIdChange, expandedSet, setExpanded, focusedId, variant],
   )
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     onKeyDown?.(event)
     if (event.defaultPrevented) return
 
@@ -147,36 +156,72 @@ function Tree({
     }
   }
 
+  const sharedProps = {
+    ref: rootRef as React.Ref<HTMLDivElement & HTMLTableSectionElement>,
+    'data-slot': 'tree' as const,
+    'data-variant': variant,
+    className:
+      variant === 'table'
+        ? cn('[&_tr:last-child]:border-0', className)
+        : cn('flex w-full flex-col gap-0.5', className),
+    onKeyDown: handleKeyDown,
+    ...props,
+  }
+
   return (
     <TreeContext.Provider value={ctx}>
       <TreeDepthContext.Provider value={0}>
-        <div
-          ref={rootRef}
-          role="tree"
-          data-slot="tree"
-          className={cn('flex w-full flex-col gap-0.5', className)}
-          onKeyDown={handleKeyDown}
-          {...props}
-        >
-          {children}
-        </div>
+        {variant === 'table' ? (
+          <tbody role="rowgroup" {...sharedProps}>
+            {children}
+          </tbody>
+        ) : (
+          <div role="tree" {...sharedProps}>
+            {children}
+          </div>
+        )}
       </TreeDepthContext.Provider>
     </TreeContext.Provider>
   )
 }
 
-function TreeItemActions({ className, onClick, ...props }: React.ComponentProps<'div'>) {
+type TreeItemActionsProps = React.ComponentProps<'div'>
+
+function TreeItemActions({ className, onClick, children, ...props }: TreeItemActionsProps) {
+  const tree = useTreeContext()
+  const stop = {
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      e.stopPropagation()
+      onClick?.(e as React.MouseEvent<HTMLDivElement>)
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => e.stopPropagation(),
+  }
+
+  if (tree.variant === 'table') {
+    return (
+      <td
+        data-slot="tree-item-actions"
+        className={cn(
+          'bg-background sticky right-0 z-30 whitespace-nowrap border-l p-2 align-middle',
+          className,
+        )}
+        {...stop}
+      >
+        <div className="flex items-center justify-end gap-1">{children}</div>
+      </td>
+    )
+  }
+
   return (
     <div
       data-slot="tree-item-actions"
       className={cn('ml-auto flex shrink-0 items-center gap-1', className)}
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick?.(e)
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
+      onClick={stop.onClick}
+      onKeyDown={stop.onKeyDown}
       {...props}
-    />
+    >
+      {children}
+    </div>
   )
 }
 
@@ -200,6 +245,8 @@ export type TreeItemProps = Omit<React.ComponentProps<'div'>, 'id' | 'children'>
   icon?: React.ReactNode
   /** When true, the item cannot expand and shows no chevron. */
   isLeaf?: boolean
+  /** Trailing cells for `variant="table"` (typically `TableCell` nodes). */
+  cells?: React.ReactNode
   children?: React.ReactNode
 }
 
@@ -208,6 +255,7 @@ function TreeItem({
   label,
   icon,
   isLeaf = false,
+  cells,
   className,
   children,
   ...props
@@ -231,6 +279,85 @@ function TreeItem({
   const toggleExpanded = (event: React.MouseEvent | React.KeyboardEvent) => {
     event.stopPropagation()
     tree.setExpanded(id, !expanded)
+  }
+
+  const chevron = isLeaf ? (
+    <span className="inline-flex size-4 shrink-0" aria-hidden />
+  ) : (
+    <button
+      type="button"
+      data-slot="tree-item-chevron"
+      tabIndex={-1}
+      aria-label={expanded ? 'Collapse' : 'Expand'}
+      className="text-muted-foreground hover:text-foreground inline-flex size-4 shrink-0 items-center justify-center rounded-sm"
+      onClick={toggleExpanded}
+    >
+      <ChevronRightIcon
+        className={cn('size-3.5 transition-transform duration-150', expanded && 'rotate-90')}
+      />
+    </button>
+  )
+
+  const iconEl =
+    icon != null ? (
+      <span
+        data-slot="tree-item-icon"
+        className="text-muted-foreground inline-flex size-4 shrink-0 items-center justify-center [&_svg]:size-4"
+      >
+        {icon}
+      </span>
+    ) : null
+
+  const nestedContent =
+    !isLeaf && expanded && nested.length > 0 ? (
+      <TreeDepthContext.Provider value={depth + 1}>{nested}</TreeDepthContext.Provider>
+    ) : null
+
+  if (tree.variant === 'table') {
+    return (
+      <>
+        <tr
+          role="row"
+          data-slot="tree-item"
+          data-id={id}
+          data-depth={depth}
+          data-leaf={isLeaf ? 'true' : 'false'}
+          aria-level={depth + 1}
+          aria-selected={selected}
+          aria-expanded={isLeaf ? undefined : expanded}
+          tabIndex={tabIndex}
+          className={cn(
+            'group/tree-item hover:bg-muted/60 data-[state=selected]:bg-muted border-b text-sm outline-none transition-colors',
+            'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+            selected && 'bg-muted text-foreground',
+            className,
+          )}
+          onClick={() => {
+            tree.onSelectedIdChange(id)
+            tree.setFocusedId(id)
+          }}
+          onFocus={() => tree.setFocusedId(id)}
+          {...(props as React.HTMLAttributes<HTMLTableRowElement>)}
+        >
+          <td
+            data-slot="tree-item-label-cell"
+            className="bg-background sticky left-0 z-30 min-w-48 border-r p-2 align-middle"
+            style={{ paddingLeft: `${0.5 + depth * 0.75}rem` }}
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              {chevron}
+              {iconEl}
+              <span data-slot="tree-item-label" className="min-w-0 flex-1 text-left">
+                {label}
+              </span>
+            </div>
+          </td>
+          {cells}
+          {actions}
+        </tr>
+        {nestedContent}
+      </>
+    )
   }
 
   return (
@@ -259,38 +386,16 @@ function TreeItem({
         onFocus={() => tree.setFocusedId(id)}
         {...props}
       >
-        {isLeaf ? (
-          <span className="inline-flex size-4 shrink-0" aria-hidden />
-        ) : (
-          <button
-            type="button"
-            data-slot="tree-item-chevron"
-            tabIndex={-1}
-            aria-label={expanded ? 'Collapse' : 'Expand'}
-            className="text-muted-foreground hover:text-foreground inline-flex size-4 shrink-0 items-center justify-center rounded-sm"
-            onClick={toggleExpanded}
-          >
-            <ChevronRightIcon
-              className={cn('size-3.5 transition-transform duration-150', expanded && 'rotate-90')}
-            />
-          </button>
-        )}
-        {icon != null ? (
-          <span
-            data-slot="tree-item-icon"
-            className="text-muted-foreground inline-flex size-4 shrink-0 items-center justify-center [&_svg]:size-4"
-          >
-            {icon}
-          </span>
-        ) : null}
+        {chevron}
+        {iconEl}
         <span data-slot="tree-item-label" className="min-w-0 flex-1 text-left">
           {label}
         </span>
         {actions}
       </div>
-      {!isLeaf && expanded && nested.length > 0 ? (
+      {nestedContent != null ? (
         <div role="group" data-slot="tree-group" className="flex flex-col gap-0.5">
-          <TreeDepthContext.Provider value={depth + 1}>{nested}</TreeDepthContext.Provider>
+          {nestedContent}
         </div>
       ) : null}
     </div>

@@ -160,9 +160,9 @@ describe('VcpPlanStructureTree smoke', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('treeitem', { name: /Demo plan/i })).toBeInTheDocument()
-    expect(screen.getByRole('treeitem', { name: /Practice North/i })).toBeInTheDocument()
-    const main = screen.getByRole('treeitem', { name: /Main/i })
+    expect(screen.getByRole('row', { name: /Demo plan/i })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Practice North/i })).toBeInTheDocument()
+    const main = screen.getByRole('row', { name: /Main/i })
     expect(main).toBeInTheDocument()
     expect(within(main).getByText('Baseline')).toBeInTheDocument()
     expect(within(main).getByText('$120k')).toBeInTheDocument()
@@ -179,7 +179,7 @@ describe('VcpPlanStructureTree smoke', () => {
     expect(screen.getByText('Decline')).toBeInTheDocument()
     expect(screen.getByText('Close')).toBeInTheDocument()
 
-    const north = screen.getByRole('treeitem', { name: /Practice North/i })
+    const north = screen.getByRole('row', { name: /Practice North/i })
     await user.click(within(north).getByRole('button', { name: 'Add site' }))
 
     const dialog = screen.getByRole('dialog')
@@ -226,7 +226,7 @@ describe('VcpPlanStructureTree smoke', () => {
       </MemoryRouter>,
     )
 
-    const main = screen.getByRole('treeitem', { name: /Main/i })
+    const main = screen.getByRole('row', { name: /Main/i })
     expect(within(main).getByText('Shrinking')).toBeInTheDocument()
     expect(within(main).queryByText('Growing')).not.toBeInTheDocument()
   })
@@ -276,7 +276,7 @@ describe('VcpPlanStructureTree smoke', () => {
       </MemoryRouter>,
     )
 
-    const main = screen.getByRole('treeitem', { name: /Main/i })
+    const main = screen.getByRole('row', { name: /Main/i })
     expect(within(main).getByText('$2,847,696')).toBeInTheDocument()
     // (2847696 - 2700000) / 2700000 ≈ +5.5% → rounds to +5% (annual + $/hour)
     expect(within(main).getAllByText('+5%').length).toBeGreaterThanOrEqual(1)

@@ -6,14 +6,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@quiver/core-ui/components/ui/chart'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@quiver/core-ui/components/ui/select'
+import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import type { ArchimedesSimulateResponse } from '@quiver/types'
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from '@quiver/core-ui/components/charts'
@@ -24,11 +17,8 @@ export type ArchimedesChartMode = 'cumRev' | 'revenue' | 'DB'
 
 export type ArchimedesProjectionChartProps = {
   data: ArchimedesSimulateResponse
-  horizon: 12 | 24 | 36 | 60
-  onHorizonChange: (h: 12 | 24 | 36 | 60) => void
   chartMode: ArchimedesChartMode
   onChartModeChange: (mode: ArchimedesChartMode) => void
-  activeId: string
   /** Calculator has no measured actuals → baseline line labeled "Baseline", no Max Utilization. */
   mode?: 'calculator' | 'planner'
 }
@@ -37,11 +27,8 @@ const CURRENT_COLOR = 'var(--foreground)'
 
 export function ArchimedesProjectionChart({
   data,
-  horizon,
-  onHorizonChange,
   chartMode,
   onChartModeChange,
-  activeId,
   mode = 'planner',
 }: ArchimedesProjectionChartProps) {
   const showMax = mode !== 'calculator'
@@ -77,24 +64,13 @@ export function ArchimedesProjectionChart({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-        <CardTitle>Projection over time</CardTitle>
-        <Select
-          value={String(horizon)}
-          onValueChange={(v) => onHorizonChange(Number.parseInt(v, 10) as 12 | 24 | 36 | 60)}
-        >
-          <SelectTrigger size="sm" className="w-[8.5rem]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="12">12 months</SelectItem>
-            <SelectItem value="24">24 months</SelectItem>
-            <SelectItem value="36">36 months</SelectItem>
-            <SelectItem value="60">60 months</SelectItem>
-          </SelectContent>
-        </Select>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="text-foreground text-sm font-semibold tracking-tight">
+            Projection over time
+          </div>
+          <div className="text-muted-foreground text-xs leading-snug">All scenarios</div>
+        </div>
         <ToggleGroup
           type="single"
           variant="outline"
@@ -108,7 +84,8 @@ export function ArchimedesProjectionChart({
           <ToggleGroupItem value="revenue">Monthly $</ToggleGroupItem>
           <ToggleGroupItem value="DB">Database</ToggleGroupItem>
         </ToggleGroup>
-
+      </CardHeader>
+      <CardContent>
         <ChartContainer config={chartConfig} className="aspect-auto h-[258px] w-full">
           <LineChart data={chartData} margin={{ top: 6, right: 10, left: 6, bottom: 5 }}>
             <CartesianGrid vertical={false} />
@@ -136,7 +113,7 @@ export function ArchimedesProjectionChart({
               type="monotone"
               dataKey="current"
               stroke="var(--color-current)"
-              strokeWidth={activeId === 'base' || activeId === 'actuals' ? 3.2 : 2}
+              strokeWidth={2}
               dot={false}
             />
             {showMax ? (
@@ -144,8 +121,8 @@ export function ArchimedesProjectionChart({
                 type="monotone"
                 dataKey="max"
                 stroke="var(--color-max)"
-                strokeWidth={activeId === 'max' ? 3.2 : 2}
-                strokeDasharray={activeId === 'max' ? undefined : '4 3'}
+                strokeWidth={2}
+                strokeDasharray="4 3"
                 dot={false}
               />
             ) : null}
@@ -155,7 +132,7 @@ export function ArchimedesProjectionChart({
                 type="monotone"
                 dataKey={scn.id}
                 stroke={`var(--color-${scn.id})`}
-                strokeWidth={activeId === scn.id ? 3.2 : 2}
+                strokeWidth={2}
                 dot={false}
               />
             ))}

@@ -2,6 +2,10 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/archimedes/archimedesSc
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/archimedes/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/archimedes/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
+import {
+  improvedLeverScenarioName,
+  improvedLeverValue,
+} from '@/components/archimedes/improvedLeverValue'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
@@ -19,6 +23,9 @@ import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  isLeverImprovementNoop,
   normalizeVcpPlanActiveScenarioId,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
@@ -98,11 +105,10 @@ export function ArchimedesCalculatorView() {
       horizon: projectionMonths,
       tornadoPct,
       difficulty,
-      activeId,
       includeSensitivity: true,
       throughputSource,
     }
-  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, activeId, throughputSource])
+  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, throughputSource])
 
   const simQuery = useArchimedesSimulate(simulateRequest)
 
@@ -136,16 +142,16 @@ export function ArchimedesCalculatorView() {
   )
 
   const editValue = useCallback(
-    (key: LeverEditKey, value: number | boolean) => {
+    (targetId: string, key: LeverEditKey, value: number | boolean) => {
       if (key === 'usedHours') setThroughputSource('hours')
       if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
-      if (activeId === 'base') {
+      if (targetId === 'base') {
         setLever(key, value)
       } else {
-        updScenarioVal(activeId, key, value)
+        updScenarioVal(targetId, key, value)
       }
     },
-    [activeId, setLever, updScenarioVal],
+    [setLever, updScenarioVal],
   )
 
   // Two-way hours↔demand link via server echo.
@@ -153,10 +159,11 @@ export function ArchimedesCalculatorView() {
     const data = simQuery.data
     if (data == null || base == null || writingBack.current) return
 
-    const sim =
-      activeId === 'base'
-        ? data.base
-        : (data.scenarios.find((s) => s.id === activeId)?.sim ?? data.base)
+    // Never fall back to Baseline when the active row is a scenario — a newly
+    // created scenario is not in the cached response yet, and writing Baseline
+    // echoes would wipe the seeded lever override.
+    const sim = activeId === 'base' ? data.base : data.scenarios.find((s) => s.id === activeId)?.sim
+    if (sim == null) return
 
     writingBack.current = true
     try {
@@ -241,6 +248,61 @@ export function ArchimedesCalculatorView() {
   const changeScenarioColor = useCallback((id: string, color: string) => {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
+
+  const sourceInputsById = useMemo(() => {
+    const m = new Map<string, ArchimedesInputs>()
+    if (base == null) return m
+    m.set('base', base)
+    for (const s of scenarios) m.set(s.id, { ...base, ...s.vals } as ArchimedesInputs)
+    return m
+  }, [base, scenarios])
+
+  const noopLeverKeysBySource = useMemo(() => {
+    const m = new Map<string, ReadonlySet<ArchimedesLeverKey>>()
+    for (const [id, inputs] of sourceInputsById) {
+      m.set(
+        id,
+        new Set(
+          ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
+            isLeverImprovementNoop(inputs, d.key, tornadoPct),
+          ).map((d) => d.key),
+        ),
+      )
+    }
+    return m
+  }, [sourceInputsById, tornadoPct])
+
+  const createScenarioFromLever = useCallback(
+    (key: ArchimedesLeverKey, sourceId: string) => {
+      if (base == null) return
+      const sourceScn =
+        sourceId === 'base' ? null : (scenarios.find((s) => s.id === sourceId) ?? null)
+      const sourceInputs =
+        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
+      if (isLeverImprovementNoop(sourceInputs, key, tornadoPct)) return
+      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
+      const vals: ArchimedesScenarioInput['vals'] =
+        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
+      const id = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      const label = ARCHIMEDES_LEVER_DEFINITION_BY_KEY[key].label
+      setScenarios((list) => [
+        ...list,
+        {
+          id,
+          name: improvedLeverScenarioName(label, key, tornadoPct, sourceScn?.name),
+          color,
+          vals,
+        },
+      ])
+      setActiveId(id)
+      // Demand mode so the seeded lever improvement is not re-solved away by the
+      // hours↔demand throughput resolver (matches Planner + tornado trials).
+      setThroughputSource('demand')
+    },
+    [base, scenarios, tornadoPct],
+  )
 
   const buildUnitModel = useCallback((): VcpPlanUnitModel | null => {
     if (base == null || difficulty == null) return null
@@ -438,8 +500,6 @@ export function ArchimedesCalculatorView() {
         }
         onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
         scenarios={scenarios}
-        activeId={activeId}
-        onActiveIdChange={setActiveId}
         onAddScenario={addScenario}
         onDeleteScenario={delScenario}
         onDuplicateScenario={duplicateScenario}
@@ -448,6 +508,8 @@ export function ArchimedesCalculatorView() {
         onEditValue={editValue}
         onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
         onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
+        onCreateScenarioFromLever={createScenarioFromLever}
+        noopLeverKeysBySource={noopLeverKeysBySource}
         projectionMonths={projectionMonths}
         onProjectionMonthsChange={setProjectionMonths}
         tornadoPct={tornadoPct}

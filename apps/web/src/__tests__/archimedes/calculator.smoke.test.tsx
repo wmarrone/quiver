@@ -9,12 +9,14 @@ import {
   type ArchimedesLeverKey,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesSensitivityBundle,
   type ArchimedesSimResult,
   type ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
@@ -112,6 +114,42 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
   }
 }
 
+const CLOSE_SENSITIVITY: ArchimedesSensitivityBundle = {
+  raw: [
+    {
+      key: 'closeRate',
+      label: 'Close rate',
+      impact: 50000,
+      adjusted: 10000,
+      diff: 5,
+    },
+    {
+      key: 'availNew',
+      label: 'New private-pay opportunities',
+      impact: 40000,
+      adjusted: 40000,
+      diff: 1,
+    },
+  ],
+  adjusted: [
+    {
+      key: 'availNew',
+      label: 'New private-pay opportunities',
+      impact: 40000,
+      adjusted: 40000,
+      diff: 1,
+    },
+    {
+      key: 'closeRate',
+      label: 'Close rate',
+      impact: 50000,
+      adjusted: 10000,
+      diff: 5,
+    },
+  ],
+  tornadoPct: 10,
+}
+
 const META: ArchimedesMetaResponse = {
   levers: [...ARCHIMEDES_LEVER_DEFINITIONS],
   groups: ARCHIMEDES_LEVER_GROUPS,
@@ -123,28 +161,27 @@ const META: ArchimedesMetaResponse = {
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
   maxUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
-  scenarios: [],
-  sensitivity: {
-    raw: [
-      {
-        key: 'closeRate',
-        label: 'Close rate',
-        impact: 50000,
-        adjusted: 10000,
-        diff: 5,
+  scenarios: [
+    {
+      id: 'scn-alt',
+      name: 'Alt path',
+      color: '#2563eb',
+      sim: { ...minimalSim(), cumRev: 400000, finalAnnual: 150000 },
+      sensitivity: {
+        ...CLOSE_SENSITIVITY,
+        adjusted: [
+          {
+            key: 'closeRate',
+            label: 'Close rate',
+            impact: 40000,
+            adjusted: 8000,
+            diff: 5,
+          },
+        ],
       },
-    ],
-    adjusted: [
-      {
-        key: 'closeRate',
-        label: 'Close rate',
-        impact: 50000,
-        adjusted: 10000,
-        diff: 5,
-      },
-    ],
-    tornadoPct: 10,
-  },
+    },
+  ],
+  sensitivity: CLOSE_SENSITIVITY,
   difficulty: { ...DEFAULT_DIFFICULTY },
 }
 
@@ -166,15 +203,172 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
   }
 })
 
+function renderCalculator() {
+  archimedesMocks.getMeta.mockResolvedValue(META)
+  archimedesMocks.simulate.mockResolvedValue(SIM)
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+
+  return render(
+    <ApiClientProvider baseUrl={testApiBase}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <ArchimedesCalculatorView />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ApiClientProvider>,
+  )
+}
+
 describe('Archimedes calculator smoke', () => {
-  it('renders heading, a lever label, and a KPI label', async () => {
+  beforeEach(() => {
+    window.localStorage.removeItem('archimedes-scenario-dock-pinned')
+  })
+
+  it('renders metric cards, lever matrix, compare table, and horizon header', async () => {
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+    expect(screen.getByText('New private')).toBeInTheDocument()
+    expect(screen.getByText('Hrs used')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+    const compareCard = screen
+      .getByText('Compare scenarios')
+      .closest('[data-slot="card"]') as HTMLElement | null
+    expect(compareCard).not.toBeNull()
+    expect(within(compareCard!).getByText('Final annual')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Database')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Opportunities')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Close')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('ATP')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Retention')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Waste')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Decline')).toBeInTheDocument()
+    expect(within(compareCard!).getByText('Repurchase')).toBeInTheDocument()
+    expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
+    expect(screen.getByText(/Run rate at mo 36/i)).toBeInTheDocument()
+    expect(screen.getByText('Lever impact by scenario')).toBeInTheDocument()
+    expect(screen.getByLabelText('Projection horizon')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: '36 mo' })).toBeInTheDocument()
+    // Matrix columns: Baseline + scenario
+    expect(screen.getAllByText('Baseline').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Alt path').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('Close rate')).toBeInTheDocument()
+    expect(screen.queryByText(/Revenue right now/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
+    expect(screen.queryByText('Top levers')).not.toBeInTheDocument()
+
+    // Calculator keeps all levers editable in the dock
+    expect(screen.getByLabelText(/New private-pay opportunities for Baseline/i)).not.toBeDisabled()
+    expect(screen.getByLabelText(/Provider hours used for Baseline/i)).not.toBeDisabled()
+    expect(screen.getByLabelText(/Close rate for Baseline/i)).not.toBeDisabled()
+  })
+
+  it('creates a scenario from a Baseline lever cell and re-simulates on horizon change', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with Close rate improved by 10%/i,
+        }),
+      ).toBeEnabled()
+    })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with Close rate improved by 10%/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
+    })
+
+    archimedesMocks.simulate.mockClear()
+    await user.click(screen.getByRole('radio', { name: '12 mo' }))
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as { horizon?: number }
+      expect(body.horizon).toBe(12)
+    })
+  })
+
+  it('seeds the improved lever value and requests demand mode when creating from a Baseline cell', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with New private-pay opportunities improved by 10%/i,
+        }),
+      ).toBeEnabled()
+    })
+
+    archimedesMocks.simulate.mockClear()
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with New private-pay opportunities improved by 10%/i,
+      }),
+    )
+
+    const scenarioName = /New private-pay opportunities \+10%/i
+    await waitFor(() => {
+      expect(screen.getByText(scenarioName)).toBeInTheDocument()
+    })
+
+    // Display rounds step≥1 levers; state still carries 25 * 1.1 = 27.5.
+    const demandInput = screen.getByLabelText(
+      /New private-pay opportunities for New private-pay opportunities \+10%/i,
+    ) as HTMLInputElement
+    expect(demandInput.value).toBe('28')
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as {
+        throughputSource?: string
+        scenarios?: Array<{ name: string; vals: Record<string, number> }>
+      }
+      expect(body.throughputSource).toBe('demand')
+      const created = body.scenarios?.find((s) =>
+        /New private-pay opportunities \+10%/i.test(s.name),
+      )
+      expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
+    })
+  })
+
+  it('forks from an existing scenario column and chains lever improvements', async () => {
+    const user = userEvent.setup()
     archimedesMocks.getMeta.mockResolvedValue(META)
-    archimedesMocks.simulate.mockResolvedValue(SIM)
+    archimedesMocks.simulate.mockImplementation(
+      async (req: {
+        scenarios?: Array<{ id: string; name: string; color: string; vals: Record<string, number> }>
+        horizon?: number
+      }) => ({
+        ...SIM,
+        scenarios: (req.scenarios ?? []).map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+          sim: { ...minimalSim(req.horizon ?? 36), cumRev: 400000, finalAnnual: 150000 },
+          sensitivity: CLOSE_SENSITIVITY,
+        })),
+      }),
+    )
 
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
-
     render(
       <ApiClientProvider baseUrl={testApiBase}>
         <QueryClientProvider client={qc}>
@@ -186,21 +380,104 @@ describe('Archimedes calculator smoke', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
-    })
-    expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
-    expect(screen.getByText('Provider hours used')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.getByText('Capacity used now')).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with Close rate improved by 10%/i,
+        }),
+      ).toBeEnabled()
     })
 
-    // Calculator keeps all levers editable (including throughput) and does not show actuals trend buttons
-    expect(screen.getByLabelText('New private-pay opportunities')).not.toBeDisabled()
-    expect(screen.getByLabelText('Provider hours used')).not.toBeDisabled()
-    expect(screen.getByLabelText('Close rate')).not.toBeDisabled()
-    expect(
-      screen.queryByRole('button', { name: /View new patient trend/i }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /View revenue trend/i })).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with Close rate improved by 10%/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText(/^Close rate \+10%$/i)).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
+        }),
+      ).toBeEnabled()
+    })
+
+    archimedesMocks.simulate.mockClear()
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Close rate \+10% \+ New private-pay opportunities \+10%/i),
+      ).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as {
+        scenarios?: Array<{ name: string; vals: Record<string, number> }>
+      }
+      const created = body.scenarios?.find((s) =>
+        /Close rate \+10% \+ New private-pay opportunities \+10%/i.test(s.name),
+      )
+      expect(created?.vals.closeRate).toBeCloseTo(60.5, 5)
+      expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
+    })
+  })
+
+  it('disables create when the lever is already at its bound on Baseline', async () => {
+    archimedesMocks.getMeta.mockResolvedValue({
+      ...META,
+      defaults: { ...DEFAULT_INPUTS, closeRate: 100 },
+    })
+    archimedesMocks.simulate.mockResolvedValue(SIM)
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <ArchimedesCalculatorView />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with Close rate improved by 10%/i,
+        }),
+      ).toBeDisabled()
+    })
+  })
+
+  it('exposes a pin toggle that starts pressed and can auto-hide the dock', async () => {
+    const user = userEvent.setup()
+    window.localStorage.removeItem('archimedes-scenario-dock-pinned')
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Scenario inputs/i })).toBeInTheDocument()
+    })
+
+    const pinToggle = screen.getByRole('button', { name: /Auto-hide scenario inputs/i })
+    expect(pinToggle).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(pinToggle)
+
+    await waitFor(() => {
+      const unpinned = screen.getByRole('button', { name: /Pin scenario inputs/i })
+      expect(unpinned).toHaveAttribute('aria-pressed', 'false')
+    })
+    expect(window.localStorage.getItem('archimedes-scenario-dock-pinned')).toBe('0')
   })
 })

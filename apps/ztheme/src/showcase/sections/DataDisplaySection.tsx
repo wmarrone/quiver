@@ -4,10 +4,12 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableGroupHead,
   TableHead,
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Progress } from '@quiver/core-ui/components/ui/progress'
 import { Separator } from '@quiver/core-ui/components/ui/separator'
@@ -21,6 +23,31 @@ const users = [
   { name: 'Carol White', email: 'carol@example.com', role: 'Viewer', status: 'Inactive' },
   { name: 'Dan Brown', email: 'dan@example.com', role: 'Editor', status: 'Pending' },
 ]
+
+type GroupedCol = {
+  key: string
+  label: string
+  group: string | null
+  align?: 'left' | 'right'
+}
+
+const groupedCols: GroupedCol[] = [
+  { key: 'scenario', label: 'Scenario', group: null },
+  { key: 'cum', label: 'Cum. $', group: 'Revenue', align: 'right' },
+  { key: 'annual', label: 'Final annual', group: 'Revenue', align: 'right' },
+  { key: 'util', label: 'Util', group: 'Capacity', align: 'right' },
+  { key: 'waste', label: 'Waste', group: 'Capacity', align: 'right' },
+  { key: 'close', label: 'Close', group: 'Efficiency', align: 'right' },
+]
+
+const groupedRows = [
+  { scenario: 'Baseline', cum: '$420k', annual: '$180k', util: '72%', waste: '4', close: '55%' },
+  { scenario: 'Grow demand', cum: '$510k', annual: '$210k', util: '81%', waste: '2', close: '58%' },
+  { scenario: 'Raise ATP', cum: '$490k', annual: '$205k', util: '72%', waste: '4', close: '55%' },
+]
+
+const metricCols = groupedCols.filter((c) => c.group != null)
+const metricSpans = groupSpans(metricCols, (c) => c.group!)
 
 export function DataDisplaySection() {
   const [progress] = React.useState(68)
@@ -106,6 +133,62 @@ export function DataDisplaySection() {
             </TableBody>
           </Table>
         </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-muted-foreground text-sm font-medium uppercase tracking-wider">
+          Grouped table
+        </span>
+        <p className="text-muted-foreground text-sm">
+          Two-tier headers with section rules via <code className="text-xs">TableGroupHead</code>,{' '}
+          <code className="text-xs">edge</code>, and <code className="text-xs">groupSpans</code>.
+        </p>
+        <Table maxHeight="14rem" className="min-w-max">
+          <TableHeader sticky>
+            <TableRow className="hover:bg-transparent">
+              <TableHead rowSpan={2} sticky="left" size="compact" className="align-bottom">
+                Scenario
+              </TableHead>
+              {metricSpans.map((g) => (
+                <TableGroupHead key={g.group} colSpan={g.span}>
+                  {g.group}
+                </TableGroupHead>
+              ))}
+            </TableRow>
+            <TableRow className="hover:bg-transparent">
+              {metricCols.map((col, i) => (
+                <TableHead
+                  key={col.key}
+                  size="compact"
+                  align={col.align}
+                  edge={groupEdge(metricCols, i, (c) => c.group!)}
+                >
+                  {col.label}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {groupedRows.map((row) => (
+              <TableRow key={row.scenario}>
+                <TableCell sticky="left" size="compact" className="bg-card font-medium">
+                  {row.scenario}
+                </TableCell>
+                {metricCols.map((col, i) => (
+                  <TableCell
+                    key={col.key}
+                    size="compact"
+                    align={col.align}
+                    edge={groupEdge(metricCols, i, (c) => c.group!)}
+                    className="tabular-nums"
+                  >
+                    {row[col.key as keyof typeof row]}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </div>
 
       <DemoGrid label="Progress">
