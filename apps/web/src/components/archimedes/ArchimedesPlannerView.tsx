@@ -244,21 +244,40 @@ export function ArchimedesPlannerView() {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
 
-  const noopLeverKeys = useMemo((): ReadonlySet<ArchimedesLeverKey> => {
-    if (base == null) return new Set()
-    return new Set(
-      ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
-        isLeverImprovementNoop(base, d.key, tornadoPct),
-      ).map((d) => d.key),
-    )
-  }, [base, tornadoPct])
+  const sourceInputsById = useMemo(() => {
+    const m = new Map<string, ArchimedesInputs>()
+    if (base == null) return m
+    m.set('base', base)
+    for (const s of scenarios) m.set(s.id, { ...base, ...s.vals } as ArchimedesInputs)
+    return m
+  }, [base, scenarios])
+
+  const noopLeverKeysBySource = useMemo(() => {
+    const m = new Map<string, ReadonlySet<ArchimedesLeverKey>>()
+    for (const [id, inputs] of sourceInputsById) {
+      m.set(
+        id,
+        new Set(
+          ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
+            isLeverImprovementNoop(inputs, d.key, tornadoPct),
+          ).map((d) => d.key),
+        ),
+      )
+    }
+    return m
+  }, [sourceInputsById, tornadoPct])
 
   const createScenarioFromLever = useCallback(
-    (key: ArchimedesLeverKey) => {
+    (key: ArchimedesLeverKey, sourceId: string) => {
       if (base == null) return
-      if (isLeverImprovementNoop(base, key, tornadoPct)) return
-      // Always fork from Baseline; use Duplicate in the dock to copy a scenario.
-      const nv = improvedLeverValue(base, key, tornadoPct)
+      const sourceScn =
+        sourceId === 'base' ? null : (scenarios.find((s) => s.id === sourceId) ?? null)
+      const sourceInputs =
+        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
+      if (isLeverImprovementNoop(sourceInputs, key, tornadoPct)) return
+      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
+      const vals: ArchimedesScenarioInput['vals'] =
+        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
       const id = `scn-${Date.now()}`
       const color =
         ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
@@ -267,15 +286,15 @@ export function ArchimedesPlannerView() {
         ...list,
         {
           id,
-          name: improvedLeverScenarioName(label, key, tornadoPct),
+          name: improvedLeverScenarioName(label, key, tornadoPct, sourceScn?.name),
           color,
-          vals: { [key]: nv },
+          vals,
         },
       ])
       setActiveId(id)
       setThroughputSource('demand')
     },
-    [base, scenarios.length, tornadoPct],
+    [base, scenarios, tornadoPct],
   )
 
   const onActualsHorizonChange = useCallback((value: string) => {
@@ -376,7 +395,7 @@ export function ArchimedesPlannerView() {
         setLever('declineIsAnnual', annual)
       }}
       onCreateScenarioFromLever={createScenarioFromLever}
-      noopLeverKeys={noopLeverKeys}
+      noopLeverKeysBySource={noopLeverKeysBySource}
       projectionMonths={projectionMonths}
       onProjectionMonthsChange={setProjectionMonths}
       tornadoPct={tornadoPct}

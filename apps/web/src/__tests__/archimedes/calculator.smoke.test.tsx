@@ -267,15 +267,23 @@ describe('Archimedes calculator smoke', () => {
     expect(screen.getByLabelText(/Close rate for Baseline/i)).not.toBeDisabled()
   })
 
-  it('creates a scenario from a lever and re-simulates on horizon change', async () => {
+  it('creates a scenario from a Baseline lever cell and re-simulates on horizon change', async () => {
     const user = userEvent.setup()
     renderCalculator()
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /New scenario from Close rate/i })).toBeEnabled()
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with Close rate improved by 10%/i,
+        }),
+      ).toBeEnabled()
     })
 
-    await user.click(screen.getByRole('button', { name: /New scenario from Close rate/i }))
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with Close rate improved by 10%/i,
+      }),
+    )
 
     await waitFor(() => {
       expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
@@ -291,19 +299,23 @@ describe('Archimedes calculator smoke', () => {
     })
   })
 
-  it('seeds the improved lever value and requests demand mode when creating from a lever', async () => {
+  it('seeds the improved lever value and requests demand mode when creating from a Baseline cell', async () => {
     const user = userEvent.setup()
     renderCalculator()
 
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: /New scenario from New private-pay opportunities/i }),
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with New private-pay opportunities improved by 10%/i,
+        }),
       ).toBeEnabled()
     })
 
     archimedesMocks.simulate.mockClear()
     await user.click(
-      screen.getByRole('button', { name: /New scenario from New private-pay opportunities/i }),
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with New private-pay opportunities improved by 10%/i,
+      }),
     )
 
     const scenarioName = /New private-pay opportunities \+10%/i
@@ -328,6 +340,119 @@ describe('Archimedes calculator smoke', () => {
         /New private-pay opportunities \+10%/i.test(s.name),
       )
       expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
+    })
+  })
+
+  it('forks from an existing scenario column and chains lever improvements', async () => {
+    const user = userEvent.setup()
+    archimedesMocks.getMeta.mockResolvedValue(META)
+    archimedesMocks.simulate.mockImplementation(
+      async (req: {
+        scenarios?: Array<{ id: string; name: string; color: string; vals: Record<string, number> }>
+        horizon?: number
+      }) => ({
+        ...SIM,
+        scenarios: (req.scenarios ?? []).map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+          sim: { ...minimalSim(req.horizon ?? 36), cumRev: 400000, finalAnnual: 150000 },
+          sensitivity: CLOSE_SENSITIVITY,
+        })),
+      }),
+    )
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <ArchimedesCalculatorView />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with Close rate improved by 10%/i,
+        }),
+      ).toBeEnabled()
+    })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with Close rate improved by 10%/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText(/^Close rate \+10%$/i)).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
+        }),
+      ).toBeEnabled()
+    })
+
+    archimedesMocks.simulate.mockClear()
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Close rate \+10% \+ New private-pay opportunities \+10%/i),
+      ).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as {
+        scenarios?: Array<{ name: string; vals: Record<string, number> }>
+      }
+      const created = body.scenarios?.find((s) =>
+        /Close rate \+10% \+ New private-pay opportunities \+10%/i.test(s.name),
+      )
+      expect(created?.vals.closeRate).toBeCloseTo(60.5, 5)
+      expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
+    })
+  })
+
+  it('disables create when the lever is already at its bound on Baseline', async () => {
+    archimedesMocks.getMeta.mockResolvedValue({
+      ...META,
+      defaults: { ...DEFAULT_INPUTS, closeRate: 100 },
+    })
+    archimedesMocks.simulate.mockResolvedValue(SIM)
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <ArchimedesCalculatorView />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Baseline with Close rate improved by 10%/i,
+        }),
+      ).toBeDisabled()
     })
   })
 })

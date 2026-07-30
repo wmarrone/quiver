@@ -11,8 +11,9 @@ export function improvedLeverScenarioName(
   label: string,
   key: ArchimedesLeverKey,
   tornadoPct: number,
+  sourceName?: string,
 ): string {
   const dir = ARCHIMEDES_LEVER_DEFINITION_BY_KEY[key].dir
-  const sign = dir > 0 ? '+' : '−'
-  return `${label} ${sign}${tornadoPct}%`
+  const suffix = `${label} ${dir > 0 ? '+' : '−'}${tornadoPct}%`
+  return sourceName == null ? suffix : `${sourceName} + ${suffix}`
 }

@@ -1,6 +1,5 @@
 import { ArchimedesDifficultyBadge } from '@/components/archimedes/ArchimedesLeverRow'
 import { fmt$k } from '@/components/archimedes/format'
-import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -16,12 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@quiver/core-ui/components/ui/tooltip'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesLeverKey,
@@ -68,9 +62,9 @@ export type ArchimedesLeverCompareMatrixProps = {
   tornadoPct: 5 | 10 | 20
   onTornadoPctChange: (pct: 5 | 10 | 20) => void
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>
-  onCreateScenarioFromLever: (key: ArchimedesLeverKey) => void
-  /** Levers already at their bound — improving them would create a no-op scenario. */
-  noopLeverKeys?: ReadonlySet<ArchimedesLeverKey>
+  onCreateScenarioFromLever: (key: ArchimedesLeverKey, sourceId: string) => void
+  /** Per-source levers already at their bound — improving them would create a no-op scenario. */
+  noopLeverKeysBySource?: ReadonlyMap<string, ReadonlySet<ArchimedesLeverKey>>
   /** Calculator labels Baseline; Planner labels Current Numbers. */
   mode?: 'calculator' | 'planner'
 }
@@ -81,7 +75,7 @@ export function ArchimedesLeverCompareMatrix({
   onTornadoPctChange,
   diffLabels,
   onCreateScenarioFromLever,
-  noopLeverKeys,
+  noopLeverKeysBySource,
   mode = 'calculator',
 }: ArchimedesLeverCompareMatrixProps) {
   const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
@@ -183,13 +177,13 @@ export function ArchimedesLeverCompareMatrix({
         {leverKeys.length === 0 ? (
           <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
         ) : (
-          // Header (~2.5rem) + ~5.5 body rows (~2.75rem each with the New scenario control).
-          <Table maxHeight="calc(2.5rem + 5.5 * 2.75rem)" className="min-w-max">
+          // Roughly header + ~7 body rows of compact cells.
+          <Table maxHeight="calc(18.875rem)" className="min-w-max">
             <TableHeader sticky>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="min-w-52">Lever</TableHead>
+                <TableHead className="min-w-44">Lever</TableHead>
                 {columns.map((col) => (
-                  <TableHead key={col.id} className="min-w-24 text-right">
+                  <TableHead key={col.id} className="min-w-28 text-right">
                     <span className="inline-flex items-center justify-end gap-1.5">
                       <span
                         className={cn('size-2 shrink-0 rounded-full', col.swatchClass)}
@@ -205,62 +199,47 @@ export function ArchimedesLeverCompareMatrix({
             <TableBody>
               {leverKeys.map((key) => {
                 const meta = leverMeta.get(key)
-                const isNoop = noopLeverKeys?.has(key) === true
                 const createLabel = meta?.label ?? key
-                const createTitle = isNoop
-                  ? `${createLabel} is already at its limit — improving by ${tornadoPct}% would not change the value`
-                  : `New scenario with ${createLabel} improved by ${tornadoPct}%`
                 return (
                   <TableRow key={key}>
                     <TableCell>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex min-w-0 items-center gap-1.5">
-                          <span className="truncate text-xs font-medium">{meta?.label ?? key}</span>
-                          {meta != null ? (
-                            <ArchimedesDifficultyBadge
-                              difficulty={clampDifficulty(meta.diff)}
-                              labels={diffLabels}
-                            />
-                          ) : null}
-                        </span>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-sm"
-                                className="size-7 shrink-0"
-                                disabled={isNoop}
-                                title={createTitle}
-                                aria-label={`New scenario from ${createLabel}`}
-                                onClick={() => onCreateScenarioFromLever(key)}
-                              >
-                                <PlusIcon className="size-3.5" />
-                              </Button>
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="max-w-xs">
-                            {createTitle}
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-xs font-medium">{meta?.label ?? key}</span>
+                        {meta != null ? (
+                          <ArchimedesDifficultyBadge
+                            difficulty={clampDifficulty(meta.diff)}
+                            labels={diffLabels}
+                          />
+                        ) : null}
+                      </span>
                     </TableCell>
                     {columns.map((col) => {
                       const impact = impactByCol.map.get(col.id)?.get(key)
                       const rank = impactByCol.rankByCol.get(col.id)?.get(key)
-                      return (
-                        <TableCell key={col.id} className="text-right text-xs tabular-nums">
-                          {impact == null ? (
+                      const isNoop = noopLeverKeysBySource?.get(col.id)?.has(key) === true
+                      const disabled = impact == null || isNoop
+                      if (impact == null) {
+                        return (
+                          <TableCell key={col.id} className="text-right text-xs tabular-nums">
                             <span className="text-muted-foreground">—</span>
-                          ) : (
-                            <span className="inline-flex items-center justify-end gap-1.5">
-                              {rank != null ? <ImpactRankBadge rank={rank} /> : null}
-                              <span className={cn(rank != null && 'font-semibold')}>
-                                {fmt$k(impact)}
-                              </span>
+                          </TableCell>
+                        )
+                      }
+                      return (
+                        <TableCell key={col.id} className="p-0 text-right text-xs tabular-nums">
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            aria-label={`New scenario from ${col.name} with ${createLabel} improved by ${tornadoPct}%`}
+                            onClick={() => onCreateScenarioFromLever(key, col.id)}
+                            className="focus-visible:ring-ring enabled:hover:border-primary enabled:hover:bg-muted group flex h-full min-h-8 w-full items-center justify-end gap-1.5 border border-transparent px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 enabled:hover:cursor-pointer disabled:cursor-default disabled:opacity-60"
+                          >
+                            <PlusIcon className="text-muted-foreground size-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                            {rank != null ? <ImpactRankBadge rank={rank} /> : null}
+                            <span className={cn(rank != null && 'font-semibold')}>
+                              {fmt$k(impact)}
                             </span>
-                          )}
+                          </button>
                         </TableCell>
                       )
                     })}

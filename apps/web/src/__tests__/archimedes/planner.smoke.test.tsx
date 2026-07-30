@@ -331,8 +331,12 @@ describe('Archimedes planner smoke', () => {
       screen.queryByRole('spinbutton', { name: /Close rate for Current Actuals/i }),
     ).not.toBeInTheDocument()
 
-    // New scenario from lever always forks Baseline (no dock copy-source selection)
-    expect(screen.getByRole('button', { name: /New scenario from Close rate/i })).toBeEnabled()
+    // New scenario from a Current Numbers cell is always available when the lever can move
+    expect(
+      screen.getByRole('button', {
+        name: /New scenario from Current Numbers with Close rate improved by 10%/i,
+      }),
+    ).toBeEnabled()
   })
 
   it('selects Max Utilization in the dock and unlocks levers on scenarios', async () => {
@@ -366,15 +370,23 @@ describe('Archimedes planner smoke', () => {
     ).toBeInTheDocument()
   })
 
-  it('creates a scenario from a lever (always enabled)', async () => {
+  it('creates a scenario from a Current Numbers lever cell', async () => {
     const user = userEvent.setup()
     renderPlanner()
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /New scenario from Close rate/i })).toBeEnabled()
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Current Numbers with Close rate improved by 10%/i,
+        }),
+      ).toBeEnabled()
     })
 
-    await user.click(screen.getByRole('button', { name: /New scenario from Close rate/i }))
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Current Numbers with Close rate improved by 10%/i,
+      }),
+    )
     await waitFor(() => {
       expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
     })
