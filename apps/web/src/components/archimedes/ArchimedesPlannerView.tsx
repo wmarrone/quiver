@@ -2,19 +2,24 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/archimedes/archimedesSc
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/archimedes/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/archimedes/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
+import {
+  improvedLeverScenarioName,
+  improvedLeverValue,
+} from '@/components/archimedes/improvedLeverValue'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesPlannerActuals } from '@/hooks/useArchimedesPlannerActuals'
 import { useArchimedesPlannerSimulate } from '@/hooks/useArchimedesPlannerSimulate'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import type {
-  ArchimedesInputs,
-  ArchimedesLeverKey,
-  ArchimedesPlannerSimulateRequest,
-  ArchimedesScenarioInput,
-  ArchimedesThroughputSource,
-  VcpActualsHorizon,
+import {
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  type ArchimedesInputs,
+  type ArchimedesLeverKey,
+  type ArchimedesPlannerSimulateRequest,
+  type ArchimedesScenarioInput,
+  type ArchimedesThroughputSource,
+  type VcpActualsHorizon,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -71,7 +76,6 @@ export function ArchimedesPlannerView() {
       projectionMonths,
       tornadoPct,
       difficulty,
-      activeId,
       includeSensitivity: true,
       throughputSource,
     }
@@ -82,7 +86,6 @@ export function ArchimedesPlannerView() {
     projectionMonths,
     tornadoPct,
     difficulty,
-    activeId,
     throughputSource,
   ])
 
@@ -239,6 +242,38 @@ export function ArchimedesPlannerView() {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
 
+  const createScenarioFromLever = useCallback(
+    (key: ArchimedesLeverKey) => {
+      if (base == null) return
+      // Dock selection is the copy source; Actuals/Max fall back to Baseline.
+      const sourceScn =
+        activeId === 'base' || activeId === 'actuals' || activeId === 'max'
+          ? null
+          : (scenarios.find((s) => s.id === activeId) ?? null)
+      const sourceInputs =
+        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
+      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
+      const vals: ArchimedesScenarioInput['vals'] =
+        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
+      const id = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      const label = ARCHIMEDES_LEVER_DEFINITION_BY_KEY[key].label
+      setScenarios((list) => [
+        ...list,
+        {
+          id,
+          name: improvedLeverScenarioName(label, key, tornadoPct),
+          color,
+          vals,
+        },
+      ])
+      setActiveId(id)
+      setThroughputSource('demand')
+    },
+    [activeId, base, scenarios, tornadoPct],
+  )
+
   const onActualsHorizonChange = useCallback((value: string) => {
     if (value !== 'T3' && value !== 'T12') return
     setActualsHorizon(value)
@@ -338,6 +373,7 @@ export function ArchimedesPlannerView() {
         if (pulledKeys.includes('declineRate')) return
         setLever('declineIsAnnual', annual)
       }}
+      onCreateScenarioFromLever={createScenarioFromLever}
       projectionMonths={projectionMonths}
       onProjectionMonthsChange={setProjectionMonths}
       tornadoPct={tornadoPct}
@@ -354,10 +390,6 @@ export function ArchimedesPlannerView() {
       actuals={actualsQuery.data ?? null}
       mode="planner"
       throughputSource={throughputSource}
-      sectionIntro={{
-        title: 'Your clinic & scenarios',
-        body: 'Current Actuals shows measured values. Max Utilization scales volume at current ratios to fill all provider hours. Add scenario tabs to change hours used and other levers.',
-      }}
     />
   )
 }

@@ -2,6 +2,10 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/archimedes/archimedesSc
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/archimedes/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/archimedes/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
+import {
+  improvedLeverScenarioName,
+  improvedLeverValue,
+} from '@/components/archimedes/improvedLeverValue'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
@@ -26,6 +30,7 @@ import {
   type ArchimedesSimulateRequest,
   type ArchimedesThroughputSource,
   type VcpPlanUnitModel,
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -98,11 +103,10 @@ export function ArchimedesCalculatorView() {
       horizon: projectionMonths,
       tornadoPct,
       difficulty,
-      activeId,
       includeSensitivity: true,
       throughputSource,
     }
-  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, activeId, throughputSource])
+  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, throughputSource])
 
   const simQuery = useArchimedesSimulate(simulateRequest)
 
@@ -241,6 +245,38 @@ export function ArchimedesCalculatorView() {
   const changeScenarioColor = useCallback((id: string, color: string) => {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
   }, [])
+
+  const createScenarioFromLever = useCallback(
+    (key: ArchimedesLeverKey) => {
+      if (base == null) return
+      // Dock selection is the copy source; Actuals/Max fall back to Baseline.
+      const sourceScn =
+        activeId === 'base' || activeId === 'actuals' || activeId === 'max'
+          ? null
+          : (scenarios.find((s) => s.id === activeId) ?? null)
+      const sourceInputs =
+        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
+      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
+      const vals: ArchimedesScenarioInput['vals'] =
+        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
+      const id = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      const label = ARCHIMEDES_LEVER_DEFINITION_BY_KEY[key].label
+      setScenarios((list) => [
+        ...list,
+        {
+          id,
+          name: improvedLeverScenarioName(label, key, tornadoPct),
+          color,
+          vals,
+        },
+      ])
+      setActiveId(id)
+      setThroughputSource('hours')
+    },
+    [activeId, base, scenarios, tornadoPct],
+  )
 
   const buildUnitModel = useCallback((): VcpPlanUnitModel | null => {
     if (base == null || difficulty == null) return null
@@ -448,6 +484,7 @@ export function ArchimedesCalculatorView() {
         onEditValue={editValue}
         onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
         onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
+        onCreateScenarioFromLever={createScenarioFromLever}
         projectionMonths={projectionMonths}
         onProjectionMonthsChange={setProjectionMonths}
         tornadoPct={tornadoPct}

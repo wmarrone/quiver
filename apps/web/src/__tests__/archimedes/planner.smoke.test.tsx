@@ -300,81 +300,89 @@ function renderPlanner() {
 }
 
 describe('Archimedes planner smoke', () => {
-  it('renders Current Actuals with measured values by default', async () => {
+  it('renders compare matrix and system dock rows', async () => {
     renderPlanner()
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
     })
     expect(screen.getByText(/2025-07-01 → 2026-06-30 · 2 practice orgs/i)).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /Current Actuals/i })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /Max Utilization/i })).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(screen.getByText('Current actuals')).toBeInTheDocument()
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
     })
-    // Read-only lever card (left) — same layout as the simulated tabs
-    expect(screen.getByText('New private-pay opportunities')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('spinbutton', { name: 'New private-pay opportunities' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getAllByText('Provider hours used').length).toBeGreaterThanOrEqual(1)
-    expect(
-      screen.queryByRole('spinbutton', { name: 'Provider hours used' }),
-    ).not.toBeInTheDocument()
-    // Measured KPI cards (right) — same visual format as Max Utilization
-    expect(screen.getByText(/Revenue right now · Current Actuals/i)).toBeInTheDocument()
-    expect(screen.getByText('Capacity used now')).toBeInTheDocument()
-    expect(screen.getByText('New patients / mo')).toBeInTheDocument()
-    expect(screen.getByText('Private new patients / mo')).toBeInTheDocument()
-    expect(screen.getByText('TPA new patients / mo')).toBeInTheDocument()
-    expect(screen.getByText('Reverse referrals')).toBeInTheDocument()
-    expect(screen.getByText('TPA conversions')).toBeInTheDocument()
-    expect(screen.getByText('Scheduled opps / mo')).toBeInTheDocument()
-    expect(screen.getByText('Completed opps / mo')).toBeInTheDocument()
-    expect(screen.getByText('Show rate')).toBeInTheDocument()
-    expect(screen.getByText('Tested not sold / mo')).toBeInTheDocument()
-    // Non-pulled levers show —; pulled levers show hydrated numbers
-    expect(screen.getByLabelText('TPA fit rate')).toHaveTextContent('—')
-    expect(screen.getByLabelText('TPA fitting fee')).toHaveTextContent('—')
-    expect(screen.getByLabelText('Close rate')).toHaveTextContent('48')
-    expect(screen.getByLabelText('Avg transaction price')).toHaveTextContent('3,200')
-    // No simulation chrome on Current Actuals
+    expect(screen.getAllByText('Current Actuals').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Max Utilization').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Current Numbers').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('Lever impact by scenario')).toBeInTheDocument()
+    expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('Projection horizon')).toBeInTheDocument()
+    expect(screen.queryByText(/Revenue right now/i)).not.toBeInTheDocument()
     expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
+    expect(screen.queryByText('Top levers')).not.toBeInTheDocument()
+
+    // Actuals row: measured levers shown read-only; unmeasured show —
+    expect(screen.getByLabelText(/Close rate for Current Actuals/i)).toHaveTextContent('48')
+    expect(screen.getByLabelText(/Avg transaction price for Current Actuals/i)).toHaveTextContent(
+      '3200',
+    )
+    // TPA fit rate not pulled → unavailable dash in Actuals row (multiple — cells exist)
+    expect(
+      screen.queryByRole('spinbutton', { name: /Close rate for Current Actuals/i }),
+    ).not.toBeInTheDocument()
+
+    // New scenario from lever is always available (Actuals/Max fall back to Baseline)
+    expect(screen.getByRole('button', { name: /New scenario from Close rate/i })).toBeEnabled()
   })
 
-  it('shows Max Utilization as read-only and unlocks levers on scenarios', async () => {
+  it('selects Max Utilization in the dock and unlocks levers on scenarios', async () => {
     const user = userEvent.setup()
     renderPlanner()
 
     await waitFor(() => {
-      expect(screen.getByText('Current actuals')).toBeInTheDocument()
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('tab', { name: /Max Utilization/i }))
+    // Compare rows are no longer selectable — click Max Utilization in the dock
+    const maxDock = screen.getByLabelText(/Provider hours used for Max Utilization/i)
+    await user.click(maxDock.closest('tr') ?? maxDock)
+
     await waitFor(() => {
-      expect(screen.getByText('Provider hours used')).toBeInTheDocument()
-      expect(screen.getByText('Capacity used now')).toBeInTheDocument()
+      expect(screen.getByLabelText(/Provider hours used for Max Utilization/i)).toHaveTextContent(
+        '140',
+      )
     })
-
-    // Max Utilization locks all levers (read-only display)
     expect(
-      screen.queryByRole('spinbutton', { name: 'New private-pay opportunities' }),
+      screen.queryByRole('spinbutton', { name: /Provider hours used for Max Utilization/i }),
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('spinbutton', { name: 'Provider hours used' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Provider hours used')).toHaveTextContent('140')
 
     await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
     await waitFor(() => {
-      expect(screen.getByDisplayValue('Scenario 1')).toBeInTheDocument()
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
     })
 
     expect(
-      screen.getByRole('spinbutton', { name: 'New private-pay opportunities' }),
+      screen.getByRole('spinbutton', { name: /New private-pay opportunities for Scenario 1/i }),
     ).not.toBeDisabled()
-    expect(screen.getByRole('spinbutton', { name: 'Provider hours used' })).not.toBeDisabled()
-    expect(screen.getByRole('checkbox', { name: /See TPA patients/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('spinbutton', { name: /Provider hours used for Scenario 1/i }),
+    ).not.toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: /See TPA patients for Scenario 1/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('creates a scenario from a lever (always enabled)', async () => {
+    const user = userEvent.setup()
+    renderPlanner()
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /New scenario from Close rate/i })).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('button', { name: /New scenario from Close rate/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
+    })
   })
 })

@@ -1,6 +1,7 @@
 import type {
   ArchimedesInputs,
   ArchimedesLeverKey,
+  ArchimedesSensitivityBundle,
   ArchimedesSimulateRequest,
   ArchimedesSimulateResponse,
   ArchimedesThroughputSource,
@@ -30,7 +31,6 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   const horizon = req.horizon ?? 36
   const tornadoPct = req.tornadoPct ?? 10
   const includeSensitivity = req.includeSensitivity !== false
-  const activeId = req.activeId ?? 'base'
   const throughputSource: ArchimedesThroughputSource = req.throughputSource ?? 'hours'
   // The base/Current line can be pinned independently of the scenario-editing
   // toggle (Planner pins it to 'hours' so Current = "continue at measured used
@@ -42,47 +42,39 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
     ...req.difficulty,
   }
 
+  // Freeze demand at the resolved mix so tornado trials measure lever impact
+  // without the throughput resolver undoing demand perturbations.
+  const sensitivityFor = (
+    raw: ArchimedesInputs,
+    source: ArchimedesThroughputSource,
+  ): ArchimedesSensitivityBundle => {
+    const resolved = resolveThroughputInputs(raw, horizon, source)
+    return computeArchimedesSensitivity(
+      { ...resolved, usedHours: 0 },
+      horizon,
+      tornadoPct,
+      difficulty,
+    )
+  }
+
   const baseSim = simulateResolved(req.base, horizon, baseThroughputSource)
   const maxUtilization = simulateResolved(
     { ...req.base, usedHours: Math.max(0, req.base.availableHours) },
     horizon,
     'hours',
   )
-  const scenarios = (req.scenarios ?? []).map((s) => ({
-    id: s.id,
-    name: s.name,
-    color: s.color,
-    sim: simulateResolved(mergeScenarioInputs(req.base, s.vals), horizon, throughputSource),
-  }))
+  const scenarios = (req.scenarios ?? []).map((s) => {
+    const raw = mergeScenarioInputs(req.base, s.vals)
+    return {
+      id: s.id,
+      name: s.name,
+      color: s.color,
+      sim: simulateResolved(raw, horizon, throughputSource),
+      sensitivity: includeSensitivity ? sensitivityFor(raw, throughputSource) : null,
+    }
+  })
 
-  let sensitivity: ArchimedesSimulateResponse['sensitivity'] = null
-  if (includeSensitivity) {
-    const activeScn =
-      activeId === 'base' || activeId === 'actuals' || activeId === 'max'
-        ? null
-        : (req.scenarios ?? []).find((s) => s.id === activeId)
-    const activeRaw =
-      activeId === 'max'
-        ? { ...req.base, usedHours: Math.max(0, req.base.availableHours) }
-        : activeScn
-          ? mergeScenarioInputs(req.base, activeScn.vals)
-          : req.base
-    // Freeze demand at the resolved mix so tornado trials measure lever impact
-    // without the throughput resolver undoing demand perturbations.
-    const activeThroughput: ArchimedesThroughputSource =
-      activeId === 'max'
-        ? 'hours'
-        : activeId === 'base' || activeId === 'actuals'
-          ? baseThroughputSource
-          : throughputSource
-    const resolvedActive = resolveThroughputInputs(activeRaw, horizon, activeThroughput)
-    sensitivity = computeArchimedesSensitivity(
-      { ...resolvedActive, usedHours: 0 },
-      horizon,
-      tornadoPct,
-      difficulty,
-    )
-  }
+  const sensitivity = includeSensitivity ? sensitivityFor(req.base, baseThroughputSource) : null
 
   return {
     base: baseSim,

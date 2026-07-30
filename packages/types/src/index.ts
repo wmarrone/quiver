@@ -863,6 +863,7 @@ export {
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
   type ArchimedesScenarioInput,
+  type ArchimedesSensitivityBundle,
   type ArchimedesSensitivityRow,
   type ArchimedesSimResult,
   type ArchimedesPlannerSimulateRequest,

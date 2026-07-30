@@ -16,6 +16,7 @@ export type {
   ArchimedesPlannerSimulateRequest,
   ArchimedesPlannerSimulateResponse,
   ArchimedesScenarioInput,
+  ArchimedesSensitivityBundle,
   ArchimedesSensitivityRow,
   ArchimedesSimResult,
   ArchimedesSimulateRequest,

@@ -142,27 +142,44 @@ export type ArchimedesScenarioGridProps = {
   onEditValue: (targetId: string, key: LeverEditKey, value: number | boolean) => void
   onResetScenarioVal: (id: string, key: LeverEditKey) => void
   simFetching?: boolean
+  mode?: 'calculator' | 'planner'
+  /** Planner: levers hydrated from actuals — locked on Current Numbers, measured on Actuals. */
+  lockedKeys?: ArchimedesLeverKey[]
+}
+
+type GridRow = {
+  id: string
+  name: string
+  color: string | null
+  scenario: ArchimedesScenarioInput | null
+  kind: 'actuals' | 'max' | 'base' | 'scenario'
 }
 
 function LeverCell({
   targetId,
+  rowName,
   col,
   value,
   max,
   changed,
   accentColor,
   disabled = false,
+  readOnly = false,
+  unavailable = false,
   className,
   onEditValue,
   onReset,
 }: {
   targetId: string
+  rowName: string
   col: GridColumn
   value: number
   max?: number
   changed: boolean
   accentColor?: string
   disabled?: boolean
+  readOnly?: boolean
+  unavailable?: boolean
   className?: string
   onEditValue: (targetId: string, key: LeverEditKey, value: number | boolean) => void
   onReset?: () => void
@@ -182,14 +199,27 @@ function LeverCell({
   const editKey: LeverEditKey = col.kind === 'lever' ? col.key : 'usedHours'
   const effectiveMax = max ?? def.max
   const accentStyle: CSSProperties | undefined =
-    changed && accentColor != null && !disabled
+    changed && accentColor != null && !disabled && !readOnly
       ? { borderColor: accentColor, boxShadow: `inset 0 0 0 1px ${accentColor}` }
       : undefined
 
-  if (disabled) {
+  if (disabled || unavailable) {
     return (
       <TableCell className={cn('text-muted-foreground p-1.5 text-center text-xs', className)}>
         —
+      </TableCell>
+    )
+  }
+
+  if (readOnly) {
+    return (
+      <TableCell className={cn('p-1.5', className)}>
+        <span
+          className="text-muted-foreground block h-7 w-[4.75rem] px-1.5 text-right text-xs tabular-nums leading-7"
+          aria-label={`${def.label} for ${rowName}`}
+        >
+          {cellNumber(value, def.step)}
+        </span>
       </TableCell>
     )
   }
@@ -210,7 +240,7 @@ function LeverCell({
               min={def.min}
               max={effectiveMax}
               step={def.step}
-              aria-label={`${def.label} for ${targetId === 'base' ? 'Baseline' : targetId}`}
+              aria-label={`${def.label} for ${rowName}`}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const next = e.target.valueAsNumber
@@ -264,22 +294,45 @@ export function ArchimedesScenarioGrid({
   onEditValue,
   onResetScenarioVal,
   simFetching = false,
+  mode = 'calculator',
+  lockedKeys,
 }: ArchimedesScenarioGridProps) {
-  const rows: {
-    id: string
-    name: string
-    color: string | null
-    scenario: ArchimedesScenarioInput | null
-  }[] = [
-    { id: 'base', name: 'Baseline', color: null, scenario: null },
-    ...scenarios.map((s) => ({ id: s.id, name: s.name, color: s.color, scenario: s })),
-  ]
+  const isPlanner = mode === 'planner'
+  const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
+  const baselineName = isPlanner ? 'Current Numbers' : 'Baseline'
 
-  const rowTpaOn = (scenario: ArchimedesScenarioInput | null) =>
-    resolveInputs(base, scenario).tpaEnabled !== false
+  const rows: GridRow[] = isPlanner
+    ? [
+        { id: 'actuals', name: 'Current Actuals', color: null, scenario: null, kind: 'actuals' },
+        { id: 'max', name: 'Max Utilization', color: null, scenario: null, kind: 'max' },
+        { id: 'base', name: baselineName, color: null, scenario: null, kind: 'base' },
+        ...scenarios.map(
+          (s): GridRow => ({
+            id: s.id,
+            name: s.name,
+            color: s.color,
+            scenario: s,
+            kind: 'scenario',
+          }),
+        ),
+      ]
+    : [
+        { id: 'base', name: baselineName, color: null, scenario: null, kind: 'base' },
+        ...scenarios.map(
+          (s): GridRow => ({
+            id: s.id,
+            name: s.name,
+            color: s.color,
+            scenario: s,
+            kind: 'scenario',
+          }),
+        ),
+      ]
+
+  const rowTpaOn = (row: GridRow) => resolveInputs(base, row.scenario).tpaEnabled !== false
 
   // Keep TPA lever columns visible if any row models TPA patients.
-  const showTpaColumns = rows.some((r) => rowTpaOn(r.scenario))
+  const showTpaColumns = rows.some((r) => rowTpaOn(r))
   const columns = useMemo(() => buildColumns(showTpaColumns), [showTpaColumns])
   const spans = useMemo(() => groupSpans(columns), [columns])
   const [editingNameId, setEditingNameId] = useState<string | null>(null)
@@ -296,7 +349,9 @@ export function ArchimedesScenarioGrid({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <h3 className="text-base font-semibold tracking-tight sm:text-lg">Scenario inputs</h3>
-          <p className="text-muted-foreground text-xs">Select a row to focus the chart above.</p>
+          <p className="text-muted-foreground text-xs">
+            Select a Baseline or scenario row as the copy source for new scenarios from levers.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}
@@ -381,12 +436,25 @@ export function ArchimedesScenarioGrid({
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
-              const inputs = resolveInputs(base, row.scenario)
+              const isSystem = row.kind === 'actuals' || row.kind === 'max'
+              const isBase = row.kind === 'base'
+              const isScenario = row.kind === 'scenario'
+              const rowReadOnly = isSystem
+              const inputs =
+                row.kind === 'max'
+                  ? { ...base, usedHours: Math.max(0, base.availableHours) }
+                  : resolveInputs(base, row.scenario)
               const active = activeId === row.id
-              const isBase = row.id === 'base'
               const tpaOn = inputs.tpaEnabled !== false
               const tpaChanged =
-                !isBase && row.scenario != null && 'tpaEnabled' in row.scenario.vals
+                isScenario && row.scenario != null && 'tpaEnabled' in row.scenario.vals
+              const swatchClass =
+                row.kind === 'max'
+                  ? 'bg-forest-600'
+                  : row.kind === 'actuals' || row.kind === 'base'
+                    ? 'bg-foreground'
+                    : undefined
+
               return (
                 <TableRow
                   key={row.id}
@@ -396,58 +464,60 @@ export function ArchimedesScenarioGrid({
                 >
                   <TableCell className="bg-card sticky left-0 z-10 border-r p-1.5">
                     <div className="flex items-center gap-2">
-                      {isBase ? (
-                        <span
-                          className="bg-foreground size-2.5 shrink-0 rounded-full"
-                          aria-hidden
-                        />
-                      ) : (
+                      {isScenario ? (
                         <ArchimedesScenarioColorPicker
                           color={row.color!}
                           onColorChange={(c) => onChangeScenarioColor(row.id, c)}
                           label={row.name}
                         />
-                      )}
-                      {isBase ? (
-                        <span className="text-sm font-medium">{row.name}</span>
-                      ) : editingNameId === row.id ? (
-                        <Input
-                          ref={nameInputRef}
-                          className="h-7 min-w-0 flex-1 px-1.5 text-xs font-medium"
-                          value={row.name}
-                          aria-label="Scenario name"
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => onRenameScenario(row.id, e.target.value)}
-                          onBlur={() => setEditingNameId(null)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === 'Escape') {
-                              e.preventDefault()
-                              setEditingNameId(null)
-                            }
-                          }}
-                        />
                       ) : (
-                        <div className="flex min-w-0 flex-1 items-center gap-0.5">
-                          <span className="truncate text-sm font-medium">{row.name}</span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6 shrink-0"
-                            title="Rename scenario"
-                            aria-label={`Rename ${row.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setEditingNameId(row.id)
-                            }}
-                          >
-                            <PencilIcon className="size-3" />
-                          </Button>
-                        </div>
+                        <span
+                          className={cn('size-2.5 shrink-0 rounded-full', swatchClass)}
+                          aria-hidden
+                        />
                       )}
-                      {active ? (
+                      {isScenario ? (
+                        editingNameId === row.id ? (
+                          <Input
+                            ref={nameInputRef}
+                            className="h-7 min-w-0 flex-1 px-1.5 text-xs font-medium"
+                            value={row.name}
+                            aria-label="Scenario name"
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => onRenameScenario(row.id, e.target.value)}
+                            onBlur={() => setEditingNameId(null)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === 'Escape') {
+                                e.preventDefault()
+                                setEditingNameId(null)
+                              }
+                            }}
+                          />
+                        ) : (
+                          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                            <span className="truncate text-sm font-medium">{row.name}</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="size-6 shrink-0"
+                              title="Rename scenario"
+                              aria-label={`Rename ${row.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setEditingNameId(row.id)
+                              }}
+                            >
+                              <PencilIcon className="size-3" />
+                            </Button>
+                          </div>
+                        )
+                      ) : (
+                        <span className="text-sm font-medium">{row.name}</span>
+                      )}
+                      {active && (row.kind === 'base' || row.kind === 'scenario') ? (
                         <span className="bg-primary text-primary-foreground rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide">
-                          Active
+                          Copy source
                         </span>
                       ) : null}
                     </div>
@@ -457,6 +527,7 @@ export function ArchimedesScenarioGrid({
                       <Checkbox
                         id={`grid-tpa-${row.id}`}
                         checked={tpaOn}
+                        disabled={rowReadOnly}
                         aria-label={`See TPA patients for ${row.name}`}
                         onClick={(e) => e.stopPropagation()}
                         onCheckedChange={(checked) =>
@@ -494,11 +565,24 @@ export function ArchimedesScenarioGrid({
                             Math.max(0, inputs.usedHours || 0),
                             Math.max(0, inputs.availableHours || 0),
                           )
-                    const changed = !isBase && row.scenario != null && editKey in row.scenario.vals
+                    const changed =
+                      isScenario && row.scenario != null && editKey in row.scenario.vals
+                    const leverKey = col.kind === 'lever' ? col.key : null
+                    const lockedOnBase =
+                      isBase &&
+                      lockedKeySet != null &&
+                      ((leverKey != null && lockedKeySet.has(leverKey)) ||
+                        (col.kind === 'usedHours' && lockedKeySet.has('availableHours')))
+                    const unavailableOnActuals =
+                      row.kind === 'actuals' &&
+                      lockedKeySet != null &&
+                      leverKey != null &&
+                      !lockedKeySet.has(leverKey)
                     return (
                       <LeverCell
                         key={col.kind === 'lever' ? col.key : 'usedHours'}
                         targetId={row.id}
+                        rowName={row.name}
                         col={col}
                         value={value}
                         max={
@@ -509,6 +593,8 @@ export function ArchimedesScenarioGrid({
                         changed={changed}
                         accentColor={row.color ?? undefined}
                         disabled={isTpaLever && !tpaOn}
+                        readOnly={rowReadOnly || lockedOnBase}
+                        unavailable={unavailableOnActuals}
                         className={groupEdgeClass(columns, colIndex)}
                         onEditValue={onEditValue}
                         onReset={changed ? () => onResetScenarioVal(row.id, editKey) : undefined}
@@ -516,7 +602,7 @@ export function ArchimedesScenarioGrid({
                     )
                   })}
                   <TableCell className="bg-card sticky right-0 z-10 border-l p-1.5">
-                    {isBase ? (
+                    {!isScenario ? (
                       <span className="text-muted-foreground text-xs">—</span>
                     ) : (
                       <div className="flex items-center gap-0.5">

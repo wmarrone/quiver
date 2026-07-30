@@ -25,8 +25,6 @@ export type ArchimedesSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
-  /** `'base'` or a scenario id — which tab sensitivity runs on */
-  activeId?: string
   /**
    * Two-way throughput link source (applies to scenarios and, unless
    * `baseThroughputSource` is set, to the base/Current line).
@@ -102,16 +100,26 @@ export type ArchimedesSensitivityRow = {
   diff: number
 }
 
+export type ArchimedesSensitivityBundle = {
+  raw: ArchimedesSensitivityRow[]
+  adjusted: ArchimedesSensitivityRow[]
+  tornadoPct: number
+}
+
 export type ArchimedesSimulateResponse = {
   base: ArchimedesSimResult
   /** Base inputs with `usedHours` pinned to `availableHours` (Max Utilization). */
   maxUtilization: ArchimedesSimResult
-  scenarios: Array<{ id: string; name: string; color: string; sim: ArchimedesSimResult }>
-  sensitivity: {
-    raw: ArchimedesSensitivityRow[]
-    adjusted: ArchimedesSensitivityRow[]
-    tornadoPct: number
-  } | null
+  scenarios: Array<{
+    id: string
+    name: string
+    color: string
+    sim: ArchimedesSimResult
+    /** Tornado for this scenario's inputs; null when sensitivity is skipped. */
+    sensitivity: ArchimedesSensitivityBundle | null
+  }>
+  /** Tornado for the baseline inputs. */
+  sensitivity: ArchimedesSensitivityBundle | null
   difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
 }
 
@@ -129,8 +137,6 @@ export type ArchimedesPlannerSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
-  /** `'base'`, `'max'`, `'actuals'`, or a scenario id — which tab sensitivity runs on */
-  activeId?: string
   /** Two-way throughput link source; see ArchimedesSimulateRequest. */
   throughputSource?: ArchimedesThroughputSource
   /** Base/Current line throughput source; see ArchimedesSimulateRequest. */
