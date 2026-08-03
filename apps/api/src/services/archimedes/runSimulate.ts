@@ -32,9 +32,9 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   const tornadoPct = req.tornadoPct ?? 10
   const includeSensitivity = req.includeSensitivity !== false
   const throughputSource: ArchimedesThroughputSource = req.throughputSource ?? 'hours'
-  // The base/Current line can be pinned independently of the scenario-editing
-  // toggle (Planner pins it to 'hours' so Current = "continue at measured used
-  // hours"). Falls back to throughputSource to preserve legacy Calculator base.
+  // The base/Current line can be pinned independently of the scenario default
+  // (Planner pins it to 'demand' so Current Actuals project measured opportunity
+  // counts). Falls back to throughputSource to preserve legacy Calculator base.
   const baseThroughputSource: ArchimedesThroughputSource =
     req.baseThroughputSource ?? throughputSource
   const difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> = {
@@ -65,12 +65,11 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   )
   const scenarios = (req.scenarios ?? []).map((s) => {
     const raw = mergeScenarioInputs(req.base, s.vals)
+    const scenarioSource = s.throughputSource ?? throughputSource
     return {
       id: s.id,
-      name: s.name,
-      color: s.color,
-      sim: simulateResolved(raw, horizon, throughputSource),
-      sensitivity: includeSensitivity ? sensitivityFor(raw, throughputSource) : null,
+      sim: simulateResolved(raw, horizon, scenarioSource),
+      sensitivity: includeSensitivity ? sensitivityFor(raw, scenarioSource) : null,
     }
   })
 

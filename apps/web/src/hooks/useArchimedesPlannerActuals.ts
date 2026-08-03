@@ -1,16 +1,39 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
+import { toastLiveFallbackIfNeeded } from '@/hooks/useVcpPlannerActuals'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { VcpActualsHorizon } from '@quiver/types'
-import { useQuery } from '@tanstack/react-query'
+import { VCP_ACTUALS_HORIZONS, type VcpActualsHorizon } from '@quiver/types'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 
-/** Fetch org planner actuals (including monthly series) for Archimedes Planner trend dialogs. */
+/** Fetch org planner actuals (including monthly series) for Archimedes Planner. */
 export function useArchimedesPlannerActuals(horizon: VcpActualsHorizon) {
   const client = useApiClient()
+  const queryClient = useQueryClient()
   const { xOrgContext } = useOrgContext()
+
+  useEffect(() => {
+    for (const other of VCP_ACTUALS_HORIZONS) {
+      if (other === horizon) continue
+      void queryClient.prefetchQuery({
+        queryKey: ['archimedes', 'planner', 'actuals', xOrgContext, other],
+        queryFn: async () => {
+          const data = await client.vcp.getPlannerActuals({ horizon: other }, xOrgContext)
+          toastLiveFallbackIfNeeded(data.source)
+          return data
+        },
+        staleTime: 60_000,
+      })
+    }
+  }, [client, horizon, queryClient, xOrgContext])
 
   return useQuery({
     queryKey: ['archimedes', 'planner', 'actuals', xOrgContext, horizon],
-    queryFn: () => client.vcp.getPlannerActuals({ horizon }, xOrgContext),
+    queryFn: async () => {
+      const data = await client.vcp.getPlannerActuals({ horizon }, xOrgContext)
+      toastLiveFallbackIfNeeded(data.source)
+      return data
+    },
     staleTime: 60_000,
+    placeholderData: (previousData) => previousData,
   })
 }

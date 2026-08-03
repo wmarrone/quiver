@@ -1,4 +1,5 @@
 import { ArchimedesDifficultyBadge } from '@/components/archimedes/ArchimedesLeverRow'
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import { fmt$k } from '@/components/archimedes/format'
 import {
   Select,
@@ -19,6 +20,7 @@ import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesLeverKey,
+  ArchimedesScenarioInput,
   ArchimedesSensitivityBundle,
   ArchimedesSimulateResponse,
 } from '@quiver/types'
@@ -59,18 +61,20 @@ type Column = {
 
 export type ArchimedesLeverCompareMatrixProps = {
   data: ArchimedesSimulateResponse
+  scenarios: ArchimedesScenarioInput[]
   tornadoPct: 5 | 10 | 20
   onTornadoPctChange: (pct: 5 | 10 | 20) => void
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>
   onCreateScenarioFromLever: (key: ArchimedesLeverKey, sourceId: string) => void
   /** Per-source levers already at their bound — improving them would create a no-op scenario. */
   noopLeverKeysBySource?: ReadonlyMap<string, ReadonlySet<ArchimedesLeverKey>>
-  /** Calculator labels Baseline; Planner labels Current Numbers. */
+  /** Calculator labels Baseline; Planner labels Current Actuals. */
   mode?: 'calculator' | 'planner'
 }
 
 export function ArchimedesLeverCompareMatrix({
   data,
+  scenarios,
   tornadoPct,
   onTornadoPctChange,
   diffLabels,
@@ -78,7 +82,7 @@ export function ArchimedesLeverCompareMatrix({
   noopLeverKeysBySource,
   mode = 'calculator',
 }: ArchimedesLeverCompareMatrixProps) {
-  const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  const baselineName = archimedesBaselineLabel(mode)
 
   const columns: Column[] = useMemo(() => {
     const cols: Column[] = [
@@ -90,15 +94,16 @@ export function ArchimedesLeverCompareMatrix({
       },
     ]
     for (const scn of data.scenarios) {
+      const local = scenarios.find((s) => s.id === scn.id)
       cols.push({
         id: scn.id,
-        name: scn.name,
-        swatchStyle: { backgroundColor: scn.color },
+        name: local?.name ?? scn.id,
+        swatchStyle: local != null ? { backgroundColor: local.color } : undefined,
         sensitivity: scn.sensitivity,
       })
     }
     return cols
-  }, [baselineName, data.scenarios, data.sensitivity])
+  }, [baselineName, data.scenarios, data.sensitivity, scenarios])
 
   const leverKeys = useMemo(() => {
     const baseAdjusted = data.sensitivity?.adjusted ?? []

@@ -41,6 +41,8 @@ One caveat: `hoursAvailableActual` is rounded to whole hours **per month per sco
 | First-test window rates    | Close rate, new-patient channel / TPA close rate, repurchase rate | Location of the **first qualifying hearing-test event** that defines the denominator (lifetime first test in window for close/channel; cohort member location for repurchase). Practice rates = pooled `sum(num)/sum(den)` |
 | Window cohorts             | Active database, decline, visit-time averages                     | **Last-seen** location in the lookback / planner window (`ROW_NUMBER` on `visit_anchor_at` DESC, tie-break `visit.id`). Visit-time practice values are pooled `sum(minutes)/sum(patients)` per bucket                      |
 | Additive                   | Revenue, units, ATP numerators, TPA economics, used hours         | Source row location: `invoice.location_id` or `visit.location_id`                                                                                                                                                          |
+| Appointment outcomes       | Scheduled / kept / no-show / canceled test appointments           | **Visit location** on each mapped testing appointment (`visit.location_id`). **Appointment grain** — one row per appointment, not deduped to patients; totals will not tie to patient-level show-rate companions           |
+| Opportunistic testing      | Opportunistic opportunity count, closed count, share              | Location of the **completed patient opportunity** whose anchoring hearing-test event was not a mapped testing / test-and-fit type (AUDG on another visit type). Same cohort attribution as completed opportunities         |
 | Null location              | Any of the above                                                  | Map to **unattributed sentinel** `location_id = 0` ([`vcpAttributedLocation.ts`](../apps/api/src/services/vcp/vcpAttributedLocation.ts)) — never drop rows                                                                 |
 
 ATP / TPA averages / visit-time averages are **pooled** at practice (sum numerators ÷ sum denominators), not averages-of-averages.
@@ -111,7 +113,18 @@ Paths (intentionally dual):
 
 - **Live:** `Promise.all` of location-filterable metric queries in [`VcpPlannerActualsService`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts).
 - **Snapshot write:** [`writeOrgPlannerMetricSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`gatherPlannerPrimitives`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) per horizon. Gather is read-only for **hours** (missing cells contribute 0), so it must run after the hours fill; for **cohorts** it goes through the same `ensureOrgCohortMonths` gate as the request path, which is why `precomputeAllOrgs` recomputes cohorts first. After upserts it **deletes** location rows not in the current gather keep-set so orphans cannot be served within the 36h freshness window.
-- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
+- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch / **schema mismatch**) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
+
+**Snapshot miss reasons** ([`SnapshotMissReason`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts)):
+
+| Reason              | Meaning                                                                                                                                                                                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing`           | No row for `(org, location slice, horizon)`                                                                                                                                                                                                                      |
+| `stale`             | Row older than 36h relative to read time                                                                                                                                                                                                                         |
+| `monthKeysMismatch` | Stored month keys no longer match the trailing window                                                                                                                                                                                                            |
+| `schemaMismatch`    | Row exists but lacks required additive counters added after the first snapshot schema (test-appointment outcomes and opportunistic-testing counts). Coalescing to zero would silently under-report for up to 36h — treat as a miss and re-run precompute instead |
+
+The required counter keys are listed in [`REQUIRED_PRIMITIVE_COUNTER_KEYS`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts).
 
 Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts): for T3/T12, snapshot output deep-equals live output at practice scope and at each of **two real locations plus the unattributed bucket**, and the live per-location responses are asserted to sum to the live practice total. The mock DataSource honours the `location_id = ?` predicate that scoped queries add — with a single-location fixture or a filter-blind mock, a metric that forgets to filter still reconciles because "all locations" and "the only location" are the same set.
 
@@ -131,6 +144,30 @@ Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR 
 1. Seed sample data as usual.
 2. Run `pnpm --filter @quiver/api precompute:run` so hours, cohorts, and snapshot slices exist.
 3. Open the planner — responses should have `source: "snapshot"`. Skipping step 2 correctly shows the live-fallback toast.
+4. After changing planner metric queries, snapshot schema, or attribution logic, **re-run** step 2 (optionally scoped: `pnpm --filter @quiver/api precompute:run -- --org <slug>`) before expecting snapshot hits or reconciling Archimedes hydrate numbers.
+
+### Archimedes planner request flow
+
+The Archimedes Planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/archimedes/ArchimedesPlannerView.tsx)) splits org actuals from CPU-only simulation:
+
+```text
+ArchimedesPlannerView
+  → GET /archimedes/planner/hydrate?horizon=T12|T3     (useArchimedesPlannerHydrate)
+       → hydrateArchimedesFromPlannerActuals — pulls measured levers + existingSeenRate calibration
+  → POST /archimedes/planner/simulate                  (useArchimedesPlannerSimulate)
+       → simulate only — must stay free of getActuals / CDR reads
+  → GET /vcp/planner/actuals?horizon=…                 (useVcpPlannerActuals — informational panel only)
+```
+
+| Request           | Purpose                                                                                                                         | Cache today                                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Hydrate GET**   | Build locked Current Actuals inputs from planner actuals (including residual `existingSeenRate`)                                | React Query, `staleTime` 60s ([`useArchimedesPlannerHydrate`](../apps/web/src/hooks/useArchimedesPlannerHydrate.ts))                                                   |
+| **Simulate POST** | Run Archimedes projection for `base` + scenario lever deltas; payload omits scenario `name` / `color` (joined from local state) | React Query, `staleTime: Infinity` — deterministic for a given lever payload ([`useArchimedesPlannerSimulate`](../apps/web/src/hooks/useArchimedesPlannerSimulate.ts)) |
+| **Actuals GET**   | Informational planning metrics (show rate, appointment outcomes, opportunistic testing) — not fed into the engine               | React Query, `staleTime` 60s ([`useVcpPlannerActuals`](../apps/web/src/hooks/useVcpPlannerActuals.ts))                                                                 |
+
+Simulate must remain a pure function of the posted inputs. Hydrate owns all measured-lever derivation; renaming or recoloring a scenario must not refetch simulate.
+
+**Future server-side response cache:** if hydrate latency becomes a hotspot after snapshot-read is live everywhere, the hydrate GET is the natural home — it already returns a stable, horizon-scoped DTO and is safe to cache independently of simulate. No separate cache layer is planned for simulate.
 
 ### Staged rollout
 

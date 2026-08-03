@@ -16,10 +16,12 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { cn } from '@quiver/core-ui/lib/utils'
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import type {
   ArchimedesInputs,
   ArchimedesLeverGroup,
   ArchimedesLeverKey,
+  ArchimedesPulledKey,
   ArchimedesScenarioInput,
 } from '@quiver/types'
 import {
@@ -131,8 +133,10 @@ export type ArchimedesScenarioGridProps = {
   onResetScenarioVal: (id: string, key: LeverEditKey) => void
   simFetching?: boolean
   mode?: 'calculator' | 'planner'
-  /** Planner: levers hydrated from actuals — locked on Current Numbers, measured on Actuals. */
-  lockedKeys?: ArchimedesLeverKey[]
+  /** Planner: measured levers (plus usedHours) locked on Current Actuals. */
+  lockedKeys?: ArchimedesPulledKey[]
+  /** Planner: Max Utilization row inputs with scaled demand from the sim result. */
+  maxUtilizationInputs?: ArchimedesInputs | null
   /** Ref to the Scenario inputs header strip (for dock peek measurement). */
   headerRef?: Ref<HTMLDivElement>
   /** Extra controls rendered before the "Scenario inputs" heading. */
@@ -144,7 +148,7 @@ type GridRow = {
   name: string
   color: string | null
   scenario: ArchimedesScenarioInput | null
-  kind: 'actuals' | 'max' | 'base' | 'scenario'
+  kind: 'max' | 'base' | 'scenario'
 }
 
 function LeverCell({
@@ -286,18 +290,18 @@ export function ArchimedesScenarioGrid({
   simFetching = false,
   mode = 'calculator',
   lockedKeys,
+  maxUtilizationInputs = null,
   headerRef,
   headerActions,
 }: ArchimedesScenarioGridProps) {
   const isPlanner = mode === 'planner'
   const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
-  const baselineName = isPlanner ? 'Current Numbers' : 'Baseline'
+  const baselineName = archimedesBaselineLabel(mode)
 
   const rows: GridRow[] = isPlanner
     ? [
-        { id: 'actuals', name: 'Current Actuals', color: null, scenario: null, kind: 'actuals' },
-        { id: 'max', name: 'Max Utilization', color: null, scenario: null, kind: 'max' },
         { id: 'base', name: baselineName, color: null, scenario: null, kind: 'base' },
+        { id: 'max', name: 'Max Utilization', color: null, scenario: null, kind: 'max' },
         ...scenarios.map(
           (s): GridRow => ({
             id: s.id,
@@ -410,13 +414,16 @@ export function ArchimedesScenarioGrid({
         </TableHeader>
         <TableBody>
           {rows.map((row) => {
-            const isSystem = row.kind === 'actuals' || row.kind === 'max'
+            const isSystem = row.kind === 'max'
             const isBase = row.kind === 'base'
             const isScenario = row.kind === 'scenario'
             const rowReadOnly = isSystem
             const inputs =
               row.kind === 'max'
-                ? { ...base, usedHours: Math.max(0, base.availableHours) }
+                ? (maxUtilizationInputs ?? {
+                    ...base,
+                    usedHours: Math.max(0, base.availableHours),
+                  })
                 : resolveInputs(base, row.scenario)
             const tpaOn = inputs.tpaEnabled !== false
             const tpaChanged =
@@ -424,7 +431,7 @@ export function ArchimedesScenarioGrid({
             const swatchClass =
               row.kind === 'max'
                 ? 'bg-forest-600'
-                : row.kind === 'actuals' || row.kind === 'base'
+                : row.kind === 'base'
                   ? 'bg-foreground'
                   : undefined
 
@@ -534,12 +541,7 @@ export function ArchimedesScenarioGrid({
                     isBase &&
                     lockedKeySet != null &&
                     ((leverKey != null && lockedKeySet.has(leverKey)) ||
-                      (col.kind === 'usedHours' && lockedKeySet.has('availableHours')))
-                  const unavailableOnActuals =
-                    row.kind === 'actuals' &&
-                    lockedKeySet != null &&
-                    leverKey != null &&
-                    !lockedKeySet.has(leverKey)
+                      (col.kind === 'usedHours' && lockedKeySet.has('usedHours')))
                   return (
                     <LeverCell
                       key={col.kind === 'lever' ? col.key : 'usedHours'}
@@ -556,7 +558,7 @@ export function ArchimedesScenarioGrid({
                       accentColor={row.color ?? undefined}
                       disabled={isTpaLever && !tpaOn}
                       readOnly={rowReadOnly || lockedOnBase}
-                      unavailable={unavailableOnActuals}
+                      unavailable={false}
                       edge={groupEdge(columns, colIndex, (c) => c.group)}
                       onEditValue={onEditValue}
                       onReset={changed ? () => onResetScenarioVal(row.id, editKey) : undefined}

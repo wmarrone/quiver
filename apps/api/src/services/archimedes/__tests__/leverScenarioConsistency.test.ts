@@ -33,8 +33,6 @@ describe('lever scenario vs sensitivity consistency', () => {
         scenarios: [
           {
             id: 'from-lever',
-            name: `${key} +${tornadoPct}%`,
-            color: '#2563eb',
             vals: { [key]: nv },
           },
         ],

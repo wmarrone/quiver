@@ -136,6 +136,36 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     { locationId: UNATTRIBUTED, tnsCount: 1 },
   ]
 
+  const TEST_APPT_ROWS = [
+    {
+      locationId: LOC_A,
+      scheduledCount: 10,
+      keptCount: 6,
+      noShowCount: 2,
+      canceledCount: 1,
+    },
+    {
+      locationId: LOC_B,
+      scheduledCount: 18,
+      keptCount: 12,
+      noShowCount: 3,
+      canceledCount: 2,
+    },
+    {
+      locationId: UNATTRIBUTED,
+      scheduledCount: 4,
+      keptCount: 2,
+      noShowCount: 1,
+      canceledCount: 0,
+    },
+  ]
+
+  const OPPORTUNISTIC_ROWS = [
+    { locationId: LOC_A, opportunisticCount: 3, opportunisticClosedCount: 1 },
+    { locationId: LOC_B, opportunisticCount: 8, opportunisticClosedCount: 4 },
+    { locationId: UNATTRIBUTED, opportunisticCount: 2, opportunisticClosedCount: 0 },
+  ]
+
   const CLOSE_RATE_ROWS = [
     { locationId: LOC_A, newPatientCount: 8, closedCount: 3 },
     { locationId: LOC_B, newPatientCount: 24, closedCount: 12 },
@@ -331,10 +361,30 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
         groupsByLocation(sql) ? scoped(REPURCHASE_ROWS, scope) : aggregate(REPURCHASE_ROWS, scope),
       )
     }
-    if (sql.includes('window_opps')) {
+    if (sql.includes('window_opps') && sql.includes('sold_opps')) {
       return Promise.resolve(
         groupsByLocation(sql) ? scoped(TNS_ROWS, scope) : aggregate(TNS_ROWS, scope),
       )
+    }
+    if (sql.includes('AS scheduledCount')) {
+      return Promise.resolve(
+        groupsByLocation(sql) ? scoped(TEST_APPT_ROWS, scope) : aggregate(TEST_APPT_ROWS, scope),
+      )
+    }
+    if (sql.includes('AS opportunisticCount') || sql.includes('AS opportunisticOppCount')) {
+      if (groupsByLocation(sql)) {
+        return Promise.resolve(scoped(OPPORTUNISTIC_ROWS, scope))
+      }
+      const scopedRows =
+        scope == null
+          ? OPPORTUNISTIC_ROWS
+          : OPPORTUNISTIC_ROWS.filter((row) => row.locationId === scope)
+      const opportunisticOppCount = scopedRows.reduce((sum, row) => sum + row.opportunisticCount, 0)
+      const opportunisticOppClosedCount = scopedRows.reduce(
+        (sum, row) => sum + row.opportunisticClosedCount,
+        0,
+      )
+      return Promise.resolve([{ opportunisticOppCount, opportunisticOppClosedCount }])
     }
     if (sql.includes('newPatientTpaCount')) {
       return Promise.resolve(
@@ -637,6 +687,13 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
         'bookedPrivateSoldTpaCountActual',
         'patientTestedNotSoldCountActual',
         'existingPatientsSeenActual',
+        'testApptScheduledCountActual',
+        'testApptKeptCountActual',
+        'testApptNoShowCountActual',
+        'testApptCanceledCountActual',
+        'opportunisticOppCountActual',
+        'opportunisticOppClosedCountActual',
+        'patientOppScheduledCompletedCountActual',
       ] as const
 
       for (const field of additiveFields) {
@@ -656,6 +713,25 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
 
   it('rejects a locationId outside the practice rollup', async () => {
     await expect(liveActuals('T3', 4242)).rejects.toThrow(/not part of this practice rollup/)
+  })
+
+  it('misses with schemaMismatch when primitives lack new counter fields', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    const row = snapshotRows.find((r) => r.locationId === -1 && r.horizon === 'T3')
+    expect(row).toBeDefined()
+    const legacy = { ...row!.primitives }
+    delete (legacy as { testApptScheduledCount?: number }).testApptScheduledCount
+    delete (legacy as { testApptKeptCount?: number }).testApptKeptCount
+    delete (legacy as { testApptNoShowCount?: number }).testApptNoShowCount
+    delete (legacy as { testApptCanceledCount?: number }).testApptCanceledCount
+    delete (legacy as { opportunisticOppCount?: number }).opportunisticOppCount
+    delete (legacy as { opportunisticOppClosedCount?: number }).opportunisticOppClosedCount
+    row!.primitives = legacy
+
+    const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
+      asOf,
+    })
+    expect(snapshot).toEqual({ ok: false, missReason: 'schemaMismatch' })
   })
 
   it('misses with stale when the snapshot is older than the freshness window', async () => {

@@ -1,8 +1,13 @@
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import { pct } from '@/components/archimedes/format'
 import { ScenarioMetricRow, bestIds } from '@/components/archimedes/archimedesScenarioMetricChrome'
 import { relativeChange } from '@/components/vcp/vcpBreakoutMetrics'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type { ArchimedesSimResult, ArchimedesSimulateResponse } from '@quiver/types'
+import type {
+  ArchimedesScenarioInput,
+  ArchimedesSimResult,
+  ArchimedesSimulateResponse,
+} from '@quiver/types'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 
@@ -62,16 +67,18 @@ function haidEndAnnual(sim: ArchimedesSimResult): number {
 
 export type ArchimedesDriverPanelsProps = {
   data: ArchimedesSimulateResponse
+  scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
 }
 
 export function ArchimedesDriverPanels({
   data,
+  scenarios,
   horizonMonths,
   mode = 'calculator',
 }: ArchimedesDriverPanelsProps) {
-  const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  const baselineName = archimedesBaselineLabel(mode)
   const entries: ScenarioEntry[] = [
     {
       id: 'base',
@@ -91,10 +98,11 @@ export function ArchimedesDriverPanels({
     })
   }
   for (const scn of data.scenarios) {
+    const local = scenarios.find((s) => s.id === scn.id)
     entries.push({
       id: scn.id,
-      name: scn.name,
-      swatchStyle: { backgroundColor: scn.color },
+      name: local?.name ?? scn.id,
+      swatchStyle: local != null ? { backgroundColor: local.color } : undefined,
       sim: scn.sim,
       isBaseline: false,
     })

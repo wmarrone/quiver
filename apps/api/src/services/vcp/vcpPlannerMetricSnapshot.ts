@@ -20,7 +20,30 @@ import { trailingMonthWindow } from './vcpTrailingWindow'
 /** Snapshot rows older than this (relative to read `asOf`) fall back to live. */
 const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
 
-export type SnapshotMissReason = 'missing' | 'stale' | 'monthKeysMismatch'
+/**
+ * Additive counters introduced after the first snapshot schema. A fresh row that
+ * lacks any of these is a schema miss (fall back to live) rather than a silent
+ * zero — coalescing would report wrong numbers for up to {@link SNAPSHOT_MAX_AGE_MS}.
+ */
+const REQUIRED_PRIMITIVE_COUNTER_KEYS = [
+  'testApptScheduledCount',
+  'testApptKeptCount',
+  'testApptNoShowCount',
+  'testApptCanceledCount',
+  'opportunisticOppCount',
+  'opportunisticOppClosedCount',
+] as const satisfies readonly (keyof PlannerPrimitives)[]
+
+export type SnapshotMissReason = 'missing' | 'stale' | 'monthKeysMismatch' | 'schemaMismatch'
+
+function primitivesSchemaMatches(primitives: PlannerPrimitives): boolean {
+  for (const key of REQUIRED_PRIMITIVE_COUNTER_KEYS) {
+    if (typeof primitives[key] !== 'number' || !Number.isFinite(primitives[key])) {
+      return false
+    }
+  }
+  return true
+}
 
 export type SnapshotActualsHit = {
   ok: true
@@ -119,7 +142,8 @@ function classifyMiss(
 
   // Prefer the most specific reason among rows we have for the requested orgs.
   let sawStale = false
-  let sawMismatch = false
+  let sawMonthKeysMismatch = false
+  let sawSchemaMismatch = false
   const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
   for (const row of rows) {
     byOrg.set(row.orgId, row)
@@ -134,11 +158,16 @@ function classifyMiss(
       continue
     }
     if (!monthKeysMatch(row.primitives)) {
-      sawMismatch = true
+      sawMonthKeysMismatch = true
+      continue
+    }
+    if (!primitivesSchemaMatches(row.primitives)) {
+      sawSchemaMismatch = true
     }
   }
   if (sawStale) return 'stale'
-  if (sawMismatch) return 'monthKeysMismatch'
+  if (sawMonthKeysMismatch) return 'monthKeysMismatch'
+  if (sawSchemaMismatch) return 'schemaMismatch'
   return 'missing'
 }
 
@@ -180,7 +209,9 @@ export async function getActualsFromSnapshot(
 
   // Location scope: exactly one org owns the location; require its slice fresh.
   if (locationScoped) {
-    const row = rows.find((r) => isFresh(r) && monthKeysMatch(r.primitives))
+    const row = rows.find(
+      (r) => isFresh(r) && monthKeysMatch(r.primitives) && primitivesSchemaMatches(r.primitives),
+    )
     if (row == null) {
       const orgIdsPresent = [...new Set(rows.map((r) => r.orgId))]
       return {
@@ -208,7 +239,13 @@ export async function getActualsFromSnapshot(
   // Practice scope: require a fresh, aligned practice slice for EVERY rollup org.
   const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
   for (const row of rows) {
-    if (!isFresh(row) || !monthKeysMatch(row.primitives)) continue
+    if (
+      !isFresh(row) ||
+      !monthKeysMatch(row.primitives) ||
+      !primitivesSchemaMatches(row.primitives)
+    ) {
+      continue
+    }
     byOrg.set(row.orgId, row)
   }
   if (byOrg.size !== orgIds.length) {

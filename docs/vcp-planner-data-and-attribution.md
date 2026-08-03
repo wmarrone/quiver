@@ -35,24 +35,67 @@ We do **not** invent planner numbers from spreadsheets or manual entry. If a vis
 
 ## How each metric is attributed to a location
 
-| Metric                                          | Counted at the location where…                                                                                                                                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                                           |
-| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                            |
-| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                    |
-| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                 |
-| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                                         |
-| **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                               |
-| **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.               |
-| **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                         |
-| **Repurchase opportunity**                      | …the patient had their **first qualifying hearing test that month** (and met repurchase rules).                                                                                                              |
-| **Patient opportunity (scheduled / completed)** | …the patient’s **earliest qualifying hearing-test appointment that month** was scheduled.                                                                                                                    |
-| **Tested not sold (TNS)**                       | Same earliest-test attribution as the opportunity / cohort for that month.                                                                                                                                   |
-| **Close rate**                                  | …the patient had their **first qualifying hearing test** that defines the close-rate denominator (lifetime first test falling in the planner window). Practice rate is pooled closers ÷ pooled new patients. |
-| **New-patient channel / TPA close rate**        | Same first-test location as close rate (booked channel on that appointment type).                                                                                                                            |
-| **Repurchase rate**                             | …the repurchase cohort member’s earliest qualifying hearing test that month (`rpt_org_monthly_cohort_member.location_id`). Practice rate is pooled.                                                          |
-| **Active database**                             | …the patient was **most recently seen** in the 18-month lookback (“last seen”).                                                                                                                              |
-| **Active database decline**                     | …the patient was last seen in the **prior** lookback window (then fell out of the current window).                                                                                                           |
+| Metric                                          | Counted at the location where…                                                                                                                                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                                               |
+| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                                |
+| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                        |
+| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                     |
+| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                                             |
+| **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                                   |
+| **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.                   |
+| **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                             |
+| **Repurchase opportunity**                      | …the patient had their **first qualifying hearing test that month** (and met repurchase rules).                                                                                                                  |
+| **Patient opportunity (scheduled / completed)** | …the patient’s **earliest qualifying hearing-test appointment that month** was scheduled.                                                                                                                        |
+| **Tested not sold (TNS)**                       | Same earliest-test attribution as the opportunity / cohort for that month.                                                                                                                                       |
+| **Close rate**                                  | …the patient had their **first qualifying hearing test** that defines the close-rate denominator (lifetime first test falling in the planner window). Practice rate is pooled closers ÷ pooled new patients.     |
+| **New-patient channel / TPA close rate**        | Same first-test location as close rate (booked channel on that appointment type).                                                                                                                                |
+| **Repurchase rate**                             | …the repurchase cohort member’s earliest qualifying hearing test that month (`rpt_org_monthly_cohort_member.location_id`). Practice rate is pooled.                                                              |
+| **Active database**                             | …the patient was **most recently seen** in the 18-month lookback (“last seen”).                                                                                                                                  |
+| **Active database decline**                     | …the patient was last seen in the **prior** lookback window (then fell out of the current window).                                                                                                               |
+| **Show rate (patient opportunity)**             | …the patient's **earliest qualifying hearing-test appointment that month** was scheduled (same patient-level cohort as scheduled opportunities). Kept count and rate use the same attribution.                   |
+| **Appointment outcomes (test visits)**          | …the **visit took place** (`visit.location_id`). Counts **appointments**, not distinct patients — a patient with two test bookings counts twice. Will not tie out to patient-level show rate.                    |
+| **Opportunistic testing**                       | …the **completed patient opportunity** whose anchoring hearing-test was not on a mapped testing / test-and-fit appointment type (e.g. AUDG during a follow-up). Same cohort location as completed opportunities. |
+
+---
+
+## Show rate, appointment outcomes, and opportunistic testing
+
+These metrics appear in the Archimedes Planner **Planning metrics** panel. They are informational — they do **not** feed the projection engine.
+
+### Show rate (patient-level)
+
+- **Scheduled opportunities / mo** — distinct patients with a mapped testing or test-and-fit visit scheduled in the month who would qualify for the new-patient or repurchase cohort at schedule time (includes no-shows).
+- **Kept opportunities / mo** — those scheduled patients whose visit reached arrived, ready, or completed status. Stored as `patientOppScheduledCompletedCountActual`; this is the numerator companion to show rate.
+- **Show rate** — kept ÷ scheduled for the **same patient cohort** over the trailing window (T3 / T12).
+
+All three use **patient-level** attribution (earliest qualifying hearing-test event that month).
+
+### Appointment outcomes (appointment-level)
+
+- **Scheduled test appointments** — every mapped testing appointment in the window with a terminal or still-booked status (includes canceled).
+- **Kept / no-show / canceled** — status breakdown for those appointments.
+
+These count **appointments**, not patients. A patient who no-shows twice contributes two no-shows. Totals will **not** reconcile with the patient-level show-rate companions above — that is expected, not a bug.
+
+### Opportunistic testing
+
+- **Opportunistic tests / mo** — completed patient opportunities where the anchoring hearing test happened on a visit type that is **not** mapped as testing or test-and-fit (opportunistic AUDG).
+- **Opportunistic closed / mo** — those opportunities with a hearing-aid sale within 90 days.
+- **Opportunistic share** — opportunistic count ÷ all completed patient opportunities in the window.
+
+Use these to see how much testing happens outside formal testing appointments.
+
+### Residual `existingSeenRate` calibration
+
+The projection needs to know how much provider time existing patients consume without assuming every active-database patient visits every year.
+
+- **Time / existing patient** — measured average visit minutes for existing patients actually seen (last-seen attribution).
+- **Existing patients seen** — distinct existing patients with qualifying visits in the window.
+
+When hours data is available, the Planner **prefers a residual calibration**: it subtracts modelled new-patient and repurchase load from measured used hours, then solves for the share of the active database that must be seen to explain the remainder. That yields `existingSeenRate` (0–1 scale in the engine). The **Current Actuals** line then reconciles measured utilization instead of assuming 100% of the database is seen annually.
+
+If residual inputs are missing or capacity-clipped, hydration falls back to `existing patients seen ÷ active database`. The Calculator (no synced actuals) keeps the legacy default of 100% (`existingSeenRate = 1`).
 
 ---
 
@@ -87,7 +130,8 @@ So the projection scales existing-patient load by the **share of the database th
 > existing monthly load = active database × (share actually seen) × (time per existing patient ÷ 12)
 
 - If only, say, 40% of the database is seen for maintenance in a year, existing patients consume ~40% of the "everyone is seen" figure.
-- The share is measured from your own data (existing patients seen ÷ active database), so the projection's **Current** line reconciles with your **real used hours** instead of assuming full saturation.
+- The share is measured from your own data. The Planner prefers a **residual** solve from measured used hours (see [Show rate, appointment outcomes, and opportunistic testing](#show-rate-appointment-outcomes-and-opportunistic-testing)); when that is unavailable it falls back to `existing patients seen ÷ active database`.
+- The **Current** line reconciles with your **real used hours** instead of assuming full saturation.
 - The load still grows as the database grows over the projection, and lowering **Time / existing patient** still frees capacity — it remains a live efficiency lever.
 
 For practices modeled in the Calculator (no synced actuals), the share defaults to 100% (every database patient seen once/year), which matches the original model.

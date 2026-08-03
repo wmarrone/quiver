@@ -6,6 +6,7 @@ import {
   improvedLeverScenarioName,
   improvedLeverValue,
 } from '@/components/archimedes/improvedLeverValue'
+import { toScenarioSimInputs } from '@/components/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
@@ -101,7 +102,7 @@ export function ArchimedesCalculatorView() {
     if (base == null || difficulty == null) return null
     return {
       base,
-      scenarios,
+      scenarios: toScenarioSimInputs(scenarios),
       horizon: projectionMonths,
       tornadoPct,
       difficulty,
@@ -141,17 +142,23 @@ export function ArchimedesCalculatorView() {
     [base],
   )
 
+  const setScenarioThroughput = useCallback((id: string, source: ArchimedesThroughputSource) => {
+    setScenarios((list) => list.map((s) => (s.id === id ? { ...s, throughputSource: source } : s)))
+  }, [])
+
   const editValue = useCallback(
     (targetId: string, key: LeverEditKey, value: number | boolean) => {
-      if (key === 'usedHours') setThroughputSource('hours')
-      if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
       if (targetId === 'base') {
+        if (key === 'usedHours') setThroughputSource('hours')
+        if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
         setLever(key, value)
       } else {
+        if (key === 'usedHours') setScenarioThroughput(targetId, 'hours')
+        if (key === 'availNew' || key === 'tpaNew') setScenarioThroughput(targetId, 'demand')
         updScenarioVal(targetId, key, value)
       }
     },
-    [setLever, updScenarioVal],
+    [setLever, setScenarioThroughput, updScenarioVal],
   )
 
   // Two-way hours↔demand link via server echo.
@@ -165,9 +172,13 @@ export function ArchimedesCalculatorView() {
     const sim = activeId === 'base' ? data.base : data.scenarios.find((s) => s.id === activeId)?.sim
     if (sim == null) return
 
+    const scn = activeId === 'base' ? null : scenarios.find((s) => s.id === activeId)
+    const activeSource =
+      activeId === 'base' ? throughputSource : (scn?.throughputSource ?? throughputSource)
+
     writingBack.current = true
     try {
-      if (throughputSource === 'hours') {
+      if (activeSource === 'hours') {
         const nextPriv = Math.round(sim.availNewResolved * 10) / 10
         const nextTpa = Math.round(sim.tpaNewResolved * 10) / 10
         if (activeId === 'base') {
@@ -175,7 +186,6 @@ export function ArchimedesCalculatorView() {
             setBase((b) => (b == null ? b : { ...b, availNew: nextPriv, tpaNew: nextTpa }))
           }
         } else {
-          const scn = scenarios.find((s) => s.id === activeId)
           if (scn == null) return
           const curPriv = (scn.vals.availNew as number | undefined) ?? base.availNew
           const curTpa = (scn.vals.tpaNew as number | undefined) ?? base.tpaNew
@@ -189,7 +199,6 @@ export function ArchimedesCalculatorView() {
             setLever('usedHours', nextUsed)
           }
         } else {
-          const scn = scenarios.find((s) => s.id === activeId)
           if (scn == null) return
           const curUsed = (scn.vals.usedHours as number | undefined) ?? base.usedHours
           if (Math.abs(curUsed - nextUsed) > 0.05) updScenarioVal(activeId, 'usedHours', nextUsed)
@@ -206,9 +215,11 @@ export function ArchimedesCalculatorView() {
   const addScenario = useCallback(() => {
     const id = `scn-${Date.now()}`
     const color = ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
-    setScenarios((s) => [...s, { id, name: `Scenario ${s.length + 1}`, color, vals: {} }])
+    setScenarios((s) => [
+      ...s,
+      { id, name: `Scenario ${s.length + 1}`, color, vals: {}, throughputSource: 'hours' },
+    ])
     setActiveId(id)
-    setThroughputSource('hours')
   }, [scenarios.length])
 
   const delScenario = useCallback(
@@ -233,10 +244,10 @@ export function ArchimedesCalculatorView() {
           name: `${source.name} (copy)`,
           color,
           vals: { ...source.vals },
+          throughputSource: source.throughputSource ?? 'hours',
         },
       ])
       setActiveId(newId)
-      setThroughputSource('hours')
     },
     [scenarios],
   )
@@ -294,12 +305,11 @@ export function ArchimedesCalculatorView() {
           name: improvedLeverScenarioName(label, key, tornadoPct, sourceScn?.name),
           color,
           vals,
+          // Demand mode so the seeded lever improvement is not re-solved away.
+          throughputSource: 'demand',
         },
       ])
       setActiveId(id)
-      // Demand mode so the seeded lever improvement is not re-solved away by the
-      // hours↔demand throughput resolver (matches Planner + tornado trials).
-      setThroughputSource('demand')
     },
     [base, scenarios, tornadoPct],
   )

@@ -6,8 +6,10 @@ import {
   improvedLeverScenarioName,
   improvedLeverValue,
 } from '@/components/archimedes/improvedLeverValue'
+import { toScenarioSimInputs } from '@/components/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesPlannerActuals } from '@/hooks/useArchimedesPlannerActuals'
+import { useArchimedesPlannerHydrate } from '@/hooks/useArchimedesPlannerHydrate'
 import { useArchimedesPlannerSimulate } from '@/hooks/useArchimedesPlannerSimulate'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
@@ -19,6 +21,7 @@ import {
   type ArchimedesInputs,
   type ArchimedesLeverKey,
   type ArchimedesPlannerSimulateRequest,
+  type ArchimedesPulledKey,
   type ArchimedesScenarioInput,
   type ArchimedesThroughputSource,
   type VcpActualsHorizon,
@@ -40,28 +43,21 @@ export function ArchimedesPlannerView() {
 
   const [actualsHorizon, setActualsHorizon] = useState<VcpActualsHorizon>('T12')
   const [overrides, setOverrides] = useState<Partial<ArchimedesInputs>>({})
-  const [hydratedBase, setHydratedBase] = useState<ArchimedesInputs | null>(null)
-  const [pulledKeys, setPulledKeys] = useState<ArchimedesLeverKey[]>([])
-  const [periodStart, setPeriodStart] = useState<string | null>(null)
-  const [periodEnd, setPeriodEnd] = useState<string | null>(null)
-  const [practiceOrgCount, setPracticeOrgCount] = useState<number | null>(null)
-
   const [difficulty, setDifficulty] = useState<Record<
     ArchimedesLeverKey,
     ArchimedesDifficulty
   > | null>(null)
   const [scenarios, setScenarios] = useState<ArchimedesScenarioInput[]>([])
-  const [activeId, setActiveId] = useState<string>('actuals')
+  const [activeId, setActiveId] = useState<string>('base')
   const [projectionMonths, setProjectionMonths] = useState<12 | 24 | 36 | 60>(36)
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
-  // Demand-driven by default: the user enters New private-pay / New TPA patient counts
-  // and the engine derives the mix % from them. Editing Provider hours used opts into
-  // hours-driven mode (patient volume scaled from hours + mix).
+  // Default for new scenarios that omit their own throughputSource.
   const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('demand')
   const writingBack = useRef(false)
 
+  const hydrateQuery = useArchimedesPlannerHydrate(actualsHorizon)
   const actualsQuery = useArchimedesPlannerActuals(actualsHorizon)
 
   useEffect(() => {
@@ -69,44 +65,35 @@ export function ArchimedesPlannerView() {
     setDifficulty({ ...meta.defaultDifficulty })
   }, [meta, difficulty])
 
-  const simulateRequest = useMemo((): ArchimedesPlannerSimulateRequest | null => {
-    if (difficulty == null) return null
-    return {
-      horizon: actualsHorizon,
-      overrides,
-      scenarios,
-      projectionMonths,
-      tornadoPct,
-      difficulty,
-      includeSensitivity: true,
-      throughputSource,
-    }
-  }, [
-    actualsHorizon,
-    overrides,
-    scenarios,
-    projectionMonths,
-    tornadoPct,
-    difficulty,
-    throughputSource,
-  ])
-
-  const simQuery = useArchimedesPlannerSimulate(simulateRequest)
-
-  useEffect(() => {
-    const data = simQuery.data
-    if (data == null) return
-    setHydratedBase(data.hydratedBase)
-    setPulledKeys(data.pulledKeys)
-    setPeriodStart(data.periodStart)
-    setPeriodEnd(data.periodEnd)
-    setPracticeOrgCount(data.practiceOrgCount)
-  }, [simQuery.data])
+  const hydratedBase = hydrateQuery.data?.hydratedBase ?? null
+  const pulledKeys = useMemo(
+    (): ArchimedesPulledKey[] => hydrateQuery.data?.pulledKeys ?? [],
+    [hydrateQuery.data?.pulledKeys],
+  )
+  const periodStart = hydrateQuery.data?.periodStart ?? null
+  const periodEnd = hydrateQuery.data?.periodEnd ?? null
+  const practiceOrgCount = hydrateQuery.data?.practiceOrgCount ?? null
 
   const base = useMemo((): ArchimedesInputs | null => {
     if (hydratedBase == null) return null
     return { ...hydratedBase, ...overrides }
   }, [hydratedBase, overrides])
+
+  const simulateRequest = useMemo((): ArchimedesPlannerSimulateRequest | null => {
+    if (difficulty == null || base == null) return null
+    return {
+      base,
+      scenarios: toScenarioSimInputs(scenarios),
+      projectionMonths,
+      tornadoPct,
+      difficulty,
+      includeSensitivity: true,
+      throughputSource,
+      baseThroughputSource: 'demand',
+    }
+  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, throughputSource])
+
+  const simQuery = useArchimedesPlannerSimulate(simulateRequest)
 
   const setLever = useCallback(
     (key: keyof ArchimedesInputs, value: number | boolean) => {
@@ -148,35 +135,43 @@ export function ArchimedesPlannerView() {
     [base],
   )
 
+  const setScenarioThroughput = useCallback((id: string, source: ArchimedesThroughputSource) => {
+    setScenarios((list) => list.map((s) => (s.id === id ? { ...s, throughputSource: source } : s)))
+  }, [])
+
   const editValue = useCallback(
     (targetId: string, key: LeverEditKey, value: number | boolean) => {
-      if (targetId === 'actuals' || targetId === 'max') return
-      if (key === 'usedHours') setThroughputSource('hours')
-      if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
+      if (targetId === 'max') return
       if (targetId === 'base') {
-        if (key !== 'tpaEnabled' && key !== 'usedHours' && pulledKeys.includes(key)) return
+        // Measured levers (including usedHours) are locked on Current Actuals.
+        if (key !== 'tpaEnabled' && pulledKeys.includes(key as ArchimedesPulledKey)) return
+        if (key === 'usedHours') setThroughputSource('hours')
+        if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
         setLever(key, value)
       } else {
+        if (key === 'usedHours') setScenarioThroughput(targetId, 'hours')
+        if (key === 'availNew' || key === 'tpaNew') setScenarioThroughput(targetId, 'demand')
         updScenarioVal(targetId, key, value)
       }
     },
-    [pulledKeys, setLever, updScenarioVal],
+    [pulledKeys, setLever, setScenarioThroughput, updScenarioVal],
   )
 
-  // Two-way link on scenario tabs only (system tabs are read-only / descriptive).
+  // Two-way link on scenario tabs only (Current Actuals is measured / partially editable).
   useEffect(() => {
     const data = simQuery.data
     if (data == null || base == null || writingBack.current) return
-    if (activeId === 'actuals' || activeId === 'max') return
+    if (activeId === 'base' || activeId === 'max') return
 
     const sim = data.scenarios.find((s) => s.id === activeId)?.sim
     if (sim == null) return
     const scn = scenarios.find((s) => s.id === activeId)
     if (scn == null) return
 
+    const activeSource = scn.throughputSource ?? throughputSource
     writingBack.current = true
     try {
-      if (throughputSource === 'hours') {
+      if (activeSource === 'hours') {
         const nextPriv = Math.round(sim.availNewResolved * 10) / 10
         const nextTpa = Math.round(sim.tpaNewResolved * 10) / 10
         const curPriv = (scn.vals.availNew as number | undefined) ?? base.availNew
@@ -198,18 +193,17 @@ export function ArchimedesPlannerView() {
   const addScenario = useCallback(() => {
     const id = `scn-${Date.now()}`
     const color = ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
-    setScenarios((s) => [...s, { id, name: `Scenario ${s.length + 1}`, color, vals: {} }])
+    setScenarios((s) => [
+      ...s,
+      { id, name: `Scenario ${s.length + 1}`, color, vals: {}, throughputSource: 'demand' },
+    ])
     setActiveId(id)
-    // New scenarios start demand-driven: the entered New private-pay / New TPA opportunity
-    // counts are used as-is and any excess beyond capacity surfaces as wasted opps. Editing
-    // Provider hours used opts a scenario into hours-driven mode.
-    setThroughputSource('demand')
   }, [scenarios.length])
 
   const delScenario = useCallback(
     (id: string) => {
       setScenarios((l) => l.filter((s) => s.id !== id))
-      if (activeId === id) setActiveId('actuals')
+      if (activeId === id) setActiveId('base')
     },
     [activeId],
   )
@@ -228,10 +222,10 @@ export function ArchimedesPlannerView() {
           name: `${source.name} (copy)`,
           color,
           vals: { ...source.vals },
+          throughputSource: source.throughputSource ?? 'demand',
         },
       ])
       setActiveId(newId)
-      setThroughputSource('demand')
     },
     [scenarios],
   )
@@ -289,10 +283,10 @@ export function ArchimedesPlannerView() {
           name: improvedLeverScenarioName(label, key, tornadoPct, sourceScn?.name),
           color,
           vals,
+          throughputSource: 'demand',
         },
       ])
       setActiveId(id)
-      setThroughputSource('demand')
     },
     [base, scenarios, tornadoPct],
   )
@@ -301,12 +295,7 @@ export function ArchimedesPlannerView() {
     if (value !== 'T3' && value !== 'T12') return
     setActualsHorizon(value)
     setOverrides({})
-    setHydratedBase(null)
-    setPulledKeys([])
-    setPeriodStart(null)
-    setPeriodEnd(null)
-    setPracticeOrgCount(null)
-    setActiveId('actuals')
+    setActiveId('base')
   }, [])
 
   if (metaQuery.isLoading || difficulty == null) {
@@ -332,13 +321,13 @@ export function ArchimedesPlannerView() {
   }
 
   if (base == null) {
-    if (simQuery.isError) {
+    if (hydrateQuery.isError) {
       return (
         <Alert variant="destructive">
           <AlertTitle>Could not hydrate org actuals</AlertTitle>
           <AlertDescription>
-            {simQuery.error instanceof Error
-              ? simQuery.error.message
+            {hydrateQuery.error instanceof Error
+              ? hydrateQuery.error.message
               : 'Failed to load planner actuals.'}
           </AlertDescription>
         </Alert>

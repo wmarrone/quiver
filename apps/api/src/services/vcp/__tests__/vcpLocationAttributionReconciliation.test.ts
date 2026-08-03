@@ -20,6 +20,14 @@ import {
   queryVisitTimeByLocation,
   queryVcpPlannerVisitTimeActuals,
 } from '../vcpPlannerVisitTimeActuals'
+import {
+  queryOpportunisticTestingCountsByLocation,
+  queryVcpPlannerOpportunisticTestingActuals,
+} from '../vcpPlannerOpportunisticTestingActuals.js'
+import {
+  queryTestAppointmentOutcomeCountsByLocation,
+  queryVcpPlannerTestAppointmentOutcomeActuals,
+} from '../vcpPlannerTestAppointmentOutcomeActuals.js'
 import { trailingMonthWindow } from '../vcpTrailingWindow'
 
 describe('attributedLocationId', () => {
@@ -313,6 +321,88 @@ describe('location-sum == practice-total reconciliation', () => {
     const byLoc = await queryTnsCountsByLocation(dataSource as never, { orgIds: [10], window })
     expect(byLoc.reduce((s: number, r: { tnsCount: number }) => s + r.tnsCount, 0)).toBe(
       practice.patientTestedNotSoldCountActual,
+    )
+  })
+
+  it('sums location test-appt outcome counts to the practice total', async () => {
+    const dataSource = {
+      query: vi.fn().mockResolvedValue([
+        {
+          locationId: 101,
+          scheduledCount: '10',
+          keptCount: '6',
+          noShowCount: '2',
+          canceledCount: '1',
+        },
+        {
+          locationId: 102,
+          scheduledCount: '8',
+          keptCount: '5',
+          noShowCount: '1',
+          canceledCount: '1',
+        },
+        {
+          locationId: 0,
+          scheduledCount: '3',
+          keptCount: '2',
+          noShowCount: '0',
+          canceledCount: '0',
+        },
+      ]),
+    }
+
+    const practice = await queryVcpPlannerTestAppointmentOutcomeActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const byLoc = await queryTestAppointmentOutcomeCountsByLocation(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+
+    expect(byLoc.reduce((s, r) => s + r.scheduledCount, 0)).toBe(
+      practice.testApptScheduledCountActual,
+    )
+    expect(byLoc.reduce((s, r) => s + r.keptCount, 0)).toBe(practice.testApptKeptCountActual)
+    expect(byLoc.reduce((s, r) => s + r.noShowCount, 0)).toBe(practice.testApptNoShowCountActual)
+    expect(byLoc.reduce((s, r) => s + r.canceledCount, 0)).toBe(
+      practice.testApptCanceledCountActual,
+    )
+  })
+
+  it('sums location opportunistic-testing counts to the practice total', async () => {
+    const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue([3, 4, 5].map((month) => ({ orgId: 10, year: 2026, month }))),
+      findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
+    }
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('GROUP BY wo.location_id')) {
+          return [
+            { locationId: 101, opportunisticCount: '4', opportunisticClosedCount: '2' },
+            { locationId: 102, opportunisticCount: '5', opportunisticClosedCount: '1' },
+            { locationId: 0, opportunisticCount: '2', opportunisticClosedCount: '0' },
+          ]
+        }
+        return [{ opportunisticOppCount: '11', opportunisticOppClosedCount: '3' }]
+      }),
+      getRepository: vi.fn(() => cohortMaterializedRepo),
+    }
+
+    const practice = await queryVcpPlannerOpportunisticTestingActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const byLoc = await queryOpportunisticTestingCountsByLocation(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+
+    expect(byLoc.reduce((s, r) => s + r.opportunisticCount, 0)).toBe(
+      practice.opportunisticOppCountActual,
+    )
+    expect(byLoc.reduce((s, r) => s + r.opportunisticClosedCount, 0)).toBe(
+      practice.opportunisticOppClosedCountActual,
     )
   })
 })

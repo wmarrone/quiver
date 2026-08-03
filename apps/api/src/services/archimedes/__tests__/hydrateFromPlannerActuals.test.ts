@@ -3,6 +3,7 @@ import type { VcpPlannerActualsResponse } from '@quiver/types'
 import { emptyVcpPlannerFacts } from '@quiver/types'
 import { DEFAULT_INPUTS } from '../defaults'
 import { hydrateArchimedesFromPlannerActuals } from '../hydrateFromPlannerActuals'
+import { runSimulate } from '../runSimulate'
 
 function fakeActuals(
   overrides: Partial<VcpPlannerActualsResponse> = {},
@@ -38,6 +39,14 @@ function fakeActuals(
     patientOpportunityCountActual: null,
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
+    patientOppScheduledCompletedCountActual: null,
+    testApptScheduledCountActual: null,
+    testApptKeptCountActual: null,
+    testApptNoShowCountActual: null,
+    testApptCanceledCountActual: null,
+    opportunisticOppCountActual: null,
+    opportunisticOppClosedCountActual: null,
+    opportunisticOppSharePercentActual: null,
     closeRateActual: null,
     newPatientTpaCountActual: null,
     newPatientPrivateCountActual: null,
@@ -124,6 +133,7 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
       'availNew',
       'tpaNew',
       'availableHours',
+      'usedHours',
       'closeRate',
       'atp',
       'activeDatabase',
@@ -137,6 +147,10 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
       'tpaAddlRevenue',
       'tpaTimeHelped',
     ])
+    // Modelled new+rep exceeds available capacity → residual path bails out;
+    // count fallback has no seen patients → keeps DEFAULT_INPUTS.existingSeenRate.
+    expect(inputs.existingSeenRate).toBe(DEFAULT_INPUTS.existingSeenRate)
+    expect(pulledKeys).toContain('usedHours')
   })
 
   it('falls back to blended ATP when private ATP is null', () => {
@@ -207,45 +221,180 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(pulledKeys).toEqual([])
   })
 
-  it('calibrates existingSeenRate from seen patients / active database (T12)', () => {
-    const { inputs } = hydrateArchimedesFromPlannerActuals(
+  it('falls back to count-based existingSeenRate when used hours are missing (T12)', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
       fakeActuals({
         horizon: 'T12',
         activeDatabaseCountActual: 2000,
         minutesSpentExistingActual: 60,
         existingPatientsSeenActual: 800,
+        usedProviderHoursActual: null,
       }),
       DEFAULT_INPUTS,
     )
     // T12: annualized seen == seen; rate = 800 / 2000.
     expect(inputs.existingSeenRate).toBeCloseTo(0.4)
     expect(inputs.timeOnExisting).toBe(60)
+    expect(calibration.method).toBe('count')
   })
 
-  it('annualizes seen patients for T3 when calibrating existingSeenRate', () => {
-    const { inputs } = hydrateArchimedesFromPlannerActuals(
+  it('annualizes seen patients for T3 on the count-based fallback', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
       fakeActuals({
         horizon: 'T3',
         activeDatabaseCountActual: 2000,
         minutesSpentExistingActual: 60,
         existingPatientsSeenActual: 300,
+        usedProviderHoursActual: null,
       }),
       DEFAULT_INPUTS,
     )
     // T3: annualized seen = 300 * (12/3) = 1200; rate = 1200 / 2000.
     expect(inputs.existingSeenRate).toBeCloseTo(0.6)
+    expect(calibration.method).toBe('count')
   })
 
-  it('keeps existingSeenRate at default when seen count or active DB is missing', () => {
-    const { inputs } = hydrateArchimedesFromPlannerActuals(
+  it('keeps existingSeenRate at default when residual and count inputs are missing', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
       fakeActuals({
         minutesSpentExistingActual: 60,
         existingPatientsSeenActual: null,
         activeDatabaseCountActual: 2000,
+        usedProviderHoursActual: null,
       }),
       DEFAULT_INPUTS,
     )
     expect(inputs.existingSeenRate).toBe(DEFAULT_INPUTS.existingSeenRate)
+    expect(calibration.method).toBe('count')
+  })
+
+  it('calibrates existingSeenRate from the hours residual so measured used hours reconcile', () => {
+    // Minimal demand so residual is positive and solvable.
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T12',
+        facts: { ...emptyVcpPlannerFacts(), newPatientCount: 0 },
+        hoursAvailableActual: 1920, // 160 / mo
+        usedProviderHoursActual: 480, // 40 / mo
+        activeDatabaseCountActual: 1200,
+        minutesSpentExistingActual: 60,
+        repurchaseRateActual: 0,
+        closeRateActual: 50,
+        minutesSpentNewHelpedActual: 120,
+        minutesSpentNewNotHelpedActual: 60,
+        existingPatientsSeenActual: 100, // count path would give ~0.083
+      }),
+      DEFAULT_INPUTS,
+    )
+    // new+rep = 0; measured = 40*60 = 2400 min; denom = 1200*(60/12) = 6000
+    // rate = 2400/6000 = 0.4
+    expect(calibration.method).toBe('residual')
+    expect(inputs.existingSeenRate).toBeCloseTo(0.4)
+    expect(calibration.measuredUsedMinutesPerMonth).toBeCloseTo(2400)
+    expect(calibration.modeledNonExistingMinutesPerMonth).toBeCloseTo(0)
+  })
+
+  it('clamps residual existingSeenRate to 0 when modelled new+repurchase exceeds measured hours', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T12',
+        facts: { ...emptyVcpPlannerFacts(), newPatientCount: 240 },
+        hoursAvailableActual: 1920,
+        usedProviderHoursActual: 120, // 10 / mo — far below modelled load
+        activeDatabaseCountActual: 1500,
+        minutesSpentExistingActual: 40,
+        minutesSpentNewHelpedActual: 280,
+        minutesSpentNewNotHelpedActual: 55,
+        closeRateActual: 48,
+        repurchaseRateActual: 0,
+        tpaUnitPercentActual: 0,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(calibration.method).toBe('residual')
+    expect(inputs.existingSeenRate).toBe(0)
+  })
+
+  it('falls back to count when activeDatabase actual is missing and count inputs exist', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T12',
+        usedProviderHoursActual: null,
+        activeDatabaseCountActual: null,
+        existingPatientsSeenActual: 400,
+        minutesSpentExistingActual: 60,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(calibration.method).toBe('count')
+    expect(inputs.existingSeenRate).toBe(DEFAULT_INPUTS.existingSeenRate)
+    expect(inputs.activeDatabase).toBe(DEFAULT_INPUTS.activeDatabase)
+  })
+
+  it('falls back to count when timeOnExisting blocks the hours residual', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T12',
+        usedProviderHoursActual: 480,
+        activeDatabaseCountActual: 1200,
+        existingPatientsSeenActual: 600,
+        minutesSpentExistingActual: null,
+      }),
+      { ...DEFAULT_INPUTS, timeOnExisting: 0 },
+    )
+    expect(calibration.method).toBe('count')
+    expect(inputs.existingSeenRate).toBeCloseTo(0.5)
+  })
+
+  it('uses count fallback when capacity clipping invalidates the hours residual', () => {
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        horizon: 'T12',
+        facts: { ...emptyVcpPlannerFacts(), newPatientCount: 240 },
+        hoursAvailableActual: 1920,
+        usedProviderHoursActual: 1440,
+        activeDatabaseCountActual: 1500,
+        minutesSpentExistingActual: 40,
+        minutesSpentNewHelpedActual: 280,
+        minutesSpentNewNotHelpedActual: 55,
+        closeRateActual: 48,
+        repurchaseRateActual: 24,
+        existingPatientsSeenActual: 750,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(calibration.method).toBe('count')
+    expect(inputs.existingSeenRate).toBeCloseTo(750 / 1500)
+  })
+
+  it('demand-mode simulate reconciles hydrated used hours and utilization', () => {
+    const actuals = fakeActuals({
+      horizon: 'T12',
+      facts: { ...emptyVcpPlannerFacts(), newPatientCount: 0 },
+      hoursAvailableActual: 1920,
+      usedProviderHoursActual: 480,
+      activeDatabaseCountActual: 1200,
+      minutesSpentExistingActual: 60,
+      repurchaseRateActual: 0,
+      closeRateActual: 50,
+      minutesSpentNewHelpedActual: 120,
+      minutesSpentNewNotHelpedActual: 60,
+    })
+    const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(actuals, DEFAULT_INPUTS)
+    expect(calibration.method).toBe('residual')
+
+    const measuredUsedHoursPerMonth = actuals.usedProviderHoursActual! / 12
+    const measuredUtil = measuredUsedHoursPerMonth / inputs.availableHours
+
+    const res = runSimulate({
+      base: inputs,
+      horizon: 12,
+      includeSensitivity: false,
+      baseThroughputSource: 'demand',
+    })
+
+    expect(res.base.usedHoursResolved).toBeCloseTo(measuredUsedHoursPerMonth, 1)
+    expect(res.base.utilNow).toBeCloseTo(measuredUtil, 0.02)
   })
 
   it('prefers booked-channel share over HAID unit mix', () => {

@@ -1,3 +1,4 @@
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
 import {
   finalRevPerHourFromSim,
@@ -34,8 +35,6 @@ export type ArchimedesScenarioCompareTableProps = {
   scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
-  /** When false, hide Current Actuals row (e.g. actuals still loading). Default true for planner. */
-  showActualsRow?: boolean
 }
 
 type CompareRow = {
@@ -239,26 +238,22 @@ export function ArchimedesScenarioCompareTable({
   scenarios,
   horizonMonths,
   mode = 'calculator',
-  showActualsRow = mode === 'planner',
 }: ArchimedesScenarioCompareTableProps) {
-  const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  const baselineName = archimedesBaselineLabel(mode)
   const baselineSim = data.base
   const baselineRph = finalRevPerHourFromSim(baselineSim)
   const columns = useMemo(() => compareColumns(horizonMonths), [horizonMonths])
   const spans = useMemo(() => groupSpans(columns, colGroupKey), [columns])
   const groupedColumns = useMemo(() => columns.filter((c) => c.group != null), [columns])
 
-  const rows: CompareRow[] = []
-  if (mode === 'planner' && showActualsRow) {
-    rows.push({
-      id: 'actuals',
-      name: 'Current Actuals',
-      swatchClass: 'bg-foreground',
-      sim: data.base,
-      inputs: base,
-      isBaselineDelta: true,
-    })
+  const maxInputs: ArchimedesInputs = {
+    ...base,
+    availNew: data.maxUtilization.availNewResolved,
+    tpaNew: data.maxUtilization.tpaNewResolved,
+    usedHours: data.maxUtilization.usedHoursResolved,
   }
+
+  const rows: CompareRow[] = []
   rows.push({
     id: 'base',
     name: baselineName,
@@ -273,7 +268,7 @@ export function ArchimedesScenarioCompareTable({
       name: 'Max Utilization',
       swatchClass: 'bg-forest-600',
       sim: data.maxUtilization,
-      inputs: { ...base, usedHours: Math.max(0, base.availableHours) },
+      inputs: maxInputs,
       isBaselineDelta: false,
     })
   }
@@ -281,8 +276,8 @@ export function ArchimedesScenarioCompareTable({
     const scenario = scenarios.find((s) => s.id === scn.id) ?? null
     rows.push({
       id: scn.id,
-      name: scn.name,
-      swatchStyle: { backgroundColor: scn.color },
+      name: scenario?.name ?? scn.id,
+      swatchStyle: scenario != null ? { backgroundColor: scenario.color } : undefined,
       sim: scn.sim,
       inputs: resolveInputs(base, scenario),
       isBaselineDelta: false,

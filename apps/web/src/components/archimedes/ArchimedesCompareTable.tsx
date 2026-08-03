@@ -1,3 +1,4 @@
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import {
   Table,
@@ -8,12 +9,17 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type { ArchimedesSimResult, ArchimedesSimulateResponse } from '@quiver/types'
+import type {
+  ArchimedesScenarioInput,
+  ArchimedesSimResult,
+  ArchimedesSimulateResponse,
+} from '@quiver/types'
 import type { CSSProperties } from 'react'
 import { fmt$, fmt$k, pct } from './format'
 
 export type ArchimedesCompareTableProps = {
   data: ArchimedesSimulateResponse
+  scenarios: ArchimedesScenarioInput[]
   horizon: number
   activeId: string
   /** Calculator has no measured actuals → baseline row labeled "Baseline", no Max Utilization row. */
@@ -66,12 +72,13 @@ function CompareRow({
 
 export function ArchimedesCompareTable({
   data,
+  scenarios,
   horizon,
   activeId,
   mode = 'planner',
 }: ArchimedesCompareTableProps) {
   const showMax = mode !== 'calculator'
-  const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  const baselineName = archimedesBaselineLabel(mode)
   // Calculator: only worth showing once there are scenarios to compare against the
   // baseline. Planner: also show when Max Utilization diverges from Current Actuals.
   const show = showMax
@@ -103,7 +110,7 @@ export function ArchimedesCompareTable({
           </TableHeader>
           <TableBody>
             <CompareRow
-              active={activeId === 'base' || activeId === 'actuals'}
+              active={activeId === 'base'}
               swatchClass="bg-foreground"
               name={baselineName}
               sim={data.base}
@@ -118,16 +125,19 @@ export function ArchimedesCompareTable({
                 delta={data.maxUtilization.cumRev - data.base.cumRev}
               />
             ) : null}
-            {data.scenarios.map((scn) => (
-              <CompareRow
-                key={scn.id}
-                active={activeId === scn.id}
-                swatchStyle={{ backgroundColor: scn.color }}
-                name={scn.name}
-                sim={scn.sim}
-                delta={scn.sim.cumRev - data.base.cumRev}
-              />
-            ))}
+            {data.scenarios.map((scn) => {
+              const local = scenarios.find((s) => s.id === scn.id)
+              return (
+                <CompareRow
+                  key={scn.id}
+                  active={activeId === scn.id}
+                  swatchStyle={local != null ? { backgroundColor: local.color } : undefined}
+                  name={local?.name ?? scn.id}
+                  sim={scn.sim}
+                  delta={scn.sim.cumRev - data.base.cumRev}
+                />
+              )
+            })}
           </TableBody>
         </Table>
       </CardContent>

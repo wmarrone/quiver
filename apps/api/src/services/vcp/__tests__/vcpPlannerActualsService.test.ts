@@ -169,6 +169,23 @@ describe('VcpPlannerActualsService', () => {
       if (typeof sql === 'string' && sql.includes('window_opps')) {
         return Promise.resolve([{ tnsCount: '0' }])
       }
+      if (typeof sql === 'string' && sql.includes('AS scheduledCount')) {
+        return Promise.resolve([
+          {
+            locationId: 1,
+            scheduledCount: '5',
+            keptCount: '3',
+            noShowCount: '1',
+            canceledCount: '0',
+          },
+        ])
+      }
+      if (
+        typeof sql === 'string' &&
+        (sql.includes('AS opportunisticCount') || sql.includes('AS opportunisticOppCount'))
+      ) {
+        return Promise.resolve([{ opportunisticOppCount: '0', opportunisticOppClosedCount: '0' }])
+      }
       return Promise.resolve([])
     })
     invoiceQb.getRawOne.mockResolvedValue({ totalCents: '0' })

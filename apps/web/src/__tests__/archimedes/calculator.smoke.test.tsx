@@ -161,28 +161,36 @@ const META: ArchimedesMetaResponse = {
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
   maxUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
-  scenarios: [
-    {
-      id: 'scn-alt',
-      name: 'Alt path',
-      color: '#2563eb',
-      sim: { ...minimalSim(), cumRev: 400000, finalAnnual: 150000 },
-      sensitivity: {
-        ...CLOSE_SENSITIVITY,
-        adjusted: [
-          {
-            key: 'closeRate',
-            label: 'Close rate',
-            impact: 40000,
-            adjusted: 8000,
-            diff: 5,
-          },
-        ],
-      },
-    },
-  ],
+  scenarios: [],
   sensitivity: CLOSE_SENSITIVITY,
   difficulty: { ...DEFAULT_DIFFICULTY },
+}
+
+type SimulateBody = {
+  horizon?: number
+  throughputSource?: string
+  scenarios?: Array<{
+    id: string
+    name?: string
+    color?: string
+    vals: Record<string, number>
+    throughputSource?: string
+  }>
+}
+
+function lastSimulateBody(): SimulateBody {
+  return archimedesMocks.simulate.mock.calls.at(-1)?.[0] as SimulateBody
+}
+
+function expectSimulatePayloadOmitsDisplayChrome(body: SimulateBody) {
+  for (const scenario of body.scenarios ?? []) {
+    expect(scenario).not.toHaveProperty('name')
+    expect(scenario).not.toHaveProperty('color')
+  }
+}
+
+async function waitForSimulateDebounce() {
+  await new Promise((r) => setTimeout(r, 400))
 }
 
 const archimedesMocks = vi.hoisted(() => ({
@@ -257,9 +265,9 @@ describe('Archimedes calculator smoke', () => {
     expect(screen.getByText('Lever impact by scenario')).toBeInTheDocument()
     expect(screen.getByLabelText('Projection horizon')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: '36 mo' })).toBeInTheDocument()
-    // Matrix columns: Baseline + scenario
+    // Calculator baseline row — not planner "Current Actuals"
     expect(screen.getAllByText('Baseline').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('Alt path').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('Current Actuals')).not.toBeInTheDocument()
     expect(screen.getByText('Close rate')).toBeInTheDocument()
     expect(screen.queryByText(/Revenue right now/i)).not.toBeInTheDocument()
     expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
@@ -335,16 +343,64 @@ describe('Archimedes calculator smoke', () => {
 
     await waitFor(() => {
       expect(archimedesMocks.simulate).toHaveBeenCalled()
-      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as {
-        throughputSource?: string
-        scenarios?: Array<{ name: string; vals: Record<string, number> }>
-      }
-      expect(body.throughputSource).toBe('demand')
-      const created = body.scenarios?.find((s) =>
-        /New private-pay opportunities \+10%/i.test(s.name),
-      )
+      const body = lastSimulateBody()
+      expectSimulatePayloadOmitsDisplayChrome(body)
+      expect(body.throughputSource).toBe('hours')
+      const created = body.scenarios?.find((s) => s.vals.availNew != null)
+      expect(created?.throughputSource).toBe('demand')
       expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
     })
+  })
+
+  it('omits scenario name and color from simulate payloads', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      expectSimulatePayloadOmitsDisplayChrome(lastSimulateBody())
+    })
+  })
+
+  it('does not refetch simulate when renaming or changing scenario color', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+    })
+    await waitFor(() => expect(archimedesMocks.simulate).toHaveBeenCalled())
+    await waitForSimulateDebounce()
+    const callsBefore = archimedesMocks.simulate.mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /Rename Scenario 1/i }))
+    const nameInput = screen.getByLabelText('Scenario name')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Renamed')
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(screen.getByText('Renamed')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /Change color for Renamed/i }))
+    await user.click(screen.getByRole('option', { name: 'oklch(0.55 0.14 250)' }))
+
+    await waitForSimulateDebounce()
+    expect(archimedesMocks.simulate.mock.calls.length).toBe(callsBefore)
   })
 
   it('forks from an existing scenario column and chains lever improvements', async () => {
@@ -352,14 +408,14 @@ describe('Archimedes calculator smoke', () => {
     archimedesMocks.getMeta.mockResolvedValue(META)
     archimedesMocks.simulate.mockImplementation(
       async (req: {
-        scenarios?: Array<{ id: string; name: string; color: string; vals: Record<string, number> }>
+        scenarios?: Array<{ id: string; vals: Record<string, number> }>
         horizon?: number
       }) => ({
         ...SIM,
         scenarios: (req.scenarios ?? []).map((s) => ({
           id: s.id,
-          name: s.name,
-          color: s.color,
+          name: s.id,
+          color: '#2563eb',
           sim: { ...minimalSim(req.horizon ?? 36), cumRev: 400000, finalAnnual: 150000 },
           sensitivity: CLOSE_SENSITIVITY,
         })),
@@ -420,14 +476,51 @@ describe('Archimedes calculator smoke', () => {
 
     await waitFor(() => {
       expect(archimedesMocks.simulate).toHaveBeenCalled()
-      const body = archimedesMocks.simulate.mock.calls.at(-1)?.[0] as {
-        scenarios?: Array<{ name: string; vals: Record<string, number> }>
-      }
-      const created = body.scenarios?.find((s) =>
-        /Close rate \+10% \+ New private-pay opportunities \+10%/i.test(s.name),
+      const body = lastSimulateBody()
+      expectSimulatePayloadOmitsDisplayChrome(body)
+      const created = body.scenarios?.find(
+        (s) => s.vals.closeRate != null && s.vals.availNew != null,
       )
+      expect(created?.throughputSource).toBe('demand')
       expect(created?.vals.closeRate).toBeCloseTo(60.5, 5)
       expect(created?.vals.availNew).toBeCloseTo(27.5, 5)
+    })
+  })
+
+  it('forking a lever from one scenario leaves another scenario throughputSource untouched', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+    })
+
+    await waitFor(() => expect(archimedesMocks.simulate).toHaveBeenCalled())
+    await waitForSimulateDebounce()
+    archimedesMocks.simulate.mockClear()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Baseline with Close rate improved by 10%/i,
+      }),
+    )
+    await waitFor(() => {
+      expect(screen.getByText(/^Close rate \+10%$/i)).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(archimedesMocks.simulate).toHaveBeenCalled()
+      const body = lastSimulateBody()
+      const hoursScenario = body.scenarios?.find((s) => s.throughputSource === 'hours')
+      const demandScenarios = body.scenarios?.filter((s) => s.throughputSource === 'demand') ?? []
+      expect(hoursScenario?.vals).toEqual({})
+      expect(demandScenarios).toHaveLength(1)
+      expect(demandScenarios[0]?.vals.closeRate).toBeCloseTo(60.5, 5)
     })
   })
 

@@ -1,3 +1,4 @@
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
 import {
   MetricCardShell,
@@ -6,7 +7,11 @@ import {
 } from '@/components/archimedes/archimedesScenarioMetricChrome'
 import { relativeChange } from '@/components/vcp/vcpBreakoutMetrics'
 import { dbGrowthKind, dbNowFromSim } from '@/components/vcp/vcpDbGrowth'
-import type { ArchimedesSimResult, ArchimedesSimulateResponse } from '@quiver/types'
+import type {
+  ArchimedesScenarioInput,
+  ArchimedesSimResult,
+  ArchimedesSimulateResponse,
+} from '@quiver/types'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import type { CSSProperties } from 'react'
 
@@ -21,16 +26,18 @@ type ScenarioEntry = {
 
 export type ArchimedesScenarioMetricCardsProps = {
   data: ArchimedesSimulateResponse
+  scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
 }
 
 export function ArchimedesScenarioMetricCards({
   data,
+  scenarios,
   horizonMonths,
   mode = 'calculator',
 }: ArchimedesScenarioMetricCardsProps) {
-  const baselineName = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  const baselineName = archimedesBaselineLabel(mode)
   const entries: ScenarioEntry[] = [
     {
       id: 'base',
@@ -50,10 +57,11 @@ export function ArchimedesScenarioMetricCards({
     })
   }
   for (const scn of data.scenarios) {
+    const local = scenarios.find((s) => s.id === scn.id)
     entries.push({
       id: scn.id,
-      name: scn.name,
-      swatchStyle: { backgroundColor: scn.color },
+      name: local?.name ?? scn.id,
+      swatchStyle: local != null ? { backgroundColor: local.color } : undefined,
       sim: scn.sim,
       isBaseline: false,
     })

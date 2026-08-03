@@ -1,3 +1,4 @@
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import {
   ChartContainer,
   ChartLegend,
@@ -8,7 +9,7 @@ import {
 } from '@quiver/core-ui/components/ui/chart'
 import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import type { ArchimedesSimulateResponse } from '@quiver/types'
+import type { ArchimedesScenarioInput, ArchimedesSimulateResponse } from '@quiver/types'
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from '@quiver/core-ui/components/charts'
 import { useMemo } from 'react'
 import { fmt$, fmt$k } from './format'
@@ -17,6 +18,7 @@ export type ArchimedesChartMode = 'cumRev' | 'revenue' | 'DB'
 
 export type ArchimedesProjectionChartProps = {
   data: ArchimedesSimulateResponse
+  scenarios: ArchimedesScenarioInput[]
   chartMode: ArchimedesChartMode
   onChartModeChange: (mode: ArchimedesChartMode) => void
   /** Calculator has no measured actuals → baseline line labeled "Baseline", no Max Utilization. */
@@ -27,12 +29,13 @@ const CURRENT_COLOR = 'var(--foreground)'
 
 export function ArchimedesProjectionChart({
   data,
+  scenarios,
   chartMode,
   onChartModeChange,
   mode = 'planner',
 }: ArchimedesProjectionChartProps) {
   const showMax = mode !== 'calculator'
-  const baselineLabel = mode === 'calculator' ? 'Baseline' : 'Current Numbers'
+  const baselineLabel = archimedesBaselineLabel(mode)
 
   const chartData = useMemo(() => {
     const rows: Array<Record<string, number>> = []
@@ -57,10 +60,14 @@ export function ArchimedesProjectionChart({
       config.max = { label: 'Max Utilization', color: 'var(--color-forest-600)' }
     }
     for (const scn of data.scenarios) {
-      config[scn.id] = { label: scn.name, color: scn.color }
+      const local = scenarios.find((s) => s.id === scn.id)
+      config[scn.id] = {
+        label: local?.name ?? scn.id,
+        color: local?.color ?? CURRENT_COLOR,
+      }
     }
     return config
-  }, [data.scenarios, showMax, baselineLabel])
+  }, [data.scenarios, scenarios, showMax, baselineLabel])
 
   return (
     <Card>

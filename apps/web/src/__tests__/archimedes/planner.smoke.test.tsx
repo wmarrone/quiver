@@ -10,12 +10,14 @@ import {
   type ArchimedesLeverKey,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesPlannerHydrateResponse,
   type ArchimedesPlannerSimulateResponse,
+  type ArchimedesPulledKey,
   type ArchimedesSimResult,
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -133,13 +135,25 @@ const META: ArchimedesMetaResponse = {
   diffLabels: { ...DIFF_LABELS },
 }
 
-const PULLED_KEYS: ArchimedesLeverKey[] = [
+const PULLED_KEYS: ArchimedesPulledKey[] = [
   'availNew',
   'availableHours',
+  'usedHours',
   'closeRate',
   'atp',
   'activeDatabase',
 ]
+
+const PLANNER_HYDRATE: ArchimedesPlannerHydrateResponse = {
+  hydratedBase: HYDRATED,
+  pulledKeys: PULLED_KEYS,
+  periodStart: '2025-07-01',
+  periodEnd: '2026-06-30',
+  practiceOrgCount: 2,
+  actualsHorizon: 'T12',
+  source: 'snapshot',
+  calibration: { method: 'residual', existingSeenRate: 0.4 },
+}
 
 const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
   base: minimalSim(),
@@ -149,6 +163,7 @@ const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
     finalUtil: 1,
     usedHoursResolved: 140,
     availNewResolved: 18,
+    tpaNewResolved: 5,
   },
   scenarios: [],
   sensitivity: {
@@ -173,12 +188,6 @@ const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
     tornadoPct: 10,
   },
   difficulty: { ...DEFAULT_DIFFICULTY },
-  hydratedBase: HYDRATED,
-  pulledKeys: PULLED_KEYS,
-  periodStart: '2025-07-01',
-  periodEnd: '2026-06-30',
-  practiceOrgCount: 2,
-  actualsHorizon: 'T12',
 }
 
 const MOCK_ACTUALS: VcpPlannerActualsResponse = {
@@ -228,6 +237,14 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   patientOpportunityCountActual: null,
   patientOpportunityMonthlySeries: null,
   patientOppCompletedRateActual: null,
+  patientOppScheduledCompletedCountActual: null,
+  testApptScheduledCountActual: null,
+  testApptKeptCountActual: null,
+  testApptNoShowCountActual: null,
+  testApptCanceledCountActual: null,
+  opportunisticOppCountActual: null,
+  opportunisticOppClosedCountActual: null,
+  opportunisticOppSharePercentActual: null,
   closeRateActual: 48,
   newPatientTpaCountActual: null,
   newPatientPrivateCountActual: null,
@@ -258,6 +275,7 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
+  plannerHydrate: vi.fn(),
   plannerSimulate: vi.fn(),
   getPlannerActuals: vi.fn(),
 }))
@@ -270,6 +288,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
       archimedes: {
         getMeta: archimedesMocks.getMeta,
         simulate: archimedesMocks.simulate,
+        plannerHydrate: archimedesMocks.plannerHydrate,
         plannerSimulate: archimedesMocks.plannerSimulate,
       },
       vcp: {
@@ -281,6 +300,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
 
 function renderPlanner() {
   archimedesMocks.getMeta.mockResolvedValue(META)
+  archimedesMocks.plannerHydrate.mockResolvedValue(PLANNER_HYDRATE)
   archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
   archimedesMocks.getPlannerActuals.mockResolvedValue(MOCK_ACTUALS)
 
@@ -304,6 +324,10 @@ describe('Archimedes planner smoke', () => {
     renderPlanner()
 
     await waitFor(() => {
+      expect(archimedesMocks.plannerHydrate).toHaveBeenCalled()
+    })
+
+    await waitFor(() => {
       expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
     })
     expect(screen.getByText(/2025-07-01 → 2026-06-30 · 2 practice orgs/i)).toBeInTheDocument()
@@ -313,28 +337,34 @@ describe('Archimedes planner smoke', () => {
     })
     expect(screen.getAllByText('Current Actuals').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Max Utilization').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('Current Numbers').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('Current Numbers')).not.toBeInTheDocument()
     expect(screen.getByText('Lever impact by scenario')).toBeInTheDocument()
     expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
     expect(screen.getByLabelText('Projection horizon')).toBeInTheDocument()
-    expect(screen.queryByText(/Revenue right now/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Planning metrics')).toBeInTheDocument()
     expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
     expect(screen.queryByText('Top levers')).not.toBeInTheDocument()
 
-    // Actuals row: measured levers shown read-only; unmeasured show —
+    // Current Actuals: measured levers locked; unmeasured (e.g. TPA fit rate) stay editable.
     expect(screen.getByLabelText(/Close rate for Current Actuals/i)).toHaveTextContent('48')
     expect(screen.getByLabelText(/Avg transaction price for Current Actuals/i)).toHaveTextContent(
       '3200',
     )
-    // TPA fit rate not pulled → unavailable dash in Actuals row (multiple — cells exist)
     expect(
       screen.queryByRole('spinbutton', { name: /Close rate for Current Actuals/i }),
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('spinbutton', { name: /TPA fit rate for Current Actuals/i }),
+    ).toBeInTheDocument()
 
-    // New scenario from a Current Numbers cell is always available when the lever can move
+    // Max Utilization shows scaled opportunity counts from the sim result.
+    expect(
+      screen.getByLabelText(/New private-pay opportunities for Max Utilization/i),
+    ).toHaveTextContent('18')
+
     expect(
       screen.getByRole('button', {
-        name: /New scenario from Current Numbers with Close rate improved by 10%/i,
+        name: /New scenario from Current Actuals with Close rate improved by 10%/i,
       }),
     ).toBeEnabled()
   })
@@ -370,25 +400,126 @@ describe('Archimedes planner smoke', () => {
     ).toBeInTheDocument()
   })
 
-  it('creates a scenario from a Current Numbers lever cell', async () => {
+  it('creates a scenario from a Current Actuals lever cell', async () => {
     const user = userEvent.setup()
     renderPlanner()
 
     await waitFor(() => {
       expect(
         screen.getByRole('button', {
-          name: /New scenario from Current Numbers with Close rate improved by 10%/i,
+          name: /New scenario from Current Actuals with Close rate improved by 10%/i,
         }),
       ).toBeEnabled()
     })
 
     await user.click(
       screen.getByRole('button', {
-        name: /New scenario from Current Numbers with Close rate improved by 10%/i,
+        name: /New scenario from Current Actuals with Close rate improved by 10%/i,
       }),
     )
     await waitFor(() => {
       expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
+    })
+  })
+
+  it('does not refetch simulate when renaming a scenario', async () => {
+    const user = userEvent.setup()
+    renderPlanner()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+    })
+    await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 400))
+    const callsBefore = archimedesMocks.plannerSimulate.mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /Rename Scenario 1/i }))
+    const nameInput = screen.getByLabelText('Scenario name')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Renamed')
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(screen.getByText('Renamed')).toBeInTheDocument()
+    })
+    // Debounce window — rename must not mint a new simulate request.
+    await new Promise((r) => setTimeout(r, 400))
+    expect(archimedesMocks.plannerSimulate.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('does not refetch simulate when changing scenario color', async () => {
+    const user = userEvent.setup()
+    renderPlanner()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+    })
+    await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 400))
+    const callsBefore = archimedesMocks.plannerSimulate.mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /Change color for Scenario 1/i }))
+    await user.click(screen.getByRole('option', { name: 'oklch(0.55 0.14 250)' }))
+
+    await new Promise((r) => setTimeout(r, 400))
+    expect(archimedesMocks.plannerSimulate.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('forking a lever leaves another scenario throughputSource untouched', async () => {
+    const user = userEvent.setup()
+    renderPlanner()
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Scenario 2')).toBeInTheDocument()
+    })
+
+    const hoursInput = screen.getByRole('spinbutton', {
+      name: /Provider hours used for Scenario 1/i,
+    })
+    fireEvent.change(hoursInput, { target: { value: '106' } })
+
+    await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 400))
+    archimedesMocks.plannerSimulate.mockClear()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /New scenario from Current Actuals with Close rate improved by 10%/i,
+      }),
+    )
+    await waitFor(() => {
+      expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
+    })
+
+    await waitFor(() => {
+      expect(archimedesMocks.plannerSimulate).toHaveBeenCalled()
+      const body = archimedesMocks.plannerSimulate.mock.calls.at(-1)?.[0] as {
+        scenarios?: Array<{
+          throughputSource?: string
+          vals?: { usedHours?: number }
+        }>
+      }
+      const hoursScenarios = body.scenarios?.filter((s) => s.throughputSource === 'hours') ?? []
+      const demandScenarios = body.scenarios?.filter((s) => s.throughputSource === 'demand') ?? []
+      expect(hoursScenarios).toHaveLength(1)
+      expect(hoursScenarios[0]?.vals?.usedHours).toBe(106)
+      expect(demandScenarios.length).toBeGreaterThanOrEqual(2)
     })
   })
 })

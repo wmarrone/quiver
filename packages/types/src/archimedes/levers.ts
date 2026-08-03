@@ -267,16 +267,15 @@ export type ArchimedesInputs = Record<ArchimedesLeverKey, number> & {
    */
   usedHours: number
   /**
-   * Share of the active database that actually receives maintenance visits over
-   * a year (existing-visit-load calibration). Existing-patient provider load is
-   * `activeDatabase × existingSeenRate × (timeOnExisting / 12)` per month, so the
-   * engine bills existing time only for the patients who are really seen — not the
-   * entire 18-month lookback.
+   * Existing-visit-load calibration factor. Existing-patient provider load is
+   * `activeDatabase × existingSeenRate × (timeOnExisting / 12)` per month.
    *
-   * Defaults to `1` (every database patient seen once/year) which preserves the
-   * legacy Calculator behavior. The Planner hydrates it from measured actuals
-   * (`existingPatientsSeenActual`) so the base line reconciles to real used hours.
-   * `timeOnExisting` stays a live lever: it still scales existing load linearly.
+   * Defaults to `1` (legacy Calculator: whole DB seen once/year). The Planner
+   * prefers to solve it from the hours residual — measured used hours minus
+   * modelled new + repurchase load — so measured opportunity counts reproduce
+   * measured utilization. Falls back to
+   * `existingPatientsSeenActual / activeDatabase` when residual inputs are
+   * missing or capacity-clipped. `timeOnExisting` stays a live lever.
    */
   existingSeenRate?: number
 }

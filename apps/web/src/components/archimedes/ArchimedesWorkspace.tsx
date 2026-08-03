@@ -1,3 +1,4 @@
+import { ArchimedesActualsPanel } from '@/components/archimedes/ArchimedesActualsPanel'
 import { ArchimedesDifficultyDialog } from '@/components/archimedes/ArchimedesDifficultyDialog'
 import { ArchimedesDriverPanels } from '@/components/archimedes/ArchimedesDriverPanels'
 import { type ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
@@ -30,6 +31,7 @@ import type {
   ArchimedesInputs,
   ArchimedesLeverKey,
   ArchimedesMetaResponse,
+  ArchimedesPulledKey,
   ArchimedesScenarioInput,
   ArchimedesSimulateResponse,
   ArchimedesThroughputSource,
@@ -39,6 +41,7 @@ import { ChevronUpIcon, PinIcon, PinOffIcon, Settings2Icon } from 'lucide-react'
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -91,9 +94,9 @@ export type ArchimedesWorkspaceProps = {
   simLoading: boolean
   simFetching: boolean
   simError: Error | null
-  /** Lever keys locked on Current Numbers (Planner). */
-  lockedKeys?: ArchimedesLeverKey[]
-  /** Org actuals with monthly series for trend dialogs (Planner only). */
+  /** Measured levers (plus usedHours) locked on Current Actuals (Planner). */
+  lockedKeys?: ArchimedesPulledKey[]
+  /** Org actuals for informational metrics + trend dialogs (Planner only). */
   actuals?: VcpPlannerActualsResponse | null
   /** Planner shows Current Actuals + Max Utilization system rows. */
   mode?: 'calculator' | 'planner'
@@ -150,6 +153,16 @@ export function ArchimedesWorkspace({
 
   const levers = meta.levers
   const diffLabels = meta.diffLabels
+
+  const maxUtilizationInputs = useMemo((): ArchimedesInputs | null => {
+    if (simData == null || !isPlanner) return null
+    return {
+      ...base,
+      availNew: simData.maxUtilization.availNewResolved,
+      tpaNew: simData.maxUtilization.tpaNewResolved,
+      usedHours: simData.maxUtilization.usedHoursResolved,
+    }
+  }, [simData, base, isPlanner])
 
   const activeTrend =
     activeTrendKey != null && actuals != null
@@ -274,11 +287,17 @@ export function ArchimedesWorkspace({
 
             <ArchimedesScenarioMetricCards
               data={simData}
+              scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
             />
 
-            <ArchimedesDriverPanels data={simData} horizonMonths={projectionMonths} mode={mode} />
+            <ArchimedesDriverPanels
+              data={simData}
+              scenarios={scenarios}
+              horizonMonths={projectionMonths}
+              mode={mode}
+            />
 
             <ArchimedesScenarioCompareTable
               data={simData}
@@ -286,13 +305,15 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
-              showActualsRow={isPlanner && actuals != null}
             />
+
+            {isPlanner && actuals != null ? <ArchimedesActualsPanel actuals={actuals} /> : null}
 
             <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
               <div className="min-w-0 xl:col-span-1">
                 <ArchimedesProjectionChart
                   data={simData}
+                  scenarios={scenarios}
                   chartMode={chartMode}
                   onChartModeChange={onChartModeChange}
                   mode={mode}
@@ -301,6 +322,7 @@ export function ArchimedesWorkspace({
               <div className="min-w-0 xl:col-span-2">
                 <ArchimedesLeverCompareMatrix
                   data={simData}
+                  scenarios={scenarios}
                   tornadoPct={tornadoPct}
                   onTornadoPctChange={onTornadoPctChange}
                   diffLabels={diffLabels}
@@ -342,6 +364,7 @@ export function ArchimedesWorkspace({
                 simFetching={simFetching}
                 mode={mode}
                 lockedKeys={lockedKeys}
+                maxUtilizationInputs={maxUtilizationInputs}
                 headerRef={dockHeaderRef}
                 headerActions={
                   <>

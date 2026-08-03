@@ -1,9 +1,11 @@
 import type {
   ArchimedesMetaResponse,
+  ArchimedesPlannerHydrateResponse,
   ArchimedesPlannerSimulateRequest,
   ArchimedesPlannerSimulateResponse,
   ArchimedesSimulateRequest,
   ArchimedesSimulateResponse,
+  VcpActualsHorizon,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -17,6 +19,10 @@ export type ArchimedesApi = {
     body: ArchimedesSimulateRequest,
     xOrgContext?: string,
   ): Promise<ArchimedesSimulateResponse>
+  plannerHydrate(
+    horizon: VcpActualsHorizon,
+    xOrgContext?: string,
+  ): Promise<ArchimedesPlannerHydrateResponse>
   plannerSimulate(
     body: ArchimedesPlannerSimulateRequest,
     xOrgContext?: string,
@@ -35,6 +41,16 @@ export function createArchimedesApi(client: ApiRequester): ArchimedesApi {
         ...ctx(xOrgContext),
         body,
       })
+    },
+    plannerHydrate(horizon, xOrgContext) {
+      return client.request<ArchimedesPlannerHydrateResponse>(
+        'GET',
+        '/api/archimedes/planner/hydrate',
+        {
+          ...ctx(xOrgContext),
+          query: { horizon },
+        },
+      )
     },
     plannerSimulate(body, xOrgContext) {
       return client.request<ArchimedesPlannerSimulateResponse>(

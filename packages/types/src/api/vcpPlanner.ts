@@ -121,6 +121,34 @@ export type VcpPlannerActualsResponse = {
   patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
   /** Scheduled patients who completed (arrived/ready/completed) ÷ scheduled patient opportunities (0–100); null when scheduled is 0 or no practice orgs. */
   patientOppCompletedRateActual: number | null
+  /**
+   * Scheduled patient opportunities that reached arrived/ready/completed.
+   * Numerator of {@link patientOppCompletedRateActual}; same patient-level cohort.
+   */
+  patientOppScheduledCompletedCountActual: number | null
+  /**
+   * Mapped testing appointments in the window (appointment grain, no cohort filter),
+   * including no-shows and canceled. Statuses: scheduled hearing-test set plus canceled.
+   */
+  testApptScheduledCountActual: number | null
+  /** Mapped testing appointments that reached arrived/ready/completed. */
+  testApptKeptCountActual: number | null
+  /** Mapped testing appointments with status no_show. */
+  testApptNoShowCountActual: number | null
+  /** Mapped testing appointments with status canceled. */
+  testApptCanceledCountActual: number | null
+  /**
+   * Completed patient opportunities whose anchoring hearing-test event was not a
+   * mapped testing/test_and_fit appointment type (opportunistic AUDG tests).
+   */
+  opportunisticOppCountActual: number | null
+  /** Opportunistic opportunities with HAID sale within 90 days of the test. */
+  opportunisticOppClosedCountActual: number | null
+  /**
+   * Opportunistic opportunities as a percent of completed patient opportunities
+   * (0–100); null when opportunity count is 0.
+   */
+  opportunisticOppSharePercentActual: number | null
   /** New-patient close rate (0–100): HAID sale within 90 days of first test ÷ new patients in window; null when no new patients. */
   closeRateActual: number | null
   /**
