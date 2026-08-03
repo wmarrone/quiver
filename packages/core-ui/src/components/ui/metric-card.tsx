@@ -8,6 +8,8 @@ const metricCardVariants = cva('relative', {
     variant: {
       gold: '[--metric-color:var(--gold)]',
       nightfall: '[--metric-color:var(--night)]',
+      /** Mid gray (Nightfall Steel) — informational / secondary surfaces. */
+      steel: '[--metric-color:var(--night-steel)]',
       forest: '[--metric-color:var(--forest)]',
       danger: '[--metric-color:var(--destructive)]',
     },
