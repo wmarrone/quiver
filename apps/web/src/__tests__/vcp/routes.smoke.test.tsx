@@ -11,6 +11,7 @@ import {
   type ArchimedesLeverKey,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesPlannerHydrateResponse,
   type ArchimedesPlannerSimulateResponse,
   type ArchimedesSimResult,
   type ArchimedesSimulateResponse,
@@ -172,19 +173,25 @@ const SIM: ArchimedesSimulateResponse = {
   difficulty: { ...DEFAULT_DIFFICULTY },
 }
 
-const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
-  ...SIM,
+const PLANNER_HYDRATE: ArchimedesPlannerHydrateResponse = {
   hydratedBase: { ...DEFAULT_INPUTS },
   pulledKeys: [],
   periodStart: '2025-07-01',
   periodEnd: '2026-06-30',
   practiceOrgCount: 1,
   actualsHorizon: 'T12',
+  source: 'snapshot',
+  calibration: { method: 'count', existingSeenRate: 1 },
+}
+
+const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
+  ...SIM,
 }
 
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
+  plannerHydrate: vi.fn(),
   plannerSimulate: vi.fn(),
   getPlannerActuals: vi.fn(),
 }))
@@ -197,6 +204,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
       archimedes: {
         getMeta: archimedesMocks.getMeta,
         simulate: archimedesMocks.simulate,
+        plannerHydrate: archimedesMocks.plannerHydrate,
         plannerSimulate: archimedesMocks.plannerSimulate,
       },
       vcp: {
@@ -212,6 +220,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
 function renderAppAt(initialEntry: string) {
   archimedesMocks.getMeta.mockResolvedValue(META)
   archimedesMocks.simulate.mockResolvedValue(SIM)
+  archimedesMocks.plannerHydrate.mockResolvedValue(PLANNER_HYDRATE)
   archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
   archimedesMocks.getPlannerActuals.mockResolvedValue({
     horizon: 'T12',
@@ -237,6 +246,7 @@ function renderAppAt(initialEntry: string) {
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     usedProviderHoursActual: null,
+    usedProviderHoursMonthlySeries: null,
     utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
@@ -244,6 +254,14 @@ function renderAppAt(initialEntry: string) {
     patientOpportunityCountActual: null,
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
+    patientOppScheduledCompletedCountActual: null,
+    testApptScheduledCountActual: null,
+    testApptKeptCountActual: null,
+    testApptNoShowCountActual: null,
+    testApptCanceledCountActual: null,
+    opportunisticOppCountActual: null,
+    opportunisticOppClosedCountActual: null,
+    opportunisticOppSharePercentActual: null,
     closeRateActual: null,
     newPatientTpaCountActual: null,
     newPatientPrivateCountActual: null,

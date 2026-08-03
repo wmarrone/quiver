@@ -41,6 +41,15 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
+import {
+  Table,
+  TableCell,
+  TableGroupHead,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { Tree, TreeItem, TreeItemActions } from '@quiver/core-ui/components/ui/tree'
 import type {
   CreateVcpPlanGroupRequest,
@@ -70,25 +79,39 @@ import { Link } from 'react-router-dom'
 
 export const PLAN_TREE_ROOT_ID = 'root'
 
-/** Scenario select / placeholder — always reserved so metrics line up across rows. */
-const SCENARIO_WIDTH = 'w-[9rem] shrink-0'
+type BreakoutColKey =
+  | 'cum'
+  | 'annual'
+  | 'annualDelta'
+  | 'rph'
+  | 'rphDelta'
+  | 'util'
+  | 'waste'
+  | 'trend'
+  | 'decline'
+  | 'close'
 
-/** Icon buttons (add / edit / remove). */
-const ACTIONS_BTNS = 'flex w-[5.75rem] shrink-0 items-center justify-end gap-0.5'
+type BreakoutCol = {
+  key: BreakoutColKey
+  label: string
+  group: 'Revenue' | 'Capacity' | 'Database' | 'Efficiency'
+  title?: string
+}
 
-/** Metrics + action buttons sit in the tree actions rail (not indented with the name). */
-const ACTIONS_RAIL = 'flex shrink-0 items-center gap-2'
+const BREAKOUT_COLUMNS: BreakoutCol[] = [
+  { key: 'cum', label: 'Cum. $', group: 'Revenue' },
+  { key: 'annual', label: 'Final annual', group: 'Revenue' },
+  { key: 'annualDelta', label: 'Δ%', group: 'Revenue', title: 'Plan vs baseline' },
+  { key: 'rph', label: '$/hour', group: 'Revenue' },
+  { key: 'rphDelta', label: 'Δ%', group: 'Revenue', title: 'Plan vs baseline' },
+  { key: 'util', label: 'Util', group: 'Capacity' },
+  { key: 'waste', label: 'Waste', group: 'Capacity', title: 'New opps wasted / mo' },
+  { key: 'trend', label: 'Trend', group: 'Database' },
+  { key: 'decline', label: 'Decline', group: 'Efficiency' },
+  { key: 'close', label: 'Close', group: 'Efficiency' },
+]
 
-/** Outer frame with vertical rules; internal border-l separates paired columns. */
-const PAIR_FRAME = 'flex items-center border-x border-foreground/30'
-const PAIR_ANNUAL = 'grid w-[10rem] grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-x-1.5 px-2.5'
-const PAIR_RPH =
-  'grid w-[8rem] grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-x-1.5 border-l border-foreground/30 px-2.5'
-const PAIR_UTIL = 'flex w-[3.5rem] items-center justify-end px-2.5'
-const PAIR_TREND = 'flex w-[5.5rem] items-center justify-end border-l border-foreground/30 px-2.5'
-const PAIR_WASTE = 'flex w-[3.25rem] items-center justify-end border-l border-foreground/30 px-2'
-const PAIR_DECLINE = 'flex w-[3.5rem] items-center justify-end px-2'
-const PAIR_CLOSE = 'flex w-[3.25rem] items-center justify-end border-l border-foreground/30 px-2'
+const BREAKOUT_SPANS = groupSpans(BREAKOUT_COLUMNS, (c) => c.group)
 
 export type GroupNode = VcpPlanGroupResponse & {
   units: VcpPlanUnitResponse[]
@@ -320,10 +343,37 @@ export function VcpPlanStructureTree({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Header shares the tree's padded frame so metric columns line up. */}
-      <div className="border-border flex flex-col gap-1 rounded-lg border p-2">
-        <ProjectionColumnHeader />
+      <Table role="treegrid" aria-label="Plan breakout" className="min-w-max">
+        <TableHeader sticky>
+          <TableRow className="hover:bg-transparent">
+            <TableHead rowSpan={2} sticky="left" size="compact" className="min-w-56 align-bottom">
+              Group / site
+            </TableHead>
+            {BREAKOUT_SPANS.map((g) => (
+              <TableGroupHead key={g.group} colSpan={g.span}>
+                {g.group}
+              </TableGroupHead>
+            ))}
+            <TableHead rowSpan={2} sticky="right" size="compact" className="w-24 align-bottom">
+              Actions
+            </TableHead>
+          </TableRow>
+          <TableRow className="hover:bg-transparent">
+            {BREAKOUT_COLUMNS.map((col, index) => (
+              <TableHead
+                key={col.key}
+                size="compact"
+                align="right"
+                edge={groupEdge(BREAKOUT_COLUMNS, index, (c) => c.group)}
+                title={col.title}
+              >
+                {col.label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
         <Tree
+          variant="table"
           selectedId={selectedId}
           onSelectedIdChange={setSelectedId}
           expandedIds={expandedIds}
@@ -331,11 +381,10 @@ export function VcpPlanStructureTree({
         >
           <TreeItem
             id={PLAN_TREE_ROOT_ID}
-            label={<ProjectionNameRow name={plan.name} subtitle="Plan" />}
+            label={<ProjectionNameLabel name={plan.name} subtitle="Plan" />}
             icon={rootOpen ? <FolderOpen /> : <Folder />}
-          >
-            <TreeItemActions className={ACTIONS_RAIL}>
-              <MetricsColumns
+            cells={
+              <MetricsCells
                 metrics={
                   projection != null &&
                   planDbTotals != null &&
@@ -358,16 +407,15 @@ export function VcpPlanStructureTree({
                     : null
                 }
               />
-              <div className={ACTIONS_BTNS}>
-                <FolderAddActions
-                  onAddGroup={() =>
-                    openAdd({ kind: 'group', parentGroupSlug: null, parentLabel: plan.name })
-                  }
-                  onAddSite={() =>
-                    openAdd({ kind: 'site', groupSlug: null, parentLabel: plan.name })
-                  }
-                />
-              </div>
+            }
+          >
+            <TreeItemActions>
+              <FolderAddActions
+                onAddGroup={() =>
+                  openAdd({ kind: 'group', parentGroupSlug: null, parentLabel: plan.name })
+                }
+                onAddSite={() => openAdd({ kind: 'site', groupSlug: null, parentLabel: plan.name })}
+              />
             </TreeItemActions>
             {tree.rootUnits.map((u) => (
               <UnitTreeItem
@@ -415,7 +463,7 @@ export function VcpPlanStructureTree({
             ))}
           </TreeItem>
         </Tree>
-      </div>
+      </Table>
 
       <Dialog
         open={addDialog != null}
@@ -578,36 +626,7 @@ function GrowthCell({ kind }: { kind: DbGrowthKind }) {
   )
 }
 
-function MetricsHeader() {
-  return (
-    <div className="flex shrink-0 items-center">
-      <span className="w-[4.5rem] text-right">Cum. $</span>
-      <div className={`ml-2 ${PAIR_FRAME}`}>
-        <div className={PAIR_ANNUAL}>
-          <span className="text-right">Final annual</span>
-          <span className="text-right" title="Plan vs baseline">
-            Δ%
-          </span>
-        </div>
-        <div className={PAIR_RPH}>
-          <span className="text-right">$/hour</span>
-          <span className="text-right" title="Plan vs baseline">
-            Δ%
-          </span>
-        </div>
-        <span className={`${PAIR_UTIL} border-foreground/30 border-l text-right`}>Util</span>
-        <span className={`${PAIR_TREND} text-right`}>Trend</span>
-        <span className={`${PAIR_WASTE} text-right`} title="New opps wasted / mo">
-          Waste
-        </span>
-        <span className={`${PAIR_DECLINE} text-right`}>Decline</span>
-        <span className={`${PAIR_CLOSE} text-right`}>Close</span>
-      </div>
-    </div>
-  )
-}
-
-function MetricsColumns({
+function MetricsCells({
   metrics,
   emphasize = false,
 }: {
@@ -626,77 +645,60 @@ function MetricsColumns({
       ? relativeChange(metrics.baselineRevPerHourFinal, metrics.revPerHourFinal)
       : null
 
+  const content = (key: BreakoutColKey): ReactNode => {
+    if (metrics == null) {
+      if (key === 'annualDelta' || key === 'rphDelta' || key === 'trend') {
+        return empty
+      }
+      return empty
+    }
+    switch (key) {
+      case 'cum':
+        return fmt$k(metrics.cumRev)
+      case 'annual':
+        return fmt$(metrics.finalAnnual)
+      case 'annualDelta':
+        return <ChangePctCell change={annualChange} />
+      case 'rph':
+        return metrics.revPerHourFinal != null ? fmt$(metrics.revPerHourFinal) : empty
+      case 'rphDelta':
+        return <ChangePctCell change={rphChange} />
+      case 'util':
+        return metrics.utilFinal != null ? pct(metrics.utilFinal) : empty
+      case 'waste':
+        return Math.round(metrics.wasteNow).toLocaleString()
+      case 'trend':
+        return <GrowthCell kind={dbGrowthKind(metrics.dbNow, metrics.finalDB)} />
+      case 'decline':
+        return fmtInputPct(metrics.declineRate)
+      case 'close':
+        return fmtInputPct(metrics.closeRate)
+    }
+  }
+
   return (
-    <div className="flex shrink-0 items-center">
-      <span className={`w-[4.5rem] text-right ${metrics != null ? valueClass : ''}`}>
-        {metrics != null ? fmt$k(metrics.cumRev) : empty}
-      </span>
-      <div className={`ml-2 ${PAIR_FRAME}`}>
-        <div className={PAIR_ANNUAL}>
-          <span className={`truncate text-right ${metrics != null ? valueClass : ''}`}>
-            {metrics != null ? fmt$(metrics.finalAnnual) : empty}
-          </span>
-          <span className="text-right">
-            <ChangePctCell change={annualChange} />
-          </span>
-        </div>
-        <div className={PAIR_RPH}>
-          <span className={`truncate text-right ${metrics != null ? valueClass : ''}`}>
-            {metrics?.revPerHourFinal != null ? fmt$(metrics.revPerHourFinal) : empty}
-          </span>
-          <span className="text-right">
-            <ChangePctCell change={rphChange} />
-          </span>
-        </div>
-        <span
-          className={`${PAIR_UTIL} border-foreground/30 border-l text-right ${metrics != null ? valueClass : ''}`}
-        >
-          {metrics?.utilFinal != null ? pct(metrics.utilFinal) : empty}
-        </span>
-        <span className={PAIR_TREND}>
-          {metrics != null ? (
-            <GrowthCell kind={dbGrowthKind(metrics.dbNow, metrics.finalDB)} />
-          ) : (
-            empty
-          )}
-        </span>
-        <span className={`${PAIR_WASTE} text-right ${metrics != null ? valueClass : ''}`}>
-          {metrics != null ? Math.round(metrics.wasteNow).toLocaleString() : empty}
-        </span>
-        <span className={`${PAIR_DECLINE} text-right ${metrics != null ? valueClass : ''}`}>
-          {metrics != null ? fmtInputPct(metrics.declineRate) : empty}
-        </span>
-        <span className={`${PAIR_CLOSE} text-right ${metrics != null ? valueClass : ''}`}>
-          {metrics != null ? fmtInputPct(metrics.closeRate) : empty}
-        </span>
-      </div>
-    </div>
+    <>
+      {BREAKOUT_COLUMNS.map((col, index) => {
+        const isDeltaOrTrend =
+          col.key === 'annualDelta' || col.key === 'rphDelta' || col.key === 'trend'
+        return (
+          <TableCell
+            key={col.key}
+            size="compact"
+            align="right"
+            edge={groupEdge(BREAKOUT_COLUMNS, index, (c) => c.group)}
+            className={metrics != null && !isDeltaOrTrend ? valueClass : undefined}
+            title={col.title}
+          >
+            {content(col.key)}
+          </TableCell>
+        )
+      })}
+    </>
   )
 }
 
-function ProjectionColumnHeader() {
-  // Mirror TreeItem layout exactly: chevron + icon + flex-1(name|scenario) + actions rail.
-  return (
-    <div
-      className="text-muted-foreground flex items-center gap-1.5 px-2 text-[11px] font-medium uppercase tracking-wide"
-      aria-hidden
-    >
-      <span className="inline-flex size-4 shrink-0" />
-      <span className="inline-flex size-4 shrink-0" />
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate">Group / site</span>
-        <span className={SCENARIO_WIDTH} />
-      </span>
-      <div className={`ml-auto ${ACTIONS_RAIL}`}>
-        <MetricsHeader />
-        <span className={ACTIONS_BTNS} />
-      </div>
-    </div>
-  )
-}
-
-/** Name + fixed scenario slot only — metrics live in the actions rail so indent doesn't shift them. */
-function ProjectionNameRow({
+function ProjectionNameLabel({
   name,
   subtitle,
   afterName,
@@ -713,7 +715,7 @@ function ProjectionNameRow({
           <span className="text-muted-foreground truncate text-xs font-normal">{subtitle}</span>
         ) : null}
       </span>
-      <div className={SCENARIO_WIDTH}>{afterName}</div>
+      {afterName != null ? <div className="w-36 shrink-0">{afterName}</div> : null}
     </div>
   )
 }
@@ -817,11 +819,10 @@ function GroupTreeItem({
   return (
     <TreeItem
       id={node.slug}
-      label={<ProjectionNameRow name={node.name} subtitle="Group" />}
+      label={<ProjectionNameLabel name={node.name} subtitle="Group" />}
       icon={open ? <FolderOpen /> : <Folder />}
-    >
-      <TreeItemActions className={ACTIONS_RAIL}>
-        <MetricsColumns
+      cells={
+        <MetricsCells
           metrics={
             sub != null && db != null && rollup != null && drivers != null
               ? {
@@ -840,21 +841,22 @@ function GroupTreeItem({
               : null
           }
         />
-        <div className={ACTIONS_BTNS}>
-          <FolderAddActions onAddGroup={() => onAddGroup(node)} onAddSite={() => onAddSite(node)} />
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            className="text-destructive"
-            disabled={deletePending}
-            onClick={() => onDeleteGroup(node.slug)}
-            aria-label={`Remove group ${node.name}`}
-            title="Remove group"
-          >
-            <Trash2 />
-          </Button>
-        </div>
+      }
+    >
+      <TreeItemActions>
+        <FolderAddActions onAddGroup={() => onAddGroup(node)} onAddSite={() => onAddSite(node)} />
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="text-destructive"
+          disabled={deletePending}
+          onClick={() => onDeleteGroup(node.slug)}
+          aria-label={`Remove group ${node.name}`}
+          title="Remove group"
+        >
+          <Trash2 />
+        </Button>
       </TreeItemActions>
       {node.units.map((u) => (
         <UnitTreeItem
@@ -915,7 +917,7 @@ function UnitTreeItem({
       isLeaf
       icon={<MapPin />}
       label={
-        <ProjectionNameRow
+        <ProjectionNameLabel
           name={unit.label}
           subtitle={unitScopeLabel(unit) ?? undefined}
           afterName={
@@ -934,9 +936,8 @@ function UnitTreeItem({
           }
         />
       }
-    >
-      <TreeItemActions className={ACTIONS_RAIL}>
-        <MetricsColumns
+      cells={
+        <MetricsCells
           emphasize
           metrics={
             projection != null
@@ -959,29 +960,30 @@ function UnitTreeItem({
               : null
           }
         />
-        <div className={ACTIONS_BTNS}>
-          <Button type="button" size="icon-sm" variant="ghost" asChild>
-            <Link
-              to={`/vcp?planSlug=${encodeURIComponent(planSlug)}&unitSlug=${encodeURIComponent(unit.slug)}`}
-              aria-label={`Edit ${unit.label} in Calculator`}
-              title="Edit in Calculator"
-            >
-              <Pencil />
-            </Link>
-          </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            className="text-destructive"
-            disabled={deleting}
-            onClick={onDelete}
-            aria-label={`Remove site ${unit.label}`}
-            title="Remove site"
+      }
+    >
+      <TreeItemActions>
+        <Button type="button" size="icon-sm" variant="ghost" asChild>
+          <Link
+            to={`/vcp?planSlug=${encodeURIComponent(planSlug)}&unitSlug=${encodeURIComponent(unit.slug)}`}
+            aria-label={`Edit ${unit.label} in Calculator`}
+            title="Edit in Calculator"
           >
-            <Trash2 />
-          </Button>
-        </div>
+            <Pencil />
+          </Link>
+        </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="text-destructive"
+          disabled={deleting}
+          onClick={onDelete}
+          aria-label={`Remove site ${unit.label}`}
+          title="Remove site"
+        >
+          <Trash2 />
+        </Button>
       </TreeItemActions>
     </TreeItem>
   )

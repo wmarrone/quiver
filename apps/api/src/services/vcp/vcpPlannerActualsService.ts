@@ -20,6 +20,8 @@ import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
 import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
 import { queryVcpPlannerNewPatientChannelActuals } from './vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
+import { queryVcpPlannerOpportunisticTestingActuals } from './vcpPlannerOpportunisticTestingActuals'
+import { queryVcpPlannerTestAppointmentOutcomeActuals } from './vcpPlannerTestAppointmentOutcomeActuals'
 import { queryVcpPlannerTnsActuals } from './vcpPlannerTnsActuals'
 import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActuals'
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
@@ -58,6 +60,7 @@ function emptyActualsResponse(
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     usedProviderHoursActual: null,
+    usedProviderHoursMonthlySeries: null,
     utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
@@ -65,6 +68,14 @@ function emptyActualsResponse(
     patientOpportunityCountActual: null,
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
+    patientOppScheduledCompletedCountActual: null,
+    testApptScheduledCountActual: null,
+    testApptKeptCountActual: null,
+    testApptNoShowCountActual: null,
+    testApptCanceledCountActual: null,
+    opportunisticOppCountActual: null,
+    opportunisticOppClosedCountActual: null,
+    opportunisticOppSharePercentActual: null,
     closeRateActual: null,
     newPatientTpaCountActual: null,
     newPatientPrivateCountActual: null,
@@ -189,6 +200,8 @@ export class VcpPlannerActualsService {
       channelActuals,
       repurchaseRateActuals,
       tnsActuals,
+      testApptActuals,
+      opportunisticActuals,
     ] = await Promise.all([
       queryVcpPlannerRevenueActuals(this.dataSource, windowParams),
       queryVcpPlannerUnitActuals(this.dataSource, windowParams),
@@ -205,6 +218,8 @@ export class VcpPlannerActualsService {
       queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
       queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
       queryVcpPlannerTnsActuals(this.dataSource, windowParams),
+      queryVcpPlannerTestAppointmentOutcomeActuals(this.dataSource, windowParams),
+      queryVcpPlannerOpportunisticTestingActuals(this.dataSource, windowParams),
     ])
 
     const { revenueCents, revenueActual } = revenueActuals
@@ -234,6 +249,7 @@ export class VcpPlannerActualsService {
       hoursAvailableActual: hoursActuals.hoursAvailableActual,
       hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
       usedProviderHoursActual: usedHoursActuals.usedProviderHoursActual,
+      usedProviderHoursMonthlySeries: usedHoursActuals.usedProviderHoursMonthlySeries,
       utilizationActual: computeUtilizationActual(
         usedHoursActuals.usedProviderHoursActual,
         hoursActuals.hoursAvailableActual,
@@ -247,6 +263,24 @@ export class VcpPlannerActualsService {
       patientOpportunityCountActual: opportunityActuals.patientOpportunityCountActual,
       patientOpportunityMonthlySeries: opportunityActuals.patientOpportunityMonthlySeries,
       patientOppCompletedRateActual: opportunityActuals.patientOppCompletedRateActual,
+      patientOppScheduledCompletedCountActual:
+        opportunityActuals.patientOppScheduledCompletedCountActual,
+      testApptScheduledCountActual: testApptActuals.testApptScheduledCountActual,
+      testApptKeptCountActual: testApptActuals.testApptKeptCountActual,
+      testApptNoShowCountActual: testApptActuals.testApptNoShowCountActual,
+      testApptCanceledCountActual: testApptActuals.testApptCanceledCountActual,
+      opportunisticOppCountActual: opportunisticActuals.opportunisticOppCountActual,
+      opportunisticOppClosedCountActual: opportunisticActuals.opportunisticOppClosedCountActual,
+      opportunisticOppSharePercentActual:
+        opportunityActuals.patientOpportunityCountActual != null &&
+        opportunityActuals.patientOpportunityCountActual > 0 &&
+        opportunisticActuals.opportunisticOppCountActual != null
+          ? Math.round(
+              (opportunisticActuals.opportunisticOppCountActual /
+                opportunityActuals.patientOpportunityCountActual) *
+                10000,
+            ) / 100
+          : null,
       closeRateActual: closeRateActuals.closeRateActual,
       newPatientTpaCountActual: channelActuals.newPatientTpaCountActual,
       newPatientPrivateCountActual: channelActuals.newPatientPrivateCountActual,

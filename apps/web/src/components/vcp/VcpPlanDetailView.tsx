@@ -29,9 +29,10 @@ export function VcpPlanDetailView() {
   const detailQuery = useVcpPlanDetailQuery(slug)
   const mutations = useVcpPlanMutations(slug)
   const navigate = useNavigate()
-  const [horizon, setHorizon] = useState<PlanHorizon>(36)
-
   const plan = detailQuery.data
+  const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
+  const horizon: PlanHorizon = horizonOverride ?? plan?.projectionMonths ?? 36
+
   const projectQuery = useVcpPlanProjectQuery(slug, {
     updatedAt: plan?.updatedAt,
     unitCount: plan?.units.length ?? 0,
@@ -146,7 +147,7 @@ export function VcpPlanDetailView() {
               value={String(horizon)}
               onValueChange={(v) => {
                 const n = Number.parseInt(v, 10)
-                if (n === 12 || n === 24 || n === 36 || n === 60) setHorizon(n)
+                if (n === 12 || n === 24 || n === 36 || n === 60) setHorizonOverride(n)
               }}
               aria-label="Projection horizon"
             >

@@ -159,7 +159,7 @@ describe('VcpPlanDetailView horizon', () => {
     projectPlan.mockClear()
   })
 
-  it('defaults to 36 months and reprojects when horizon changes', async () => {
+  it('seeds horizon from plan.projectionMonths and reprojects when horizon changes', async () => {
     const user = userEvent.setup()
     renderDetail()
 
@@ -168,7 +168,8 @@ describe('VcpPlanDetailView horizon', () => {
     })
 
     await waitFor(() => {
-      expect(projectPlan).toHaveBeenCalledWith('plan_demo', { months: 36 }, undefined)
+      // PLAN fixture has projectionMonths: 60
+      expect(projectPlan).toHaveBeenCalledWith('plan_demo', { months: 60 }, undefined)
     })
 
     expect(screen.getByText('Breakout')).toBeInTheDocument()

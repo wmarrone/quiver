@@ -19,6 +19,8 @@ export type VcpPlannerPatientOpportunityActuals = {
   patientOpportunityCountActual: number | null
   patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
   patientOppCompletedRateActual: number | null
+  /** Numerator of patientOppCompletedRateActual (same patient-level cohort). */
+  patientOppScheduledCompletedCountActual: number | null
 }
 
 export function computeCompletedRatePercent(
@@ -42,6 +44,7 @@ export async function queryVcpPlannerPatientOpportunityActuals(
       patientOpportunityCountActual: null,
       patientOpportunityMonthlySeries: null,
       patientOppCompletedRateActual: null,
+      patientOppScheduledCompletedCountActual: null,
     }
   }
 
@@ -71,5 +74,6 @@ export async function queryVcpPlannerPatientOpportunityActuals(
       scheduledActuals.patientOppScheduledCompletedCount,
       scheduledActuals.patientOppScheduledCount,
     ),
+    patientOppScheduledCompletedCountActual: scheduledActuals.patientOppScheduledCompletedCount,
   }
 }

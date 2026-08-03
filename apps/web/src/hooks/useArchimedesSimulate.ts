@@ -20,5 +20,7 @@ export function useArchimedesSimulate(request: ArchimedesSimulateRequest | null)
     queryKey: ['archimedes', 'simulate', debounced, xOrgContext],
     queryFn: () => client.archimedes.simulate(debounced!, xOrgContext),
     enabled: debounced != null,
+    // Deterministic for a given request (name/color are not in the payload).
+    staleTime: Infinity,
   })
 }

@@ -1,7 +1,12 @@
+import type { RptLocationMonthlyHoursSnapshot } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { VISIT_ANCHOR_SQL } from './vcpHearingTestEvents'
-import type { TrailingMonthWindow } from './vcpTrailingWindow'
+import {
+  eachMonthInWindow,
+  utcMonthPeriodDates,
+  type TrailingMonthWindow,
+} from './vcpTrailingWindow'
 import { sqlVisitTimeEligibleStatuses, VISIT_DURATION_MINUTES_SQL } from './vcpVisitDuration'
 
 export type VcpPlannerUsedProviderHoursParams = {
@@ -13,6 +18,8 @@ export type VcpPlannerUsedProviderHoursParams = {
 export type VcpPlannerUsedProviderHoursActuals = {
   /** Sum of qualifying visit durations in the window, whole hours. */
   usedProviderHoursActual: number | null
+  /** Monthly used hours rolled up across practice orgs; empty when no orgs. */
+  usedProviderHoursMonthlySeries: RptLocationMonthlyHoursSnapshot[]
 }
 
 export type UsedProviderHoursLocationRow = {
@@ -20,9 +27,17 @@ export type UsedProviderHoursLocationRow = {
   totalMinutes: number
 }
 
+export type UsedProviderHoursLocationMonthRow = {
+  year: number
+  /** 1-based calendar month (MySQL MONTH()). */
+  month: number
+  locationId: number
+  totalMinutes: number
+}
+
 export function computeUsedProviderHoursActual(
   totalMinutes: number,
-): VcpPlannerUsedProviderHoursActuals {
+): Pick<VcpPlannerUsedProviderHoursActuals, 'usedProviderHoursActual'> {
   if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) {
     return { usedProviderHoursActual: null }
   }
@@ -44,21 +59,71 @@ export function computeUtilizationActual(
   return Math.round((100 * usedProviderHoursActual) / hoursAvailableActual)
 }
 
+function emptyMonthlySeries(window: TrailingMonthWindow): RptLocationMonthlyHoursSnapshot[] {
+  return eachMonthInWindow(window).map(({ year, month }) => {
+    const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
+    return { periodStart, periodEnd, hours: 0 }
+  })
+}
+
+export function assembleUsedProviderHoursMonthlySeries(
+  window: TrailingMonthWindow,
+  rows: readonly UsedProviderHoursLocationMonthRow[],
+): RptLocationMonthlyHoursSnapshot[] {
+  const byMonth = new Map<string, number>()
+  for (const row of rows) {
+    const key = `${row.year}-${row.month}`
+    byMonth.set(key, (byMonth.get(key) ?? 0) + row.totalMinutes)
+  }
+  return eachMonthInWindow(window).map(({ year, month }) => {
+    const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
+    const totalMinutes = byMonth.get(`${year}-${month + 1}`) ?? 0
+    return {
+      periodStart,
+      periodEnd,
+      hours: Math.round(totalMinutes / 60),
+    }
+  })
+}
+
 /** Location-grained used minutes (incl. unattributed). Practice = SUM over locations. */
 export async function queryUsedProviderMinutesByLocation(
   dataSource: DataSource,
   params: VcpPlannerUsedProviderHoursParams,
 ): Promise<UsedProviderHoursLocationRow[]> {
+  const monthly = await queryUsedProviderMinutesByLocationMonthly(dataSource, params)
+  const byLocation = new Map<number, number>()
+  for (const row of monthly) {
+    byLocation.set(row.locationId, (byLocation.get(row.locationId) ?? 0) + row.totalMinutes)
+  }
+  return [...byLocation.entries()].map(([locationId, totalMinutes]) => ({
+    locationId,
+    totalMinutes,
+  }))
+}
+
+/** Location × month used minutes (incl. unattributed). */
+export async function queryUsedProviderMinutesByLocationMonthly(
+  dataSource: DataSource,
+  params: VcpPlannerUsedProviderHoursParams,
+): Promise<UsedProviderHoursLocationMonthRow[]> {
   if (params.orgIds.length === 0) {
     return []
   }
 
   const eligibleStatuses = sqlVisitTimeEligibleStatuses()
   const rows = await dataSource.query<
-    Array<{ locationId: string | number | null; totalMinutes: string | number | null }>
+    Array<{
+      year: string | number | null
+      month: string | number | null
+      locationId: string | number | null
+      totalMinutes: string | number | null
+    }>
   >(
     `
-    SELECT ${attributedLocationSql('visit.location_id')} AS locationId,
+    SELECT YEAR(${VISIT_ANCHOR_SQL}) AS year,
+      MONTH(${VISIT_ANCHOR_SQL}) AS month,
+      ${attributedLocationSql('visit.location_id')} AS locationId,
       COALESCE(SUM(${VISIT_DURATION_MINUTES_SQL}), 0) AS totalMinutes
     FROM cdr_visit visit
     LEFT JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
@@ -73,15 +138,25 @@ export async function queryUsedProviderMinutesByLocation(
       AND ${VISIT_ANCHOR_SQL} < ?
       AND ${VISIT_DURATION_MINUTES_SQL} IS NOT NULL
       AND ${VISIT_DURATION_MINUTES_SQL} > 0
-    GROUP BY ${attributedLocationSql('visit.location_id')}
+    GROUP BY YEAR(${VISIT_ANCHOR_SQL}), MONTH(${VISIT_ANCHOR_SQL}),
+      ${attributedLocationSql('visit.location_id')}
     `,
     [params.orgIds, params.window.startInclusive, params.window.endExclusive],
   )
 
-  return rows.map((row) => ({
-    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
-    totalMinutes: Number(row.totalMinutes ?? 0) || 0,
-  }))
+  return rows
+    .map((row) => {
+      const year = Number(row.year)
+      const month = Number(row.month)
+      if (!Number.isFinite(year) || !Number.isFinite(month)) return null
+      return {
+        year,
+        month,
+        locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
+        totalMinutes: Number(row.totalMinutes ?? 0) || 0,
+      }
+    })
+    .filter((row): row is UsedProviderHoursLocationMonthRow => row != null)
 }
 
 /**
@@ -93,11 +168,21 @@ export async function queryVcpPlannerUsedProviderHoursActuals(
   dataSource: DataSource,
   params: VcpPlannerUsedProviderHoursParams,
 ): Promise<VcpPlannerUsedProviderHoursActuals> {
-  const byLocation = await queryUsedProviderMinutesByLocation(dataSource, params)
+  if (params.orgIds.length === 0) {
+    return {
+      usedProviderHoursActual: null,
+      usedProviderHoursMonthlySeries: emptyMonthlySeries(params.window),
+    }
+  }
+
+  const byLocationMonth = await queryUsedProviderMinutesByLocationMonthly(dataSource, params)
   const scoped =
     params.locationId != null
-      ? byLocation.filter((row) => row.locationId === params.locationId)
-      : byLocation
+      ? byLocationMonth.filter((row) => row.locationId === params.locationId)
+      : byLocationMonth
   const totalMinutes = scoped.reduce((sum, row) => sum + row.totalMinutes, 0)
-  return computeUsedProviderHoursActual(totalMinutes)
+  return {
+    ...computeUsedProviderHoursActual(totalMinutes),
+    usedProviderHoursMonthlySeries: assembleUsedProviderHoursMonthlySeries(params.window, scoped),
+  }
 }

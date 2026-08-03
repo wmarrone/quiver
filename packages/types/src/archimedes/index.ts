@@ -10,12 +10,19 @@ export {
   type ArchimedesLeverKey,
   type ArchimedesLeverRowSpec,
 } from './levers.js'
+export { improvedLeverValue, isLeverImprovementNoop } from './improvedLever.js'
 export type {
+  ArchimedesHydrationCalibration,
+  ArchimedesHydrationCalibrationMethod,
   ArchimedesMetaResponse,
   ArchimedesMonthPoint,
+  ArchimedesPlannerHydrateResponse,
   ArchimedesPlannerSimulateRequest,
   ArchimedesPlannerSimulateResponse,
+  ArchimedesPulledKey,
   ArchimedesScenarioInput,
+  ArchimedesScenarioSimInput,
+  ArchimedesSensitivityBundle,
   ArchimedesSensitivityRow,
   ArchimedesSimResult,
   ArchimedesSimulateRequest,

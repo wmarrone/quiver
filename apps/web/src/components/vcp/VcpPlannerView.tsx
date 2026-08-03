@@ -186,6 +186,7 @@ export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
             periodStart={actuals.periodStart}
             periodEnd={actuals.periodEnd}
             series={actuals.hoursAvailableMonthlySeries}
+            usedSeries={actuals.usedProviderHoursMonthlySeries}
             practiceOrgCount={actuals.practiceOrgCount}
           />
         ) : null}

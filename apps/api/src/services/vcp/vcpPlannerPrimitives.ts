@@ -20,6 +20,8 @@ import {
 import { queryRevenueByLocationMonthly, revenueActualFromCents } from './vcpPlannerRevenueActuals'
 import { queryRepurchaseRateCountsByLocation } from './vcpPlannerRepurchaseRateActuals'
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
+import { queryOpportunisticTestingCountsByLocation } from './vcpPlannerOpportunisticTestingActuals'
+import { queryTestAppointmentOutcomeCountsByLocation } from './vcpPlannerTestAppointmentOutcomeActuals'
 import { queryTnsCountsByLocation } from './vcpPlannerTnsActuals'
 import {
   computeTpaEconomicsActual,
@@ -29,7 +31,7 @@ import { computeTpaUnitPercentActual, queryUnitActualsByLocation } from './vcpPl
 import {
   computeUsedProviderHoursActual,
   computeUtilizationActual,
-  queryUsedProviderMinutesByLocation,
+  queryUsedProviderMinutesByLocationMonthly,
 } from './vcpPlannerUsedProviderHoursActuals'
 import { computeVisitTimeAverage, queryVisitTimeByLocation } from './vcpPlannerVisitTimeActuals'
 import {
@@ -77,8 +79,9 @@ export type PlannerPrimitives = {
   // Hours available (unrounded per month; rounded only at assemble).
   hoursSeries: number[]
 
-  // Used provider minutes (visit window).
+  // Used provider minutes (visit window total + per-month series).
   usedMinutes: number
+  usedMinutesSeries: number[]
 
   // Visit-time numerators/denominators (window, last-seen-location attribution).
   existingMinutes: number
@@ -119,6 +122,16 @@ export type PlannerPrimitives = {
   opportunityCount: number
   oppScheduledSeries: number[]
   opportunitySeries: number[]
+
+  // Appointment-grain testing outcomes (no cohort filter).
+  testApptScheduledCount: number
+  testApptKeptCount: number
+  testApptNoShowCount: number
+  testApptCanceledCount: number
+
+  // Opportunistic completed opportunities (AUDG on non-testing visit types).
+  opportunisticOppCount: number
+  opportunisticOppClosedCount: number
 }
 
 export function monthKeysForWindow(window: TrailingMonthWindow): string[] {
@@ -146,6 +159,7 @@ export function emptyPrimitives(monthKeys: string[]): PlannerPrimitives {
     tpaAddlCents: 0,
     hoursSeries: zeros(n),
     usedMinutes: 0,
+    usedMinutesSeries: zeros(n),
     existingMinutes: 0,
     existingPatients: 0,
     newHelpedMinutes: 0,
@@ -178,6 +192,12 @@ export function emptyPrimitives(monthKeys: string[]): PlannerPrimitives {
     opportunityCount: 0,
     oppScheduledSeries: zeros(n),
     opportunitySeries: zeros(n),
+    testApptScheduledCount: 0,
+    testApptKeptCount: 0,
+    testApptNoShowCount: 0,
+    testApptCanceledCount: 0,
+    opportunisticOppCount: 0,
+    opportunisticOppClosedCount: 0,
   }
 }
 
@@ -205,6 +225,7 @@ export function mergePrimitives(a: PlannerPrimitives, b: PlannerPrimitives): Pla
     tpaAddlCents: a.tpaAddlCents + b.tpaAddlCents,
     hoursSeries: addSeries(a.hoursSeries, b.hoursSeries),
     usedMinutes: a.usedMinutes + b.usedMinutes,
+    usedMinutesSeries: addSeries(a.usedMinutesSeries, b.usedMinutesSeries),
     existingMinutes: a.existingMinutes + b.existingMinutes,
     existingPatients: a.existingPatients + b.existingPatients,
     newHelpedMinutes: a.newHelpedMinutes + b.newHelpedMinutes,
@@ -239,6 +260,12 @@ export function mergePrimitives(a: PlannerPrimitives, b: PlannerPrimitives): Pla
     opportunityCount: a.opportunityCount + b.opportunityCount,
     oppScheduledSeries: addSeries(a.oppScheduledSeries, b.oppScheduledSeries),
     opportunitySeries: addSeries(a.opportunitySeries, b.opportunitySeries),
+    testApptScheduledCount: a.testApptScheduledCount + b.testApptScheduledCount,
+    testApptKeptCount: a.testApptKeptCount + b.testApptKeptCount,
+    testApptNoShowCount: a.testApptNoShowCount + b.testApptNoShowCount,
+    testApptCanceledCount: a.testApptCanceledCount + b.testApptCanceledCount,
+    opportunisticOppCount: a.opportunisticOppCount + b.opportunisticOppCount,
+    opportunisticOppClosedCount: a.opportunisticOppClosedCount + b.opportunisticOppClosedCount,
   }
 }
 
@@ -318,12 +345,14 @@ export async function gatherPlannerPrimitives(
     scheduledRows,
     repurchaseRows,
     tnsRows,
+    testApptRows,
+    opportunisticRows,
   ] = await Promise.all([
     queryRevenueByLocationMonthly(dataSource, { orgIds, window }),
     queryUnitActualsByLocation(dataSource, { orgIds, window }),
     queryAverageTransactionPriceByLocation(dataSource, { orgIds, window }),
     queryTpaEconomicsByLocation(dataSource, { orgIds, window }),
-    queryUsedProviderMinutesByLocation(dataSource, { orgIds, window }),
+    queryUsedProviderMinutesByLocationMonthly(dataSource, { orgIds, window }),
     queryVisitTimeByLocation(dataSource, { orgIds, window }),
     dataSource.getRepository(RptLocationMonthlyHours).find({
       where: { orgId: In(orgIds), year: In(years), month: In(monthNumbers) },
@@ -347,6 +376,8 @@ export async function gatherPlannerPrimitives(
     queryScheduledOpportunityCountsByLocation(dataSource, orgIds, window),
     queryRepurchaseRateCountsByLocation(dataSource, { orgIds, window }),
     queryTnsCountsByLocation(dataSource, { orgIds, window }),
+    queryTestAppointmentOutcomeCountsByLocation(dataSource, { orgIds, window }),
+    queryOpportunisticTestingCountsByLocation(dataSource, { orgIds, window }),
   ])
 
   for (const row of revenueRows) {
@@ -379,7 +410,11 @@ export async function gatherPlannerPrimitives(
   }
 
   for (const row of usedRows) {
-    loc(row.locationId).usedMinutes += row.totalMinutes
+    const i = monthIndex(row.year, row.month)
+    if (i == null) continue
+    const cell = loc(row.locationId)
+    cell.usedMinutes += row.totalMinutes
+    cell.usedMinutesSeries[i]! += row.totalMinutes
   }
 
   for (const row of visitRows) {
@@ -478,6 +513,20 @@ export async function gatherPlannerPrimitives(
     loc(row.locationId).tnsCount += row.tnsCount
   }
 
+  for (const row of testApptRows) {
+    const cell = loc(row.locationId)
+    cell.testApptScheduledCount += row.scheduledCount
+    cell.testApptKeptCount += row.keptCount
+    cell.testApptNoShowCount += row.noShowCount
+    cell.testApptCanceledCount += row.canceledCount
+  }
+
+  for (const row of opportunisticRows) {
+    const cell = loc(row.locationId)
+    cell.opportunisticOppCount += row.opportunisticCount
+    cell.opportunisticOppClosedCount += row.opportunisticClosedCount
+  }
+
   let practice = emptyPrimitives(monthKeys)
   for (const cell of byLocation.values()) {
     practice = mergePrimitives(practice, cell)
@@ -542,6 +591,11 @@ export function assemblePlannerActuals(
     return { periodStart, periodEnd, hours: Math.round(p.hoursSeries[i] ?? 0) }
   })
   const hoursAvailableActual = sumHours(hoursAvailableMonthlySeries.map((point) => point.hours))
+
+  const usedProviderHoursMonthlySeries = utcMonths.map((_, i) => {
+    const { periodStart, periodEnd } = period(i)
+    return { periodStart, periodEnd, hours: Math.round((p.usedMinutesSeries[i] ?? 0) / 60) }
+  })
 
   const newPatientCohortMonthlySeries = utcMonths.map((_, i) => {
     const { periodStart, periodEnd } = period(i)
@@ -608,6 +662,7 @@ export function assemblePlannerActuals(
     hoursAvailableActual,
     hoursAvailableMonthlySeries,
     usedProviderHoursActual,
+    usedProviderHoursMonthlySeries,
     utilizationActual: computeUtilizationActual(usedProviderHoursActual, hoursAvailableActual),
     revenuePerHourActual: computeRevenuePerHourActual(revenueActual, hoursAvailableActual),
     patientOppScheduledCountActual: p.oppScheduledCount,
@@ -615,6 +670,14 @@ export function assemblePlannerActuals(
     patientOpportunityCountActual: p.opportunityCount,
     patientOpportunityMonthlySeries: patientOpportunitySeries,
     patientOppCompletedRateActual: percent2(p.oppScheduledCompletedCount, p.oppScheduledCount),
+    patientOppScheduledCompletedCountActual: p.oppScheduledCompletedCount,
+    testApptScheduledCountActual: p.testApptScheduledCount,
+    testApptKeptCountActual: p.testApptKeptCount,
+    testApptNoShowCountActual: p.testApptNoShowCount,
+    testApptCanceledCountActual: p.testApptCanceledCount,
+    opportunisticOppCountActual: p.opportunisticOppCount,
+    opportunisticOppClosedCountActual: p.opportunisticOppClosedCount,
+    opportunisticOppSharePercentActual: percent2(p.opportunisticOppCount, p.opportunityCount),
     closeRateActual: percent2(p.closeClosedCount, p.closeNewPatientCount),
     newPatientTpaCountActual: p.channelNewTpaCount,
     newPatientPrivateCountActual: p.channelNewPrivateCount,

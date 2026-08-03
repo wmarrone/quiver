@@ -6,17 +6,9 @@ import {
   isDbShrinking,
   sumUnitDbTotals,
 } from '@/components/vcp/vcpDbGrowth'
+import { DriverPanel, MixDonut, MixLegend } from '@/components/vcp/vcpDriverVisuals'
 import { rollupPlanDrivers, type PlanDriverRollup } from '@/components/vcp/vcpPlanDriverMetrics'
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  XAxis,
-  YAxis,
-} from '@quiver/core-ui/components/charts'
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from '@quiver/core-ui/components/charts'
 import {
   ChartContainer,
   ChartLegend,
@@ -43,7 +35,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 export type PlanCompareChartMode = 'cumRev' | 'revenue' | 'DB'
@@ -924,109 +916,6 @@ function rateDeltaHint(
   if (opts?.money) return `${d > 0 ? '+' : ''}${fmt$(d)} vs base`
   if (opts?.pp) return `${d > 0 ? '+' : ''}${d.toFixed(1)}pp vs base`
   return `${d > 0 ? '+' : ''}${Math.round(d)}pp vs base`
-}
-
-const mixConfig = {
-  private: { label: 'Private', color: 'var(--muted-foreground)' },
-  tpa: { label: 'TPA', color: 'var(--color-forest-700, var(--foreground))' },
-} satisfies ChartConfig
-
-/** Compact private vs TPA donut. */
-function MixDonut({
-  privateShare,
-  centerLabel,
-  className,
-  size = 'md',
-}: {
-  /** 0–1 private share; remainder is TPA. */
-  privateShare: number
-  centerLabel?: string
-  className?: string
-  size?: 'md' | 'lg'
-}) {
-  const priv = Math.max(0, Math.min(1, privateShare))
-  const tpa = 1 - priv
-  const data = [
-    { key: 'private', value: Math.max(priv, 0.0001) },
-    { key: 'tpa', value: Math.max(tpa, 0.0001) },
-  ]
-  const box = size === 'lg' ? 'size-[96px]' : 'size-[80px]'
-  const inner = size === 'lg' ? 30 : 24
-  const outer = size === 'lg' ? 44 : 36
-  return (
-    <div className={cn('relative shrink-0', box, className)}>
-      <ChartContainer config={mixConfig} className="aspect-square size-full">
-        <PieChart>
-          <Pie
-            data={data}
-            dataKey="value"
-            nameKey="key"
-            innerRadius={inner}
-            outerRadius={outer}
-            strokeWidth={0}
-            isAnimationActive={false}
-          >
-            <Cell fill="var(--color-private)" />
-            <Cell fill="var(--color-tpa)" />
-          </Pie>
-        </PieChart>
-      </ChartContainer>
-      {centerLabel != null ? (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span
-            className={cn(
-              'text-foreground font-semibold tabular-nums',
-              size === 'lg' ? 'text-sm' : 'text-xs',
-            )}
-          >
-            {centerLabel}
-          </span>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function MixLegend({ privateLabel, tpaLabel }: { privateLabel: string; tpaLabel: string }) {
-  return (
-    <div className="text-muted-foreground flex flex-col gap-0.5 text-[11px] tabular-nums">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="bg-muted-foreground size-1.5 shrink-0 rounded-full" aria-hidden />
-        {privateLabel}
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span
-          className="size-1.5 shrink-0 rounded-full bg-[var(--color-forest-700,var(--foreground))]"
-          aria-hidden
-        />
-        {tpaLabel}
-      </span>
-    </div>
-  )
-}
-
-function DriverPanel({
-  title,
-  children,
-  alert = false,
-}: {
-  title: string
-  children: ReactNode
-  alert?: boolean
-}) {
-  return (
-    <div
-      className={cn(
-        'border-border/80 flex min-w-0 flex-col gap-3 rounded-xl border p-3',
-        alert && 'border-destructive bg-destructive/5',
-      )}
-    >
-      <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        {title}
-      </div>
-      {children}
-    </div>
-  )
 }
 
 function StatPair({

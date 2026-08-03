@@ -1,13 +1,12 @@
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_TPA_LEVER_KEYS,
+  improvedLeverValue,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
   type ArchimedesSensitivityRow,
 } from '@quiver/types'
 import { simulateArchimedes } from './simulate'
-
-const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x))
 
 const TPA_LEVER_KEY_SET = new Set<string>(ARCHIMEDES_TPA_LEVER_KEYS)
 
@@ -35,9 +34,7 @@ export function computeArchimedesSensitivity(
       m.key !== 'tpaNew' &&
       !(inputs.tpaEnabled === false && TPA_LEVER_KEY_SET.has(m.key)),
   ).map((m) => {
-    const v = inputs[m.key]
-    let nv = m.dir > 0 ? v * (1 + tornadoPct / 100) : v * (1 - tornadoPct / 100)
-    nv = clamp(nv, m.min, m.key === 'closeRate' ? 100 : m.max)
+    const nv = improvedLeverValue(inputs, m.key, tornadoPct)
     const sim = simulateArchimedes({ ...inputs, [m.key]: nv }, months)
     const impact = sim.cumRev - baseCum
     const diff = difficulty[m.key]

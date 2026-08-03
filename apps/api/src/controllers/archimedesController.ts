@@ -29,8 +29,6 @@ const inputsSchema = z
   })
   .strict()
 
-const inputsPartialSchema = inputsSchema.partial()
-
 const scenarioValKeys = [...leverKeys, 'tpaEnabled', 'usedHours'] as [
   ArchimedesLeverKey | 'tpaEnabled' | 'usedHours',
   ...(ArchimedesLeverKey | 'tpaEnabled' | 'usedHours')[],
@@ -41,12 +39,14 @@ const scenarioValsSchema = z.partialRecord(
   z.union([z.number(), z.boolean()]),
 )
 
-const scenarioSchema = z
+const throughputSourceSchema = z.enum(['hours', 'demand'])
+
+/** Display chrome (name/color) stays client-side; only id/vals/throughputSource go to the engine. */
+const scenarioSimSchema = z
   .object({
     id: z.string().min(1),
-    name: z.string().min(1),
-    color: z.string().min(1),
     vals: scenarioValsSchema,
+    throughputSource: throughputSourceSchema.optional(),
   })
   .strict()
 
@@ -60,17 +60,14 @@ const difficultyValueSchema = z.union([
 
 const projectionMonthsSchema = z.union([z.literal(12), z.literal(24), z.literal(36), z.literal(60)])
 
-const throughputSourceSchema = z.enum(['hours', 'demand'])
-
 const simulateBodySchema = z
   .object({
     base: inputsSchema,
-    scenarios: z.array(scenarioSchema).optional(),
+    scenarios: z.array(scenarioSimSchema).optional(),
     horizon: projectionMonthsSchema.optional(),
     tornadoPct: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
-    activeId: z.string().optional(),
     throughputSource: throughputSourceSchema.optional(),
     baseThroughputSource: throughputSourceSchema.optional(),
   })
@@ -78,21 +75,27 @@ const simulateBodySchema = z
 
 const plannerSimulateBodySchema = z
   .object({
-    horizon: z.enum(['T3', 'T12']),
-    overrides: inputsPartialSchema.optional(),
-    scenarios: z.array(scenarioSchema).optional(),
+    base: inputsSchema,
+    scenarios: z.array(scenarioSimSchema).optional(),
     projectionMonths: projectionMonthsSchema.optional(),
     tornadoPct: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
-    activeId: z.string().optional(),
     throughputSource: throughputSourceSchema.optional(),
+    baseThroughputSource: throughputSourceSchema.optional(),
+  })
+  .strict()
+
+const plannerHydrateQuerySchema = z
+  .object({
+    horizon: z.enum(['T3', 'T12']),
   })
   .strict()
 
 export function createArchimedesController(dataSource: DataSource): {
   meta: RequestHandler
   simulate: RequestHandler
+  plannerHydrate: RequestHandler
   plannerSimulate: RequestHandler
 } {
   const actualsService = createVcpPlannerActualsService(dataSource)
@@ -114,9 +117,38 @@ export function createArchimedesController(dataSource: DataSource): {
       res.json(runSimulate(parsed.data))
     },
 
-    plannerSimulate: async (req, res) => {
+    plannerHydrate: async (req, res) => {
       const p = req.principal
       if (p == null) return
+
+      const parsed = plannerHydrateQuerySchema.safeParse(req.query)
+      if (!parsed.success) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query parameters')
+        return
+      }
+
+      const { horizon } = parsed.data
+      const actuals = await actualsService.getActuals(p.effectiveOrgId, horizon)
+      const {
+        inputs: hydratedBase,
+        pulledKeys,
+        calibration,
+      } = hydrateArchimedesFromPlannerActuals(actuals, DEFAULT_INPUTS)
+
+      res.json({
+        hydratedBase,
+        pulledKeys,
+        periodStart: actuals.periodStart,
+        periodEnd: actuals.periodEnd,
+        practiceOrgCount: actuals.practiceOrgCount,
+        actualsHorizon: horizon,
+        source: actuals.source,
+        calibration,
+      })
+    },
+
+    plannerSimulate: (req, res) => {
+      if (req.principal == null) return
 
       const parsed = plannerSimulateBodySchema.safeParse(req.body)
       if (!parsed.success) {
@@ -125,47 +157,31 @@ export function createArchimedesController(dataSource: DataSource): {
       }
 
       const {
-        horizon,
-        overrides,
+        base,
         scenarios,
         projectionMonths,
         tornadoPct,
         difficulty,
         includeSensitivity,
-        activeId,
         throughputSource,
+        baseThroughputSource,
       } = parsed.data
 
-      const actuals = await actualsService.getActuals(p.effectiveOrgId, horizon)
-      const { inputs: hydratedBase, pulledKeys } = hydrateArchimedesFromPlannerActuals(
-        actuals,
-        DEFAULT_INPUTS,
+      // Pure CPU — no getActuals. Hydration is a separate cached GET.
+      res.json(
+        runSimulate({
+          base,
+          scenarios,
+          horizon: projectionMonths,
+          tornadoPct,
+          difficulty,
+          includeSensitivity,
+          throughputSource,
+          // Current Actuals projects measured opportunity counts; residual
+          // calibration of existingSeenRate reconciles modelled used hours.
+          baseThroughputSource: baseThroughputSource ?? 'demand',
+        }),
       )
-      const base = { ...hydratedBase, ...overrides }
-
-      const sim = runSimulate({
-        base,
-        scenarios,
-        horizon: projectionMonths,
-        tornadoPct,
-        difficulty,
-        includeSensitivity,
-        activeId,
-        throughputSource,
-        // Current Actuals always means "continue at the measured used hours":
-        // pin the base line to hours mode regardless of the scenario toggle.
-        baseThroughputSource: 'hours',
-      })
-
-      res.json({
-        ...sim,
-        hydratedBase,
-        pulledKeys,
-        periodStart: actuals.periodStart,
-        periodEnd: actuals.periodEnd,
-        practiceOrgCount: actuals.practiceOrgCount,
-        actualsHorizon: horizon,
-      })
     },
   }
 }

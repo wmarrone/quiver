@@ -1,5 +1,6 @@
 import { VcpMetricTrendButton } from '@/components/vcp/VcpMetricTrendButton'
-import { TrendLineChart, type TrendLineChartPoint } from '@quiver/core-ui/components/charts'
+import { toProviderHoursTrendChartData } from '@/components/vcp/vcpProviderHoursTrendData'
+import { TrendLineChart } from '@quiver/core-ui/components/charts'
 import {
   Dialog,
   DialogContent,
@@ -17,21 +18,8 @@ type VcpHoursAvailableTrendDialogProps = {
   periodStart: string
   periodEnd: string
   series: readonly RptLocationMonthlyHoursSnapshot[]
+  usedSeries?: readonly RptLocationMonthlyHoursSnapshot[] | null
   practiceOrgCount: number
-}
-
-function formatSnapshotMonthLabel(periodEnd: string): string {
-  const date = new Date(`${periodEnd}T00:00:00.000Z`)
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-}
-
-function toTrendLineChartData(
-  series: readonly RptLocationMonthlyHoursSnapshot[],
-): TrendLineChartPoint[] {
-  return series.map((point) => ({
-    xLabel: formatSnapshotMonthLabel(point.periodEnd),
-    value: point.hours,
-  }))
 }
 
 function practiceRollupLabel(practiceOrgCount: number): string {
@@ -45,9 +33,11 @@ export function VcpHoursAvailableTrendDialog({
   periodStart,
   periodEnd,
   series,
+  usedSeries = null,
   practiceOrgCount,
 }: VcpHoursAvailableTrendDialogProps) {
-  const chartData = toTrendLineChartData(series)
+  const hasUsed = usedSeries != null && usedSeries.length > 0
+  const chartData = toProviderHoursTrendChartData(series, usedSeries)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -55,13 +45,19 @@ export function VcpHoursAvailableTrendDialog({
         <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
           <DialogTitle>Available hours trend</DialogTitle>
           <DialogDescription className="text-pretty break-words">
-            Monthly available provider hours for {periodStart} through {periodEnd} ({horizon}):
-            rolled up across all locations in {practiceRollupLabel(practiceOrgCount)}. Card total is
-            the sum of these monthly values.
+            {hasUsed
+              ? `Monthly available and used provider hours for ${periodStart} through ${periodEnd} (${horizon}): rolled up across all locations in ${practiceRollupLabel(practiceOrgCount)}. Solid line is available hours; dashed line is used hours from qualifying visits. Tooltip shows utilization for the hovered month. Card total is the sum of the monthly available values.`
+              : `Monthly available provider hours for ${periodStart} through ${periodEnd} (${horizon}): rolled up across all locations in ${practiceRollupLabel(practiceOrgCount)}. Card total is the sum of these monthly values.`}
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-          <TrendLineChart data={chartData} valueLabel="Available hours" />
+          <TrendLineChart
+            data={chartData}
+            valueLabel="Available hours"
+            secondaryValueLabel={hasUsed ? 'Used hours' : undefined}
+            secondaryFormatTooltipValue={hasUsed ? (value) => value.toLocaleString() : undefined}
+            secondarySharesLeftAxis={hasUsed}
+          />
         </div>
         <DialogFooter showCloseButton className="mx-0 mb-0 shrink-0 border-t px-6 pb-6 pt-4" />
       </DialogContent>
