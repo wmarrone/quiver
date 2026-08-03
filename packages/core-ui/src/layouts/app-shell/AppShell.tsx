@@ -14,7 +14,7 @@ export interface AppShellProps {
   theme?: 'light' | 'dark'
   onThemeToggle?: () => void
   onSignOut?: () => void | Promise<void>
-  /** Multi-membership “Working as” switcher in the account menu (customer users). */
+  /** Active-org context for the account menu (“Working as”; switcher when >1 membership). */
   orgSwitcher?: OrgSwitcherConfig
   /** Merged with defaults on the main content region (`min-h-0`, padding, outlet fill). */
   sidebarInsetClassName?: string

@@ -49,6 +49,7 @@ export interface OrgSwitcherOption {
   description?: string
 }
 
+/** Active org for the account menu. With one option, UI shows a static label; with multiple, a switcher. */
 export interface OrgSwitcherConfig {
   activeId: string
   options: readonly OrgSwitcherOption[]

@@ -14,11 +14,19 @@ vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) 
   const actual = await importOriginal<typeof UserOrgMembershipServiceModule>()
   return {
     ...actual,
-    sessionActiveOrgId: () => undefined,
-    resolveHomeOrgForUser: async (_ds: unknown, user: User) => {
+    resolveHomeOrgForUser: async (_ds: unknown, user: User, activeOrgId: number | undefined) => {
       const o = user.org
       if (o == null || o.deactivatedAt != null) {
         return null
+      }
+      if (activeOrgId != null && activeOrgId === 999) {
+        return {
+          orgId: 999,
+          orgSlug: 'other',
+          orgType: 2,
+          isAdmin: false,
+          isProvider: true,
+        }
       }
       return {
         orgId: o.id,
@@ -31,7 +39,11 @@ vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) 
   }
 })
 
-type SessionLike = { actingAsUserId?: number; save: (cb: (err?: Error) => void) => void }
+type SessionLike = {
+  actingAsUserId?: number
+  activeOrgId?: number
+  save: (cb: (err?: Error) => void) => void
+}
 
 function makeReq(principal: Principal | undefined, session: SessionLike): Request {
   return {
@@ -128,10 +140,13 @@ function operatorPrincipal(over: Partial<Principal> = {}): Principal {
   })
 }
 
-function withSession(actingAsUserId?: number): SessionLike {
+function withSession(actingAsUserId?: number, activeOrgId?: number): SessionLike {
   const session: SessionLike = { save: (cb) => cb() }
   if (actingAsUserId != null) {
     session.actingAsUserId = actingAsUserId
+  }
+  if (activeOrgId != null) {
+    session.activeOrgId = activeOrgId
   }
   return session
 }
@@ -289,6 +304,33 @@ describe('createImpersonationMiddleware', () => {
     expect(p.homeOrgType).toBe(PLATFORM_ORG_TYPE_CODE)
     expect(p.homeIsAdmin).toBe(true)
     expect(session.actingAsUserId).toBe(42)
+  })
+
+  it('honors session.activeOrgId membership for the target', async () => {
+    const target = makeUserOrg({
+      id: 42,
+      orgId: 200,
+      orgType: 2,
+      orgSlug: 'acme',
+      isAdmin: true,
+      isProvider: false,
+    })
+    const { ds } = makeDataSource({ findUser: () => target })
+    const mw = createImpersonationMiddleware(ds)
+    const p = operatorPrincipal()
+    const session = withSession(42, 999)
+    const req = makeReq(p, session)
+    const next = vi.fn()
+    await mw(req, makeRes(), next)
+    expect(next).toHaveBeenCalledWith()
+    expect(p.userId).toBe(42)
+    expect(p.orgId).toBe(999)
+    expect(p.orgSlug).toBe('other')
+    expect(p.isAdmin).toBe(false)
+    expect(p.isProvider).toBe(true)
+    expect(p.effectiveOrgId).toBe(999)
+    expect(p.actingAsUserId).toBe(42)
+    expect(p.homeOrgType).toBe(PLATFORM_ORG_TYPE_CODE)
   })
 
   it('async failure: forwards error to next(err)', async () => {

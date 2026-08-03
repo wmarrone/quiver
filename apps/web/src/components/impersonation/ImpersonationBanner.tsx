@@ -8,8 +8,11 @@ import { useState } from 'react'
 
 export function ImpersonationBanner({
   impersonation,
+  orgName,
 }: {
   impersonation: SessionImpersonation | null
+  /** Current effective org name (or slug fallback) while impersonating. */
+  orgName?: string
 }) {
   const qc = useQueryClient()
   const [pinned, setPinned] = useState(false)
@@ -17,6 +20,16 @@ export function ImpersonationBanner({
   if (impersonation == null) {
     return null
   }
+
+  const orgSuffix =
+    orgName != null && orgName.length > 0 ? (
+      <>
+        {' '}
+        in <strong>{orgName}</strong>
+      </>
+    ) : null
+
+  const ariaOrg = orgName != null && orgName.length > 0 ? ` in ${orgName}` : ''
 
   return (
     <div
@@ -32,8 +45,8 @@ export function ImpersonationBanner({
       onMouseLeave={() => setPinned(false)}
     >
       <span className="min-w-0 flex-1 truncate">
-        Viewing as <strong>{impersonation.actingAsEmail}</strong> (signed in as{' '}
-        {impersonation.actorEmail})
+        Viewing as <strong>{impersonation.actingAsEmail}</strong>
+        {orgSuffix} (signed in as {impersonation.actorEmail})
       </span>
       <Button
         type="button"
@@ -59,7 +72,7 @@ export function ImpersonationBanner({
         size="icon"
         className="text-warning-foreground hover:bg-warning-border/30 size-10 shrink-0 rounded-bl-none rounded-tl-none rounded-tr-md"
         aria-expanded={pinned}
-        aria-label={`Viewing as ${impersonation.actingAsEmail}. Show or hide impersonation details.`}
+        aria-label={`Viewing as ${impersonation.actingAsEmail}${ariaOrg}. Show or hide impersonation details.`}
         onClick={() => setPinned((prev) => !prev)}
       >
         <UserRound className="size-4" aria-hidden />

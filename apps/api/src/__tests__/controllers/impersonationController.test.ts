@@ -10,7 +10,11 @@ import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 
-type Session = { actingAsUserId?: number; save: (cb: (err?: Error) => void) => void }
+type Session = {
+  actingAsUserId?: number
+  activeOrgId?: number
+  save: (cb: (err?: Error) => void) => void
+}
 
 function makeReq(principal: Principal | undefined, session: Session, extras: object = {}): Request {
   return {
@@ -168,11 +172,12 @@ describe('impersonationController.start', () => {
     const target = makeUser(42, 200, 2, false)
     const { ds, auditRows } = makeDs({ user: target })
     const c = createImpersonationController(ds)
-    const session: Session = { save: (cb) => cb() }
+    const session: Session = { activeOrgId: 999, save: (cb) => cb() }
     const { res, out } = makeRes()
     await c.start(makeReq(operatorPrincipal(), session, { body: { userId: 42 } }), res, vi.fn())
     expect(out.code).toBe(204)
     expect(session.actingAsUserId).toBe(42)
+    expect(session.activeOrgId).toBeUndefined()
     expect(auditRows).toHaveLength(1)
     const row = auditRows[0] as { action: string; actingAsUserId: number; resourceId: number }
     expect(row.action).toBe('IMPERSONATION_STARTED')

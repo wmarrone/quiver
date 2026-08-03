@@ -51,7 +51,8 @@ export function ShellSelector() {
   const impersonation: SessionImpersonation | null = session?.impersonation ?? null
   const isOperator = isOperatorSession(principal, impersonation)
 
-  const { data: myOrgs } = useMyOrgsQuery(!isOperator && impersonation == null)
+  // While impersonating, isOperator is false — fetch the target user's memberships.
+  const { data: myOrgs } = useMyOrgsQuery(!isOperator)
   const setActiveOrg = useSetActiveOrgMutation()
 
   const shell = principal != null ? pickShell(principal, impersonation) : null
@@ -102,11 +103,11 @@ export function ShellSelector() {
   )
 
   const orgSwitcher: OrgSwitcherConfig | undefined = useMemo(() => {
-    if (isOperator || impersonation != null) {
+    if (isOperator) {
       return undefined
     }
     const orgs = myOrgs?.orgs ?? []
-    if (orgs.length <= 1) {
+    if (orgs.length === 0) {
       return undefined
     }
     return {
@@ -119,14 +120,14 @@ export function ShellSelector() {
       pending: setActiveOrg.isPending,
       onSelect: onSelectOrg,
     }
-  }, [
-    isOperator,
-    impersonation,
-    myOrgs?.orgs,
-    principal?.orgSlug,
-    setActiveOrg.isPending,
-    onSelectOrg,
-  ])
+  }, [isOperator, myOrgs?.orgs, principal?.orgSlug, setActiveOrg.isPending, onSelectOrg])
+
+  const activeOrgName = useMemo(() => {
+    const slug = principal?.orgSlug
+    if (slug == null || slug.length === 0) return undefined
+    const fromList = myOrgs?.orgs?.find((o) => o.orgSlug === slug)?.orgName
+    return fromList != null && fromList.length > 0 ? fromList : slug
+  }, [principal?.orgSlug, myOrgs?.orgs])
 
   if (sessionLoading || principal == null) {
     return (
@@ -164,7 +165,7 @@ export function ShellSelector() {
 
   return (
     <>
-      <ImpersonationBanner impersonation={impersonation} />
+      <ImpersonationBanner impersonation={impersonation} orgName={activeOrgName} />
       <AppShell
         config={shellConfig}
         title={title}

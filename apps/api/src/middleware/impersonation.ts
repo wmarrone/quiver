@@ -4,7 +4,10 @@ import { PLATFORM_ORG_TYPE_CODE, roleKeysForUser } from '@quiver/types'
 import { User } from '../entities/User'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { isOperator } from '../services/authz/operatorAccess'
-import { resolveHomeOrgForUser } from '../services/users/UserOrgMembershipService'
+import {
+  resolveHomeOrgForUser,
+  sessionActiveOrgId,
+} from '../services/users/UserOrgMembershipService'
 import type { Principal } from '../types/principal'
 
 function sessionActingAs(req: Express.Request): number | undefined {
@@ -94,7 +97,7 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         clearActingAs(req, () => next())
         return
       }
-      const home = await resolveHomeOrgForUser(dataSource, target, undefined)
+      const home = await resolveHomeOrgForUser(dataSource, target, sessionActiveOrgId(req))
       if (home == null) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_org_deactivated')
         clearActingAs(req, () => next())

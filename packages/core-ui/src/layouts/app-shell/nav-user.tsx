@@ -40,6 +40,10 @@ function UserDropdownContent({
 }) {
   const minimal = onSignOut != null
   const showOrgSwitcher = orgSwitcher != null && orgSwitcher.options.length > 1
+  const singleOrg =
+    orgSwitcher != null && orgSwitcher.options.length === 1
+      ? (orgSwitcher.options.find((o) => o.id === orgSwitcher.activeId) ?? orgSwitcher.options[0])
+      : undefined
 
   return (
     <>
@@ -90,6 +94,22 @@ function UserDropdownContent({
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+        </>
+      ) : singleOrg != null ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-muted-foreground flex items-center gap-1.5 text-xs font-normal">
+            <Building2Icon className="size-3.5" aria-hidden />
+            Working as
+          </DropdownMenuLabel>
+          <div className="grid gap-0.5 px-2 py-1.5 text-sm leading-tight">
+            <span className="truncate font-medium">{singleOrg.label}</span>
+            {singleOrg.description != null && singleOrg.description.length > 0 ? (
+              <span className="text-muted-foreground truncate text-xs font-normal">
+                {singleOrg.description}
+              </span>
+            ) : null}
+          </div>
         </>
       ) : null}
       {!minimal ? (
@@ -193,8 +213,9 @@ export function HeaderUser({
 }) {
   const onDarkHeader = tone === 'header'
   const activeOrgLabel =
-    orgSwitcher != null && orgSwitcher.options.length > 1
-      ? orgSwitcher.options.find((o) => o.id === orgSwitcher.activeId)?.label
+    orgSwitcher != null
+      ? (orgSwitcher.options.find((o) => o.id === orgSwitcher.activeId)?.label ??
+        orgSwitcher.options[0]?.label)
       : undefined
 
   return (

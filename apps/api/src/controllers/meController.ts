@@ -154,16 +154,6 @@ export function createMeController(dataSource: DataSource): {
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
         return
       }
-      if (p.actingAsUserId != null) {
-        sendProblem(
-          res,
-          403,
-          PROBLEM_TYPES.forbidden,
-          'Forbidden',
-          'Cannot change active organization while impersonating',
-        )
-        return
-      }
       const parsed = parseBody(req.body, setActiveOrgRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -176,6 +166,7 @@ export function createMeController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
+      // p.userId is the effective user (impersonation target when acting as).
       const hasMembership = await userHasActiveMembership(dataSource, p.userId, org.id)
       if (!hasMembership) {
         sendProblem(
@@ -187,7 +178,7 @@ export function createMeController(dataSource: DataSource): {
         )
         return
       }
-      const previousOrgId = sessionActiveOrgId(req) ?? p.homeOrgId
+      const previousOrgId = sessionActiveOrgId(req) ?? p.orgId
       setSessionActiveOrgId(req, org.id)
       await saveSession(req)
       await recordAuditEvent(

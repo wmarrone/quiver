@@ -55,8 +55,12 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       )
       return
     }
+    // While impersonating, activeOrgId belongs to the target user and is applied by
+    // impersonation middleware — do not clear it just because the actor lacks that membership.
+    const actingAs = (req.session as { actingAsUserId?: number } | null | undefined)?.actingAsUserId
+    const isImpersonating = typeof actingAs === 'number' && Number.isFinite(actingAs)
     const requestedActiveOrgId = sessionActiveOrgId(req)
-    if (requestedActiveOrgId != null && requestedActiveOrgId !== home.orgId) {
+    if (!isImpersonating && requestedActiveOrgId != null && requestedActiveOrgId !== home.orgId) {
       setSessionActiveOrgId(req, null)
       if (typeof req.session.save === 'function') {
         void new Promise<void>((resolve, reject) => {
