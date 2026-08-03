@@ -1,4 +1,9 @@
 import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
+import { ArchimedesTrendButton } from '@/components/archimedes/ArchimedesTrendButton'
+import {
+  ARCHIMEDES_TREND_DEFINITIONS,
+  type ArchimedesTrendMetricKey,
+} from '@/components/archimedes/archimedesTrends'
 import { pct } from '@/components/archimedes/format'
 import { ScenarioMetricRow, bestIds } from '@/components/archimedes/archimedesScenarioMetricChrome'
 import { relativeChange } from '@/components/vcp/vcpBreakoutMetrics'
@@ -7,6 +12,7 @@ import type {
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesSimulateResponse,
+  VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -14,11 +20,13 @@ import type { CSSProperties, ReactNode } from 'react'
 function DriverComparePanel({
   title,
   subtitle,
+  titleAction,
   alert = false,
   children,
 }: {
   title: string
   subtitle?: string
+  titleAction?: ReactNode
   alert?: boolean
   children: ReactNode
 }) {
@@ -30,7 +38,10 @@ function DriverComparePanel({
       )}
     >
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <div className="text-foreground text-sm font-semibold tracking-tight">{title}</div>
+        <div className="inline-flex min-w-0 items-center gap-1">
+          <div className="text-foreground text-sm font-semibold tracking-tight">{title}</div>
+          {titleAction}
+        </div>
         {subtitle != null ? (
           <div className="text-muted-foreground text-xs leading-snug">{subtitle}</div>
         ) : null}
@@ -70,6 +81,8 @@ export type ArchimedesDriverPanelsProps = {
   scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
+  actuals?: VcpPlannerActualsResponse | null
+  onTrendOpen?: (key: ArchimedesTrendMetricKey) => void
 }
 
 export function ArchimedesDriverPanels({
@@ -77,8 +90,13 @@ export function ArchimedesDriverPanels({
   scenarios,
   horizonMonths,
   mode = 'calculator',
+  actuals = null,
+  onTrendOpen,
 }: ArchimedesDriverPanelsProps) {
   const baselineName = archimedesBaselineLabel(mode)
+  const newPatientTrendDef = ARCHIMEDES_TREND_DEFINITIONS.availNew
+  const showNewPatientTrend =
+    actuals != null && onTrendOpen != null && newPatientTrendDef.hasSeries(actuals)
   const entries: ScenarioEntry[] = [
     {
       id: 'base',
@@ -118,7 +136,19 @@ export function ArchimedesDriverPanels({
 
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-      <DriverComparePanel title="New demand / mo" subtitle="now" alert={anyWaste}>
+      <DriverComparePanel
+        title="New demand / mo"
+        subtitle="now"
+        alert={anyWaste}
+        titleAction={
+          showNewPatientTrend ? (
+            <ArchimedesTrendButton
+              onClick={() => onTrendOpen('availNew')}
+              ariaLabel={newPatientTrendDef.ariaLabel}
+            />
+          ) : undefined
+        }
+      >
         {entries.map((e) => {
           const total = demandTotal(e.sim)
           const waste = e.sim.wastedNow > 0.5

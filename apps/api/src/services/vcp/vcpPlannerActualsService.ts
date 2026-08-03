@@ -60,6 +60,7 @@ function emptyActualsResponse(
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     usedProviderHoursActual: null,
+    usedProviderHoursMonthlySeries: null,
     utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
@@ -248,6 +249,7 @@ export class VcpPlannerActualsService {
       hoursAvailableActual: hoursActuals.hoursAvailableActual,
       hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
       usedProviderHoursActual: usedHoursActuals.usedProviderHoursActual,
+      usedProviderHoursMonthlySeries: usedHoursActuals.usedProviderHoursMonthlySeries,
       utilizationActual: computeUtilizationActual(
         usedHoursActuals.usedProviderHoursActual,
         hoursActuals.hoursAvailableActual,

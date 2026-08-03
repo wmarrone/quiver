@@ -221,7 +221,10 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   tpaFitFeeActual: 700,
   tpaAddlRevenueActual: 125,
   activeDatabaseCountActual: 1500,
-  activeDatabaseMonthlySeries: null,
+  activeDatabaseMonthlySeries: [
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', count: 1480 },
+    { periodStart: '2026-06-01', periodEnd: '2026-06-30', count: 1500 },
+  ],
   activeDatabaseDeclineRateActual: null,
   activeDatabaseDeclineMonthlySeries: null,
   hoursAvailableActual: 1680,
@@ -230,6 +233,10 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
     { periodStart: '2026-06-01', periodEnd: '2026-06-30', hours: 140 },
   ],
   usedProviderHoursActual: 1260,
+  usedProviderHoursMonthlySeries: [
+    { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 105 },
+    { periodStart: '2026-06-01', periodEnd: '2026-06-30', hours: 105 },
+  ],
   utilizationActual: 75,
   revenuePerHourActual: null,
   patientOppScheduledCountActual: null,
@@ -367,6 +374,56 @@ describe('Archimedes planner smoke', () => {
         name: /New scenario from Current Actuals with Close rate improved by 10%/i,
       }),
     ).toBeEnabled()
+  })
+
+  it('opens trend dialogs from Results cards and scenario dock headers', async () => {
+    const user = userEvent.setup()
+    renderPlanner()
+
+    await waitFor(() => {
+      expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
+    })
+
+    // Revenue: Results cumulative card only. Hours / new patients / DB: Results + dock.
+    expect(screen.getAllByRole('button', { name: 'View revenue trend' })).toHaveLength(1)
+    expect(
+      screen.getAllByRole('button', { name: 'View available hours trend' }).length,
+    ).toBeGreaterThanOrEqual(2)
+    expect(
+      screen.getAllByRole('button', { name: 'View new patient trend' }).length,
+    ).toBeGreaterThanOrEqual(2)
+    expect(
+      screen.getAllByRole('button', { name: 'View active database trend' }).length,
+    ).toBeGreaterThanOrEqual(2)
+    expect(
+      screen.queryByRole('button', { name: 'View repurchase opportunity trend' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'View decline rate trend' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'View revenue trend' }))
+    expect(await screen.findByRole('heading', { name: 'Revenue trend' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Revenue trend' })).not.toBeInTheDocument()
+    })
+
+    await user.click(screen.getAllByRole('button', { name: 'View available hours trend' })[0]!)
+    expect(
+      await screen.findByRole('heading', { name: 'Available hours trend' }),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('heading', { name: 'Available hours trend' }),
+      ).not.toBeInTheDocument()
+    })
+
+    await user.click(screen.getAllByRole('button', { name: 'View active database trend' })[0]!)
+    expect(
+      await screen.findByRole('heading', { name: 'Active database trend' }),
+    ).toBeInTheDocument()
   })
 
   it('selects Max Utilization in the dock and unlocks levers on scenarios', async () => {

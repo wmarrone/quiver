@@ -1,4 +1,9 @@
 import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
+import { ArchimedesTrendButton } from '@/components/archimedes/ArchimedesTrendButton'
+import {
+  ARCHIMEDES_TREND_DEFINITIONS,
+  type ArchimedesTrendMetricKey,
+} from '@/components/archimedes/archimedesTrends'
 import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
 import {
   MetricCardShell,
@@ -11,9 +16,10 @@ import type {
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesSimulateResponse,
+  VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 type ScenarioEntry = {
   id: string
@@ -29,6 +35,19 @@ export type ArchimedesScenarioMetricCardsProps = {
   scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
+  actuals?: VcpPlannerActualsResponse | null
+  onTrendOpen?: (key: ArchimedesTrendMetricKey) => void
+}
+
+function trendTitleAction(
+  key: ArchimedesTrendMetricKey,
+  actuals: VcpPlannerActualsResponse | null | undefined,
+  onTrendOpen: ((key: ArchimedesTrendMetricKey) => void) | undefined,
+): ReactNode {
+  if (actuals == null || onTrendOpen == null) return undefined
+  const def = ARCHIMEDES_TREND_DEFINITIONS[key]
+  if (!def.hasSeries(actuals)) return undefined
+  return <ArchimedesTrendButton onClick={() => onTrendOpen(key)} ariaLabel={def.ariaLabel} />
 }
 
 export function ArchimedesScenarioMetricCards({
@@ -36,6 +55,8 @@ export function ArchimedesScenarioMetricCards({
   scenarios,
   horizonMonths,
   mode = 'calculator',
+  actuals = null,
+  onTrendOpen,
 }: ArchimedesScenarioMetricCardsProps) {
   const baselineName = archimedesBaselineLabel(mode)
   const entries: ScenarioEntry[] = [
@@ -75,7 +96,11 @@ export function ArchimedesScenarioMetricCards({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCardShell variant="gold" title={`Cumulative revenue · ${horizonMonths} mo`}>
+      <MetricCardShell
+        variant="gold"
+        title={`Cumulative revenue · ${horizonMonths} mo`}
+        titleAction={trendTitleAction('revenue', actuals, onTrendOpen)}
+      >
         {entries.map((e) => (
           <ScenarioMetricRow
             key={`cum-${e.id}`}
@@ -112,6 +137,7 @@ export function ArchimedesScenarioMetricCards({
         variant="nightfall"
         title={`Database at mo ${horizonMonths}`}
         subtitle="Active patients"
+        titleAction={trendTitleAction('activeDatabase', actuals, onTrendOpen)}
       >
         {entries.map((e) => {
           const growth = dbGrowthKind(dbNowFromSim(e.sim), e.sim.finalDB)
@@ -142,6 +168,7 @@ export function ArchimedesScenarioMetricCards({
         variant={anyCapped ? 'danger' : 'gold'}
         title={`Utilization at mo ${horizonMonths}`}
         subtitle={anyCapped ? 'At or above 80% target' : 'vs 80% target'}
+        titleAction={trendTitleAction('availableHours', actuals, onTrendOpen)}
       >
         {entries.map((e) => (
           <ScenarioMetricRow

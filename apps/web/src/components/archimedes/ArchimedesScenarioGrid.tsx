@@ -1,4 +1,11 @@
 import { ArchimedesScenarioColorPicker } from '@/components/archimedes/ArchimedesScenarioColorPicker'
+import { ArchimedesTrendButton } from '@/components/archimedes/ArchimedesTrendButton'
+import {
+  ARCHIMEDES_TREND_DEFINITIONS,
+  isArchimedesLeverTrendKey,
+  type ArchimedesTrendMetricKey,
+} from '@/components/archimedes/archimedesTrends'
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -16,13 +23,13 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { cn } from '@quiver/core-ui/lib/utils'
-import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import type {
   ArchimedesInputs,
   ArchimedesLeverGroup,
   ArchimedesLeverKey,
   ArchimedesPulledKey,
   ArchimedesScenarioInput,
+  VcpPlannerActualsResponse,
 } from '@quiver/types'
 import {
   ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
@@ -141,6 +148,9 @@ export type ArchimedesScenarioGridProps = {
   headerRef?: Ref<HTMLDivElement>
   /** Extra controls rendered before the "Scenario inputs" heading. */
   headerActions?: ReactNode
+  /** Planner actuals — enables trend chart buttons on lever column headers. */
+  actuals?: VcpPlannerActualsResponse | null
+  onTrendOpen?: (key: ArchimedesTrendMetricKey) => void
 }
 
 type GridRow = {
@@ -293,6 +303,8 @@ export function ArchimedesScenarioGrid({
   maxUtilizationInputs = null,
   headerRef,
   headerActions,
+  actuals = null,
+  onTrendOpen,
 }: ArchimedesScenarioGridProps) {
   const isPlanner = mode === 'planner'
   const lockedKeySet = lockedKeys != null ? new Set(lockedKeys) : null
@@ -391,22 +403,39 @@ export function ArchimedesScenarioGrid({
                 col.kind === 'lever'
                   ? ARCHIMEDES_LEVER_DEFINITION_BY_KEY[col.key].label
                   : 'Provider hours used'
+              const trendKey =
+                col.kind === 'lever' && isArchimedesLeverTrendKey(col.key) ? col.key : null
+              const trendDef = trendKey != null ? ARCHIMEDES_TREND_DEFINITIONS[trendKey] : null
+              const showTrend =
+                trendKey != null &&
+                trendDef != null &&
+                actuals != null &&
+                onTrendOpen != null &&
+                trendDef.hasSeries(actuals)
               return (
                 <TableHead
                   key={key}
                   size="compact"
                   edge={groupEdge(columns, colIndex, (c) => c.group)}
                 >
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        className={cn('cursor-default', TPA_KEY_SET.has(key) && 'text-primary')}
-                      >
-                        {col.shortLabel}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{fullLabel}</TooltipContent>
-                  </Tooltip>
+                  <span className="inline-flex items-center gap-0.5">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className={cn('cursor-default', TPA_KEY_SET.has(key) && 'text-primary')}
+                        >
+                          {col.shortLabel}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{fullLabel}</TooltipContent>
+                    </Tooltip>
+                    {showTrend && trendKey != null && trendDef != null ? (
+                      <ArchimedesTrendButton
+                        onClick={() => onTrendOpen(trendKey)}
+                        ariaLabel={trendDef.ariaLabel}
+                      />
+                    ) : null}
+                  </span>
                 </TableHead>
               )
             })}

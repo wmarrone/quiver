@@ -32,6 +32,7 @@ function fakeActuals(
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     usedProviderHoursActual: null,
+    usedProviderHoursMonthlySeries: null,
     utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,

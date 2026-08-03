@@ -246,6 +246,7 @@ function renderAppAt(initialEntry: string) {
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     usedProviderHoursActual: null,
+    usedProviderHoursMonthlySeries: null,
     utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,

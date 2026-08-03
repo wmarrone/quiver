@@ -107,6 +107,8 @@ export type VcpPlannerActualsResponse = {
   hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
   /** Sum of qualifying visit durations across the horizon, whole hours; null when none. */
   usedProviderHoursActual: number | null
+  /** Monthly used provider hours rolled up across practice orgs; null when no practice orgs. */
+  usedProviderHoursMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
   /** Used ÷ available hours (0–100); null when either side is missing or available is zero. */
   utilizationActual: number | null
   /** Whole USD per hour; null when hours are zero or no practice orgs. */

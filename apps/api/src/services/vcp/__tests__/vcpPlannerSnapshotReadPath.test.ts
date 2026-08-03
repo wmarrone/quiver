@@ -69,6 +69,7 @@ describe('VcpPlannerActualsService snapshot-first path', () => {
         hoursAvailableActual: 0,
         hoursAvailableMonthlySeries: [],
         usedProviderHoursActual: null,
+        usedProviderHoursMonthlySeries: null,
         utilizationActual: null,
         revenuePerHourActual: null,
         patientOppScheduledCountActual: 0,

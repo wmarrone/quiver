@@ -169,6 +169,8 @@ export function ArchimedesWorkspace({
       ? getArchimedesTrendChart(activeTrendKey, actuals)
       : null
 
+  const plannerActuals = isPlanner ? actuals : null
+
   useEffect(() => {
     window.localStorage.setItem(DOCK_PINNED_KEY, dockPinned ? '1' : '0')
   }, [dockPinned])
@@ -290,6 +292,8 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
+              actuals={plannerActuals}
+              onTrendOpen={setActiveTrendKey}
             />
 
             <ArchimedesDriverPanels
@@ -297,6 +301,8 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
+              actuals={plannerActuals}
+              onTrendOpen={setActiveTrendKey}
             />
 
             <ArchimedesScenarioCompareTable
@@ -365,6 +371,8 @@ export function ArchimedesWorkspace({
                 mode={mode}
                 lockedKeys={lockedKeys}
                 maxUtilizationInputs={maxUtilizationInputs}
+                actuals={plannerActuals}
+                onTrendOpen={setActiveTrendKey}
                 headerRef={dockHeaderRef}
                 headerActions={
                   <>

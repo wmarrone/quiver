@@ -119,9 +119,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
 
   /** Whole hours per location so per-scope rounding stays additive. */
   const USED_MINUTES_ROWS = [
-    { locationId: LOC_A, totalMinutes: 3600 },
-    { locationId: LOC_B, totalMinutes: 10800 },
-    { locationId: UNATTRIBUTED, totalMinutes: 1200 },
+    { year: 2026, month: 5, locationId: LOC_A, totalMinutes: 3600 },
+    { year: 2026, month: 5, locationId: LOC_B, totalMinutes: 10800 },
+    { year: 2026, month: 5, locationId: UNATTRIBUTED, totalMinutes: 1200 },
   ]
 
   const REPURCHASE_ROWS = [

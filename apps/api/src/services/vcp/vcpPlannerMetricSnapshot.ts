@@ -42,6 +42,13 @@ function primitivesSchemaMatches(primitives: PlannerPrimitives): boolean {
       return false
     }
   }
+  // Monthly used-minutes series was added after the first snapshot schema.
+  if (
+    !Array.isArray(primitives.usedMinutesSeries) ||
+    primitives.usedMinutesSeries.length !== primitives.monthKeys.length
+  ) {
+    return false
+  }
   return true
 }
 

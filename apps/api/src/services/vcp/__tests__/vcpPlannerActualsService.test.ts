@@ -135,7 +135,7 @@ describe('VcpPlannerActualsService', () => {
         sql.includes('provider_ehr_user_id') &&
         !sql.includes('patient_totals')
       ) {
-        return Promise.resolve([{ locationId: 1, totalMinutes: '7200' }])
+        return Promise.resolve([{ year: 2026, month: 5, locationId: 1, totalMinutes: '7200' }])
       }
       if (typeof sql === 'string' && sql.includes('AS activeCount')) {
         return Promise.resolve([{ activeCount: '200' }])
@@ -250,6 +250,7 @@ describe('VcpPlannerActualsService', () => {
     expect(result.hoursAvailableActual).toBeNull()
     expect(result.hoursAvailableMonthlySeries).toBeNull()
     expect(result.usedProviderHoursActual).toBeNull()
+    expect(result.usedProviderHoursMonthlySeries).toBeNull()
     expect(result.utilizationActual).toBeNull()
     expect(result.revenuePerHourActual).toBeNull()
     expect(result.patientOppScheduledCountActual).toBeNull()
@@ -358,6 +359,8 @@ describe('VcpPlannerActualsService', () => {
     expect(result.hoursAvailableMonthlySeries).toHaveLength(3)
     expect(result.hoursAvailableActual).toBeGreaterThan(0)
     expect(result.usedProviderHoursActual).toBe(120)
+    expect(result.usedProviderHoursMonthlySeries).toHaveLength(3)
+    expect(result.usedProviderHoursMonthlySeries?.at(-1)?.hours).toBe(120)
     expect(result.utilizationActual).toBe(Math.round((100 * 120) / result.hoursAvailableActual!))
     expect(result.revenuePerHourActual).toBe(Math.round(1235 / result.hoursAvailableActual!))
     expect(result.facts.newPatientCount).toBe(0)

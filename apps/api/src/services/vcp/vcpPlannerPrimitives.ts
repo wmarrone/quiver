@@ -31,7 +31,7 @@ import { computeTpaUnitPercentActual, queryUnitActualsByLocation } from './vcpPl
 import {
   computeUsedProviderHoursActual,
   computeUtilizationActual,
-  queryUsedProviderMinutesByLocation,
+  queryUsedProviderMinutesByLocationMonthly,
 } from './vcpPlannerUsedProviderHoursActuals'
 import { computeVisitTimeAverage, queryVisitTimeByLocation } from './vcpPlannerVisitTimeActuals'
 import {
@@ -79,8 +79,9 @@ export type PlannerPrimitives = {
   // Hours available (unrounded per month; rounded only at assemble).
   hoursSeries: number[]
 
-  // Used provider minutes (visit window).
+  // Used provider minutes (visit window total + per-month series).
   usedMinutes: number
+  usedMinutesSeries: number[]
 
   // Visit-time numerators/denominators (window, last-seen-location attribution).
   existingMinutes: number
@@ -158,6 +159,7 @@ export function emptyPrimitives(monthKeys: string[]): PlannerPrimitives {
     tpaAddlCents: 0,
     hoursSeries: zeros(n),
     usedMinutes: 0,
+    usedMinutesSeries: zeros(n),
     existingMinutes: 0,
     existingPatients: 0,
     newHelpedMinutes: 0,
@@ -223,6 +225,7 @@ export function mergePrimitives(a: PlannerPrimitives, b: PlannerPrimitives): Pla
     tpaAddlCents: a.tpaAddlCents + b.tpaAddlCents,
     hoursSeries: addSeries(a.hoursSeries, b.hoursSeries),
     usedMinutes: a.usedMinutes + b.usedMinutes,
+    usedMinutesSeries: addSeries(a.usedMinutesSeries, b.usedMinutesSeries),
     existingMinutes: a.existingMinutes + b.existingMinutes,
     existingPatients: a.existingPatients + b.existingPatients,
     newHelpedMinutes: a.newHelpedMinutes + b.newHelpedMinutes,
@@ -349,7 +352,7 @@ export async function gatherPlannerPrimitives(
     queryUnitActualsByLocation(dataSource, { orgIds, window }),
     queryAverageTransactionPriceByLocation(dataSource, { orgIds, window }),
     queryTpaEconomicsByLocation(dataSource, { orgIds, window }),
-    queryUsedProviderMinutesByLocation(dataSource, { orgIds, window }),
+    queryUsedProviderMinutesByLocationMonthly(dataSource, { orgIds, window }),
     queryVisitTimeByLocation(dataSource, { orgIds, window }),
     dataSource.getRepository(RptLocationMonthlyHours).find({
       where: { orgId: In(orgIds), year: In(years), month: In(monthNumbers) },
@@ -407,7 +410,11 @@ export async function gatherPlannerPrimitives(
   }
 
   for (const row of usedRows) {
-    loc(row.locationId).usedMinutes += row.totalMinutes
+    const i = monthIndex(row.year, row.month)
+    if (i == null) continue
+    const cell = loc(row.locationId)
+    cell.usedMinutes += row.totalMinutes
+    cell.usedMinutesSeries[i]! += row.totalMinutes
   }
 
   for (const row of visitRows) {
@@ -585,6 +592,11 @@ export function assemblePlannerActuals(
   })
   const hoursAvailableActual = sumHours(hoursAvailableMonthlySeries.map((point) => point.hours))
 
+  const usedProviderHoursMonthlySeries = utcMonths.map((_, i) => {
+    const { periodStart, periodEnd } = period(i)
+    return { periodStart, periodEnd, hours: Math.round((p.usedMinutesSeries[i] ?? 0) / 60) }
+  })
+
   const newPatientCohortMonthlySeries = utcMonths.map((_, i) => {
     const { periodStart, periodEnd } = period(i)
     return { periodStart, periodEnd, count: p.newCohortSeries[i] ?? 0 }
@@ -650,6 +662,7 @@ export function assemblePlannerActuals(
     hoursAvailableActual,
     hoursAvailableMonthlySeries,
     usedProviderHoursActual,
+    usedProviderHoursMonthlySeries,
     utilizationActual: computeUtilizationActual(usedProviderHoursActual, hoursAvailableActual),
     revenuePerHourActual: computeRevenuePerHourActual(revenueActual, hoursAvailableActual),
     patientOppScheduledCountActual: p.oppScheduledCount,

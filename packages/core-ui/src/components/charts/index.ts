@@ -2,6 +2,7 @@ export {
   TrendLineChart,
   type TrendLineChartPoint,
   type TrendLineChartProps,
+  type TrendLineChartTooltipExtra,
 } from './trend-line-chart.js'
 
 /**

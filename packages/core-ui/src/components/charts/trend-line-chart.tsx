@@ -12,11 +12,18 @@ import {
 } from '@quiver/core-ui/components/ui/chart'
 import { cn } from '@quiver/core-ui/lib/utils'
 
+export type TrendLineChartTooltipExtra = {
+  label: string
+  value: string
+}
+
 export type TrendLineChartPoint = {
   xLabel: string
   value: number
   /** Optional second series value (e.g. month-over-month change). */
   secondaryValue?: number | null
+  /** Tooltip-only rows (not plotted). */
+  tooltipExtras?: readonly TrendLineChartTooltipExtra[]
 }
 
 export type TrendLineChartProps = {
@@ -41,6 +48,76 @@ function formatSignedChange(value: number): string {
   return value > 0 ? `+${formatted}` : formatted
 }
 
+type TooltipPayloadItem = {
+  dataKey?: string | number
+  name?: string
+  value?: number | string | null
+  color?: string
+  type?: string
+  payload?: TrendLineChartPoint & Record<string, unknown>
+}
+
+function TrendTooltipWithExtras({
+  active,
+  payload,
+  valueLabel,
+  secondaryValueLabel,
+  formatPrimary,
+  formatSecondary,
+}: {
+  active?: boolean
+  payload?: ReadonlyArray<TooltipPayloadItem>
+  valueLabel: string
+  secondaryValueLabel?: string
+  formatPrimary: (value: number) => string
+  formatSecondary: (value: number) => string
+}) {
+  if (!active || payload == null || payload.length === 0) return null
+
+  const point = payload[0]?.payload
+  const extras = point?.tooltipExtras ?? []
+  const seriesItems = payload.filter((item) => item.type !== 'none')
+
+  return (
+    <div className="border-border/50 bg-background grid min-w-32 items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs shadow-xl">
+      {point?.xLabel != null ? <div className="font-medium">{point.xLabel}</div> : null}
+      <div className="grid gap-1.5">
+        {seriesItems.map((item, index) => {
+          const key = String(item.dataKey ?? item.name ?? 'value')
+          const isSecondary = key === SECONDARY_VALUE_KEY
+          const label = isSecondary ? (secondaryValueLabel ?? item.name) : valueLabel
+          const value = item.value
+          const format = isSecondary ? formatSecondary : formatPrimary
+          return (
+            <div key={index} className="flex w-full items-center gap-2">
+              <div
+                className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                style={{ backgroundColor: item.color }}
+                aria-hidden
+              />
+              <span className="text-muted-foreground flex-1">{label}</span>
+              {value != null ? (
+                <span className="text-foreground font-mono font-medium tabular-nums">
+                  {typeof value === 'number' ? format(value) : String(value)}
+                </span>
+              ) : null}
+            </div>
+          )
+        })}
+        {extras.map((extra) => (
+          <div key={extra.label} className="flex w-full items-center gap-2">
+            <div className="h-2.5 w-2.5 shrink-0" aria-hidden />
+            <span className="text-muted-foreground flex-1">{extra.label}</span>
+            <span className="text-foreground font-mono font-medium tabular-nums">
+              {extra.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function TrendLineChart({
   data,
   valueLabel = 'Value',
@@ -51,6 +128,9 @@ export function TrendLineChart({
 }: TrendLineChartProps) {
   const showSecondary = secondaryValueLabel != null
   const secondaryYAxisId = secondarySharesLeftAxis ? 'left' : 'right'
+  const hasTooltipExtras = data.some((point) => (point.tooltipExtras?.length ?? 0) > 0)
+  const formatPrimary = (value: number) => value.toLocaleString()
+  const formatSecondary = secondaryFormatTooltipValue ?? formatSignedChange
 
   const chartConfig = {
     [VALUE_KEY]: {
@@ -62,7 +142,7 @@ export function TrendLineChart({
           [SECONDARY_VALUE_KEY]: {
             label: secondaryValueLabel,
             color: 'var(--chart-2)',
-            formatTooltipValue: secondaryFormatTooltipValue ?? formatSignedChange,
+            formatTooltipValue: formatSecondary,
           },
         }
       : {}),
@@ -72,6 +152,7 @@ export function TrendLineChart({
     xLabel: point.xLabel,
     [VALUE_KEY]: point.value,
     ...(showSecondary ? { [SECONDARY_VALUE_KEY]: point.secondaryValue ?? null } : {}),
+    ...(point.tooltipExtras != null ? { tooltipExtras: point.tooltipExtras } : {}),
   }))
 
   if (chartData.length === 0) {
@@ -119,7 +200,20 @@ export function TrendLineChart({
             width={48}
           />
         ) : null}
-        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartTooltip
+          content={
+            hasTooltipExtras ? (
+              <TrendTooltipWithExtras
+                valueLabel={valueLabel}
+                secondaryValueLabel={secondaryValueLabel}
+                formatPrimary={formatPrimary}
+                formatSecondary={formatSecondary}
+              />
+            ) : (
+              <ChartTooltipContent />
+            )
+          }
+        />
         {showSecondary ? <ChartLegend content={<ChartLegendContent />} /> : null}
         <Line
           yAxisId="left"

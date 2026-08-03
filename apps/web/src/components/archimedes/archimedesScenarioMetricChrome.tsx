@@ -67,17 +67,22 @@ export function MetricCardShell({
   variant,
   title,
   subtitle,
+  titleAction,
   children,
 }: {
   variant: 'gold' | 'forest' | 'nightfall' | 'danger'
   title: string
   subtitle?: string
+  titleAction?: ReactNode
   children: ReactNode
 }) {
   return (
     <SignatureCard variant={variant} contentClassName="flex flex-col gap-2.5 px-4 pb-3.5">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <div className="text-foreground text-sm font-semibold tracking-tight">{title}</div>
+        <div className="inline-flex min-w-0 items-center gap-1">
+          <div className="text-foreground text-sm font-semibold tracking-tight">{title}</div>
+          {titleAction}
+        </div>
         {subtitle != null ? (
           <div className="text-muted-foreground text-xs leading-snug">{subtitle}</div>
         ) : null}
