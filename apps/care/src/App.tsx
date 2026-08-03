@@ -4,13 +4,47 @@ import { GuestApiError } from '@quiver/api-client'
 import type { GuestPacketResponse, QuestionnaireSchema } from '@quiver/types'
 import { getCustomRenderer, QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
 import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
+import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@quiver/core-ui/components/ui/empty'
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from '@quiver/core-ui/components/ui/item'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
+import { CheckIcon } from 'lucide-react'
 import { guestApi } from './guestApi'
+
+function statusBadgeVariant(status: string): 'success' | 'info' | 'outline' | 'secondary' {
+  if (status === 'submitted' || status === 'completed') return 'success'
+  if (status === 'in_progress' || status === 'started') return 'info'
+  return 'outline'
+}
+
+function LoadingState() {
+  return (
+    <div className="text-muted-foreground flex items-center gap-2 p-8 text-sm">
+      <Spinner className="size-4" />
+      Loading…
+    </div>
+  )
+}
 
 function HomePage() {
   return (
     <main className="mx-auto max-w-lg p-8">
-      <h1 className="text-2xl font-semibold">Arrow Care</h1>
+      <h1 className="text-h1">Arrow Care</h1>
       <p className="text-muted-foreground mt-2 text-sm">
         Patient guest intake. Open a magic link from your assignment email, or use a test handoff
         URL from the platform catalog.
@@ -41,9 +75,13 @@ function ClaimPage() {
 
   return (
     <main className="mx-auto max-w-lg space-y-4 p-8">
-      <h1 className="text-xl font-semibold">Start your intake</h1>
+      <h1 className="text-h2">Start your intake</h1>
       <p className="text-muted-foreground text-sm">Assignment: {assignmentSlug}</p>
-      {error != null && <p className="text-destructive text-sm">{error}</p>}
+      {error != null && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       <Button onClick={() => void claim()}>Continue</Button>
     </main>
   )
@@ -52,29 +90,32 @@ function ClaimPage() {
 function CompletedPacket({ packet }: { packet: GuestPacketResponse }) {
   return (
     <main className="mx-auto max-w-lg space-y-6 p-8">
-      <div className="space-y-2 text-center">
-        <div
-          className="bg-primary/10 text-primary mx-auto flex h-12 w-12 items-center justify-center rounded-full text-2xl"
-          aria-hidden
-        >
-          ✓
-        </div>
-        <h1 className="text-2xl font-semibold tracking-tight">All done — thank you</h1>
-        <p className="text-muted-foreground text-sm">
-          {packet.recipientName}, your forms have been submitted. There is nothing more for you to
-          do. You may close this page.
-        </p>
-      </div>
-      <ul className="space-y-2">
+      <Empty className="border-0 p-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon" className="bg-success-tint text-success-foreground size-12">
+            <CheckIcon className="size-6" />
+          </EmptyMedia>
+          <EmptyTitle className="text-h1">All done — thank you</EmptyTitle>
+          <EmptyDescription>
+            {packet.recipientName}, your forms have been submitted. There is nothing more for you to
+            do. You may close this page.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+      <ItemGroup>
         {packet.items.map((item) => (
-          <li key={item.id} className="rounded-lg border p-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-medium">{item.title}</p>
-              <span className="text-primary text-sm font-medium capitalize">{item.status}</span>
-            </div>
-          </li>
+          <Item key={item.id} variant="outline">
+            <ItemContent>
+              <ItemTitle>{item.title}</ItemTitle>
+            </ItemContent>
+            <ItemActions>
+              <Badge variant={statusBadgeVariant(item.status)} className="capitalize">
+                {item.status}
+              </Badge>
+            </ItemActions>
+          </Item>
         ))}
-      </ul>
+      </ItemGroup>
     </main>
   )
 }
@@ -101,7 +142,7 @@ function PacketPage() {
   if (sessionEnded) {
     return (
       <main className="mx-auto max-w-lg space-y-4 p-8 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">You're all set</h1>
+        <h1 className="text-h1">You're all set</h1>
         <p className="text-muted-foreground text-sm">
           This link is no longer active. If you already submitted your forms, they have been
           received — there is nothing more for you to do.
@@ -110,8 +151,16 @@ function PacketPage() {
     )
   }
 
-  if (error != null) return <p className="text-destructive p-8">{error}</p>
-  if (packet == null) return <p className="text-muted-foreground p-8 text-sm">Loading…</p>
+  if (error != null) {
+    return (
+      <div className="p-8">
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+  if (packet == null) return <LoadingState />
 
   if (packet.status === 'completed') {
     return <CompletedPacket packet={packet} />
@@ -119,16 +168,16 @@ function PacketPage() {
 
   return (
     <main className="mx-auto max-w-lg space-y-4 p-8">
-      <h1 className="text-xl font-semibold">Your forms</h1>
+      <h1 className="text-h2">Your forms</h1>
       <p className="text-muted-foreground text-sm">Hello, {packet.recipientName}</p>
-      <ul className="space-y-2">
+      <ItemGroup>
         {packet.items.map((item) => (
-          <li key={item.id} className="rounded-lg border p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="font-medium">{item.title}</p>
-                <p className="text-muted-foreground text-xs capitalize">{item.status}</p>
-              </div>
+          <Item key={item.id} variant="outline">
+            <ItemContent>
+              <ItemTitle>{item.title}</ItemTitle>
+              <ItemDescription className="capitalize">{item.status}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
               {item.gated ? (
                 <Button variant="outline" size="sm" disabled>
                   Verify first
@@ -140,10 +189,10 @@ function PacketPage() {
                   </Link>
                 </Button>
               )}
-            </div>
-          </li>
+            </ItemActions>
+          </Item>
         ))}
-      </ul>
+      </ItemGroup>
     </main>
   )
 }
@@ -190,9 +239,15 @@ function ItemPage() {
       .finally(() => setLoading(false))
   }, [id])
 
-  if (loading) return <p className="text-muted-foreground p-8 text-sm">Loading…</p>
+  if (loading) return <LoadingState />
   if (error != null || schema == null) {
-    return <p className="text-destructive p-8">{error ?? 'Form unavailable'}</p>
+    return (
+      <div className="p-8">
+        <Alert variant="destructive">
+          <AlertDescription>{error ?? 'Form unavailable'}</AlertDescription>
+        </Alert>
+      </div>
+    )
   }
 
   function applyGuestError(err: unknown) {
@@ -218,14 +273,15 @@ function ItemPage() {
         <Link to={`/g/${assignmentSlug}/packet`}>← Back to checklist</Link>
       </Button>
       {formError != null && (
-        <p className="text-destructive mb-4 text-sm" role="alert">
-          {formError}
-        </p>
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
       )}
       {saveNotice != null && (
-        <p className="text-muted-foreground mb-4 text-sm" role="status">
-          {saveNotice}
-        </p>
+        <Alert variant="success" className="mb-4">
+          <AlertTitle>Saved</AlertTitle>
+          <AlertDescription>{saveNotice}</AlertDescription>
+        </Alert>
       )}
       <Renderer
         schema={schema}

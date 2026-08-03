@@ -6,6 +6,10 @@ import { useEffect, useState } from 'react'
 
 const DEBOUNCE_MS = 300
 
+/**
+ * Debounced planner simulate. Pure CPU given `base` — no actuals re-derivation.
+ * Deterministic for a given request, so staleTime is Infinity.
+ */
 export function useArchimedesPlannerSimulate(request: ArchimedesPlannerSimulateRequest | null) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
@@ -20,5 +24,6 @@ export function useArchimedesPlannerSimulate(request: ArchimedesPlannerSimulateR
     queryKey: ['archimedes', 'planner', 'simulate', debounced, xOrgContext],
     queryFn: () => client.archimedes.plannerSimulate(debounced!, xOrgContext),
     enabled: debounced != null,
+    staleTime: Infinity,
   })
 }

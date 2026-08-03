@@ -67,11 +67,22 @@ export const VENDORS_NAV_LINK: NavLinkDefinition = {
   icon: <Store className="size-4" />,
 }
 
+export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
+  title: 'Plans',
+  url: '/vcp/plans',
+  icon: <ClipboardList className="size-4" />,
+}
+
 /**
  * Extra nav links shown in addition to {@link FEATURE_NAV_LINKS} when the feature
  * is enabled. Used during migrations that keep legacy tools reachable under the
  * same grant (e.g. equilibrium VCP alongside Archimedes).
+ *
+ * Flip {@link SHOW_LEGACY_VCP_NAV_EXTRAS} to re-expose these in the sidebar.
+ * Temporarily false for demo; route modules remain in the tree.
  */
+export const SHOW_LEGACY_VCP_NAV_EXTRAS = false
+
 export const FEATURE_NAV_EXTRA_LINKS: Partial<Record<FeatureKey, readonly NavLinkDefinition[]>> = {
   'vcp.calculator': [
     {

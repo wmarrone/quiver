@@ -18,7 +18,12 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
   const tpaShare = totalNewIn > 0 ? oppTpaIn / totalNewIn : 0
   const tpaClose = clamp((p.tpaCloseRate || 0) / 100, 0, 1)
   const minutesAvail = p.availableHours * 60
-  const existPerMo = p.timeOnExisting / 12
+  // Existing-visit-load calibration factor. Defaults to 1 (legacy: whole DB seen
+  // once/year). The Planner prefers to solve this from the hours residual so
+  // measured opportunity counts reproduce measured used hours; see
+  // hydrateArchimedesFromPlannerActuals.
+  const existSeenRate = p.existingSeenRate == null ? 1 : clamp(p.existingSeenRate, 0, 24)
+  const existPerMo = (p.timeOnExisting / 12) * existSeenRate
   const tHelpedPriv = p.timeNewHelped
   const tHelpedTpa = p.tpaTimeHelped != null ? p.tpaTimeHelped : p.timeNewHelped
   const tNot = p.timeNewNotHelped
@@ -53,14 +58,16 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
     const usedNew = seenPriv * blendPriv + seenTpa * blendTpa
     const buyersPriv = seenPriv * close
     const fitsTpa = seenTpa * tpaClose
+    const haidPriv = buyersPriv + repPriv
+    const haidTpa = fitsTpa + repTpa
     const wastedPriv = oppPriv * (1 - newF)
     const wastedTpa = oppTpa * (1 - newF)
     const wasted = wastedPriv + wastedTpa
 
     const usedMin = existMin + repPriv * tHelpedPriv + repTpa * tHelpedTpa + usedNew
     const util = minutesAvail > 0 ? usedMin / minutesAvail : 0
-    const revPriv = (buyersPriv + repPriv) * valPriv
-    const revTpa = (fitsTpa + repTpa) * valTpa
+    const revPriv = haidPriv * valPriv
+    const revTpa = haidTpa * valTpa
     const revenue = revPriv + revTpa
     cumRev += revenue
     totalWasted += wasted
@@ -75,6 +82,8 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
       fitsTpa,
       buyersPriv,
       repurchasers: repPriv + repTpa,
+      haidPriv,
+      haidTpa,
       wasted,
       wastedPriv,
       wastedTpa,
@@ -100,6 +109,10 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
     totalWasted,
     wastedPrivNow: first.wastedPriv,
     wastedTpaNow: first.wastedTpa,
+    haidPrivNow: first.haidPriv,
+    haidTpaNow: first.haidTpa,
+    haidPrivFinal: last.haidPriv,
+    haidTpaFinal: last.haidTpa,
     revPerHourNow: first.revenue / safeHrs,
     tpaRevShareNow: first.revenue > 0 ? first.revTpa / first.revenue : 0,
     // Echo demand / derived hours (throughput resolution happens in runSimulate).

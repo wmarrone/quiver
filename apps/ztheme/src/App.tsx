@@ -7,7 +7,7 @@ import { ChartsPage } from './pages/charts/ChartsPage'
 import { ColorsPage } from './pages/colors/ColorsPage'
 import { ComponentsPage } from './pages/components/ComponentsPage'
 import { useTheme } from './hooks/use-theme'
-import aaLogoWide from '@quiver/core-ui/assets/brand/aa-logo-wide-white.svg?raw'
+import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import {
   BarChart2Icon,
   LayoutDashboardIcon,
@@ -32,11 +32,13 @@ const navMain = [
       { title: 'Badges', url: '/components#badges' },
       { title: 'Cards', url: '/components#cards' },
       { title: 'Alerts', url: '/components#alerts' },
+      { title: 'Callouts', url: '/components#callouts' },
       { title: 'Inputs', url: '/components#inputs' },
       { title: 'Selection', url: '/components#selection' },
       { title: 'Overlays', url: '/components#overlays' },
       { title: 'Navigation', url: '/components#navigation' },
       { title: 'Data Display', url: '/components#data-display' },
+      { title: 'Tree', url: '/components#tree' },
       { title: 'Feedback', url: '/components#feedback' },
     ],
   },

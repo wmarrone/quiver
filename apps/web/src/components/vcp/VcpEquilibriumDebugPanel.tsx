@@ -7,7 +7,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@quiver/core-ui/components/ui/collapsible'
-import { cn } from '@quiver/core-ui/lib/utils'
 import {
   computeVcpEquilibriumTrace,
   VCP_METRIC_DEFINITION_BY_FIELD,
@@ -119,9 +118,7 @@ function TraceStatusBanner({ trace }: { trace: VcpEquilibriumTrace }) {
     message = trace.errorMessage ?? 'The equilibrium model could not be evaluated.'
   }
 
-  return (
-    <p className="text-xs leading-relaxed text-amber-950/80 dark:text-amber-100/80">{message}</p>
-  )
+  return <p className="text-warning-foreground text-xs leading-relaxed">{message}</p>
 }
 
 type VcpEquilibriumDebugPanelProps = {
@@ -134,15 +131,11 @@ export function VcpEquilibriumDebugPanel({ metrics }: VcpEquilibriumDebugPanelPr
   return (
     <div className="mx-auto w-full max-w-6xl">
       <Collapsible defaultOpen={false}>
-        <Alert
-          className={cn(
-            'gap-0 border-amber-500/60 bg-amber-50/50 px-0 py-0 dark:border-amber-500/40 dark:bg-amber-950/20',
-          )}
-        >
+        <Alert variant="warning" className="gap-0 px-0 py-0">
           <CollapsibleTrigger asChild>
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm font-semibold text-amber-950 dark:text-amber-100"
+              className="text-warning-foreground flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm font-semibold"
               aria-label="Toggle equilibrium debug panel"
             >
               <ChevronDown className="in-data-[state=open]:rotate-180 size-4 shrink-0 transition-transform" />
@@ -150,7 +143,7 @@ export function VcpEquilibriumDebugPanel({ metrics }: VcpEquilibriumDebugPanelPr
             </button>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <AlertDescription className="space-y-4 border-t border-amber-500/30 px-4 py-3">
+            <AlertDescription className="border-warning-border space-y-4 border-t px-4 py-3">
               <TraceStatusBanner trace={trace} />
 
               <section className="space-y-2">

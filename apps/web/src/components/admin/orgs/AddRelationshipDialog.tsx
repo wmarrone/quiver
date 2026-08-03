@@ -23,6 +23,7 @@ import {
 } from '@quiver/core-ui/components/ui/dialog'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -371,18 +372,20 @@ export function AddRelationshipDialog({
               </div>
             ) : null}
             {needsNetworkWrapperWarning ? (
-              <div className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-100">
-                <p className="font-medium">Network wrapper required</p>
-                <p className="mt-1 text-xs leading-relaxed opacity-90">
-                  Franchise and Buying Group relationships always target a{' '}
-                  <span className="font-medium">Network</span>, not a lone practice. Create (or
-                  reuse) a Network whose portfolio includes the practices, then attach the
-                  franchisor or buying group to that Network.
-                </p>
-                <Button type="button" variant="outline" size="sm" className="mt-2" asChild>
-                  <Link to="/admin/orgs/new">Create wrapper Network</Link>
-                </Button>
-              </div>
+              <Alert variant="warning">
+                <AlertTitle>Network wrapper required</AlertTitle>
+                <AlertDescription>
+                  <p>
+                    Franchise and Buying Group relationships always target a{' '}
+                    <span className="font-medium">Network</span>, not a lone practice. Create (or
+                    reuse) a Network whose portfolio includes the practices, then attach the
+                    franchisor or buying group to that Network.
+                  </p>
+                  <Button type="button" variant="outline" size="sm" className="mt-2" asChild>
+                    <Link to="/admin/orgs/new">Create wrapper Network</Link>
+                  </Button>
+                </AlertDescription>
+              </Alert>
             ) : null}
             {clientSideCycle || cycleError ? (
               <p className="text-destructive bg-destructive/10 rounded-md px-3 py-2 text-sm">

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  assembleUsedProviderHoursMonthlySeries,
   computeUsedProviderHoursActual,
   computeUtilizationActual,
   queryVcpPlannerUsedProviderHoursActuals,
@@ -30,42 +31,74 @@ describe('computeUtilizationActual', () => {
   })
 })
 
+describe('assembleUsedProviderHoursMonthlySeries', () => {
+  it('zero-fills months and converts minutes to whole hours', () => {
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+    const series = assembleUsedProviderHoursMonthlySeries(window, [
+      { year: 2026, month: 4, locationId: 1, totalMinutes: 3600 },
+      { year: 2026, month: 5, locationId: 1, totalMinutes: 1800 },
+      { year: 2026, month: 5, locationId: 2, totalMinutes: 1800 },
+    ])
+    expect(series).toEqual([
+      { periodStart: '2026-03-01', periodEnd: '2026-03-31', hours: 0 },
+      { periodStart: '2026-04-01', periodEnd: '2026-04-30', hours: 60 },
+      { periodStart: '2026-05-01', periodEnd: '2026-05-31', hours: 60 },
+    ])
+  })
+})
+
 describe('queryVcpPlannerUsedProviderHoursActuals', () => {
-  it('returns null when orgIds is empty', async () => {
+  it('returns null actual and zero-filled series when orgIds is empty', async () => {
     const dataSource = { query: vi.fn() }
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const result = await queryVcpPlannerUsedProviderHoursActuals(dataSource as never, {
       orgIds: [],
       window,
     })
-    expect(result).toEqual({ usedProviderHoursActual: null })
+    expect(result.usedProviderHoursActual).toBeNull()
+    expect(result.usedProviderHoursMonthlySeries).toHaveLength(3)
+    expect(result.usedProviderHoursMonthlySeries.every((point) => point.hours === 0)).toBe(true)
     expect(dataSource.query).not.toHaveBeenCalled()
   })
 
-  it('sums visit durations and returns whole hours', async () => {
-    const query = vi.fn().mockResolvedValue([{ totalMinutes: '7200' }])
+  it('sums visit durations and returns whole hours plus monthly series', async () => {
+    const query = vi.fn().mockResolvedValue([
+      { year: 2025, month: 7, locationId: 1, totalMinutes: '3600' },
+      { year: 2025, month: 8, locationId: 1, totalMinutes: '3600' },
+    ])
     const window = trailingMonthWindow('T12', new Date('2026-06-04T00:00:00.000Z'))
     const result = await queryVcpPlannerUsedProviderHoursActuals({ query } as never, {
       orgIds: [10],
       window,
     })
-    expect(result).toEqual({ usedProviderHoursActual: 120 })
+    expect(result.usedProviderHoursActual).toBe(120)
+    expect(result.usedProviderHoursMonthlySeries).toHaveLength(12)
+    expect(
+      result.usedProviderHoursMonthlySeries.find((p) => p.periodStart === '2025-07-01'),
+    ).toEqual({
+      periodStart: '2025-07-01',
+      periodEnd: '2025-07-31',
+      hours: 60,
+    })
     expect(query).toHaveBeenCalledTimes(1)
     const sql = query.mock.calls[0]![0] as string
     const params = query.mock.calls[0]![1] as unknown[]
     expect(sql).toContain('SUM(')
+    expect(sql).toContain('YEAR(')
+    expect(sql).toContain('MONTH(')
     expect(sql).toContain('provider_ehr_user_id IS NOT NULL')
     expect(sql).toContain('scheduled_at')
     expect(params).toEqual([[10], window.startInclusive, window.endExclusive])
   })
 
   it('returns null when no qualifying visit minutes', async () => {
-    const query = vi.fn().mockResolvedValue([{ totalMinutes: '0' }])
+    const query = vi.fn().mockResolvedValue([])
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const result = await queryVcpPlannerUsedProviderHoursActuals({ query } as never, {
       orgIds: [10],
       window,
     })
-    expect(result).toEqual({ usedProviderHoursActual: null })
+    expect(result.usedProviderHoursActual).toBeNull()
+    expect(result.usedProviderHoursMonthlySeries.every((point) => point.hours === 0)).toBe(true)
   })
 })

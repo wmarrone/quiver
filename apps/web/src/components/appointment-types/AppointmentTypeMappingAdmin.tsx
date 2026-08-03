@@ -17,6 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@quiver/core-ui/components/ui/alert-dialog'
+import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
@@ -43,7 +44,6 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Loader2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -390,7 +390,7 @@ export function AppointmentTypeMappingAdmin() {
             >
               {refreshPending ? (
                 <>
-                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  <Spinner className="mr-2 size-4" />
                   Refreshing…
                 </>
               ) : (

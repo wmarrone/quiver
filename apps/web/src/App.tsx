@@ -47,7 +47,8 @@ import AdminDocsListRoute from '@/routes/admin/docs/index'
 import AdminDocDetailRoute from '@/routes/admin/docs/[slug]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
-import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
+// Demo: only used by unwired legacy VCP routes
+// import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import FeeMappingsRoute from '@/routes/fee-mappings/index'
@@ -64,8 +65,11 @@ import ValuationPnlSummaryRoute from '@/routes/valuation/pnl-summary'
 import ValuationSummaryRoute from '@/routes/valuation/summary'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
-import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
-import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
+import VcpPlansRoute from '@/routes/vcp/plans'
+import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
+// Demo: legacy VCP routes temporarily unwired (modules kept).
+// import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
+// import VcpLegacyPlannerRoute from '@/routes/vcp/legacy-planner'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
@@ -80,7 +84,7 @@ import BusinessEquipmentRoute from '@/routes/operational/business'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
-import { Toaster } from 'sonner'
+import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 export default function App() {
@@ -109,15 +113,25 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
+                  {/* Demo: legacy calculator temporarily unwired
                   <Route element={<RequirePlatformStaffLayout />}>
                     <Route path="/vcp/legacy" element={<VcpLegacyCalculatorRoute />} />
                   </Route>
+                  */}
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                   <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+                  {/* Demo: legacy planner temporarily unwired
                   <Route element={<RequirePlatformStaffLayout />}>
                     <Route path="/vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
                   </Route>
+                  */}
+                </Route>
+                <Route
+                  element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}
+                >
+                  <Route path="/vcp/plans" element={<VcpPlansRoute />} />
+                  <Route path="/vcp/plans/:slug" element={<VcpPlanDetailRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
@@ -257,7 +271,9 @@ export default function App() {
                     </Route>
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />
+                      {/* Demo: legacy planner temporarily unwired
                       <Route path="vcp/legacy/planner" element={<VcpLegacyPlannerRoute />} />
+                      */}
                     </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
@@ -285,7 +301,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/auth/initiate" replace />} />
           </Routes>
-          <Toaster richColors closeButton />
+          <Toaster closeButton />
           <VersionFooter />
         </AppQueryClientProvider>
       </ApiClientProvider>

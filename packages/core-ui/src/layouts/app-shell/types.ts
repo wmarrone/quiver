@@ -3,6 +3,12 @@ import type { ReactNode } from 'react'
 export interface NavSubItem {
   title: string
   url: string
+  /**
+   * When true, highlight only on an exact path match (not prefix).
+   * Useful for list roots like `/admin/orgs` that would otherwise stay
+   * active on every `/admin/orgs/:slug/...` child page.
+   */
+  matchEnd?: boolean
 }
 
 export interface NavMainItem {

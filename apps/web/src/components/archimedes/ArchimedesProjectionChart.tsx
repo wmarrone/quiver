@@ -1,3 +1,4 @@
+import { archimedesBaselineLabel } from '@/components/archimedes/archimedesBaselineLabel'
 import {
   ChartContainer,
   ChartLegend,
@@ -6,16 +7,9 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@quiver/core-ui/components/ui/chart'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@quiver/core-ui/components/ui/select'
+import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import type { ArchimedesSimulateResponse } from '@quiver/types'
+import type { ArchimedesScenarioInput, ArchimedesSimulateResponse } from '@quiver/types'
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from '@quiver/core-ui/components/charts'
 import { useMemo } from 'react'
 import { fmt$, fmt$k } from './format'
@@ -24,69 +18,66 @@ export type ArchimedesChartMode = 'cumRev' | 'revenue' | 'DB'
 
 export type ArchimedesProjectionChartProps = {
   data: ArchimedesSimulateResponse
-  horizon: 12 | 24 | 36 | 60
-  onHorizonChange: (h: 12 | 24 | 36 | 60) => void
+  scenarios: ArchimedesScenarioInput[]
   chartMode: ArchimedesChartMode
   onChartModeChange: (mode: ArchimedesChartMode) => void
-  activeId: string
+  /** Calculator has no measured actuals → baseline line labeled "Baseline", no Max Utilization. */
+  mode?: 'calculator' | 'planner'
 }
 
 const CURRENT_COLOR = 'var(--foreground)'
 
 export function ArchimedesProjectionChart({
   data,
-  horizon,
-  onHorizonChange,
+  scenarios,
   chartMode,
   onChartModeChange,
-  activeId,
+  mode = 'planner',
 }: ArchimedesProjectionChartProps) {
+  const showMax = mode !== 'calculator'
+  const baselineLabel = archimedesBaselineLabel(mode)
+
   const chartData = useMemo(() => {
     const rows: Array<Record<string, number>> = []
     const len = data.base.series.length
     for (let i = 0; i < len; i++) {
       const row: Record<string, number> = { month: i + 1 }
       row.current = data.base.series[i]![chartMode]
-      row.full = data.fullUtilization.series[i]![chartMode]
+      if (showMax) row.max = data.maxUtilization.series[i]![chartMode]
       for (const scn of data.scenarios) {
         row[scn.id] = scn.sim.series[i]![chartMode]
       }
       rows.push(row)
     }
     return rows
-  }, [data, chartMode])
+  }, [data, chartMode, showMax])
 
   const chartConfig = useMemo(() => {
     const config: ChartConfig = {
-      current: { label: 'Current Numbers', color: CURRENT_COLOR },
-      full: { label: 'Full Utilization', color: 'var(--color-emerald-600, #059669)' },
+      current: { label: baselineLabel, color: CURRENT_COLOR },
+    }
+    if (showMax) {
+      config.max = { label: 'Max Utilization', color: 'var(--color-forest-600)' }
     }
     for (const scn of data.scenarios) {
-      config[scn.id] = { label: scn.name, color: scn.color }
+      const local = scenarios.find((s) => s.id === scn.id)
+      config[scn.id] = {
+        label: local?.name ?? scn.id,
+        color: local?.color ?? CURRENT_COLOR,
+      }
     }
     return config
-  }, [data.scenarios])
+  }, [data.scenarios, scenarios, showMax, baselineLabel])
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-        <CardTitle>Projection over time</CardTitle>
-        <Select
-          value={String(horizon)}
-          onValueChange={(v) => onHorizonChange(Number.parseInt(v, 10) as 12 | 24 | 36 | 60)}
-        >
-          <SelectTrigger size="sm" className="w-[8.5rem]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="12">12 months</SelectItem>
-            <SelectItem value="24">24 months</SelectItem>
-            <SelectItem value="36">36 months</SelectItem>
-            <SelectItem value="60">60 months</SelectItem>
-          </SelectContent>
-        </Select>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="text-foreground text-sm font-semibold tracking-tight">
+            Projection over time
+          </div>
+          <div className="text-muted-foreground text-xs leading-snug">All scenarios</div>
+        </div>
         <ToggleGroup
           type="single"
           variant="outline"
@@ -100,7 +91,8 @@ export function ArchimedesProjectionChart({
           <ToggleGroupItem value="revenue">Monthly $</ToggleGroupItem>
           <ToggleGroupItem value="DB">Database</ToggleGroupItem>
         </ToggleGroup>
-
+      </CardHeader>
+      <CardContent>
         <ChartContainer config={chartConfig} className="aspect-auto h-[258px] w-full">
           <LineChart data={chartData} margin={{ top: 6, right: 10, left: 6, bottom: 5 }}>
             <CartesianGrid vertical={false} />
@@ -128,24 +120,26 @@ export function ArchimedesProjectionChart({
               type="monotone"
               dataKey="current"
               stroke="var(--color-current)"
-              strokeWidth={activeId === 'base' || activeId === 'actuals' ? 3.2 : 2}
+              strokeWidth={2}
               dot={false}
             />
-            <Line
-              type="monotone"
-              dataKey="full"
-              stroke="var(--color-full)"
-              strokeWidth={activeId === 'full' ? 3.2 : 2}
-              strokeDasharray={activeId === 'full' ? undefined : '4 3'}
-              dot={false}
-            />
+            {showMax ? (
+              <Line
+                type="monotone"
+                dataKey="max"
+                stroke="var(--color-max)"
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                dot={false}
+              />
+            ) : null}
             {data.scenarios.map((scn) => (
               <Line
                 key={scn.id}
                 type="monotone"
                 dataKey={scn.id}
                 stroke={`var(--color-${scn.id})`}
-                strokeWidth={activeId === scn.id ? 3.2 : 2}
+                strokeWidth={2}
                 dot={false}
               />
             ))}

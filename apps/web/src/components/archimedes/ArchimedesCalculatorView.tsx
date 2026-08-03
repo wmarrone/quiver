@@ -2,22 +2,53 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/archimedes/archimedesSc
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/archimedes/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/archimedes/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/archimedes/ArchimedesLeverRow'
+import {
+  improvedLeverScenarioName,
+  improvedLeverValue,
+} from '@/components/archimedes/improvedLeverValue'
+import { toScenarioSimInputs } from '@/components/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
+import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
-import type {
-  ArchimedesInputs,
-  ArchimedesLeverKey,
-  ArchimedesScenarioInput,
-  ArchimedesSimulateRequest,
-  ArchimedesThroughputSource,
+import {
+  ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  isLeverImprovementNoop,
+  normalizeVcpPlanActiveScenarioId,
+  type ArchimedesInputs,
+  type ArchimedesLeverKey,
+  type ArchimedesScenarioInput,
+  type ArchimedesSimulateRequest,
+  type ArchimedesThroughputSource,
+  type VcpPlanUnitModel,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 export function ArchimedesCalculatorView() {
   const metaQuery = useArchimedesMetaQuery()
   const meta = metaQuery.data
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+
+  const planSlugParam = searchParams.get('planSlug') ?? undefined
+  const unitSlugParam = searchParams.get('unitSlug') ?? undefined
+  const planDetailQuery = useVcpPlanDetailQuery(planSlugParam)
+  const planMutations = useVcpPlanMutations(planSlugParam)
+  const createMutations = useVcpPlanMutations()
 
   const [base, setBase] = useState<ArchimedesInputs | null>(null)
   const [difficulty, setDifficulty] = useState<Record<
@@ -30,28 +61,55 @@ export function ArchimedesCalculatorView() {
   const [tornadoPct, setTornadoPct] = useState<5 | 10 | 20>(10)
   const [chartMode, setChartMode] = useState<ArchimedesChartMode>('cumRev')
   const [showDifficulty, setShowDifficulty] = useState(false)
+  const [showSavePlan, setShowSavePlan] = useState(false)
   const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('hours')
+  const [savePlanName, setSavePlanName] = useState('')
+  const [saveUnitLabel, setSaveUnitLabel] = useState('Primary site')
+  const [saveMessage, setSaveMessage] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const writingBack = useRef(false)
+  const hydratedUnitKey = useRef<string | null>(null)
 
   useEffect(() => {
     if (meta == null || base != null) return
-    setBase({ ...meta.defaults })
+    // Calculator-specific starting values (Planner hydrates these from actuals).
+    setBase({ ...meta.defaults, timeNewHelped: 120, tpaTimeHelped: 90, atp: 3650 })
     setDifficulty({ ...meta.defaultDifficulty })
   }, [meta, base])
+
+  // Load unit model from plan when deep-linked.
+  useEffect(() => {
+    if (planSlugParam == null || unitSlugParam == null) return
+    if (planDetailQuery.data == null || meta == null) return
+    const key = `${planSlugParam}:${unitSlugParam}`
+    if (hydratedUnitKey.current === key) return
+    const unit = planDetailQuery.data.units.find((u) => u.slug === unitSlugParam)
+    if (unit == null) return
+    const model = unit.model
+    setBase({ ...model.base })
+    setScenarios(model.scenarios ?? [])
+    setActiveId(normalizeVcpPlanActiveScenarioId(model.activeScenarioId) ?? 'base')
+    if (model.difficulty != null) {
+      setDifficulty({ ...meta.defaultDifficulty, ...model.difficulty })
+    }
+    if (model.tornadoPct != null) setTornadoPct(model.tornadoPct)
+    if (model.throughputSource != null) setThroughputSource(model.throughputSource)
+    setSaveUnitLabel(unit.label)
+    hydratedUnitKey.current = key
+  }, [planSlugParam, unitSlugParam, planDetailQuery.data, meta])
 
   const simulateRequest = useMemo((): ArchimedesSimulateRequest | null => {
     if (base == null || difficulty == null) return null
     return {
       base,
-      scenarios,
+      scenarios: toScenarioSimInputs(scenarios),
       horizon: projectionMonths,
       tornadoPct,
       difficulty,
-      activeId,
       includeSensitivity: true,
       throughputSource,
     }
-  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, activeId, throughputSource])
+  }, [base, scenarios, projectionMonths, tornadoPct, difficulty, throughputSource])
 
   const simQuery = useArchimedesSimulate(simulateRequest)
 
@@ -84,17 +142,23 @@ export function ArchimedesCalculatorView() {
     [base],
   )
 
+  const setScenarioThroughput = useCallback((id: string, source: ArchimedesThroughputSource) => {
+    setScenarios((list) => list.map((s) => (s.id === id ? { ...s, throughputSource: source } : s)))
+  }, [])
+
   const editValue = useCallback(
-    (key: LeverEditKey, value: number | boolean) => {
-      if (key === 'usedHours') setThroughputSource('hours')
-      if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
-      if (activeId === 'base') {
+    (targetId: string, key: LeverEditKey, value: number | boolean) => {
+      if (targetId === 'base') {
+        if (key === 'usedHours') setThroughputSource('hours')
+        if (key === 'availNew' || key === 'tpaNew') setThroughputSource('demand')
         setLever(key, value)
       } else {
-        updScenarioVal(activeId, key, value)
+        if (key === 'usedHours') setScenarioThroughput(targetId, 'hours')
+        if (key === 'availNew' || key === 'tpaNew') setScenarioThroughput(targetId, 'demand')
+        updScenarioVal(targetId, key, value)
       }
     },
-    [activeId, setLever, updScenarioVal],
+    [setLever, setScenarioThroughput, updScenarioVal],
   )
 
   // Two-way hours↔demand link via server echo.
@@ -102,14 +166,19 @@ export function ArchimedesCalculatorView() {
     const data = simQuery.data
     if (data == null || base == null || writingBack.current) return
 
-    const sim =
-      activeId === 'base'
-        ? data.base
-        : (data.scenarios.find((s) => s.id === activeId)?.sim ?? data.base)
+    // Never fall back to Baseline when the active row is a scenario — a newly
+    // created scenario is not in the cached response yet, and writing Baseline
+    // echoes would wipe the seeded lever override.
+    const sim = activeId === 'base' ? data.base : data.scenarios.find((s) => s.id === activeId)?.sim
+    if (sim == null) return
+
+    const scn = activeId === 'base' ? null : scenarios.find((s) => s.id === activeId)
+    const activeSource =
+      activeId === 'base' ? throughputSource : (scn?.throughputSource ?? throughputSource)
 
     writingBack.current = true
     try {
-      if (throughputSource === 'hours') {
+      if (activeSource === 'hours') {
         const nextPriv = Math.round(sim.availNewResolved * 10) / 10
         const nextTpa = Math.round(sim.tpaNewResolved * 10) / 10
         if (activeId === 'base') {
@@ -117,7 +186,6 @@ export function ArchimedesCalculatorView() {
             setBase((b) => (b == null ? b : { ...b, availNew: nextPriv, tpaNew: nextTpa }))
           }
         } else {
-          const scn = scenarios.find((s) => s.id === activeId)
           if (scn == null) return
           const curPriv = (scn.vals.availNew as number | undefined) ?? base.availNew
           const curTpa = (scn.vals.tpaNew as number | undefined) ?? base.tpaNew
@@ -131,7 +199,6 @@ export function ArchimedesCalculatorView() {
             setLever('usedHours', nextUsed)
           }
         } else {
-          const scn = scenarios.find((s) => s.id === activeId)
           if (scn == null) return
           const curUsed = (scn.vals.usedHours as number | undefined) ?? base.usedHours
           if (Math.abs(curUsed - nextUsed) > 0.05) updScenarioVal(activeId, 'usedHours', nextUsed)
@@ -148,9 +215,11 @@ export function ArchimedesCalculatorView() {
   const addScenario = useCallback(() => {
     const id = `scn-${Date.now()}`
     const color = ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
-    setScenarios((s) => [...s, { id, name: `Scenario ${s.length + 1}`, color, vals: {} }])
+    setScenarios((s) => [
+      ...s,
+      { id, name: `Scenario ${s.length + 1}`, color, vals: {}, throughputSource: 'hours' },
+    ])
     setActiveId(id)
-    setThroughputSource('hours')
   }, [scenarios.length])
 
   const delScenario = useCallback(
@@ -161,9 +230,145 @@ export function ArchimedesCalculatorView() {
     [activeId],
   )
 
+  const duplicateScenario = useCallback(
+    (id: string) => {
+      const source = scenarios.find((s) => s.id === id)
+      if (source == null) return
+      const newId = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      setScenarios((list) => [
+        ...list,
+        {
+          id: newId,
+          name: `${source.name} (copy)`,
+          color,
+          vals: { ...source.vals },
+          throughputSource: source.throughputSource ?? 'hours',
+        },
+      ])
+      setActiveId(newId)
+    },
+    [scenarios],
+  )
+
   const renameScenario = useCallback((id: string, name: string) => {
     setScenarios((l) => l.map((s) => (s.id === id ? { ...s, name } : s)))
   }, [])
+
+  const changeScenarioColor = useCallback((id: string, color: string) => {
+    setScenarios((l) => l.map((s) => (s.id === id ? { ...s, color } : s)))
+  }, [])
+
+  const sourceInputsById = useMemo(() => {
+    const m = new Map<string, ArchimedesInputs>()
+    if (base == null) return m
+    m.set('base', base)
+    for (const s of scenarios) m.set(s.id, { ...base, ...s.vals } as ArchimedesInputs)
+    return m
+  }, [base, scenarios])
+
+  const noopLeverKeysBySource = useMemo(() => {
+    const m = new Map<string, ReadonlySet<ArchimedesLeverKey>>()
+    for (const [id, inputs] of sourceInputsById) {
+      m.set(
+        id,
+        new Set(
+          ARCHIMEDES_LEVER_DEFINITIONS.filter((d) =>
+            isLeverImprovementNoop(inputs, d.key, tornadoPct),
+          ).map((d) => d.key),
+        ),
+      )
+    }
+    return m
+  }, [sourceInputsById, tornadoPct])
+
+  const createScenarioFromLever = useCallback(
+    (key: ArchimedesLeverKey, sourceId: string) => {
+      if (base == null) return
+      const sourceScn =
+        sourceId === 'base' ? null : (scenarios.find((s) => s.id === sourceId) ?? null)
+      const sourceInputs =
+        sourceScn == null ? base : ({ ...base, ...sourceScn.vals } as ArchimedesInputs)
+      if (isLeverImprovementNoop(sourceInputs, key, tornadoPct)) return
+      const nv = improvedLeverValue(sourceInputs, key, tornadoPct)
+      const vals: ArchimedesScenarioInput['vals'] =
+        sourceScn == null ? { [key]: nv } : { ...sourceScn.vals, [key]: nv }
+      const id = `scn-${Date.now()}`
+      const color =
+        ARCHIMEDES_SCENARIO_COLORS[scenarios.length % ARCHIMEDES_SCENARIO_COLORS.length]!
+      const label = ARCHIMEDES_LEVER_DEFINITION_BY_KEY[key].label
+      setScenarios((list) => [
+        ...list,
+        {
+          id,
+          name: improvedLeverScenarioName(label, key, tornadoPct, sourceScn?.name),
+          color,
+          vals,
+          // Demand mode so the seeded lever improvement is not re-solved away.
+          throughputSource: 'demand',
+        },
+      ])
+      setActiveId(id)
+    },
+    [base, scenarios, tornadoPct],
+  )
+
+  const buildUnitModel = useCallback((): VcpPlanUnitModel | null => {
+    if (base == null || difficulty == null) return null
+    return {
+      base,
+      scenarios,
+      activeScenarioId: normalizeVcpPlanActiveScenarioId(activeId),
+      difficulty,
+      tornadoPct,
+      throughputSource,
+    }
+  }, [base, difficulty, scenarios, activeId, tornadoPct, throughputSource])
+
+  const onSaveAsPlan = async () => {
+    const model = buildUnitModel()
+    const name = savePlanName.trim()
+    if (model == null || name.length === 0) return
+    setSaveError(null)
+    setSaveMessage(null)
+    try {
+      const detail = await createMutations.createPlan.mutateAsync({
+        name,
+        kind: 'calculator',
+        projectionMonths,
+        defaultModel: model,
+        initialUnit: {
+          label: saveUnitLabel.trim() || 'Primary site',
+          model,
+        },
+      })
+      setSaveMessage(`Saved plan “${detail.name}”.`)
+      void navigate(`/vcp/plans/${detail.slug}`)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save plan')
+    }
+  }
+
+  const onSaveToUnit = async () => {
+    if (planSlugParam == null || unitSlugParam == null) return
+    const model = buildUnitModel()
+    if (model == null) return
+    setSaveError(null)
+    setSaveMessage(null)
+    try {
+      await planMutations.patchUnit.mutateAsync({
+        unitSlug: unitSlugParam,
+        body: {
+          label: saveUnitLabel.trim() || undefined,
+          model,
+        },
+      })
+      setSaveMessage('Saved model to plan unit.')
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to update plan unit')
+    }
+  }
 
   if (metaQuery.isLoading || (meta != null && base == null)) {
     return (
@@ -187,40 +392,149 @@ export function ArchimedesCalculatorView() {
     )
   }
 
+  const editingExisting = planSlugParam != null && unitSlugParam != null
+  const savePending = createMutations.createPlan.isPending || planMutations.patchUnit.isPending
+
   return (
-    <ArchimedesWorkspace
-      title="VCP Calculator"
-      description="Model clinic revenue and find the levers that move it most. Use provider hours used to see what happens when empty schedule slots are filled — capacity is the hidden constraint."
-      meta={meta}
-      base={base}
-      difficulty={difficulty}
-      onDifficultyChange={(key, value) =>
-        setDifficulty((d) => (d == null ? d : { ...d, [key]: value }))
-      }
-      onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
-      scenarios={scenarios}
-      activeId={activeId}
-      onActiveIdChange={setActiveId}
-      onAddScenario={addScenario}
-      onDeleteScenario={delScenario}
-      onRenameScenario={renameScenario}
-      onEditValue={editValue}
-      onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
-      onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
-      projectionMonths={projectionMonths}
-      onProjectionMonthsChange={setProjectionMonths}
-      tornadoPct={tornadoPct}
-      onTornadoPctChange={setTornadoPct}
-      chartMode={chartMode}
-      onChartModeChange={setChartMode}
-      showDifficulty={showDifficulty}
-      onShowDifficultyChange={setShowDifficulty}
-      simData={simQuery.data}
-      simLoading={simQuery.isLoading}
-      simFetching={simQuery.isFetching}
-      simError={simQuery.error instanceof Error ? simQuery.error : null}
-      mode="calculator"
-      throughputSource={throughputSource}
-    />
+    <>
+      {!editingExisting ? (
+        <Dialog open={showSavePlan} onOpenChange={setShowSavePlan}>
+          <DialogContent className="sm:max-w-md" showCloseButton>
+            <DialogHeader>
+              <DialogTitle>Save as plan</DialogTitle>
+              <DialogDescription>
+                Create a plan from your current calculator baseline and scenarios.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="save-plan-name">Plan name</Label>
+                <Input
+                  id="save-plan-name"
+                  value={savePlanName}
+                  onChange={(e) => setSavePlanName(e.target.value)}
+                  placeholder="FY27 model"
+                  autoFocus
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="save-unit-label">Site label</Label>
+                <Input
+                  id="save-unit-label"
+                  value={saveUnitLabel}
+                  onChange={(e) => setSaveUnitLabel(e.target.value)}
+                  placeholder="Primary site"
+                />
+              </div>
+              {saveError != null ? <p className="text-destructive text-sm">{saveError}</p> : null}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setShowSavePlan(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={savePlanName.trim().length === 0 || savePending}
+                onClick={() => void onSaveAsPlan()}
+              >
+                {savePending ? <Spinner className="size-4" /> : 'Save as plan'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      <ArchimedesWorkspace
+        title="VCP Calculator"
+        description="Model clinic revenue and find the levers that move it most. Use provider hours used to see what happens when empty schedule slots are filled — capacity is the hidden constraint."
+        subtitle={
+          editingExisting ? (
+            <>
+              Editing unit on plan{' '}
+              <Link to={`/vcp/plans/${planSlugParam}`} className="text-primary hover:underline">
+                {planDetailQuery.data?.name ?? planSlugParam}
+              </Link>
+              {saveMessage != null ? (
+                <span className="text-forest-700 dark:text-forest-400"> · {saveMessage}</span>
+              ) : null}
+              {saveError != null ? <span className="text-destructive"> · {saveError}</span> : null}
+            </>
+          ) : saveMessage != null || saveError != null ? (
+            <>
+              {saveMessage != null ? (
+                <span className="text-forest-700 dark:text-forest-400">{saveMessage}</span>
+              ) : null}
+              {saveError != null ? <span className="text-destructive">{saveError}</span> : null}
+            </>
+          ) : undefined
+        }
+        headerExtra={
+          !editingExisting ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSaveError(null)
+                setShowSavePlan(true)
+              }}
+            >
+              Save as plan
+            </Button>
+          ) : (
+            <>
+              <Input
+                id="save-unit-label"
+                className="h-8 w-40"
+                value={saveUnitLabel}
+                onChange={(e) => setSaveUnitLabel(e.target.value)}
+                placeholder="Site label"
+                aria-label="Site label"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={savePending}
+                onClick={() => void onSaveToUnit()}
+              >
+                {savePending ? <Spinner className="size-4" /> : 'Save to plan unit'}
+              </Button>
+            </>
+          )
+        }
+        meta={meta}
+        base={base}
+        difficulty={difficulty}
+        onDifficultyChange={(key, value) =>
+          setDifficulty((d) => (d == null ? d : { ...d, [key]: value }))
+        }
+        onDifficultyReset={() => setDifficulty({ ...meta.defaultDifficulty })}
+        scenarios={scenarios}
+        onAddScenario={addScenario}
+        onDeleteScenario={delScenario}
+        onDuplicateScenario={duplicateScenario}
+        onRenameScenario={renameScenario}
+        onChangeScenarioColor={changeScenarioColor}
+        onEditValue={editValue}
+        onResetScenarioVal={(id, key) => updScenarioVal(id, key, '')}
+        onDeclineIsAnnualChange={(annual) => setLever('declineIsAnnual', annual)}
+        onCreateScenarioFromLever={createScenarioFromLever}
+        noopLeverKeysBySource={noopLeverKeysBySource}
+        projectionMonths={projectionMonths}
+        onProjectionMonthsChange={setProjectionMonths}
+        tornadoPct={tornadoPct}
+        onTornadoPctChange={setTornadoPct}
+        chartMode={chartMode}
+        onChartModeChange={setChartMode}
+        showDifficulty={showDifficulty}
+        onShowDifficultyChange={setShowDifficulty}
+        simData={simQuery.data}
+        simLoading={simQuery.isLoading}
+        simFetching={simQuery.isFetching}
+        simError={simQuery.error instanceof Error ? simQuery.error : null}
+        mode="calculator"
+        throughputSource={throughputSource}
+      />
+    </>
   )
 }

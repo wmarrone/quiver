@@ -2,6 +2,7 @@ export {
   TrendLineChart,
   type TrendLineChartPoint,
   type TrendLineChartProps,
+  type TrendLineChartTooltipExtra,
 } from './trend-line-chart.js'
 
 /**
@@ -20,6 +21,11 @@ export {
   Legend,
   Line,
   LineChart,
+  Pie,
+  PieChart,
+  PolarAngleAxis,
+  RadialBar,
+  RadialBarChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,

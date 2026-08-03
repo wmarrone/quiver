@@ -13,6 +13,13 @@ import { QuestionnaireRunner, getCustomRenderer } from '@quiver/core-ui/componen
 import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
 import { GuestTestLinkDialog } from '@/components/admin/questionnaires/GuestTestLinkDialog'
 import type { CreateTestAssignmentResponse } from '@quiver/types'
@@ -100,14 +107,18 @@ export default function AdminQuestionnaireDetailRoute() {
           <>
             <label className="text-muted-foreground flex items-center gap-2 text-sm">
               Guest app
-              <select
-                className="border-input bg-background rounded-md border px-2 py-1 text-sm"
+              <Select
                 value={guestTestSurface}
-                onChange={(e) => setGuestTestSurface(e.target.value as WorkflowDeliveryApp)}
+                onValueChange={(v) => setGuestTestSurface(v as WorkflowDeliveryApp)}
               >
-                <option value="apex">Arrow Apex</option>
-                <option value="care">Arrow Care</option>
-              </select>
+                <SelectTrigger size="sm" className="w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="apex">Arrow Apex</SelectItem>
+                  <SelectItem value="care">Arrow Care</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <Button
               variant="secondary"

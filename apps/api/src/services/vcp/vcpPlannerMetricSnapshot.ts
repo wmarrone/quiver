@@ -1,0 +1,283 @@
+import { In, Not, type DataSource } from 'typeorm'
+import {
+  VCP_ACTUALS_HORIZONS,
+  type VcpActualsHorizon,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
+import {
+  PRACTICE_SLICE_LOCATION_ID,
+  RptOrgPlannerMetricSnapshot,
+} from '../../entities/RptOrgPlannerMetricSnapshot'
+import {
+  assemblePlannerActuals,
+  gatherPlannerPrimitives,
+  mergePrimitives,
+  monthKeysForWindow,
+  type PlannerPrimitives,
+} from './vcpPlannerPrimitives'
+import { trailingMonthWindow } from './vcpTrailingWindow'
+
+/** Snapshot rows older than this (relative to read `asOf`) fall back to live. */
+const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
+
+/**
+ * Additive counters introduced after the first snapshot schema. A fresh row that
+ * lacks any of these is a schema miss (fall back to live) rather than a silent
+ * zero — coalescing would report wrong numbers for up to {@link SNAPSHOT_MAX_AGE_MS}.
+ */
+const REQUIRED_PRIMITIVE_COUNTER_KEYS = [
+  'testApptScheduledCount',
+  'testApptKeptCount',
+  'testApptNoShowCount',
+  'testApptCanceledCount',
+  'opportunisticOppCount',
+  'opportunisticOppClosedCount',
+] as const satisfies readonly (keyof PlannerPrimitives)[]
+
+export type SnapshotMissReason = 'missing' | 'stale' | 'monthKeysMismatch' | 'schemaMismatch'
+
+function primitivesSchemaMatches(primitives: PlannerPrimitives): boolean {
+  for (const key of REQUIRED_PRIMITIVE_COUNTER_KEYS) {
+    if (typeof primitives[key] !== 'number' || !Number.isFinite(primitives[key])) {
+      return false
+    }
+  }
+  // Monthly used-minutes series was added after the first snapshot schema.
+  if (
+    !Array.isArray(primitives.usedMinutesSeries) ||
+    primitives.usedMinutesSeries.length !== primitives.monthKeys.length
+  ) {
+    return false
+  }
+  return true
+}
+
+export type SnapshotActualsHit = {
+  ok: true
+  actuals: VcpPlannerActualsResponse
+}
+
+export type SnapshotActualsMiss = {
+  ok: false
+  missReason: SnapshotMissReason
+}
+
+export type SnapshotActualsResult = SnapshotActualsHit | SnapshotActualsMiss
+
+/**
+ * Compute and upsert planner primitive slices for one org for every horizon.
+ * Writes one practice slice (location -1) plus one slice per location, then
+ * deletes location rows that are no longer in the gather set (orphans).
+ * Read-only w.r.t. hours/cohorts, so run it after the nightly fills complete.
+ * Idempotent.
+ *
+ * Returns the number of slice rows written (upserts only; deletes not counted).
+ */
+export async function writeOrgPlannerMetricSnapshot(
+  dataSource: DataSource,
+  orgId: number,
+  computedAt = new Date(),
+): Promise<number> {
+  const repo = dataSource.getRepository(RptOrgPlannerMetricSnapshot)
+  let written = 0
+
+  for (const horizon of VCP_ACTUALS_HORIZONS) {
+    const window = trailingMonthWindow(horizon, computedAt)
+    const { practice, byLocation } = await gatherPlannerPrimitives(dataSource, {
+      orgIds: [orgId],
+      window,
+    })
+
+    const slices: Array<{ locationId: number; primitives: PlannerPrimitives }> = [
+      { locationId: PRACTICE_SLICE_LOCATION_ID, primitives: practice },
+      ...[...byLocation.entries()].map(([locationId, primitives]) => ({ locationId, primitives })),
+    ]
+
+    for (const slice of slices) {
+      const existing = await repo.findOne({
+        where: { orgId, locationId: slice.locationId, horizon },
+      })
+      if (existing != null) {
+        existing.primitives = slice.primitives
+        existing.computedAt = computedAt
+        await repo.save(existing)
+      } else {
+        await repo.save(
+          repo.create({
+            orgId,
+            locationId: slice.locationId,
+            horizon,
+            primitives: slice.primitives,
+            computedAt,
+          }),
+        )
+      }
+      written++
+    }
+
+    const keepIds = [PRACTICE_SLICE_LOCATION_ID, ...byLocation.keys()]
+    await repo.delete({
+      orgId,
+      horizon,
+      locationId: Not(In(keepIds)),
+    })
+  }
+
+  return written
+}
+
+export type SnapshotActualsOptions = {
+  locationId?: number
+  asOf?: Date
+}
+
+function classifyMiss(
+  rows: readonly RptOrgPlannerMetricSnapshot[],
+  orgIds: readonly number[],
+  asOf: Date,
+  expectedMonthKeys: readonly string[],
+): SnapshotMissReason {
+  if (rows.length === 0) {
+    return 'missing'
+  }
+
+  const isFresh = (row: RptOrgPlannerMetricSnapshot): boolean =>
+    asOf.getTime() - row.computedAt.getTime() <= SNAPSHOT_MAX_AGE_MS
+  const monthKeysMatch = (primitives: PlannerPrimitives): boolean =>
+    primitives.monthKeys.length === expectedMonthKeys.length &&
+    primitives.monthKeys.every((key, i) => key === expectedMonthKeys[i])
+
+  // Prefer the most specific reason among rows we have for the requested orgs.
+  let sawStale = false
+  let sawMonthKeysMismatch = false
+  let sawSchemaMismatch = false
+  const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
+  for (const row of rows) {
+    byOrg.set(row.orgId, row)
+  }
+  for (const orgId of orgIds) {
+    const row = byOrg.get(orgId)
+    if (row == null) {
+      return 'missing'
+    }
+    if (!isFresh(row)) {
+      sawStale = true
+      continue
+    }
+    if (!monthKeysMatch(row.primitives)) {
+      sawMonthKeysMismatch = true
+      continue
+    }
+    if (!primitivesSchemaMatches(row.primitives)) {
+      sawSchemaMismatch = true
+    }
+  }
+  if (sawStale) return 'stale'
+  if (sawMonthKeysMismatch) return 'monthKeysMismatch'
+  if (sawSchemaMismatch) return 'schemaMismatch'
+  return 'missing'
+}
+
+/**
+ * Build a planner actuals response from snapshot primitives. Returns a miss
+ * (so the caller falls back to the live path) when coverage is incomplete or
+ * stale:
+ *   - practice scope requires a fresh practice slice for every rollup org, and
+ *   - location scope requires a fresh slice for that location.
+ */
+export async function getActualsFromSnapshot(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+  horizon: VcpActualsHorizon,
+  practiceOrgSlugs: string[],
+  opts: SnapshotActualsOptions = {},
+): Promise<SnapshotActualsResult> {
+  if (orgIds.length === 0) {
+    return { ok: false, missReason: 'missing' }
+  }
+  const asOf = opts.asOf ?? new Date()
+  const window = trailingMonthWindow(horizon, asOf)
+  const expectedMonthKeys = monthKeysForWindow(window)
+  const repo = dataSource.getRepository(RptOrgPlannerMetricSnapshot)
+
+  const isFresh = (row: RptOrgPlannerMetricSnapshot): boolean =>
+    asOf.getTime() - row.computedAt.getTime() <= SNAPSHOT_MAX_AGE_MS
+
+  const monthKeysMatch = (primitives: PlannerPrimitives): boolean =>
+    primitives.monthKeys.length === expectedMonthKeys.length &&
+    primitives.monthKeys.every((key, i) => key === expectedMonthKeys[i])
+
+  const locationScoped = opts.locationId != null
+  const targetLocationId = locationScoped ? opts.locationId! : PRACTICE_SLICE_LOCATION_ID
+
+  const rows = await repo.find({
+    where: { orgId: In([...orgIds]), locationId: targetLocationId, horizon },
+  })
+
+  // Location scope: exactly one org owns the location; require its slice fresh.
+  if (locationScoped) {
+    const row = rows.find(
+      (r) => isFresh(r) && monthKeysMatch(r.primitives) && primitivesSchemaMatches(r.primitives),
+    )
+    if (row == null) {
+      const orgIdsPresent = [...new Set(rows.map((r) => r.orgId))]
+      return {
+        ok: false,
+        missReason: classifyMiss(
+          rows,
+          orgIdsPresent.length > 0 ? orgIdsPresent : orgIds,
+          asOf,
+          expectedMonthKeys,
+        ),
+      }
+    }
+    return {
+      ok: true,
+      actuals: assemblePlannerActuals(row.primitives, {
+        horizon,
+        computedAt: row.computedAt.toISOString(),
+        window,
+        practiceOrgCount: orgIds.length,
+        practiceOrgSlugs,
+      }),
+    }
+  }
+
+  // Practice scope: require a fresh, aligned practice slice for EVERY rollup org.
+  const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
+  for (const row of rows) {
+    if (
+      !isFresh(row) ||
+      !monthKeysMatch(row.primitives) ||
+      !primitivesSchemaMatches(row.primitives)
+    ) {
+      continue
+    }
+    byOrg.set(row.orgId, row)
+  }
+  if (byOrg.size !== orgIds.length) {
+    return {
+      ok: false,
+      missReason: classifyMiss(rows, orgIds, asOf, expectedMonthKeys),
+    }
+  }
+
+  let merged = byOrg.get(orgIds[0]!)!.primitives
+  let freshest = byOrg.get(orgIds[0]!)!.computedAt
+  for (let i = 1; i < orgIds.length; i++) {
+    const row = byOrg.get(orgIds[i]!)!
+    merged = mergePrimitives(merged, row.primitives)
+    if (row.computedAt > freshest) freshest = row.computedAt
+  }
+
+  return {
+    ok: true,
+    actuals: assemblePlannerActuals(merged, {
+      horizon,
+      computedAt: freshest.toISOString(),
+      window,
+      practiceOrgCount: orgIds.length,
+      practiceOrgSlugs,
+    }),
+  }
+}

@@ -1,17 +1,42 @@
 import * as React from 'react'
 import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import { PageHeader } from '../../components/PageHeader'
+import { useSectionScrollSpy } from '../../hooks/useSectionScrollSpy'
 import { SectionTitle } from '../../showcase/sections/ButtonsSection'
 import { ButtonsSection, ButtonGroupsSection } from '../../showcase/sections/ButtonsSection'
 import { BadgesSection } from '../../showcase/sections/BadgesSection'
 import { CardsSection } from '../../showcase/sections/CardsSection'
 import { AlertsSection } from '../../showcase/sections/AlertsSection'
+import { CalloutsSection } from '../../showcase/sections/CalloutsSection'
 import { InputsSection } from '../../showcase/sections/InputsSection'
 import { SelectionSection } from '../../showcase/sections/SelectionSection'
 import { OverlaysSection } from '../../showcase/sections/OverlaysSection'
 import { NavigationSection } from '../../showcase/sections/NavigationSection'
 import { DataDisplaySection } from '../../showcase/sections/DataDisplaySection'
+import { TreeSection } from '../../showcase/sections/TreeSection'
 import { FeedbackSection } from '../../showcase/sections/FeedbackSection'
+
+/** Section heading ids in document order (must match SectionBlock `id`s). */
+const COMPONENT_SECTIONS = [
+  'buttons',
+  'button-groups',
+  'badges',
+  'cards',
+  'alerts',
+  'callouts',
+  'inputs',
+  'selection',
+  'overlays',
+  'navigation',
+  'data-display',
+  'tree',
+  'feedback',
+] as const
+
+/** Sidebar only has “Buttons & Groups” → #buttons; keep that hash while in button-groups. */
+function hashForSection(sectionId: string): string {
+  return sectionId === 'button-groups' ? 'buttons' : sectionId
+}
 
 interface SectionBlockProps {
   id: string
@@ -21,9 +46,9 @@ interface SectionBlockProps {
 
 function SectionBlock({ id, title, children }: SectionBlockProps) {
   return (
-    <Card>
+    <Card id={id} className="scroll-mt-20">
       <CardHeader className="border-b">
-        <SectionTitle id={id}>{title}</SectionTitle>
+        <SectionTitle>{title}</SectionTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 pt-0">{children}</CardContent>
     </Card>
@@ -31,6 +56,8 @@ function SectionBlock({ id, title, children }: SectionBlockProps) {
 }
 
 export function ComponentsPage() {
+  useSectionScrollSpy(COMPONENT_SECTIONS, { hashForSection })
+
   return (
     <div className="flex flex-col gap-10 p-4 lg:p-6">
       <PageHeader
@@ -58,6 +85,10 @@ export function ComponentsPage() {
         <AlertsSection />
       </SectionBlock>
 
+      <SectionBlock id="callouts" title="Callouts">
+        <CalloutsSection />
+      </SectionBlock>
+
       <SectionBlock id="inputs" title="Inputs">
         <InputsSection />
       </SectionBlock>
@@ -76,6 +107,10 @@ export function ComponentsPage() {
 
       <SectionBlock id="data-display" title="Data Display">
         <DataDisplaySection />
+      </SectionBlock>
+
+      <SectionBlock id="tree" title="Tree">
+        <TreeSection />
       </SectionBlock>
 
       <SectionBlock id="feedback" title="Feedback">

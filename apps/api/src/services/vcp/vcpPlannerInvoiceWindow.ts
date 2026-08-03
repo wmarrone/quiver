@@ -7,6 +7,8 @@ export type VcpPlannerInvoiceWindowParams = {
   orgIds: number[]
   window: TrailingMonthWindow
   invoiceAlias?: string
+  /** When set, callers that pool ByLocation rows filter to this location. */
+  locationId?: number
 }
 
 export type VcpPlannerInvoiceRangeParams = {

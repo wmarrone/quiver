@@ -7,12 +7,14 @@ import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
   FEATURE_NAV_EXTRA_LINKS,
+  SHOW_LEGACY_VCP_NAV_EXTRAS,
   FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
   CONTACTS_NAV_LINK,
   VENDORS_NAV_LINK,
+  VCP_PLANS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   type NavLinkDefinition,
@@ -38,7 +40,11 @@ function linkToNavItem(link: NavLinkDefinition): NavMainItem {
 }
 
 function linksToSubItems(links: NavLinkDefinition[]): NavSubItem[] {
-  return links.map((l) => ({ title: l.title, url: l.url }))
+  return links.map((l) => ({
+    title: l.title,
+    url: l.url,
+    ...(l.matchEnd === true ? { matchEnd: true } : {}),
+  }))
 }
 
 /** One flat link, or a collapsible section when multiple links. */
@@ -101,8 +107,9 @@ function buildSectionLinks(
 
   // Extra links (e.g. legacy Equilibrium VCP tools) are only exposed to platform
   // staff, including while they impersonate another org. Customer users never see
-  // them even though they share the same feature grant.
-  const includeExtras = isPlatformStaff(principal)
+  // them even though they share the same feature grant. Currently also gated by
+  // SHOW_LEGACY_VCP_NAV_EXTRAS (sidebar hidden; routes kept).
+  const includeExtras = SHOW_LEGACY_VCP_NAV_EXTRAS && isPlatformStaff(principal)
 
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
@@ -150,6 +157,15 @@ function buildSectionLinks(
   ) {
     links.push(CONTACTS_NAV_LINK)
     links.push(VENDORS_NAV_LINK)
+  }
+  if (
+    sectionKey === 'vcp' &&
+    (canAccessFeature(ac, 'vcp.calculator') || canAccessFeature(ac, 'vcp.planner'))
+  ) {
+    // Insert Plans after Calculator / Planner feature links (once).
+    if (!links.some((l) => l.url === VCP_PLANS_NAV_LINK.url)) {
+      links.push(VCP_PLANS_NAV_LINK)
+    }
   }
   return links
 }

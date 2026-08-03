@@ -16,7 +16,7 @@ module "sftp_relay" {
   image_digest       = var.sftp_relay_image_digest
   image_tag          = var.sftp_relay_image_tag
 
-  log_retention_days   = 365
+  log_retention_days    = 365
   object_retention_days = 90
-  desired_count        = 1
+  desired_count         = 1
 }

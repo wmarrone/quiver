@@ -1,4 +1,5 @@
 import type { TrendLineChartPoint } from '@quiver/core-ui/components/charts'
+import { toProviderHoursTrendChartData } from '@/components/vcp/vcpProviderHoursTrendData'
 import type { ArchimedesLeverKey, VcpPlannerActualsResponse } from '@quiver/types'
 
 export type ArchimedesTrendMetricKey =
@@ -97,15 +98,20 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     title: 'Available hours trend',
     valueLabel: 'Available hours',
     ariaLabel: 'View available hours trend',
+    secondaryValueLabel: 'Used hours',
+    secondaryFormatTooltipValue: formatCountTooltip,
+    secondarySharesLeftAxis: true,
     hasSeries: (a) =>
       a.hoursAvailableMonthlySeries != null && a.hoursAvailableMonthlySeries.length > 0,
     description: (a) =>
-      `Monthly available provider hours for ${periodLabel(a)}: rolled up across all locations in ${practiceRollupLabel(a.practiceOrgCount)}. Lever value is the window total converted to a monthly rate.`,
+      a.usedProviderHoursMonthlySeries != null && a.usedProviderHoursMonthlySeries.length > 0
+        ? `Monthly available and used provider hours for ${periodLabel(a)}: rolled up across all locations in ${practiceRollupLabel(a.practiceOrgCount)}. Solid line is available hours; dashed line is used hours from qualifying visits. Tooltip shows utilization for the hovered month. Lever value is the window available total converted to a monthly rate.`
+        : `Monthly available provider hours for ${periodLabel(a)}: rolled up across all locations in ${practiceRollupLabel(a.practiceOrgCount)}. Lever value is the window total converted to a monthly rate.`,
     toChartData: (a) =>
-      (a.hoursAvailableMonthlySeries ?? []).map((point) => ({
-        xLabel: formatSnapshotMonthLabel(point.periodEnd),
-        value: point.hours,
-      })),
+      toProviderHoursTrendChartData(
+        a.hoursAvailableMonthlySeries ?? [],
+        a.usedProviderHoursMonthlySeries,
+      ),
   },
   declineRate: {
     title: 'Active database decline trend',
@@ -172,13 +178,15 @@ export function getArchimedesTrendChart(
 } | null {
   const def = ARCHIMEDES_TREND_DEFINITIONS[key]
   if (!def.hasSeries(actuals)) return null
+  const data = def.toChartData(actuals)
+  const hasSecondary = data.some((point) => point.secondaryValue != null)
   return {
     title: def.title,
     description: def.description(actuals),
-    data: def.toChartData(actuals),
+    data,
     valueLabel: def.valueLabel,
-    secondaryValueLabel: def.secondaryValueLabel,
-    secondaryFormatTooltipValue: def.secondaryFormatTooltipValue,
-    secondarySharesLeftAxis: def.secondarySharesLeftAxis,
+    secondaryValueLabel: hasSecondary ? def.secondaryValueLabel : undefined,
+    secondaryFormatTooltipValue: hasSecondary ? def.secondaryFormatTooltipValue : undefined,
+    secondarySharesLeftAxis: hasSecondary ? def.secondarySharesLeftAxis : undefined,
   }
 }

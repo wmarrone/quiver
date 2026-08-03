@@ -1,7 +1,6 @@
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { LabeledSlider } from '@quiver/core-ui/components/ui/labeled-slider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
-import { cn } from '@quiver/core-ui/lib/utils'
 import type { ReactNode } from 'react'
 
 export type ArchimedesDifficulty = 1 | 2 | 3 | 4 | 5
@@ -19,6 +18,8 @@ export type ArchimedesLeverRowProps = {
   help?: string
   changed?: boolean
   onReset?: () => void
+  /** Scenario accent for changed-field border / reset tint. */
+  accentColor?: string
   readOnly?: boolean
   /** When true with readOnly, show — instead of the numeric value. */
   valueUnavailable?: boolean
@@ -41,11 +42,7 @@ export function ArchimedesDifficultyBadge({
   let badge: ReactNode
   if (difficulty <= 2) {
     badge = (
-      <Badge
-        variant="secondary"
-        className={cn(badgeBaseClass, 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400')}
-        aria-label={ariaLabel}
-      >
+      <Badge variant="success" className={badgeBaseClass} aria-label={ariaLabel}>
         {difficulty}
       </Badge>
     )
@@ -86,6 +83,7 @@ export function ArchimedesLeverRow({
   help,
   changed,
   onReset,
+  accentColor,
   readOnly,
   valueUnavailable,
   action,
@@ -103,6 +101,7 @@ export function ArchimedesLeverRow({
       help={help}
       changed={changed}
       onReset={onReset}
+      accentColor={accentColor}
       readOnly={readOnly}
       valueUnavailable={valueUnavailable}
       action={action}

@@ -4,7 +4,6 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
-import VcpLegacyCalculatorRoute from '@/routes/vcp/legacy'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
@@ -12,6 +11,7 @@ import {
   type ArchimedesLeverKey,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesPlannerHydrateResponse,
   type ArchimedesPlannerSimulateResponse,
   type ArchimedesSimResult,
   type ArchimedesSimulateResponse,
@@ -72,7 +72,7 @@ const DEFAULT_INPUTS: ArchimedesInputs = {
   atp: 4800,
   repurchaseRate: 1.2,
   declineRate: 10,
-  timeNewHelped: 300,
+  timeNewHelped: 180,
   timeNewNotHelped: 60,
   timeOnExisting: 45,
   activeDatabase: 1000,
@@ -82,7 +82,7 @@ const DEFAULT_INPUTS: ArchimedesInputs = {
   tpaCloseRate: 80,
   tpaFitFee: 650,
   tpaAddlRevenue: 150,
-  tpaTimeHelped: 300,
+  tpaTimeHelped: 120,
 }
 
 const DEFAULT_DIFFICULTY: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> = {
@@ -115,6 +115,8 @@ function emptyMonth(month: number): ArchimedesMonthPoint {
     fitsTpa: 5,
     buyersPriv: 8,
     repurchasers: 2,
+    haidPriv: 9,
+    haidTpa: 6,
     wasted: 0,
     wastedPriv: 0,
     wastedTpa: 0,
@@ -137,6 +139,10 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
     totalWasted: 0,
     wastedPrivNow: 0,
     wastedTpaNow: 0,
+    haidPrivNow: 0,
+    haidTpaNow: 0,
+    haidPrivFinal: 0,
+    haidTpaFinal: 0,
     revPerHourNow: 75,
     tpaRevShareNow: 0.2,
     availNewResolved: 25,
@@ -161,25 +167,31 @@ const META: ArchimedesMetaResponse = {
 
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
-  fullUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
+  maxUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
   scenarios: [],
   sensitivity: null,
   difficulty: { ...DEFAULT_DIFFICULTY },
 }
 
-const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
-  ...SIM,
+const PLANNER_HYDRATE: ArchimedesPlannerHydrateResponse = {
   hydratedBase: { ...DEFAULT_INPUTS },
   pulledKeys: [],
   periodStart: '2025-07-01',
   periodEnd: '2026-06-30',
   practiceOrgCount: 1,
   actualsHorizon: 'T12',
+  source: 'snapshot',
+  calibration: { method: 'count', existingSeenRate: 1 },
+}
+
+const PLANNER_SIM: ArchimedesPlannerSimulateResponse = {
+  ...SIM,
 }
 
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
+  plannerHydrate: vi.fn(),
   plannerSimulate: vi.fn(),
   getPlannerActuals: vi.fn(),
 }))
@@ -192,6 +204,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
       archimedes: {
         getMeta: archimedesMocks.getMeta,
         simulate: archimedesMocks.simulate,
+        plannerHydrate: archimedesMocks.plannerHydrate,
         plannerSimulate: archimedesMocks.plannerSimulate,
       },
       vcp: {
@@ -207,6 +220,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
 function renderAppAt(initialEntry: string) {
   archimedesMocks.getMeta.mockResolvedValue(META)
   archimedesMocks.simulate.mockResolvedValue(SIM)
+  archimedesMocks.plannerHydrate.mockResolvedValue(PLANNER_HYDRATE)
   archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
   archimedesMocks.getPlannerActuals.mockResolvedValue({
     horizon: 'T12',
@@ -232,6 +246,7 @@ function renderAppAt(initialEntry: string) {
     hoursAvailableActual: null,
     hoursAvailableMonthlySeries: null,
     usedProviderHoursActual: null,
+    usedProviderHoursMonthlySeries: null,
     utilizationActual: null,
     revenuePerHourActual: null,
     patientOppScheduledCountActual: null,
@@ -239,6 +254,14 @@ function renderAppAt(initialEntry: string) {
     patientOpportunityCountActual: null,
     patientOpportunityMonthlySeries: null,
     patientOppCompletedRateActual: null,
+    patientOppScheduledCompletedCountActual: null,
+    testApptScheduledCountActual: null,
+    testApptKeptCountActual: null,
+    testApptNoShowCountActual: null,
+    testApptCanceledCountActual: null,
+    opportunisticOppCountActual: null,
+    opportunisticOppClosedCountActual: null,
+    opportunisticOppSharePercentActual: null,
     closeRateActual: null,
     newPatientTpaCountActual: null,
     newPatientPrivateCountActual: null,
@@ -255,6 +278,7 @@ function renderAppAt(initialEntry: string) {
       repurchaseCohortMonthlySeries: null,
     },
     minutesSpentExistingActual: null,
+    existingPatientsSeenActual: null,
     minutesSpentNewHelpedActual: null,
     minutesSpentNewNotHelpedActual: null,
     minutesSpentTpaHelpedActual: null,
@@ -271,7 +295,6 @@ function renderAppAt(initialEntry: string) {
             <Route element={<ShellSelector />}>
               <Route path="/vcp" element={<VcpCalculatorRoute />} />
               <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
-              <Route path="/vcp/legacy" element={<VcpLegacyCalculatorRoute />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -293,11 +316,5 @@ describe('vcp routes smoke', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /^VCP Planner$/i })).toBeInTheDocument()
     })
-  })
-
-  it('renders legacy VCP Calculator at /vcp/legacy', () => {
-    renderAppAt('/vcp/legacy')
-    expect(screen.getByRole('heading', { name: /VCP Calculator \(Legacy\)/i })).toBeInTheDocument()
-    expect(screen.getByText('ANNUAL REVENUE')).toBeInTheDocument()
   })
 })

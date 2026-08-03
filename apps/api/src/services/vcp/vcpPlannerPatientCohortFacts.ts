@@ -1,5 +1,6 @@
 import { In, type DataSource } from 'typeorm'
 import type { VcpPlannerFacts } from '@quiver/types'
+import { isVcpPlannerLazyMaterialize } from '../../config/env'
 import { RptOrgMonthlyCohortMaterialized } from '../../entities/RptOrgMonthlyCohortMaterialized'
 import {
   RptOrgMonthlyCohortMember,
@@ -15,6 +16,7 @@ import { eachMonthInWindow } from './vcpTrailingWindow'
 export type VcpPlannerPatientCohortParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 /** In-flight ensures keyed by orgIds + window so parallel actuals share one pass. */
@@ -39,7 +41,12 @@ export async function queryVcpPlannerPatientCohortFacts(
 
   await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
-  const actuals = await queryCohortCountsFromMembership(dataSource, params.orgIds, params.window)
+  const actuals = await queryCohortCountsFromMembership(
+    dataSource,
+    params.orgIds,
+    params.window,
+    params.locationId,
+  )
   return {
     newPatientCount: actuals.newPatientCount,
     newPatientCohortMonthlySeries: actuals.newPatientCohortMonthlySeries,
@@ -117,6 +124,14 @@ async function ensureOrgCohortMonthsImpl(
     return
   }
 
+  if (!isVcpPlannerLazyMaterialize()) {
+    console.warn(
+      `[vcp-cohorts] lazy materialize off; skipping ${missing.length} missing cohort month(s) ` +
+        `(precompute owns fills)`,
+    )
+    return
+  }
+
   await Promise.all(
     missing.map(({ orgId, year, month }) => materializeOrgMonth(dataSource, orgId, year, month)),
   )
@@ -142,6 +157,7 @@ export async function materializeOrgMonth(
 
     const memberRows: Array<{
       orgId: number
+      locationId: number
       year: number
       month: number
       cohortType: RptOrgMonthlyCohortType
@@ -153,6 +169,7 @@ export async function materializeOrgMonth(
     for (const member of membership.newPatientMembers) {
       memberRows.push({
         orgId,
+        locationId: member.locationId,
         year,
         month,
         cohortType: 'new_patient',
@@ -164,6 +181,7 @@ export async function materializeOrgMonth(
     for (const member of membership.repurchaseMembers) {
       memberRows.push({
         orgId,
+        locationId: member.locationId,
         year,
         month,
         cohortType: 'repurchase',

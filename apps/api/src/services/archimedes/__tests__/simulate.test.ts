@@ -30,6 +30,55 @@ describe('simulateArchimedes', () => {
     expect(sim.tpaRevShareNow).toBe(0)
     expect(sim.series[0]!.revTpa).toBe(0)
   })
+
+  it('exposes monthly channel HAID on series and now/final sim fields', () => {
+    const sim = simulateArchimedes(DEFAULT_INPUTS, 36)
+    const first = sim.series[0]!
+    const last = sim.series[sim.series.length - 1]!
+    expect(first.haidPriv + first.haidTpa).toBeCloseTo(first.newBuyers + first.repurchasers, 5)
+    expect(first.haidPriv).toBeGreaterThanOrEqual(first.buyersPriv)
+    expect(first.haidTpa).toBeGreaterThanOrEqual(first.fitsTpa)
+    expect(sim.haidPrivNow).toBe(first.haidPriv)
+    expect(sim.haidTpaNow).toBe(first.haidTpa)
+    expect(sim.haidPrivFinal).toBe(last.haidPriv)
+    expect(sim.haidTpaFinal).toBe(last.haidTpa)
+  })
+
+  it('existingSeenRate < 1 frees capacity the whole-database assumption over-consumes', () => {
+    // Large database × full timeOnExisting saturates capacity when we (wrongly)
+    // assume every DB patient is seen every year (existingSeenRate = 1).
+    const base = {
+      ...DEFAULT_INPUTS,
+      activeDatabase: 2000,
+      timeOnExisting: 120,
+      availableHours: 200,
+      availNew: 30,
+      tpaNew: 0,
+      usedHours: 0, // demand mode (simulate directly, no throughput resolution)
+    }
+
+    const saturated = simulateArchimedes({ ...base, existingSeenRate: 1 }, 12)
+    expect(saturated.annualNow).toBe(0) // no capacity left for new patients
+    expect(saturated.wastedNow).toBeGreaterThan(0)
+
+    const calibrated = simulateArchimedes({ ...base, existingSeenRate: 0.3 }, 12)
+    expect(calibrated.annualNow).toBeGreaterThan(0)
+    expect(calibrated.utilNow).toBeLessThan(saturated.utilNow)
+  })
+
+  it('existingSeenRate defaults to 1 (legacy behavior) when omitted', () => {
+    const base = {
+      ...DEFAULT_INPUTS,
+      activeDatabase: 2000,
+      timeOnExisting: 120,
+      availableHours: 200,
+      usedHours: 0,
+    }
+    const explicitOne = simulateArchimedes({ ...base, existingSeenRate: 1 }, 12)
+    const omitted = simulateArchimedes({ ...base, existingSeenRate: undefined }, 12)
+    expect(omitted.utilNow).toBeCloseTo(explicitOne.utilNow)
+    expect(omitted.annualNow).toBe(explicitOne.annualNow)
+  })
 })
 
 describe('runSimulate sensitivity', () => {
@@ -46,5 +95,57 @@ describe('runSimulate sensitivity', () => {
     const closeRow = res.sensitivity!.raw.find((r) => r.key === 'closeRate')
     expect(closeRow).toBeDefined()
     expect(closeRow!.impact).toBeGreaterThan(0)
+  })
+})
+
+describe('runSimulate base line throughput anchoring', () => {
+  // An under-utilized practice: measured used hours well below available hours.
+  const underUtilized = {
+    ...DEFAULT_INPUTS,
+    availableHours: 200,
+    usedHours: 100,
+    activeDatabase: 800,
+    timeOnExisting: 30,
+    availNew: 10,
+    tpaNew: 4,
+  }
+
+  it('baseThroughputSource "hours" pins Current below Max Utilization', () => {
+    const res = runSimulate({
+      base: underUtilized,
+      horizon: 36,
+      includeSensitivity: false,
+      // Scenario-editing toggle is demand, but Current must stay hours-anchored.
+      throughputSource: 'demand',
+      baseThroughputSource: 'hours',
+    })
+
+    // Current projects at the measured used hours (~100), Full at available (200).
+    expect(res.base.utilNow).toBeLessThan(0.99)
+    expect(res.maxUtilization.utilNow).toBeGreaterThan(res.base.utilNow)
+    // Distinct lines: Full cumulative revenue exceeds Current.
+    expect(res.maxUtilization.cumRev).toBeGreaterThan(res.base.cumRev + 1)
+  })
+
+  it('base line falls back to throughputSource when baseThroughputSource is omitted', () => {
+    const demandBase = runSimulate({
+      base: underUtilized,
+      horizon: 36,
+      includeSensitivity: false,
+      throughputSource: 'demand',
+    })
+    const hoursPinned = runSimulate({
+      base: underUtilized,
+      horizon: 36,
+      includeSensitivity: false,
+      throughputSource: 'demand',
+      baseThroughputSource: 'hours',
+    })
+
+    // Demand mode leaves the entered opportunity mix as-is; hours mode scales it
+    // to hit the measured used hours (~100). The two base lines therefore differ.
+    expect(hoursPinned.base.cumRev).not.toBe(demandBase.base.cumRev)
+    expect(hoursPinned.base.usedHoursResolved).toBeCloseTo(underUtilized.usedHours, 0)
+    expect(demandBase.base.usedHoursResolved).not.toBeCloseTo(underUtilized.usedHours, 0)
   })
 })

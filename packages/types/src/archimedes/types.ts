@@ -1,18 +1,55 @@
-import type { ArchimedesInputs, ArchimedesLeverDefinition, ArchimedesLeverKey } from './levers.js'
+import type {
+  ArchimedesInputs,
+  ArchimedesLeverDefinition,
+  ArchimedesLeverGroup,
+  ArchimedesLeverKey,
+} from './levers.js'
+import type { VcpPlannerActualsSource } from '../api/vcpPlanner.js'
 
 export type ArchimedesScenarioInput = {
   id: string
   name: string
   color: string
   vals: Partial<Record<ArchimedesLeverKey | 'tpaEnabled' | 'usedHours', number | boolean>>
+  /**
+   * Per-scenario throughput mode. When omitted, the request-level
+   * `throughputSource` default applies.
+   */
+  throughputSource?: ArchimedesThroughputSource
+}
+
+/** Scenario payload for simulate requests — display chrome stays in the client. */
+export type ArchimedesScenarioSimInput = {
+  id: string
+  vals: Partial<Record<ArchimedesLeverKey | 'tpaEnabled' | 'usedHours', number | boolean>>
+  throughputSource?: ArchimedesThroughputSource
 }
 
 /** Which control is the source of truth for the two-way hours↔demand link. */
 export type ArchimedesThroughputSource = 'hours' | 'demand'
 
+/** Lever keys (plus usedHours) populated from measured actuals and locked on Current Actuals. */
+export type ArchimedesPulledKey = ArchimedesLeverKey | 'usedHours'
+
+export type ArchimedesHydrationCalibrationMethod = 'residual' | 'count'
+
+/**
+ * How `existingSeenRate` was chosen during Planner hydration.
+ * Residual solves for the hours gap after modelled new + repurchase load;
+ * count falls back to existing-patients-seen ÷ active database.
+ */
+export type ArchimedesHydrationCalibration = {
+  method: ArchimedesHydrationCalibrationMethod
+  existingSeenRate: number
+  /** Measured used provider minutes per month (residual path). */
+  measuredUsedMinutesPerMonth?: number
+  /** Modelled new + repurchase minutes per month before residual (residual path). */
+  modeledNonExistingMinutesPerMonth?: number
+}
+
 export type ArchimedesSimulateRequest = {
   base: ArchimedesInputs
-  scenarios?: ArchimedesScenarioInput[]
+  scenarios?: ArchimedesScenarioSimInput[]
   /** @default 36 */
   horizon?: 12 | 24 | 36 | 60
   /** @default 10 */
@@ -20,14 +57,20 @@ export type ArchimedesSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
-  /** `'base'` or a scenario id — which tab sensitivity runs on */
-  activeId?: string
   /**
-   * Two-way throughput link source.
+   * Default throughput source for scenarios that omit their own
+   * `throughputSource`. Also used for the base line unless
+   * `baseThroughputSource` is set.
    * - `'hours'` (default when `usedHours > 0`): scale demand to hit `usedHours`.
    * - `'demand'`: leave demand as-is; echo utilization-derived used hours.
    */
   throughputSource?: ArchimedesThroughputSource
+  /**
+   * Throughput source for the base/Current line only. Defaults to
+   * `throughputSource`. Planner pins this to `'demand'` so Current Actuals
+   * project measured opportunity counts.
+   */
+  baseThroughputSource?: ArchimedesThroughputSource
 }
 
 export type ArchimedesMonthPoint = {
@@ -41,6 +84,10 @@ export type ArchimedesMonthPoint = {
   fitsTpa: number
   buyersPriv: number
   repurchasers: number
+  /** Private-pay HAID units this month (new buyers + repurchase). */
+  haidPriv: number
+  /** TPA HAID units this month (fits + repurchase). */
+  haidTpa: number
   wasted: number
   wastedPriv: number
   wastedTpa: number
@@ -61,6 +108,14 @@ export type ArchimedesSimResult = {
   totalWasted: number
   wastedPrivNow: number
   wastedTpaNow: number
+  /** Monthly private-pay HAID run-rate at month 1. */
+  haidPrivNow: number
+  /** Monthly TPA HAID run-rate at month 1. */
+  haidTpaNow: number
+  /** Monthly private-pay HAID run-rate at horizon. */
+  haidPrivFinal: number
+  /** Monthly TPA HAID run-rate at horizon. */
+  haidTpaFinal: number
   revPerHourNow: number
   tpaRevShareNow: number
   /** Demand after throughput resolution (equals input when mode is off). */
@@ -78,26 +133,34 @@ export type ArchimedesSensitivityRow = {
   diff: number
 }
 
+export type ArchimedesSensitivityBundle = {
+  raw: ArchimedesSensitivityRow[]
+  adjusted: ArchimedesSensitivityRow[]
+  tornadoPct: number
+}
+
 export type ArchimedesSimulateResponse = {
   base: ArchimedesSimResult
-  /** Base inputs with `usedHours` pinned to `availableHours` (Full Utilization). */
-  fullUtilization: ArchimedesSimResult
-  scenarios: Array<{ id: string; name: string; color: string; sim: ArchimedesSimResult }>
-  sensitivity: {
-    raw: ArchimedesSensitivityRow[]
-    adjusted: ArchimedesSensitivityRow[]
-    tornadoPct: number
-  } | null
+  /** Base inputs with `usedHours` pinned to `availableHours` (Max Utilization). */
+  maxUtilization: ArchimedesSimResult
+  scenarios: Array<{
+    id: string
+    sim: ArchimedesSimResult
+    /** Tornado for this scenario's inputs; null when sensitivity is skipped. */
+    sensitivity: ArchimedesSensitivityBundle | null
+  }>
+  /** Tornado for the baseline inputs. */
+  sensitivity: ArchimedesSensitivityBundle | null
   difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
 }
 
-/** Org-hydrated planner simulate: actuals window + optional user overrides. */
+/**
+ * Planner simulate: pure CPU given a hydrated `base`. Display chrome (name/color)
+ * stays in the client; join response scenarios by `id`.
+ */
 export type ArchimedesPlannerSimulateRequest = {
-  /** Actuals window (T3 = 3 months, T12 = 12 months). */
-  horizon: 'T3' | 'T12'
-  /** User edits layered on the server-hydrated base. */
-  overrides?: Partial<ArchimedesInputs>
-  scenarios?: ArchimedesScenarioInput[]
+  base: ArchimedesInputs
+  scenarios?: ArchimedesScenarioSimInput[]
   /** Simulation projection length; @default 36 */
   projectionMonths?: 12 | 24 | 36 | 60
   /** @default 10 */
@@ -105,25 +168,31 @@ export type ArchimedesPlannerSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
-  /** `'base'`, `'full'`, `'actuals'`, or a scenario id — which tab sensitivity runs on */
-  activeId?: string
-  /** Two-way throughput link source; see ArchimedesSimulateRequest. */
+  /** Default throughput source for scenarios; see ArchimedesSimulateRequest. */
   throughputSource?: ArchimedesThroughputSource
+  /** Base/Current line throughput source; see ArchimedesSimulateRequest. */
+  baseThroughputSource?: ArchimedesThroughputSource
 }
 
-export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse & {
+export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse
+
+/** Org-hydrated base for the Planner (cached; actuals change nightly). */
+export type ArchimedesPlannerHydrateResponse = {
   hydratedBase: ArchimedesInputs
-  /** Lever keys populated from non-null org actuals for this window. */
-  pulledKeys: ArchimedesLeverKey[]
+  /** Lever keys (plus usedHours) populated from non-null org actuals. */
+  pulledKeys: ArchimedesPulledKey[]
   periodStart: string
   periodEnd: string
   practiceOrgCount: number
   actualsHorizon: 'T3' | 'T12'
+  /** How actuals were assembled — mirrors VcpPlannerActualsResponse.source. */
+  source?: VcpPlannerActualsSource
+  calibration: ArchimedesHydrationCalibration
 }
 
 export type ArchimedesMetaResponse = {
   levers: ArchimedesLeverDefinition[]
-  groups: readonly string[]
+  groups: readonly ArchimedesLeverGroup[]
   defaults: ArchimedesInputs
   defaultDifficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
   diffLabels: Record<1 | 2 | 3 | 4 | 5, string>

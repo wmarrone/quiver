@@ -17,7 +17,68 @@ import {
   useSidebar,
 } from '../../components/ui/sidebar'
 import { ChevronRightIcon } from 'lucide-react'
-import type { NavGroup, NavMainItem } from './types'
+import { scrollToHashId } from './hash-scroll'
+import type { NavGroup, NavMainItem, NavSubItem } from './types'
+
+function hashFromNavUrl(url: string): string | null {
+  const i = url.indexOf('#')
+  return i >= 0 ? url.slice(i) : null
+}
+
+/** Pathname match for a nav URL (ignores hash fragments). */
+function isNavUrlActive(pathname: string, url: string, matchEnd?: boolean): boolean {
+  const pathOnly = url.split('#')[0] ?? ''
+  if (pathOnly === '' || pathOnly === '/') {
+    return pathname === '/'
+  }
+  if (matchEnd) {
+    return pathname === pathOnly
+  }
+  return pathname === pathOnly || pathname.startsWith(`${pathOnly}/`)
+}
+
+function normalizeHash(hash: string): string {
+  if (hash === '' || hash === '#') return ''
+  return hash.startsWith('#') ? hash : `#${hash}`
+}
+
+/**
+ * Among sibling sub-items, only the most specific matching URL is active.
+ * Hash-bearing items (`/components#tree`) match on pathname + hash; path-only
+ * items keep the longest-prefix rule so `/vcp` does not stay highlighted on
+ * `/vcp/planner`.
+ */
+function activeSubItemUrl(
+  pathname: string,
+  hash: string,
+  items: NavSubItem[] | undefined,
+): string | null {
+  if (items == null || items.length === 0) {
+    return null
+  }
+
+  const currentHash = normalizeHash(hash)
+  if (currentHash !== '') {
+    for (const sub of items) {
+      const fragment = sub.url.includes('#') ? `#${sub.url.split('#')[1] ?? ''}` : ''
+      if (fragment === '' || fragment !== currentHash) continue
+      if (isNavUrlActive(pathname, sub.url, sub.matchEnd)) {
+        return sub.url
+      }
+    }
+  }
+
+  let best: string | null = null
+  for (const sub of items) {
+    // Hash anchors are only active when the fragment matches (handled above).
+    if (sub.url.includes('#')) continue
+    if (!isNavUrlActive(pathname, sub.url, sub.matchEnd)) continue
+    if (best === null || sub.url.length > best.length) {
+      best = sub.url
+    }
+  }
+  return best
+}
 
 function NavMenuItems({ items }: { items: NavMainItem[] }) {
   const location = useLocation()
@@ -28,11 +89,11 @@ function NavMenuItems({ items }: { items: NavMainItem[] }) {
     <SidebarMenu>
       {items.map((item) => {
         const hasChildren = (item.items?.length ?? 0) > 0
-        const isActive = item.matchEnd
-          ? location.pathname === item.url
-          : item.url === '/'
-            ? location.pathname === '/'
-            : location.pathname.startsWith(item.url)
+        const activeChildUrl = activeSubItemUrl(location.pathname, location.hash, item.items)
+        const selfActive = isNavUrlActive(location.pathname, item.url, item.matchEnd)
+        // Parent highlights when its own URL matches, or any child is the current page
+        // (needed when sibling child URLs do not share a common prefix).
+        const isActive = hasChildren ? activeChildUrl != null || selfActive : selfActive
 
         if (!hasChildren) {
           return (
@@ -77,21 +138,26 @@ function NavMenuItems({ items }: { items: NavMainItem[] }) {
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <SidebarMenuSub>
-                  {item.items?.map((subItem) => (
-                    <SidebarMenuSubItem key={subItem.title}>
-                      <SidebarMenuSubButton asChild>
-                        {subItem.url.includes('#') ? (
-                          <a href={subItem.url}>
-                            <span>{subItem.title}</span>
-                          </a>
-                        ) : (
-                          <Link to={subItem.url}>
+                  {item.items?.map((subItem) => {
+                    const hash = hashFromNavUrl(subItem.url)
+                    return (
+                      <SidebarMenuSubItem key={subItem.title}>
+                        <SidebarMenuSubButton asChild isActive={activeChildUrl === subItem.url}>
+                          <Link
+                            to={subItem.url}
+                            onClick={() => {
+                              // Same-hash clicks don't re-run route effects; force scroll.
+                              if (hash != null) {
+                                requestAnimationFrame(() => scrollToHashId(hash))
+                              }
+                            }}
+                          >
                             <span>{subItem.title}</span>
                           </Link>
-                        )}
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  ))}
+                        </SidebarMenuSubButton>
+                      </SidebarMenuSubItem>
+                    )
+                  })}
                 </SidebarMenuSub>
               </CollapsibleContent>
             </SidebarMenuItem>

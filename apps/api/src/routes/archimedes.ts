@@ -9,6 +9,7 @@ export function createArchimedesRouter(dataSource: DataSource): ReturnType<typeo
 
   r.get('/meta', requireAnyFeatureOrOperator(dataSource, ['vcp.calculator', 'vcp.planner']), c.meta)
   r.post('/simulate', requireFeature(dataSource, 'vcp.calculator'), c.simulate)
+  r.get('/planner/hydrate', requireFeature(dataSource, 'vcp.planner'), c.plannerHydrate)
   r.post('/planner/simulate', requireFeature(dataSource, 'vcp.planner'), c.plannerSimulate)
 
   return r

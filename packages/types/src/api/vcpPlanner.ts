@@ -4,6 +4,11 @@ import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
 
 export type VcpPlannerActualsQuery = {
   horizon: VcpActualsHorizon
+  /**
+   * Scope actuals to one practice location. Omit for the whole practice rollup.
+   * `0` is the unattributed bucket (rows with no resolvable location).
+   */
+  locationId?: number
 }
 
 export type VcpActiveDatabaseMonthlySnapshot = {
@@ -50,6 +55,9 @@ export type VcpNewPatientChannelMonthlySnapshot = {
   tpaCount: number
 }
 
+/** How planner actuals were built when snapshot-read is enabled. */
+export type VcpPlannerActualsSource = 'snapshot' | 'live'
+
 export type VcpPlannerActualsResponse = {
   horizon: VcpActualsHorizon
   /** ISO-8601 when metrics were computed. */
@@ -58,6 +66,11 @@ export type VcpPlannerActualsResponse = {
   periodStart: string
   /** Inclusive period end (YYYY-MM-DD, UTC). */
   periodEnd: string
+  /**
+   * How this payload was built: `snapshot` from nightly primitives, or `live`
+   * when the request fell back to CDR because a slice was missing/stale.
+   */
+  source?: VcpPlannerActualsSource
   practiceOrgCount: number
   practiceOrgSlugs: readonly string[]
   /** Total revenue in cents for the selected window. */
@@ -94,6 +107,8 @@ export type VcpPlannerActualsResponse = {
   hoursAvailableMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
   /** Sum of qualifying visit durations across the horizon, whole hours; null when none. */
   usedProviderHoursActual: number | null
+  /** Monthly used provider hours rolled up across practice orgs; null when no practice orgs. */
+  usedProviderHoursMonthlySeries: readonly RptLocationMonthlyHoursSnapshot[] | null
   /** Used ÷ available hours (0–100); null when either side is missing or available is zero. */
   utilizationActual: number | null
   /** Whole USD per hour; null when hours are zero or no practice orgs. */
@@ -108,6 +123,34 @@ export type VcpPlannerActualsResponse = {
   patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
   /** Scheduled patients who completed (arrived/ready/completed) ÷ scheduled patient opportunities (0–100); null when scheduled is 0 or no practice orgs. */
   patientOppCompletedRateActual: number | null
+  /**
+   * Scheduled patient opportunities that reached arrived/ready/completed.
+   * Numerator of {@link patientOppCompletedRateActual}; same patient-level cohort.
+   */
+  patientOppScheduledCompletedCountActual: number | null
+  /**
+   * Mapped testing appointments in the window (appointment grain, no cohort filter),
+   * including no-shows and canceled. Statuses: scheduled hearing-test set plus canceled.
+   */
+  testApptScheduledCountActual: number | null
+  /** Mapped testing appointments that reached arrived/ready/completed. */
+  testApptKeptCountActual: number | null
+  /** Mapped testing appointments with status no_show. */
+  testApptNoShowCountActual: number | null
+  /** Mapped testing appointments with status canceled. */
+  testApptCanceledCountActual: number | null
+  /**
+   * Completed patient opportunities whose anchoring hearing-test event was not a
+   * mapped testing/test_and_fit appointment type (opportunistic AUDG tests).
+   */
+  opportunisticOppCountActual: number | null
+  /** Opportunistic opportunities with HAID sale within 90 days of the test. */
+  opportunisticOppClosedCountActual: number | null
+  /**
+   * Opportunistic opportunities as a percent of completed patient opportunities
+   * (0–100); null when opportunity count is 0.
+   */
+  opportunisticOppSharePercentActual: number | null
   /** New-patient close rate (0–100): HAID sale within 90 days of first test ÷ new patients in window; null when no new patients. */
   closeRateActual: number | null
   /**
@@ -142,6 +185,12 @@ export type VcpPlannerActualsResponse = {
   facts: VcpPlannerFacts
   /** Average minutes per existing patient (total visit time in window); null when no qualifying patients. */
   minutesSpentExistingActual: number | null
+  /**
+   * Distinct existing patients actually seen in the window (visit-time denominator).
+   * Much smaller than the 18-month active database; used to calibrate the projection's
+   * existing-visit load so it does not assume every database patient is seen. Null when none.
+   */
+  existingPatientsSeenActual: number | null
   /** Average minutes per new-patient helped (total visit time in 90-day window); null when none. */
   minutesSpentNewHelpedActual: number | null
   /** Average minutes per new-patient not-helped (total visit time in 90-day window); null when none. */

@@ -1,5 +1,6 @@
 import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
 import { useSessionQuery } from '@/hooks/useSession'
+import { AuthShell } from '@quiver/core-ui/layouts'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
@@ -38,10 +39,12 @@ export function SelectOrgPage() {
 
   if (sessionLoading || orgsLoading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-8">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-48 w-full max-w-md" />
-      </div>
+      <AuthShell tagline contentClassName="max-w-md">
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-48 w-full" />
+        </div>
+      </AuthShell>
     )
   }
 
@@ -59,8 +62,8 @@ export function SelectOrgPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-      <Card className="w-full max-w-md">
+    <AuthShell tagline contentClassName="max-w-md">
+      <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Building2 className="size-5" aria-hidden />
@@ -101,6 +104,6 @@ export function SelectOrgPage() {
           </Button>
         </CardContent>
       </Card>
-    </div>
+    </AuthShell>
   )
 }

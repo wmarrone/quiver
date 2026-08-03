@@ -10,6 +10,7 @@ import type { TrailingMonthWindow } from './vcpTrailingWindow'
 export type VcpPlannerPatientOpportunityParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
+  locationId?: number
 }
 
 export type VcpPlannerPatientOpportunityActuals = {
@@ -18,6 +19,8 @@ export type VcpPlannerPatientOpportunityActuals = {
   patientOpportunityCountActual: number | null
   patientOpportunityMonthlySeries: readonly VcpPatientCohortMonthlySnapshot[] | null
   patientOppCompletedRateActual: number | null
+  /** Numerator of patientOppCompletedRateActual (same patient-level cohort). */
+  patientOppScheduledCompletedCountActual: number | null
 }
 
 export function computeCompletedRatePercent(
@@ -41,14 +44,25 @@ export async function queryVcpPlannerPatientOpportunityActuals(
       patientOpportunityCountActual: null,
       patientOpportunityMonthlySeries: null,
       patientOppCompletedRateActual: null,
+      patientOppScheduledCompletedCountActual: null,
     }
   }
 
   await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
   const [scheduledActuals, opportunityActuals] = await Promise.all([
-    queryScheduledOpportunityCountsForWindow(dataSource, params.orgIds, params.window),
-    queryOpportunityCountsFromMembership(dataSource, params.orgIds, params.window),
+    queryScheduledOpportunityCountsForWindow(
+      dataSource,
+      params.orgIds,
+      params.window,
+      params.locationId,
+    ),
+    queryOpportunityCountsFromMembership(
+      dataSource,
+      params.orgIds,
+      params.window,
+      params.locationId,
+    ),
   ])
 
   return {
@@ -60,5 +74,6 @@ export async function queryVcpPlannerPatientOpportunityActuals(
       scheduledActuals.patientOppScheduledCompletedCount,
       scheduledActuals.patientOppScheduledCount,
     ),
+    patientOppScheduledCompletedCountActual: scheduledActuals.patientOppScheduledCompletedCount,
   }
 }

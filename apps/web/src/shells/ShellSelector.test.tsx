@@ -62,7 +62,7 @@ const DEFAULT_INPUTS: ArchimedesInputs = {
   atp: 4800,
   repurchaseRate: 1.2,
   declineRate: 10,
-  timeNewHelped: 300,
+  timeNewHelped: 180,
   timeNewNotHelped: 60,
   timeOnExisting: 45,
   activeDatabase: 1000,
@@ -72,7 +72,7 @@ const DEFAULT_INPUTS: ArchimedesInputs = {
   tpaCloseRate: 80,
   tpaFitFee: 650,
   tpaAddlRevenue: 150,
-  tpaTimeHelped: 300,
+  tpaTimeHelped: 120,
 }
 
 const DEFAULT_DIFFICULTY: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> = {
@@ -105,6 +105,8 @@ function emptyMonth(month: number): ArchimedesMonthPoint {
     fitsTpa: 5,
     buyersPriv: 8,
     repurchasers: 2,
+    haidPriv: 9,
+    haidTpa: 6,
     wasted: 0,
     wastedPriv: 0,
     wastedTpa: 0,
@@ -127,6 +129,10 @@ function minimalSim(horizon = 36): ArchimedesSimResult {
     totalWasted: 0,
     wastedPrivNow: 0,
     wastedTpaNow: 0,
+    haidPrivNow: 0,
+    haidTpaNow: 0,
+    haidPrivFinal: 0,
+    haidTpaFinal: 0,
     revPerHourNow: 75,
     tpaRevShareNow: 0.2,
     availNewResolved: 25,
@@ -151,7 +157,7 @@ const META: ArchimedesMetaResponse = {
 
 const SIM: ArchimedesSimulateResponse = {
   base: minimalSim(),
-  fullUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
+  maxUtilization: { ...minimalSim(), utilNow: 1, usedHoursResolved: 160 },
   scenarios: [],
   sensitivity: null,
   difficulty: { ...DEFAULT_DIFFICULTY },
