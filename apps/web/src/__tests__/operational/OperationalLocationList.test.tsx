@@ -182,14 +182,18 @@ afterAll(() => server.close())
 describe('OperationalLocationList', () => {
   it('lists portfolio sites with facilities rollups and no practice-admin cross-links', async () => {
     renderWithProviders(<OperationalLocationList />, {
-      initialEntries: ['/operational/facilities/locations'],
-      path: '/operational/facilities/locations',
+      initialEntries: ['/operational/locations'],
+      path: '/operational/locations',
     })
 
     await waitFor(() => expect(screen.getByText('Hub Main')).toBeInTheDocument())
     expect(screen.getByText('Hub')).toBeInTheDocument()
     expect(screen.getByText('Austin, TX')).toBeInTheDocument()
     expect(screen.getByText('2,400')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Hub Main' })).toHaveAttribute(
+      'href',
+      '/operational/locations/hub-main',
+    )
 
     await waitFor(() => {
       const row = screen.getByText('Hub Main').closest('tr')

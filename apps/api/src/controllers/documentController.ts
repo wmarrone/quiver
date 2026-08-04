@@ -31,6 +31,7 @@ import { VendorContract } from '../entities/VendorContract'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { isOperator } from '../services/authz/operatorAccess'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
+import { resolveOpsScope, resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
   buildStorageKey,
   type DocumentStorageService,
@@ -100,10 +101,12 @@ async function resolveHost(
   hostSlug: string,
   effectiveOrgId: number,
 ): Promise<ResolvedHost | null> {
+  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
   switch (hostType) {
     case 'org': {
+      // Self org, or a practice in IWMS ops scope (portfolio drill-in).
       const org = await dataSource.getRepository(Org).findOne({
-        where: { id: effectiveOrgId, slug: hostSlug },
+        where: { slug: hostSlug, id: In(scopeOrgIds) },
       })
       if (org == null || org.deactivatedAt != null) return null
       return {
@@ -116,7 +119,7 @@ async function resolveHost(
     }
     case 'location': {
       const loc = await dataSource.getRepository(Location).findOne({
-        where: { orgId: effectiveOrgId, slug: hostSlug },
+        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
       })
       if (loc == null || loc.deactivatedAt != null) return null
       return {
@@ -129,7 +132,7 @@ async function resolveHost(
     }
     case 'equipment': {
       const e = await dataSource.getRepository(Equipment).findOne({
-        where: { orgId: effectiveOrgId, slug: hostSlug },
+        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
       })
       if (e == null || e.deactivatedAt != null) return null
       const parts = [e.make, e.model].filter((p): p is string => p != null && p.length > 0)
@@ -144,7 +147,7 @@ async function resolveHost(
     }
     case 'vendor_contract': {
       const vc = await dataSource.getRepository(VendorContract).findOne({
-        where: { orgId: effectiveOrgId, slug: hostSlug },
+        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
       })
       if (vc == null || vc.deactivatedAt != null) return null
       const hostLabel =
@@ -161,7 +164,7 @@ async function resolveHost(
     }
     case 'ops_license': {
       const lic = await dataSource.getRepository(OpsLicense).findOne({
-        where: { orgId: effectiveOrgId, slug: hostSlug },
+        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
       })
       if (lic == null || lic.deactivatedAt != null) return null
       const hostLabel =
@@ -179,6 +182,39 @@ async function resolveHost(
     default:
       return null
   }
+}
+
+async function findDocumentInOpsScope(
+  dataSource: DataSource,
+  slug: string,
+  effectiveOrgId: number,
+): Promise<Document | null> {
+  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
+  return dataSource.getRepository(Document).findOne({
+    where: { slug, orgId: In(scopeOrgIds) },
+  })
+}
+
+async function resolveOwnerPracticeOrgIdForDocuments(
+  dataSource: DataSource,
+  principal: Principal,
+  ownerPracticeSlug: string,
+  res: Response,
+): Promise<number | null> {
+  const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+  if (scope == null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+    return null
+  }
+  if (scope.self.slug === ownerPracticeSlug) {
+    return scope.self.id
+  }
+  const practice = scope.practices.find((p) => p.slug === ownerPracticeSlug)
+  if (practice == null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, `Practice not found: ${ownerPracticeSlug}`)
+    return null
+  }
+  return practice.id
 }
 
 async function resolveHostById(
@@ -369,19 +405,45 @@ export function createDocumentController(
       const scope = req.query.scope != null ? String(req.query.scope) : null
       const hostTypeQ = req.query.hostType != null ? String(req.query.hostType) : null
       const hostSlugQ = req.query.hostSlug != null ? String(req.query.hostSlug) : null
+      const ownerPracticeSlugRaw =
+        req.query.ownerPracticeSlug != null ? String(req.query.ownerPracticeSlug).trim() : ''
+      const ownerPracticeSlug = ownerPracticeSlugRaw.length > 0 ? ownerPracticeSlugRaw : null
+
+      let listOrgId = p.effectiveOrgId
+      if (ownerPracticeSlug != null) {
+        const practiceOrgId = await resolveOwnerPracticeOrgIdForDocuments(
+          dataSource,
+          p,
+          ownerPracticeSlug,
+          res,
+        )
+        if (practiceOrgId == null) return
+        listOrgId = practiceOrgId
+      }
 
       const qb = dataSource
         .getRepository(Document)
         .createQueryBuilder('d')
-        .where('d.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .where('d.orgId = :orgId', { orgId: listOrgId })
         .orderBy('d.updatedAt', 'DESC')
       if (!includeDeactivated) {
         qb.andWhere('d.deactivatedAt IS NULL')
       }
 
-      if (scope === 'org' || (hostTypeQ == null && hostSlugQ == null)) {
-        // Org-wide registry: require facilities feature (operators pass)
+      if (
+        scope === 'org' ||
+        (hostTypeQ == null && hostSlugQ == null) ||
+        ownerPracticeSlug != null
+      ) {
+        // Org-wide registry (self or portfolio practice via ownerPracticeSlug)
         if (!(await assertHostFeature(dataSource, p, 'org', req, res))) return
+        if (ownerPracticeSlug != null) {
+          const orgHost = DOCUMENT_HOST_TYPE_BY_KEY.get('org')
+          if (orgHost != null) {
+            qb.andWhere('d.hostType = :ht', { ht: orgHost.code })
+            qb.andWhere('d.hostId = :hid', { hid: listOrgId })
+          }
+        }
       } else {
         const hostDef = DOCUMENT_HOST_TYPE_BY_KEY.get(hostTypeQ ?? '')
         if (hostDef == null || hostSlugQ == null || hostSlugQ.length === 0) {
@@ -433,9 +495,7 @@ export function createDocumentController(
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
-      const d = await dataSource.getRepository(Document).findOne({
-        where: { slug, orgId: p.effectiveOrgId },
-      })
+      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return
@@ -480,7 +540,7 @@ export function createDocumentController(
         return
       }
 
-      const org = await dataSource.getRepository(Org).findOne({ where: { id: p.effectiveOrgId } })
+      const org = await dataSource.getRepository(Org).findOne({ where: { id: host.orgId } })
       if (org == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
@@ -505,7 +565,7 @@ export function createDocumentController(
 
       const row = dataSource.getRepository(Document).create({
         slug: documentSlug,
-        orgId: p.effectiveOrgId,
+        orgId: host.orgId,
         hostType: DOCUMENT_HOST_TYPE_BY_KEY.get(hostType)!.code,
         hostId: host.hostId,
         documentType: documentTypeDef.code,
@@ -568,9 +628,7 @@ export function createDocumentController(
         return
       }
 
-      const d = await dataSource.getRepository(Document).findOne({
-        where: { slug, orgId: p.effectiveOrgId },
-      })
+      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return
@@ -648,9 +706,7 @@ export function createDocumentController(
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
-      const d = await dataSource.getRepository(Document).findOne({
-        where: { slug, orgId: p.effectiveOrgId },
-      })
+      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return
@@ -693,9 +749,7 @@ export function createDocumentController(
       }
       const v = parsed.value
 
-      const d = await dataSource.getRepository(Document).findOne({
-        where: { slug, orgId: p.effectiveOrgId },
-      })
+      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return
@@ -742,9 +796,7 @@ export function createDocumentController(
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
-      const d = await dataSource.getRepository(Document).findOne({
-        where: { slug, orgId: p.effectiveOrgId },
-      })
+      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return

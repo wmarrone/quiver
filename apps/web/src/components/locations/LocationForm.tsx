@@ -72,7 +72,7 @@ function emptyHours(): NonNullable<LocationFormValues['hours']> {
   }))
 }
 
-function emptyDefaults(): LocationFormValues {
+function emptyDefaults(ownerPracticeSlug = ''): LocationFormValues {
   return {
     name: '',
     type: 'physical',
@@ -98,7 +98,7 @@ function emptyDefaults(): LocationFormValues {
     operatingSchedule: '',
     operationalStatus: '',
     acquiredDate: '',
-    ownerPracticeSlug: '',
+    ownerPracticeSlug: ownerPracticeSlug.trim(),
     hours: emptyHours(),
   }
 }
@@ -177,6 +177,8 @@ type LocationFormProps = {
    * `facilities` — IWMS portfolio lens; omits scheduling fields on submit.
    */
   variant?: LocationFormVariant
+  /** Prefill owning practice when creating from a practice detail page. */
+  initialOwnerPracticeSlug?: string
 }
 
 function trimOrNull(s: string | undefined): string | null | undefined {
@@ -207,6 +209,7 @@ export function LocationForm({
   onOpenChange,
   location,
   variant = 'admin',
+  initialOwnerPracticeSlug,
 }: LocationFormProps) {
   const createMut = useCreateLocationMutation()
   const updateMut = useUpdateLocationMutation()
@@ -299,10 +302,12 @@ export function LocationForm({
 
   useEffect(() => {
     if (open) {
-      form.reset(location != null ? fromLocation(location) : emptyDefaults())
+      form.reset(
+        location != null ? fromLocation(location) : emptyDefaults(initialOwnerPracticeSlug ?? ''),
+      )
       setStaged([])
     }
-  }, [open, location, form])
+  }, [open, location, form, initialOwnerPracticeSlug])
 
   useEffect(() => {
     if (!isOwned) {

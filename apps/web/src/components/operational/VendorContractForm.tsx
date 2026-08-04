@@ -71,13 +71,22 @@ type VendorContractFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   contract: VendorContractResponse | null
+  /** Prefill owning practice when creating from a practice detail page. */
+  initialOwnerPracticeSlug?: string
+  /** Prefill location scope when creating from a location detail page. */
+  initialLocationSlug?: string
 }
 
-function emptyDefaults(): FormValues {
+function emptyDefaults(prefill?: {
+  ownerPracticeSlug?: string
+  locationSlug?: string
+}): FormValues {
+  const locationSlug = prefill?.locationSlug?.trim() ?? ''
+  const ownerPracticeSlug = prefill?.ownerPracticeSlug?.trim() ?? ''
   return {
-    scope: 'practice',
-    ownerPracticeSlug: '',
-    locationSlug: '',
+    scope: locationSlug.length > 0 ? 'location' : 'practice',
+    ownerPracticeSlug,
+    locationSlug,
     vendorSlug: '',
     contractType: '',
     insuranceType: '',
@@ -205,7 +214,13 @@ function toPatchBody(values: FormValues): PatchVendorContractRequest | null {
   return { ...create }
 }
 
-export function VendorContractForm({ open, onOpenChange, contract }: VendorContractFormProps) {
+export function VendorContractForm({
+  open,
+  onOpenChange,
+  contract,
+  initialOwnerPracticeSlug,
+  initialLocationSlug,
+}: VendorContractFormProps) {
   const createMut = useCreateVendorContractMutation()
   const updateMut = useUpdateVendorContractMutation()
   const uploadStaged = useUploadStagedDocuments()
@@ -216,7 +231,10 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
 
   const form = useForm<FormValues>({
     resolver: zodResolver(vendorContractFormSchema),
-    defaultValues: emptyDefaults(),
+    defaultValues: emptyDefaults({
+      ownerPracticeSlug: initialOwnerPracticeSlug,
+      locationSlug: initialLocationSlug,
+    }),
   })
 
   const scope = useWatch({ control: form.control, name: 'scope' })
@@ -248,9 +266,16 @@ export function VendorContractForm({ open, onOpenChange, contract }: VendorContr
 
   useEffect(() => {
     if (!open) return
-    form.reset(contract != null ? fromContract(contract) : emptyDefaults())
+    form.reset(
+      contract != null
+        ? fromContract(contract)
+        : emptyDefaults({
+            ownerPracticeSlug: initialOwnerPracticeSlug,
+            locationSlug: initialLocationSlug,
+          }),
+    )
     setStaged([])
-  }, [open, contract, form])
+  }, [open, contract, form, initialOwnerPracticeSlug, initialLocationSlug])
 
   async function onSubmit(values: FormValues) {
     try {

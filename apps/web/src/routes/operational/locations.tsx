@@ -1,4 +1,4 @@
-import { OperationalLocationList } from '@/components/operational/OperationalLocationList'
+import { OperationalLocationsDashboard } from '@/components/operational/OperationalLocationsDashboard'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
@@ -23,7 +23,7 @@ export default function OperationalLocationsRoute() {
           Practice sites across your portfolio for facilities, leases, licenses, and equipment.
         </p>
       </div>
-      <OperationalLocationList />
+      <OperationalLocationsDashboard />
     </div>
   )
 }

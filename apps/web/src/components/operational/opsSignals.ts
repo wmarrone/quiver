@@ -1,0 +1,419 @@
+import {
+  contractMatchesOpsContext,
+  equipmentMatchesOpsContext,
+  licenseMatchesOpsContext,
+  locationMatchesOpsContext,
+  type OpsListContext,
+} from '@/components/operational/opsListContext'
+import type {
+  BillingFrequencyKey,
+  EquipmentResponse,
+  LocationResponse,
+  OpsLicenseResponse,
+  VendorContractResponse,
+} from '@quiver/types'
+import { CONTRACT_TYPE_BY_KEY, LICENSE_TYPE_BY_KEY } from '@quiver/types'
+
+/** Overdue or due within this many days → critical. */
+export const CRITICAL_DAYS = 14
+/** Due within this many days (and not critical) → warning. */
+export const WARNING_DAYS = 30
+/** Due within this many days (and not warning) → info. */
+export const INFO_DAYS = 90
+
+export type Severity = 'critical' | 'warning' | 'info'
+
+export type AttentionKind = 'license' | 'contract' | 'notice' | 'calibration' | 'warranty' | 'gap'
+
+export type AttentionSection = 'contracts' | 'licenses' | 'equipment' | 'locations'
+
+export type AttentionItem = {
+  id: string
+  kind: AttentionKind
+  severity: Severity
+  title: string
+  detail: string
+  dueDate: string | null
+  daysUntil: number | null
+  section: AttentionSection
+}
+
+export type OpsSignals = {
+  counts: {
+    locations: number
+    contracts: number
+    licenses: number
+    equipment: number
+  }
+  annualSpend: number
+  oneTimeSpend: number
+  assetValue: number
+  expiring: {
+    licenses90: number
+    contracts90: number
+    noticeWindows30: number
+  }
+  equipmentReadiness: {
+    calibrationOverdue: number
+    calibrationDue30: number
+    warranty90: number
+  }
+  attention: AttentionItem[]
+  worst: Severity | null
+}
+
+export type OpsSignalsInput = {
+  locations: LocationResponse[]
+  contracts: VendorContractResponse[]
+  licenses: OpsLicenseResponse[]
+  equipment: EquipmentResponse[]
+}
+
+const SEVERITY_RANK: Record<Severity, number> = {
+  critical: 0,
+  warning: 1,
+  info: 2,
+}
+
+/** Calendar days from today (UTC date) until the ISO date string. Negative = overdue. */
+export function daysUntil(iso: string | null | undefined, now: Date = new Date()): number | null {
+  if (iso == null || iso.length === 0) return null
+  const due = parseIsoDateOnly(iso)
+  if (due == null) return null
+  const today = startOfUtcDay(now)
+  return Math.round((due.getTime() - today.getTime()) / 86_400_000)
+}
+
+export function severityForDays(days: number | null): Severity | null {
+  if (days == null) return null
+  if (days <= CRITICAL_DAYS) return 'critical'
+  if (days <= WARNING_DAYS) return 'warning'
+  if (days <= INFO_DAYS) return 'info'
+  return null
+}
+
+export function formatDueLabel(days: number | null, dueDate: string | null = null): string {
+  if (days == null) {
+    if (dueDate == null) return '—'
+    return formatShortDate(dueDate)
+  }
+  if (days < 0) return `Overdue ${Math.abs(days)}d`
+  if (days === 0) return 'Due today'
+  if (days <= INFO_DAYS) return `Due in ${days}d`
+  return dueDate != null ? formatShortDate(dueDate) : `Due in ${days}d`
+}
+
+/**
+ * Annualize a contract amount by billing frequency.
+ * `one_time` returns 0 (tracked separately as one-time spend).
+ */
+export function annualizedAmount(
+  amount: number | null | undefined,
+  billingFrequency: BillingFrequencyKey | string | null | undefined,
+): number {
+  if (amount == null || !Number.isFinite(amount)) return 0
+  switch (billingFrequency) {
+    case 'monthly':
+      return amount * 12
+    case 'quarterly':
+      return amount * 4
+    case 'annual':
+      return amount
+    case 'one_time':
+      return 0
+    default:
+      return 0
+  }
+}
+
+/** Notice deadline = endDate − cancellationNoticeDays (ISO date). */
+export function noticeDeadline(contract: {
+  endDate: string | null
+  cancellationNoticeDays: number | null
+}): string | null {
+  if (contract.endDate == null || contract.endDate.length === 0) return null
+  const days = contract.cancellationNoticeDays
+  if (days == null || !Number.isFinite(days) || days < 0) return null
+  const end = parseIsoDateOnly(contract.endDate)
+  if (end == null) return null
+  end.setUTCDate(end.getUTCDate() - Math.floor(days))
+  return end.toISOString().slice(0, 10)
+}
+
+export function formatCurrencyCompact(n: number): string {
+  const sign = n < 0 ? '-' : ''
+  const abs = Math.abs(n)
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`
+  if (abs >= 10_000) return `${sign}$${Math.round(abs / 1000)}k`
+  return `${sign}$${Math.round(abs).toLocaleString()}`
+}
+
+export function worstSeverity(items: AttentionItem[]): Severity | null {
+  let worst: Severity | null = null
+  for (const item of items) {
+    if (worst == null || SEVERITY_RANK[item.severity] < SEVERITY_RANK[worst]) {
+      worst = item.severity
+    }
+  }
+  return worst
+}
+
+export function buildOpsSignals(
+  input: OpsSignalsInput,
+  ctx: OpsListContext = {},
+  now: Date = new Date(),
+): OpsSignals {
+  const locations = input.locations.filter((r) => locationMatchesOpsContext(r, ctx))
+  const contracts = input.contracts.filter((r) => contractMatchesOpsContext(r, ctx))
+  const licenses = input.licenses.filter((r) => licenseMatchesOpsContext(r, ctx))
+  const equipment = input.equipment.filter((r) => equipmentMatchesOpsContext(r, ctx))
+
+  const attention: AttentionItem[] = []
+  let annualSpend = 0
+  let oneTimeSpend = 0
+  let licenses90 = 0
+  let contracts90 = 0
+  let noticeWindows30 = 0
+  let calibrationOverdue = 0
+  let calibrationDue30 = 0
+  let warranty90 = 0
+  let assetValue = 0
+
+  for (const lic of licenses) {
+    if (lic.deactivatedAt != null) continue
+    const days = daysUntil(lic.expirationDate, now)
+    const sev = lic.status === 'expired' ? ('critical' as const) : severityForDays(days)
+    if (days != null && days <= INFO_DAYS) licenses90 += 1
+    if (sev != null) {
+      const typeName = LICENSE_TYPE_BY_KEY.get(lic.licenseType)?.name ?? lic.licenseType
+      attention.push({
+        id: `license:${lic.slug}`,
+        kind: 'license',
+        severity: sev,
+        title: `${typeName} license`,
+        detail: lic.licenseNumber,
+        dueDate: lic.expirationDate,
+        daysUntil: days,
+        section: 'licenses',
+      })
+    }
+  }
+
+  for (const c of contracts) {
+    if (c.deactivatedAt != null) continue
+    if (c.status === 'expired') {
+      // Still count toward spend? No — expired contracts don't contribute to run-rate.
+    } else if (c.amount != null) {
+      if (c.billingFrequency === 'one_time') {
+        oneTimeSpend += c.amount
+      } else {
+        annualSpend += annualizedAmount(c.amount, c.billingFrequency)
+      }
+    }
+
+    const endDays = daysUntil(c.endDate, now)
+    const endSev = c.status === 'expired' ? ('critical' as const) : severityForDays(endDays)
+    if (endDays != null && endDays <= INFO_DAYS) contracts90 += 1
+    if (endSev != null) {
+      const typeName = CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+      attention.push({
+        id: `contract:${c.slug}`,
+        kind: 'contract',
+        severity: endSev,
+        title: `${typeName} contract`,
+        detail: c.description?.trim() || c.vendorSlug,
+        dueDate: c.endDate,
+        daysUntil: endDays,
+        section: 'contracts',
+      })
+    }
+
+    const noticeIso = noticeDeadline(c)
+    const noticeDays = daysUntil(noticeIso, now)
+    const noticeSev = severityForDays(noticeDays)
+    if (noticeDays != null && noticeDays <= WARNING_DAYS) noticeWindows30 += 1
+    // Surface notice windows that are closing (or past) when the contract still auto-renews
+    // or has a notice requirement — even if end date itself is farther out.
+    if (
+      noticeSev != null &&
+      (c.autoRenew || (c.cancellationNoticeDays != null && c.cancellationNoticeDays > 0))
+    ) {
+      // Avoid duplicate critical noise when end date itself is already flagged nearby
+      const alreadyCriticalEnd =
+        endSev === 'critical' && endDays != null && Math.abs((endDays ?? 0) - (noticeDays ?? 0)) < 2
+      if (!alreadyCriticalEnd) {
+        const typeName = CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+        attention.push({
+          id: `notice:${c.slug}`,
+          kind: 'notice',
+          severity: noticeSev,
+          title: `${typeName} notice window`,
+          detail: c.autoRenew
+            ? 'Auto-renew — cancel before notice deadline'
+            : 'Cancellation notice deadline',
+          dueDate: noticeIso,
+          daysUntil: noticeDays,
+          section: 'contracts',
+        })
+      }
+    }
+  }
+
+  for (const eq of equipment) {
+    if (eq.deactivatedAt != null) continue
+    if (eq.currentValue != null && Number.isFinite(eq.currentValue)) {
+      assetValue += eq.currentValue
+    }
+
+    const calDays = daysUntil(eq.calibrationDueDate, now)
+    if (calDays != null) {
+      if (calDays < 0) calibrationOverdue += 1
+      else if (calDays <= WARNING_DAYS) calibrationDue30 += 1
+      const calSev = severityForDays(calDays)
+      if (calSev != null) {
+        const label = [eq.make, eq.model].filter(Boolean).join(' ') || eq.equipmentType
+        attention.push({
+          id: `calibration:${eq.slug}`,
+          kind: 'calibration',
+          severity: calSev,
+          title: 'Calibration due',
+          detail: label,
+          dueDate: eq.calibrationDueDate,
+          daysUntil: calDays,
+          section: 'equipment',
+        })
+      }
+    }
+
+    const warDays = daysUntil(eq.warrantyExpiration, now)
+    if (warDays != null && warDays <= INFO_DAYS) warranty90 += 1
+    const warSev = severityForDays(warDays)
+    if (warSev != null) {
+      const label = [eq.make, eq.model].filter(Boolean).join(' ') || eq.equipmentType
+      attention.push({
+        id: `warranty:${eq.slug}`,
+        kind: 'warranty',
+        severity: warSev,
+        title: 'Warranty expiring',
+        detail: label,
+        dueDate: eq.warrantyExpiration,
+        daysUntil: warDays,
+        section: 'equipment',
+      })
+    }
+  }
+
+  // Coverage gaps — only when scoped to a practice or location (portfolio-wide gaps are noisy).
+  const scoped =
+    (ctx.practiceSlug != null && ctx.practiceSlug.length > 0) ||
+    (ctx.locationSlug != null && ctx.locationSlug.length > 0)
+
+  if (scoped) {
+    const activeContracts = contracts.filter(
+      (c) => c.deactivatedAt == null && c.status !== 'expired',
+    )
+    const activeLicenses = licenses.filter((l) => l.deactivatedAt == null && l.status !== 'expired')
+    const activeLocations = locations.filter((l) => l.deactivatedAt == null)
+
+    for (const loc of activeLocations) {
+      const locContracts = activeContracts.filter(
+        (c) =>
+          c.locationSlug === loc.slug ||
+          c.appliesToLocationSlugs.includes(loc.slug) ||
+          (c.scope !== 'location' &&
+            c.appliesToLocationSlugs.length === 0 &&
+            (c.ownerOrgSlug === loc.ownerOrgSlug || c.scope === 'network')),
+      )
+      const hasRent = locContracts.some((c) => c.contractType === 'rent')
+      const hasInsurance = locContracts.some((c) => c.contractType === 'insurance')
+
+      if (loc.tenure === 'leased' && !hasRent) {
+        attention.push({
+          id: `gap:rent:${loc.slug}`,
+          kind: 'gap',
+          severity: 'warning',
+          title: 'Missing lease contract',
+          detail: loc.name,
+          dueDate: null,
+          daysUntil: null,
+          section: 'contracts',
+        })
+      }
+      if (!hasInsurance) {
+        attention.push({
+          id: `gap:insurance:${loc.slug}`,
+          kind: 'gap',
+          severity: 'info',
+          title: 'No insurance contract',
+          detail: loc.name,
+          dueDate: null,
+          daysUntil: null,
+          section: 'contracts',
+        })
+      }
+    }
+
+    if (activeLicenses.length === 0 && (activeLocations.length > 0 || scoped)) {
+      attention.push({
+        id: `gap:licenses:${ctx.locationSlug ?? ctx.practiceSlug ?? 'scope'}`,
+        kind: 'gap',
+        severity: 'warning',
+        title: 'No licenses on file',
+        detail: ctx.locationSlug != null ? 'This location' : 'This practice',
+        dueDate: null,
+        daysUntil: null,
+        section: 'licenses',
+      })
+    }
+  }
+
+  attention.sort((a, b) => {
+    const sr = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+    if (sr !== 0) return sr
+    const ad = a.daysUntil ?? Number.POSITIVE_INFINITY
+    const bd = b.daysUntil ?? Number.POSITIVE_INFINITY
+    if (ad !== bd) return ad - bd
+    return a.title.localeCompare(b.title)
+  })
+
+  return {
+    counts: {
+      locations: locations.filter((l) => l.deactivatedAt == null).length,
+      contracts: contracts.filter((c) => c.deactivatedAt == null).length,
+      licenses: licenses.filter((l) => l.deactivatedAt == null).length,
+      equipment: equipment.filter((e) => e.deactivatedAt == null).length,
+    },
+    annualSpend,
+    oneTimeSpend,
+    assetValue,
+    expiring: { licenses90, contracts90, noticeWindows30 },
+    equipmentReadiness: { calibrationOverdue, calibrationDue30, warranty90 },
+    attention,
+    worst: worstSeverity(attention),
+  }
+}
+
+function parseIsoDateOnly(iso: string): Date | null {
+  // Prefer YYYY-MM-DD as UTC midnight so day math is stable across timezones.
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (m == null) {
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? null : startOfUtcDay(d)
+  }
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+}
+
+function startOfUtcDay(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
+function formatShortDate(iso: string): string {
+  const d = parseIsoDateOnly(iso)
+  if (d == null) return iso
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}

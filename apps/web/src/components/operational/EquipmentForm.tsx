@@ -65,13 +65,18 @@ type EquipmentFormProps = {
   equipment: EquipmentResponse | null
   /** When set, category is preset and the category select is hidden. */
   lockedCategory?: EquipmentCategoryKey
+  initialOwnerPracticeSlug?: string
+  initialLocationSlugs?: string[]
 }
 
-function emptyDefaults(lockedCategory?: EquipmentCategoryKey): EquipmentFormValues {
+function emptyDefaults(
+  lockedCategory?: EquipmentCategoryKey,
+  prefill?: { ownerPracticeSlug?: string; locationSlugs?: string[] },
+): EquipmentFormValues {
   return {
     category: lockedCategory ?? 'audiology',
     equipmentType: '',
-    ownerPracticeSlug: '',
+    ownerPracticeSlug: prefill?.ownerPracticeSlug?.trim() ?? '',
     make: '',
     model: '',
     serialNumber: '',
@@ -85,7 +90,7 @@ function emptyDefaults(lockedCategory?: EquipmentCategoryKey): EquipmentFormValu
     calibrationDate: '',
     calibrationDueDate: '',
     assignedToUserSlug: '',
-    locationSlugs: [],
+    locationSlugs: prefill?.locationSlugs ?? [],
   }
 }
 
@@ -203,6 +208,8 @@ export function EquipmentForm({
   onOpenChange,
   equipment,
   lockedCategory,
+  initialOwnerPracticeSlug,
+  initialLocationSlugs,
 }: EquipmentFormProps) {
   const createMut = useCreateEquipmentMutation()
   const updateMut = useUpdateEquipmentMutation()
@@ -216,7 +223,10 @@ export function EquipmentForm({
 
   const form = useForm<EquipmentFormValues>({
     resolver: zodResolver(equipmentFormSchema),
-    defaultValues: emptyDefaults(lockedCategory),
+    defaultValues: emptyDefaults(lockedCategory, {
+      ownerPracticeSlug: initialOwnerPracticeSlug,
+      locationSlugs: initialLocationSlugs,
+    }),
   })
 
   const category = useWatch({ control: form.control, name: 'category' })
@@ -257,7 +267,12 @@ export function EquipmentForm({
       form.reset(fromEquipment(equipment, practiceSlugs))
       setNetworkOwned(isNetwork)
     } else {
-      form.reset(emptyDefaults(lockedCategory))
+      form.reset(
+        emptyDefaults(lockedCategory, {
+          ownerPracticeSlug: initialOwnerPracticeSlug,
+          locationSlugs: initialLocationSlugs,
+        }),
+      )
       setNetworkOwned(false)
     }
     setStaged([])
@@ -269,6 +284,8 @@ export function EquipmentForm({
     practiceSlugs,
     canOwnNetworkScope,
     scopePracticesQuery.data,
+    initialOwnerPracticeSlug,
+    initialLocationSlugs,
   ])
 
   useEffect(() => {

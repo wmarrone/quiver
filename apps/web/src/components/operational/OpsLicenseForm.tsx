@@ -61,13 +61,20 @@ type OpsLicenseFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   license: OpsLicenseResponse | null
+  initialOwnerPracticeSlug?: string
+  initialLocationSlug?: string
 }
 
-function emptyDefaults(): FormValues {
+function emptyDefaults(prefill?: {
+  ownerPracticeSlug?: string
+  locationSlug?: string
+}): FormValues {
+  const locationSlug = prefill?.locationSlug?.trim() ?? ''
+  const ownerPracticeSlug = prefill?.ownerPracticeSlug?.trim() ?? ''
   return {
-    scope: 'practice',
-    ownerPracticeSlug: '',
-    locationSlug: '',
+    scope: locationSlug.length > 0 ? 'location' : 'practice',
+    ownerPracticeSlug,
+    locationSlug,
     licenseType: '',
     issuingAuthority: '',
     licenseNumber: '',
@@ -154,7 +161,13 @@ function toPatchBody(values: FormValues): PatchOpsLicenseRequest | null {
   return { ...create }
 }
 
-export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormProps) {
+export function OpsLicenseForm({
+  open,
+  onOpenChange,
+  license,
+  initialOwnerPracticeSlug,
+  initialLocationSlug,
+}: OpsLicenseFormProps) {
   const createMut = useCreateOpsLicenseMutation()
   const updateMut = useUpdateOpsLicenseMutation()
   const uploadStaged = useUploadStagedDocuments()
@@ -165,7 +178,10 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
 
   const form = useForm<FormValues>({
     resolver: zodResolver(opsLicenseFormSchema),
-    defaultValues: emptyDefaults(),
+    defaultValues: emptyDefaults({
+      ownerPracticeSlug: initialOwnerPracticeSlug,
+      locationSlug: initialLocationSlug,
+    }),
   })
 
   const scope = useWatch({ control: form.control, name: 'scope' })
@@ -196,9 +212,16 @@ export function OpsLicenseForm({ open, onOpenChange, license }: OpsLicenseFormPr
 
   useEffect(() => {
     if (!open) return
-    form.reset(license != null ? fromLicense(license) : emptyDefaults())
+    form.reset(
+      license != null
+        ? fromLicense(license)
+        : emptyDefaults({
+            ownerPracticeSlug: initialOwnerPracticeSlug,
+            locationSlug: initialLocationSlug,
+          }),
+    )
     setStaged([])
-  }, [open, license, form])
+  }, [open, license, form, initialOwnerPracticeSlug, initialLocationSlug])
 
   async function onSubmit(values: FormValues) {
     try {

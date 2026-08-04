@@ -122,32 +122,37 @@ describe('buildShellNav', () => {
       principal({ orgType: 1, homeOrgType: 1 }),
       operationalFeatures,
     )
-    expect(portfolioLabels).toContain('Operational')
-    const portfolioTitles = flattenNavTitles(
-      buildShellNav({
-        shell: 'portfolio',
-        principal: principal({ orgType: 1, homeOrgType: 1 }),
-        features: operationalFeatures,
-      }),
+    expect(portfolioLabels).toEqual(
+      expect.arrayContaining(['Operational', 'Agreements', 'Equipment', 'Directory']),
     )
+    const portfolioNav = buildShellNav({
+      shell: 'portfolio',
+      principal: principal({ orgType: 1, homeOrgType: 1 }),
+      features: operationalFeatures,
+    })
+    const portfolioTitles = flattenNavTitles(portfolioNav)
+    expect(portfolioTitles).toContain('Practices')
+    expect(portfolioTitles).toContain('Locations')
     expect(portfolioTitles).toContain('Contracts')
     expect(portfolioTitles).toContain('Licenses')
+    expect(portfolioTitles).toContain('Documents')
     expect(portfolioTitles).toContain('Contacts')
     expect(portfolioTitles).toContain('Vendors')
     expect(portfolioTitles).toContain('Audiology equipment')
     expect(portfolioTitles).toContain('Business equipment')
-    expect(portfolioTitles).toContain('Practice profiles')
+    expect(portfolioTitles).not.toContain('Practice profiles')
     expect(portfolioTitles).not.toContain('Practice profile')
-    expect(portfolioTitles).toContain('Locations')
     expect(
-      buildShellNav({
-        shell: 'portfolio',
-        principal: principal({ orgType: 1, homeOrgType: 1 }),
-        features: operationalFeatures,
-      })
-        .flatMap((g) => g.items)
-        .some((i) => i.url === '/operational/facilities/locations'),
+      portfolioNav.flatMap((g) => g.items).some((i) => i.url === '/operational/practices'),
     ).toBe(true)
+    expect(
+      portfolioNav.flatMap((g) => g.items).some((i) => i.url === '/operational/locations'),
+    ).toBe(true)
+    expect(
+      shellDefaultPath('portfolio', principal({ orgType: 1, homeOrgType: 1 }), {
+        features: operationalFeatures,
+      }),
+    ).toBe('/operational/practices')
 
     const practiceGroupTitles = flattenNavTitles(
       buildShellNav({
@@ -157,7 +162,7 @@ describe('buildShellNav', () => {
       }),
     )
     expect(practiceGroupTitles).toContain('Practice profile')
-    expect(practiceGroupTitles).not.toContain('Practice profiles')
+    expect(practiceGroupTitles).toContain('Practices')
     expect(practiceGroupTitles).toContain('Locations')
   })
 
@@ -288,7 +293,8 @@ describe('buildShellNav', () => {
     const portfolioAdminTitles =
       categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title) ?? []
     expect(portfolioAdminTitles).not.toContain('Practice profiles')
-    expect(flattenNavTitles(portfolio)).toContain('Practice profiles')
+    expect(flattenNavTitles(portfolio)).toContain('Practices')
+    expect(flattenNavTitles(portfolio)).not.toContain('Practice profiles')
   })
 
   it('places clinical review and vcp under Clinical and Financial', () => {

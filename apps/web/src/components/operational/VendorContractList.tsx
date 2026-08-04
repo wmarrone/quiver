@@ -1,6 +1,10 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateVendorContractDialog } from '@/components/operational/DeactivateVendorContractDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import {
+  contractMatchesOpsContext,
+  type OpsListContext,
+} from '@/components/operational/opsListContext'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
@@ -22,12 +26,17 @@ import {
 import { FileText } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-export function VendorContractList() {
+type VendorContractListProps = {
+  context?: OpsListContext
+}
+
+export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
   const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
+  const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
 
   const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
   const vendorsQuery = useVendorsList({ includeDeactivated: true })
@@ -41,7 +50,9 @@ export function VendorContractList() {
   }, [vendorsQuery.data])
 
   const rows = useMemo(() => {
-    const data = listQuery.data ?? []
+    const data = (listQuery.data ?? []).filter((c) =>
+      context != null ? contractMatchesOpsContext(c, context) : true,
+    )
     return [...data].sort((a, b) => {
       const ownerA = a.scope === 'network' ? 'Network-wide' : a.ownerName
       const ownerB = b.scope === 'network' ? 'Network-wide' : b.ownerName
@@ -49,7 +60,7 @@ export function VendorContractList() {
       if (byOwner !== 0) return byOwner
       return a.slug.localeCompare(b.slug)
     })
-  }, [listQuery.data])
+  }, [listQuery.data, context])
 
   if (listQuery.isLoading) {
     return (
@@ -107,7 +118,7 @@ export function VendorContractList() {
             <TableRow>
               <TableHead>Type</TableHead>
               <TableHead>Vendor</TableHead>
-              <TableHead>Owner</TableHead>
+              {!hideOwner ? <TableHead>Owner</TableHead> : null}
               <TableHead>Scope</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Active</TableHead>
@@ -121,7 +132,9 @@ export function VendorContractList() {
                   {CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType}
                 </TableCell>
                 <TableCell>{vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug}</TableCell>
-                <TableCell>{c.scope === 'network' ? 'Network-wide' : c.ownerName}</TableCell>
+                {!hideOwner ? (
+                  <TableCell>{c.scope === 'network' ? 'Network-wide' : c.ownerName}</TableCell>
+                ) : null}
                 <TableCell>{OPS_SCOPE_BY_KEY.get(c.scope)?.name ?? c.scope}</TableCell>
                 <TableCell>
                   {c.status != null ? (
@@ -186,6 +199,8 @@ export function VendorContractList() {
           if (!open) setEditContract(null)
         }}
         contract={editContract}
+        initialOwnerPracticeSlug={context?.practiceSlug}
+        initialLocationSlug={context?.locationSlug}
       />
 
       {deactivateItem != null ? (

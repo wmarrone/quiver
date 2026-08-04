@@ -14,13 +14,15 @@ This document describes Quiver's **IWMS** (integrated workplace / facilities man
 
 IWMS is the **operations** half of acquisition → integration → operations. It is non-PHI. Feature keys:
 
-| Feature key                     | Surfaces                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `operational.facilities.manage` | Contracts, licenses, contacts, vendors, practice profile(s), **portfolio Locations**, documents  |
-| `operational.equipment.manage`  | Audiology / business equipment                                                                   |
-| `org-admin.locations.manage`    | Practice-shell Admin → Locations (scheduling / provider hours); also authorizes `/api/locations` |
+| Feature key                     | Surfaces                                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `operational.facilities.manage` | Portfolio Practices + Locations (list/detail), contracts, licenses, documents, contacts, vendors, practice self-profile |
+| `operational.equipment.manage`  | Audiology / business equipment                                                                                          |
+| `org-admin.locations.manage`    | Practice-shell Admin → Locations (scheduling / provider hours); also authorizes `/api/locations`                        |
 
 `/api/locations` accepts **either** `org-admin.locations.manage` or `operational.facilities.manage` so practice admins and portfolio IWMS users share the same practice-owned Location rows.
+
+Portfolio Operational nav leads with **Practices** and **Locations**, then Agreements / Equipment / Directory subheadings.
 
 | Entity                    | Ownership             | Notes                                                                                           |
 | ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------- |
@@ -92,9 +94,14 @@ When the active org is a **Network** with portfolio (and/or holding) practices u
 
 Contracts, licenses, equipment, and locations list across the effective org **and** reachable practices (`WHERE org_id IN scopeOrgIds`). Each row carries `ownerOrgSlug` / `ownerName` so the UI can show an **Owner** / **Practice** column (practice name, or network name for network-scoped / network-owned rows).
 
-### Portfolio Locations (Operational)
+### Portfolio Practices and Locations (Operational)
 
-The portfolio shell exposes **Operational → Locations** (`/operational/facilities/locations`) under `operational.facilities.manage`. This is a facilities lens on the same practice-owned `Location` rows: site identity, address, clinic type, ops status, tenure, square footage, treatment rooms, documents, plus client-side rollups of contracts / licenses / equipment that cover each site. It does **not** surface provider hours or appointment-type mapping (those remain practice-admin). Create uses `OwnerPracticePicker` + `ownerPracticeSlug`; the editor omits weekly hours, opened-on, and time zone so scheduling fields stay practice-managed.
+The portfolio shell exposes facilities-manager dashboards (client-derived signals from the unpaginated list endpoints — no extra APIs):
+
+- **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes sites, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Sites / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
+- **Operational → Locations** (`/operational/locations`) — same strip + card grid for sites; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
+
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, and coverage gaps (leased site without rent, missing insurance, no licenses). Neither surface provider hours or appointment-type mapping (those remain practice-admin). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 
@@ -109,15 +116,15 @@ Cross-org writes into a practice require **full** access along the portfolio pat
 
 ### Practice profiles
 
-- Regular Networks do **not** edit a parent-org operational profile in the SPA. **Practice profiles** (Operational) picks a portfolio practice and reads/writes that practice’s profile via `ownerPracticeSlug`.
+- Regular Networks edit child practice profiles from **Operational → Practices → detail → Profile** (`ownerPracticeSlug`).
 - **Practice-group** Networks (`is_practice_group`) keep a self **Practice profile** (legal entity on the Network).
-- Profile nav lives under Operational (facilities), not Admin.
+- Profile nav lives under Operational, not Admin.
 
 ### Nav gating
 
 `SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network has **no** portfolio practices). `SessionPrincipal.isPracticeGroup` is true when the effective org is a practice-group Network.
 
-When the count is **0**, the SPA hides facilities/equipment nav (contracts, licenses, documents, equipment, contacts, vendors, practice profile(s), portfolio Locations). A Network with an empty portfolio does not see the operational feature set.
+When the count is **0**, the SPA hides the Operational portfolio groups (Practices, Locations, Agreements, Equipment, Directory). A Network with an empty portfolio does not see the operational feature set.
 
 ---
 

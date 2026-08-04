@@ -26,11 +26,13 @@ Every user belongs to exactly one **home organization**. That org has a **type**
 **Locations** are practice-owned sites with two UI lenses:
 
 - **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
-- **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — an IWMS facilities lens with owner practice, site attributes, and rollups of contracts / licenses / equipment. Appointment types and TPA fee mappings stay practice-shell only.
+- **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.
 
 Both lenses call `/api/locations`, which accepts either feature.
 
-**Practice profile** (legal names, tax ID, HQ) lives under **Operational**, not Admin. It appears for practice orgs and practice-group Networks (self profile). Regular portfolio Networks see **Practice profiles** (pick a child practice) instead of a parent-org profile page.
+**Practices** (portfolio shell) lead the Operational nav alongside Locations. The Practices list is a mini-dashboard card grid; `/operational/practices/:slug` is a single-scroll facilities dashboard (not tabbed CRUD). Practice orgs and practice-group Networks keep a self **Practice profile** link; regular portfolio Networks no longer use a parent-org profile picker page. Attention/spend signals are computed client-side from existing list payloads.
+
+Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors).
 
 ---
 

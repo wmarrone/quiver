@@ -12,8 +12,8 @@ import {
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
   OPERATIONAL_LOCATIONS_NAV_LINK,
+  OPERATIONAL_PRACTICES_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
-  PRACTICE_PROFILES_NAV_LINK,
   CONTACTS_NAV_LINK,
   VENDORS_NAV_LINK,
   VCP_PLANS_NAV_LINK,
@@ -151,15 +151,9 @@ function buildSectionLinks(
     (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
     canAccessFeature(ac, 'operational.facilities.manage')
   ) {
-    // Portfolio IWMS locations (facilities lens). Practice shell keeps Admin → Locations.
-    if (opts.shell === 'portfolio') {
-      links.push(OPERATIONAL_LOCATIONS_NAV_LINK)
-    }
-    // Practice / practice-group: self profile. Regular portfolio: child-practice picker.
+    // Practice / practice-group: self profile under Operational (flat practice shell).
     if (opts.shell === 'practice' || opts.principal.isPracticeGroup === true) {
       links.push(PRACTICE_PROFILE_NAV_LINK)
-    } else if (opts.shell === 'portfolio') {
-      links.push(PRACTICE_PROFILES_NAV_LINK)
     }
   }
   if (
@@ -183,11 +177,77 @@ function buildSectionLinks(
   return links
 }
 
+/**
+ * Portfolio Operational nav: Practices + Locations lead, then labeled subheadings
+ * for Agreements, Equipment, and Directory.
+ */
+function buildPortfolioOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
+  const ac = opts.features
+  const scopeCount = opts.principal.operationalScopeOrgCount ?? 1
+  if (scopeCount === 0) {
+    return []
+  }
+
+  const hasFacilities = canAccessFeature(ac, 'operational.facilities.manage')
+  const hasEquipment = canAccessFeature(ac, 'operational.equipment.manage')
+  if (!hasFacilities && !hasEquipment) {
+    return []
+  }
+
+  const groups: NavGroup[] = []
+
+  if (hasFacilities) {
+    const primary: NavLinkDefinition[] = [
+      OPERATIONAL_PRACTICES_NAV_LINK,
+      OPERATIONAL_LOCATIONS_NAV_LINK,
+    ]
+    if (opts.principal.isPracticeGroup === true) {
+      primary.push(PRACTICE_PROFILE_NAV_LINK)
+    }
+    groups.push({
+      label: 'Operational',
+      items: primary.map(linkToNavItem),
+    })
+
+    const agreements = FEATURE_NAV_FLAT_LINKS['operational.facilities.manage'] ?? []
+    if (agreements.length > 0) {
+      groups.push({
+        label: 'Agreements',
+        items: agreements.map(linkToNavItem),
+      })
+    }
+  }
+
+  if (hasEquipment) {
+    const equipment = FEATURE_NAV_FLAT_LINKS['operational.equipment.manage'] ?? []
+    if (equipment.length > 0) {
+      groups.push({
+        label: 'Equipment',
+        items: equipment.map(linkToNavItem),
+      })
+    }
+  }
+
+  if (hasFacilities || hasEquipment) {
+    groups.push({
+      label: 'Directory',
+      items: [CONTACTS_NAV_LINK, VENDORS_NAV_LINK].map(linkToNavItem),
+    })
+  }
+
+  return groups
+}
+
 export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
   const { shell } = opts
   const groups: NavGroup[] = []
 
   for (const category of navCategoriesOrdered()) {
+    if (category.key === 'operational' && shell === 'portfolio') {
+      groups.push(...buildPortfolioOperationalGroups(opts))
+      continue
+    }
+
     const categoryItems: NavMainItem[] = []
 
     for (const section of navSectionsInCategory(category.key, shell)) {

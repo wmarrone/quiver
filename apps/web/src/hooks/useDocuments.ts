@@ -38,6 +38,32 @@ export function useOrgDocuments(includeDeactivated = false) {
   return useDocumentsList({ scope: 'org', includeDeactivated })
 }
 
+/** Org-hosted documents for a portfolio practice (IWMS practice detail). */
+export function usePracticeDocuments(
+  ownerPracticeSlug: string | undefined,
+  includeDeactivated = false,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const enabled = ownerPracticeSlug != null && ownerPracticeSlug.length > 0
+  return useQuery({
+    queryKey: [
+      'documents',
+      {
+        ownerPracticeSlug: ownerPracticeSlug ?? null,
+        includeDeactivated,
+        xOrgContext: xOrgContext ?? null,
+      },
+    ],
+    queryFn: () =>
+      client.documents.list(
+        { ownerPracticeSlug: ownerPracticeSlug!, includeDeactivated },
+        xOrgContext,
+      ),
+    enabled,
+  })
+}
+
 type UploadBody = Omit<CreateDocumentRequest, 'fileName' | 'contentType' | 'byteSize'> & {
   fileName?: string
   contentType?: string

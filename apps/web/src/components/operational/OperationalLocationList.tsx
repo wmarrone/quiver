@@ -2,6 +2,10 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import {
+  locationMatchesOpsContext,
+  type OpsListContext,
+} from '@/components/operational/opsListContext'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
@@ -37,6 +41,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 const ALL = 'all'
 
@@ -66,7 +71,11 @@ type LocationRollups = {
   equipment: number
 }
 
-export function OperationalLocationList() {
+type OperationalLocationListProps = {
+  context?: OpsListContext
+}
+
+export function OperationalLocationList({ context }: OperationalLocationListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [practiceFilter, setPracticeFilter] = useState<string>(ALL)
   const [statusFilter, setStatusFilter] = useState<string>(ALL)
@@ -75,6 +84,7 @@ export function OperationalLocationList() {
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
   const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
+  const hidePractice = context?.practiceSlug != null && context.practiceSlug.length > 0
 
   const practicesQuery = useOpsScopePracticesQuery()
   const listQuery = useLocationsList({ includeDeactivated: showDeactivated })
@@ -126,7 +136,8 @@ export function OperationalLocationList() {
   const rows = useMemo(() => {
     const raw = listQuery.data ?? []
     const filtered = raw.filter((l) => {
-      if (practiceFilter !== ALL && l.ownerOrgSlug !== practiceFilter) return false
+      if (context != null && !locationMatchesOpsContext(l, context)) return false
+      if (!hidePractice && practiceFilter !== ALL && l.ownerOrgSlug !== practiceFilter) return false
       if (statusFilter !== ALL && l.operationalStatus !== statusFilter) return false
       if (tenureFilter !== ALL && l.tenure !== tenureFilter) return false
       return true
@@ -136,7 +147,7 @@ export function OperationalLocationList() {
       if (byOwner !== 0) return byOwner
       return a.name.localeCompare(b.name)
     })
-  }, [listQuery.data, practiceFilter, statusFilter, tenureFilter])
+  }, [listQuery.data, practiceFilter, statusFilter, tenureFilter, context, hidePractice])
 
   const practices = practicesQuery.data?.practices ?? []
   const rollupsLoading =
@@ -163,22 +174,24 @@ export function OperationalLocationList() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <div className="space-y-2">
-            <Label>Practice</Label>
-            <Select value={practiceFilter} onValueChange={setPracticeFilter}>
-              <SelectTrigger className="w-full sm:w-48">
-                <SelectValue placeholder="Practice" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All practices</SelectItem>
-                {practices.map((p) => (
-                  <SelectItem key={p.orgSlug} value={p.orgSlug}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!hidePractice ? (
+            <div className="space-y-2">
+              <Label>Practice</Label>
+              <Select value={practiceFilter} onValueChange={setPracticeFilter}>
+                <SelectTrigger className="w-full sm:w-48">
+                  <SelectValue placeholder="Practice" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All practices</SelectItem>
+                  {practices.map((p) => (
+                    <SelectItem key={p.orgSlug} value={p.orgSlug}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <div className="space-y-2">
             <Label>Ops status</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -247,7 +260,7 @@ export function OperationalLocationList() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Practice</TableHead>
+                {!hidePractice ? <TableHead>Practice</TableHead> : null}
                 <TableHead>Site</TableHead>
                 <TableHead>City/State</TableHead>
                 <TableHead>Clinic</TableHead>
@@ -271,10 +284,19 @@ export function OperationalLocationList() {
                 }
                 return (
                   <TableRow key={loc.id}>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {loc.ownerName || loc.ownerOrgSlug || '—'}
+                    {!hidePractice ? (
+                      <TableCell className="text-muted-foreground text-sm">
+                        {loc.ownerName || loc.ownerOrgSlug || '—'}
+                      </TableCell>
+                    ) : null}
+                    <TableCell className="font-medium">
+                      <Link
+                        to={`/operational/locations/${encodeURIComponent(loc.slug)}`}
+                        className="text-primary hover:underline"
+                      >
+                        {loc.name}
+                      </Link>
                     </TableCell>
-                    <TableCell className="font-medium">{loc.name}</TableCell>
                     <TableCell className="text-muted-foreground text-sm">
                       {cityState(loc)}
                     </TableCell>
@@ -359,6 +381,7 @@ export function OperationalLocationList() {
         }}
         location={editLocation}
         variant="facilities"
+        initialOwnerPracticeSlug={context?.practiceSlug}
       />
       {deactivateLoc != null ? (
         <DeactivateLocationDialog

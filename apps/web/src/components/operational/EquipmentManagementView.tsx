@@ -2,6 +2,10 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
+import {
+  equipmentMatchesOpsContext,
+  type OpsListContext,
+} from '@/components/operational/opsListContext'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { EquipmentCategoryKey, EquipmentResponse } from '@quiver/types'
@@ -52,12 +56,22 @@ function displayName(e: EquipmentResponse): string {
 type EquipmentManagementViewProps = {
   /** When set, locks the list/form to that category (hides category filter + column). */
   category?: EquipmentCategoryKey
+  /** When set, filters to a practice/location and hides the page chrome. */
+  context?: OpsListContext
+  /** When true (default when context is set), omit the page title block. */
+  embedded?: boolean
 }
 
-export function EquipmentManagementView({ category }: EquipmentManagementViewProps) {
+export function EquipmentManagementView({
+  category,
+  context,
+  embedded,
+}: EquipmentManagementViewProps) {
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
   const principal = session?.principal
   const lockedCategory = category != null
+  const hideChrome = embedded === true || context != null
+  const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
 
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL)
@@ -78,13 +92,15 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
   })
 
   const rows = useMemo(() => {
-    const data = listQuery.data ?? []
+    const data = (listQuery.data ?? []).filter((e) =>
+      context != null ? equipmentMatchesOpsContext(e, context) : true,
+    )
     return [...data].sort((a, b) => {
       const byOwner = a.ownerName.localeCompare(b.ownerName)
       if (byOwner !== 0) return byOwner
       return a.slug.localeCompare(b.slug)
     })
-  }, [listQuery.data])
+  }, [listQuery.data, context])
 
   const pageTitle = lockedCategory
     ? category === 'audiology'
@@ -117,10 +133,12 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{pageTitle}</h1>
-        <p className="text-muted-foreground text-sm">Organization: {principal.orgSlug}</p>
-      </div>
+      {!hideChrome ? (
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{pageTitle}</h1>
+          <p className="text-muted-foreground text-sm">Organization: {principal.orgSlug}</p>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
@@ -177,7 +195,7 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
                 <TableHead>Item</TableHead>
                 {!lockedCategory ? <TableHead>Category</TableHead> : null}
                 <TableHead>Type</TableHead>
-                <TableHead>Owner</TableHead>
+                {!hideOwner ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Locations</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -202,7 +220,7 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
                     </TableCell>
                   ) : null}
                   <TableCell className="text-muted-foreground text-sm">{typeLabel(e)}</TableCell>
-                  <TableCell>{e.ownerName}</TableCell>
+                  {!hideOwner ? <TableCell>{e.ownerName}</TableCell> : null}
                   <TableCell className="text-muted-foreground text-sm">
                     {e.locationSlugs.length === 0 ? '—' : `${e.locationSlugs.length}`}
                   </TableCell>
@@ -262,6 +280,12 @@ export function EquipmentManagementView({ category }: EquipmentManagementViewPro
         }}
         equipment={editEquipment}
         lockedCategory={lockedCategory ? category : undefined}
+        initialOwnerPracticeSlug={context?.practiceSlug}
+        initialLocationSlugs={
+          context?.locationSlug != null && context.locationSlug.length > 0
+            ? [context.locationSlug]
+            : undefined
+        }
       />
       {deactivateItem != null ? (
         <DeactivateEquipmentDialog
