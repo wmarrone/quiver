@@ -92,9 +92,14 @@ function emptyDefaults(): OrgProfileFormValues {
   }
 }
 
-export function OrgProfileForm() {
-  const profileQuery = useOrgProfile()
-  const updateMut = useUpdateOrgProfileMutation()
+type OrgProfileFormProps = {
+  /** When set, load/save that practice’s profile (portfolio). `null` waits for picker. */
+  ownerPracticeSlug?: string | null
+}
+
+export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) {
+  const profileQuery = useOrgProfile(ownerPracticeSlug)
+  const updateMut = useUpdateOrgProfileMutation(ownerPracticeSlug)
 
   const form = useForm<OrgProfileFormValues>({
     resolver: zodResolver(orgProfileFormSchema),
@@ -164,7 +169,16 @@ export function OrgProfileForm() {
   }
 
   if (profileQuery.isError) {
-    return <p className="text-destructive text-sm">Could not load practice operational profile.</p>
+    const detail =
+      profileQuery.error instanceof Error && profileQuery.error.message.length > 0
+        ? profileQuery.error.message
+        : null
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Could not load practice operational profile.
+        {detail != null ? ` ${detail}` : null}
+      </p>
+    )
   }
 
   return (

@@ -108,6 +108,25 @@ describe('buildFeatureNavGroups', () => {
       expect.arrayContaining(['Contracts', 'Licenses', 'Contacts', 'Vendors', 'Practice profile']),
     )
 
+    const portfolio = buildFeatureNavGroups({
+      shell: 'portfolio',
+      principal: principal({ orgType: 1, homeOrgType: 1, operationalScopeOrgCount: 2 }),
+      features: { features: ['operational.facilities.manage'] },
+      includeLocations: false,
+    })
+    expect(portfolio.map((g) => g.label)).toEqual(
+      expect.arrayContaining(['Operational', 'Agreements', 'Directory']),
+    )
+    const portfolioTitles = portfolio.flatMap((g) => g.items).map((i) => i.title)
+    expect(portfolioTitles).toContain('Practices')
+    expect(portfolioTitles).toContain('Locations')
+    expect(portfolioTitles).toContain('Documents')
+    expect(portfolioTitles).not.toContain('Practice profiles')
+    expect(portfolioTitles).not.toContain('Practice profile')
+    expect(portfolio.flatMap((g) => g.items).some((i) => i.url === '/operational/locations')).toBe(
+      true,
+    )
+
     const equipmentOnly = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),

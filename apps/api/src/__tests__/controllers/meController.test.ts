@@ -294,22 +294,26 @@ describe('createMeController.setActiveOrg', () => {
     expect(bag.status).toBe(401)
   })
 
-  it('403 when impersonating', async () => {
-    const c = createMeController({} as DataSource)
+  it('204 when impersonating (membership on effective user)', async () => {
+    const orgs = new Map([['beta', { id: 200, slug: 'beta' }]])
+    mockUserHasActiveMembership.mockResolvedValueOnce(true)
+    const c = createMeController(makeOrgsDs(orgs))
     const { res, bag } = makeRes()
-    await c.setActiveOrg(
-      makeReq({
-        principal: testPrincipal({
-          userId: 7,
-          orgId: 100,
-          actingAsUserId: 8,
-          homeUserId: 7,
-        }),
+    const req = makeReq({
+      principal: testPrincipal({
+        userId: 8,
+        orgId: 100,
+        orgSlug: 'alpha',
+        actingAsUserId: 8,
+        homeUserId: 7,
+        homeOrgId: 1,
       }),
-      res,
-      vi.fn(),
-    )
-    expect(bag.status).toBe(403)
+    })
+    await c.setActiveOrg(req, res, vi.fn())
+    expect(bag.status).toBe(204)
+    expect(mockUserHasActiveMembership).toHaveBeenCalledWith(expect.anything(), 8, 200)
+    expect(mockSetSessionActiveOrgId).toHaveBeenCalledWith(req, 200)
+    expect(mockRecordAuditEvent).toHaveBeenCalledTimes(1)
   })
 
   it('400 when body invalid', async () => {

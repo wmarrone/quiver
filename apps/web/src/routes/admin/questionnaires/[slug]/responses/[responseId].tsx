@@ -57,7 +57,7 @@ export default function AdminQuestionnaireResponseDetailRoute() {
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <div>
+      <div data-slug={slug}>
         <Link
           to={`/admin/questionnaires/${slug}/responses`}
           className="text-muted-foreground text-sm hover:underline"
@@ -76,7 +76,6 @@ export default function AdminQuestionnaireResponseDetailRoute() {
             </>
           )}
         </div>
-        <p className="text-muted-foreground mt-1 font-mono text-xs">{slug}</p>
         {response != null && (
           <p className="text-muted-foreground mt-2 text-sm">
             Submitted: {response.submittedAt ?? '—'} · Updated: {response.updatedAt}

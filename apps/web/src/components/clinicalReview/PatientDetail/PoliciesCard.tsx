@@ -32,7 +32,7 @@ export function PoliciesCard({ data }: { data: CdrPatientDetailResponse }) {
             </TableHeader>
             <TableBody>
               {data.policies.map((pol) => (
-                <TableRow key={pol.slug}>
+                <TableRow key={pol.slug} data-slug={pol.slug}>
                   <TableCell>{pol.carrierName ?? '—'}</TableCell>
                   <TableCell>{pol.planName ?? '—'}</TableCell>
                   <TableCell className="font-mono text-xs">{pol.memberId ?? '—'}</TableCell>
@@ -40,7 +40,8 @@ export function PoliciesCard({ data }: { data: CdrPatientDetailResponse }) {
                   <TableCell className="text-right">
                     <RawPayloadTrigger
                       title="Policy raw payload"
-                      recordLabel={`Policy ${pol.slug}`}
+                      recordLabel={pol.carrierName ?? pol.planName ?? 'Policy'}
+                      recordSlug={pol.slug}
                       rawPayloadAccess={data.rawPayloadAccess}
                       latestCapture={pol.latestCapture}
                     />

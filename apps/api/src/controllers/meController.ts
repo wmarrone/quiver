@@ -47,6 +47,7 @@ function principalToSessionPrincipal(
     homeIsAdmin: p.homeIsAdmin,
     needsOrgSelection: extras.needsOrgSelection,
     operationalScopeOrgCount: extras.operationalScopeOrgCount,
+    isPracticeGroup: extras.isPracticeGroup,
   }
 }
 
@@ -109,6 +110,12 @@ export function createMeController(dataSource: DataSource): {
       const opsScope = await resolveOpsScope(dataSource, p.effectiveOrgId)
       const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
 
+      const effectiveOrg = await dataSource.getRepository(Org).findOne({
+        where: { id: p.effectiveOrgId, deactivatedAt: IsNull() },
+        select: ['id', 'isPracticeGroup'],
+      })
+      const isPracticeGroup = effectiveOrg?.isPracticeGroup === true
+
       const principal: SessionPrincipal = {
         ...principalToSessionPrincipal(p, {
           email: effective.email ?? '',
@@ -118,6 +125,7 @@ export function createMeController(dataSource: DataSource): {
           cognitoSub: effective.cognitoSub,
           needsOrgSelection,
           operationalScopeOrgCount,
+          isPracticeGroup,
         }),
       }
 
@@ -154,16 +162,6 @@ export function createMeController(dataSource: DataSource): {
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
         return
       }
-      if (p.actingAsUserId != null) {
-        sendProblem(
-          res,
-          403,
-          PROBLEM_TYPES.forbidden,
-          'Forbidden',
-          'Cannot change active organization while impersonating',
-        )
-        return
-      }
       const parsed = parseBody(req.body, setActiveOrgRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -176,6 +174,7 @@ export function createMeController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
+      // p.userId is the effective user (impersonation target when acting as).
       const hasMembership = await userHasActiveMembership(dataSource, p.userId, org.id)
       if (!hasMembership) {
         sendProblem(
@@ -187,7 +186,7 @@ export function createMeController(dataSource: DataSource): {
         )
         return
       }
-      const previousOrgId = sessionActiveOrgId(req) ?? p.homeOrgId
+      const previousOrgId = sessionActiveOrgId(req) ?? p.orgId
       setSessionActiveOrgId(req, org.id)
       await saveSession(req)
       await recordAuditEvent(

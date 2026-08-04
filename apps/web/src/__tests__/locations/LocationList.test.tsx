@@ -62,6 +62,30 @@ const virtualLoc: LocationResponse = {
 const requests: string[] = []
 
 const server = setupServer(
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({
+      principal: {
+        id: 1,
+        slug: 'u',
+        email: 'u@example.com',
+        firstName: 'T',
+        lastName: 'U',
+        orgId: 1,
+        orgSlug: 'org',
+        orgType: 2,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 1,
+        homeOrgType: 2,
+        homeIsAdmin: true,
+        operationalScopeOrgCount: 1,
+      },
+      impersonation: null,
+    }),
+  ),
   http.get(`${testApiBase}/api/locations`, ({ request }) => {
     requests.push(request.url)
     const url = new URL(request.url)

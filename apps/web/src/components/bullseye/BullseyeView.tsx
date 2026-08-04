@@ -280,9 +280,6 @@ export function BullseyeView() {
                     NAL-NL2 targets were taken from a prior REM session
                     {displayResult.targetProvenance.priorMeasureDate != null
                       ? ` on ${displayResult.targetProvenance.priorMeasureDate}`
-                      : ''}
-                    {displayResult.targetProvenance.priorRemMeasureSlug != null
-                      ? ` (${displayResult.targetProvenance.priorRemMeasureSlug})`
                       : ''}{' '}
                     because the selected session has aided measurements but no target block at{' '}
                     {displayResult.inputLevelDbSpl} dB SPL.

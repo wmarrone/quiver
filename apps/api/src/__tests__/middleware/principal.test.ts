@@ -12,7 +12,6 @@ vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) 
   const actual = await importOriginal<typeof UserOrgMembershipServiceModule>()
   return {
     ...actual,
-    sessionActiveOrgId: () => undefined,
     resolveHomeOrgForUser: async (_ds: unknown, user: User) => {
       const o = user.org
       if (o == null || o.deactivatedAt != null) {
@@ -114,7 +113,11 @@ describe('createPrincipalMiddleware', () => {
     u.deactivatedAt = null
     u.org = o
     const m = createPrincipalMiddleware(mockDataSource({ user: u }))
-    const req: Record<string, unknown> = { isAuthenticated: () => true, user: { id: 3 } }
+    const req: Record<string, unknown> = {
+      isAuthenticated: () => true,
+      user: { id: 3 },
+      session: {},
+    }
     const r = { status: () => r, type: () => r, json: () => r } as unknown as Response
     let nexted = false
     await m(req as unknown as Request, r, () => {
@@ -144,5 +147,68 @@ describe('createPrincipalMiddleware', () => {
       homeRoleKeys: rk,
       actingAsUserId: null,
     })
+  })
+
+  it('clears invalid activeOrgId when not impersonating', async () => {
+    const o = new Org()
+    o.id = 7
+    o.slug = 'oslug'
+    o.type = 2
+    o.deactivatedAt = null
+    const u = new User()
+    u.id = 3
+    u.orgId = 7
+    u.slug = 'u'
+    u.isAdmin = true
+    u.isProvider = false
+    u.deactivatedAt = null
+    u.org = o
+    const m = createPrincipalMiddleware(mockDataSource({ user: u }))
+    const session: { activeOrgId?: number; save: (cb: (err?: Error) => void) => void } = {
+      activeOrgId: 999,
+      save: (cb) => cb(),
+    }
+    const req: Record<string, unknown> = {
+      isAuthenticated: () => true,
+      user: { id: 3 },
+      session,
+    }
+    const r = { status: () => r, type: () => r, json: () => r } as unknown as Response
+    await m(req as unknown as Request, r, () => {})
+    expect(session.activeOrgId).toBeUndefined()
+  })
+
+  it('preserves activeOrgId while impersonating', async () => {
+    const o = new Org()
+    o.id = 7
+    o.slug = 'oslug'
+    o.type = 2
+    o.deactivatedAt = null
+    const u = new User()
+    u.id = 3
+    u.orgId = 7
+    u.slug = 'u'
+    u.isAdmin = true
+    u.isProvider = false
+    u.deactivatedAt = null
+    u.org = o
+    const m = createPrincipalMiddleware(mockDataSource({ user: u }))
+    const session: {
+      activeOrgId?: number
+      actingAsUserId?: number
+      save: (cb: (err?: Error) => void) => void
+    } = {
+      activeOrgId: 999,
+      actingAsUserId: 42,
+      save: (cb) => cb(),
+    }
+    const req: Record<string, unknown> = {
+      isAuthenticated: () => true,
+      user: { id: 3 },
+      session,
+    }
+    const r = { status: () => r, type: () => r, json: () => r } as unknown as Response
+    await m(req as unknown as Request, r, () => {})
+    expect(session.activeOrgId).toBe(999)
   })
 })

@@ -42,8 +42,5 @@ export function pickDefaultMeasurePair(measures: CdrPatientMeasureItem[]): {
 }
 
 export function formatMeasureOptionLabel(measure: CdrPatientMeasureItem): string {
-  const date =
-    measure.observedAt != null ? new Date(measure.observedAt).toLocaleString() : 'Unknown date'
-  const visit = measure.visitSlug != null ? ` · visit ${measure.visitSlug}` : ''
-  return `${date}${visit} (${measure.slug})`
+  return measure.observedAt != null ? new Date(measure.observedAt).toLocaleString() : 'Unknown date'
 }

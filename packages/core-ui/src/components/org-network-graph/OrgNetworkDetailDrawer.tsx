@@ -30,9 +30,11 @@ export function OrgNetworkDetailDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
-        <SheetHeader className="border-border border-b">
+        <SheetHeader className="border-border border-b" data-slug={org.slug}>
           <SheetTitle>{org.name}</SheetTitle>
-          <SheetDescription className="font-mono text-xs">{org.slug}</SheetDescription>
+          <SheetDescription className="sr-only">
+            Organization details for {org.name}
+          </SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-4 py-4">

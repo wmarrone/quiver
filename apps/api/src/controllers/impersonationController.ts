@@ -116,7 +116,10 @@ export function createImpersonationController(dataSource: DataSource): {
         )
         return
       }
-      ;(req.session as { actingAsUserId?: number }).actingAsUserId = userId
+      const session = req.session as { actingAsUserId?: number; activeOrgId?: number }
+      session.actingAsUserId = userId
+      // Start each act-as session on the target's default org (not a prior hat).
+      delete session.activeOrgId
       await saveSession(req)
       await recordAuditEvent(
         { dataSource, request: req, principal: p as Principal },

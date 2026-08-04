@@ -43,7 +43,7 @@ function ClinicLink({
         className="text-primary hover:underline"
         to={`${paymentsListPath}?location=${encodeURIComponent(location.slug)}`}
       >
-        {location.name ?? clinicName ?? location.slug}
+        {location.name ?? clinicName ?? '—'}
       </Link>
     )
   }
@@ -65,7 +65,7 @@ function StaffLink({
         className="text-primary hover:underline"
         to={`${paymentsListPath}?staff=${encodeURIComponent(staff.slug)}`}
       >
-        {staff.fullName ?? staffName ?? staff.slug}
+        {staff.fullName ?? staffName ?? '—'}
       </Link>
     )
   }
@@ -148,7 +148,7 @@ export function PaymentsCard({
                       className="text-primary hover:underline"
                       to={`${invoicesBasePath}/${encodeURIComponent(payment.invoice.slug)}`}
                     >
-                      {payment.invoice.ehrId ?? payment.invoice.slug}
+                      {payment.invoice.ehrId ?? '—'}
                     </Link>
                   ) : (
                     '—'
@@ -170,7 +170,8 @@ export function PaymentsCard({
                 <TableCell className="text-right">
                   <RawPayloadTrigger
                     title="Payment raw payload"
-                    recordLabel={`Payment ${payment.slug}`}
+                    recordLabel={payment.chargeId ?? payment.ehrId ?? 'Payment'}
+                    recordSlug={payment.slug}
                     rawPayloadAccess={data.rawPayloadAccess}
                     latestCapture={payment.latestCapture}
                   />

@@ -5,7 +5,8 @@ import { useLocation, useParams } from 'react-router-dom'
  *
  * Platform operators get context from the URL when browsing `/admin/orgs/:slug/...`.
  * Customer users use their session active org (no header). To operate as another
- * customer, platform staff impersonate a user — there is no global act-as banner.
+ * customer, platform staff impersonate a user and may switch that user's Working as
+ * hats; there is no global operator act-as-org control outside impersonation / URL context.
  *
  * Does **not** treat `/admin/users/:slug` or other `:slug` routes as org context.
  */

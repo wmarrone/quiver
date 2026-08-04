@@ -452,7 +452,7 @@ export function ArchimedesCalculatorView() {
             <>
               Editing unit on plan{' '}
               <Link to={`/vcp/plans/${planSlugParam}`} className="text-primary hover:underline">
-                {planDetailQuery.data?.name ?? planSlugParam}
+                {planDetailQuery.data?.name?.trim() || '—'}
               </Link>
               {saveMessage != null ? (
                 <span className="text-forest-700 dark:text-forest-400"> · {saveMessage}</span>

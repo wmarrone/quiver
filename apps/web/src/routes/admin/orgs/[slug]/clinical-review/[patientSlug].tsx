@@ -17,7 +17,7 @@ export default function AdminClinicalReviewPatientRoute() {
   const orgQuery = useOrg(orgSlug.length > 0 ? orgSlug : undefined)
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
   const listPath = `${orgDetailPath}/clinical-review`
-  const orgCrumbLabel = orgQuery.data?.name ?? orgSlug
+  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
 
   if (pSlug == null) return null
 

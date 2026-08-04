@@ -1,6 +1,10 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateOpsLicenseDialog } from '@/components/operational/DeactivateOpsLicenseDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import {
+  licenseMatchesOpsContext,
+  type OpsListContext,
+} from '@/components/operational/opsListContext'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
@@ -21,16 +25,23 @@ import {
 import { BadgeCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-export function OpsLicenseList() {
+type OpsLicenseListProps = {
+  context?: OpsListContext
+}
+
+export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editLicense, setEditLicense] = useState<OpsLicenseResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<OpsLicenseResponse | null>(null)
   const [docsHost, setDocsHost] = useState<OpsLicenseResponse | null>(null)
+  const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
   const rows = useMemo(() => {
-    const data = listQuery.data ?? []
+    const data = (listQuery.data ?? []).filter((l) =>
+      context != null ? licenseMatchesOpsContext(l, context) : true,
+    )
     return [...data].sort((a, b) => {
       const ownerA = a.scope === 'network' ? 'Network-wide' : a.ownerName
       const ownerB = b.scope === 'network' ? 'Network-wide' : b.ownerName
@@ -38,7 +49,7 @@ export function OpsLicenseList() {
       if (byOwner !== 0) return byOwner
       return a.slug.localeCompare(b.slug)
     })
-  }, [listQuery.data])
+  }, [listQuery.data, context])
 
   if (listQuery.isLoading) {
     return (
@@ -93,7 +104,7 @@ export function OpsLicenseList() {
             <TableRow>
               <TableHead>Type</TableHead>
               <TableHead>Number</TableHead>
-              <TableHead>Owner</TableHead>
+              {!hideOwner ? <TableHead>Owner</TableHead> : null}
               <TableHead>Scope</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Active</TableHead>
@@ -107,7 +118,9 @@ export function OpsLicenseList() {
                   {LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType}
                 </TableCell>
                 <TableCell>{l.licenseNumber}</TableCell>
-                <TableCell>{l.scope === 'network' ? 'Network-wide' : l.ownerName}</TableCell>
+                {!hideOwner ? (
+                  <TableCell>{l.scope === 'network' ? 'Network-wide' : l.ownerName}</TableCell>
+                ) : null}
                 <TableCell>{OPS_SCOPE_BY_KEY.get(l.scope)?.name ?? l.scope}</TableCell>
                 <TableCell>
                   {l.status != null ? (
@@ -172,6 +185,8 @@ export function OpsLicenseList() {
           if (!open) setEditLicense(null)
         }}
         license={editLicense}
+        initialOwnerPracticeSlug={context?.practiceSlug}
+        initialLocationSlug={context?.locationSlug}
       />
 
       {deactivateItem != null ? (

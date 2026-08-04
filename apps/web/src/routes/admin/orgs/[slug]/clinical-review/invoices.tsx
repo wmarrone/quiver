@@ -16,7 +16,7 @@ export default function AdminClinicalReviewInvoicesRoute() {
   const orgQuery = useOrg(orgSlug.length > 0 ? orgSlug : undefined)
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
   const listBasePath = `${orgDetailPath}/clinical-review`
-  const orgCrumbLabel = orgQuery.data?.name ?? orgSlug
+  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">

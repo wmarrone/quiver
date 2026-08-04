@@ -53,6 +53,20 @@ export function shellDefaultPath(
   return urls[0] ?? '/bullseye/simulator'
 }
 
+/**
+ * Paths reachable when their feature is granted, but intentionally omitted from
+ * sidebar nav (and therefore from {@link shellDefaultPath}). Used by
+ * {@link isShellPathAllowed} only.
+ */
+function shellExtraAllowedPaths(features: FeatureAccessResponse): string[] {
+  const paths: string[] = []
+  // Linked from Admin → Locations; not a top-level nav item.
+  if (features.features.includes('org-admin.locations.manage')) {
+    paths.push('/reporting-hours')
+  }
+  return paths
+}
+
 /** Whether a pathname is reachable for the given shell (nav + admin subtree rules). */
 export function isShellPathAllowed(
   shell: ShellKey,
@@ -72,7 +86,10 @@ export function isShellPathAllowed(
       features: features.features,
     }),
   )
-  return urls.some((url) => isPathUnderNavUrl(pathname, url))
+  if (urls.some((url) => isPathUnderNavUrl(pathname, url))) {
+    return true
+  }
+  return shellExtraAllowedPaths(features).some((url) => isPathUnderNavUrl(pathname, url))
 }
 
 /** @deprecated Use {@link shellDefaultPath} with shell `'operator'`. */

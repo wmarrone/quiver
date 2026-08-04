@@ -194,26 +194,14 @@ export function remSessionClinicalSummary(group: RemMeasureSessionGroup): string
   return `${ears} · ${curvePart}${targetPart}`
 }
 
-export function formatRemDeviceSlugs(group: RemMeasureSessionGroup): string {
-  const parts = group.measures.map((measure) => {
-    const ear = extractRemEarSide(measure)
-    const earLabel = ear === 'left' ? 'L' : ear === 'right' ? 'R' : ear === 'unknown' ? '?' : null
-    const device = measure.deviceSlug ?? '—'
-    return earLabel != null && group.measures.length > 1 ? `${earLabel}: ${device}` : device
-  })
-
-  const uniqueDevices = new Set(group.measures.map((m) => m.deviceSlug ?? ''))
-  if (group.measures.length > 1 && uniqueDevices.size === 1) {
-    return group.measures[0]?.deviceSlug ?? '—'
-  }
-
-  return parts.join(' · ')
+/** Device column placeholder — never surface device slugs in the UI. */
+export function formatRemDeviceSlugs(_group: RemMeasureSessionGroup): string {
+  return '—'
 }
 
 export function formatRemSessionGroupLabel(group: RemMeasureSessionGroup): string {
   const date =
     group.observedAt != null ? new Date(group.observedAt).toLocaleString() : 'Unknown date'
-  const visit = group.visitSlug != null ? ` · visit ${group.visitSlug}` : ''
   const ears = formatRemEarSummary(group.ears)
-  return `${date} · ${ears}${visit}`
+  return `${date} · ${ears}`
 }

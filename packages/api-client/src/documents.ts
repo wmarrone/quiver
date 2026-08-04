@@ -13,6 +13,8 @@ export type DocumentListQuery = {
   scope?: 'org'
   hostType?: string
   hostSlug?: string
+  /** Portfolio: list org-hosted documents for a practice in ops scope. */
+  ownerPracticeSlug?: string
 }
 
 export type DocumentGetQuery = {
@@ -45,6 +47,9 @@ export function createDocumentsApi(client: ApiRequester): DocumentsApi {
           ...(query?.scope != null ? { scope: query.scope } : {}),
           ...(query?.hostType != null ? { hostType: query.hostType } : {}),
           ...(query?.hostSlug != null ? { hostSlug: query.hostSlug } : {}),
+          ...(query?.ownerPracticeSlug != null
+            ? { ownerPracticeSlug: query.ownerPracticeSlug }
+            : {}),
         },
       })
     },

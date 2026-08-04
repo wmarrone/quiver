@@ -76,6 +76,10 @@ import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
+import OperationalLocationsRoute from '@/routes/operational/locations'
+import OperationalLocationDetailRoute from '@/routes/operational/locations/[slug]'
+import OperationalPracticesRoute from '@/routes/operational/practices'
+import OperationalPracticeDetailRoute from '@/routes/operational/practices/[slug]'
 import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import OperationalDocumentsRoute from '@/routes/operational/documents'
@@ -178,6 +182,20 @@ export default function App() {
                   <Route
                     path="/operational/facilities/licenses"
                     element={<FacilitiesLicensesRoute />}
+                  />
+                  <Route
+                    path="/operational/facilities/locations"
+                    element={<Navigate to="/operational/locations" replace />}
+                  />
+                  <Route path="/operational/practices" element={<OperationalPracticesRoute />} />
+                  <Route
+                    path="/operational/practices/:slug"
+                    element={<OperationalPracticeDetailRoute />}
+                  />
+                  <Route path="/operational/locations" element={<OperationalLocationsRoute />} />
+                  <Route
+                    path="/operational/locations/:slug"
+                    element={<OperationalLocationDetailRoute />}
                   />
                   <Route path="/operational/documents" element={<OperationalDocumentsRoute />} />
                   <Route path="/org-profile" element={<PracticeProfileRoute />} />

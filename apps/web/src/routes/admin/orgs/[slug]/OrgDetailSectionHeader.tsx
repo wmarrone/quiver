@@ -19,7 +19,7 @@ export function OrgDetailSectionHeader({ orgSlug, orgName, section }: OrgDetailS
   const orgPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
 
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="min-w-0 space-y-2" data-slug={orgSlug}>
       <Breadcrumb className="w-full min-w-0">
         <BreadcrumbList>
           <BreadcrumbItem>
@@ -48,9 +48,6 @@ export function OrgDetailSectionHeader({ orgSlug, orgName, section }: OrgDetailS
         </BreadcrumbList>
       </Breadcrumb>
       <h1 className="text-2xl font-semibold tracking-tight">{section ?? orgName}</h1>
-      {section == null ? (
-        <p className="text-muted-foreground font-mono text-sm">{orgSlug}</p>
-      ) : null}
     </div>
   )
 }

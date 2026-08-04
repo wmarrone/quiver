@@ -14,20 +14,25 @@ This document describes Quiver's **IWMS** (integrated workplace / facilities man
 
 IWMS is the **operations** half of acquisition → integration → operations. It is non-PHI. Feature keys:
 
-| Feature key                     | Surfaces                                                                     |
-| ------------------------------- | ---------------------------------------------------------------------------- |
-| `operational.facilities.manage` | Contracts, licenses, contacts, vendors, practice profile, documents registry |
-| `operational.equipment.manage`  | Audiology / business equipment                                               |
+| Feature key                     | Surfaces                                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `operational.facilities.manage` | Portfolio Practices + Locations (list/detail), contracts, licenses, documents, contacts, vendors, practice self-profile |
+| `operational.equipment.manage`  | Audiology / business equipment                                                                                          |
+| `org-admin.locations.manage`    | Practice-shell Admin → Locations (scheduling / provider hours); also authorizes `/api/locations`                        |
 
-| Entity                    | Ownership                         | Notes                                                                                           |
-| ------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------- |
-| **Location**              | Practice org only                 | Sites (physical/virtual); enhanced with clinic type, hours, tenure, etc.                        |
-| **OrgOperationalProfile** | One per org (practice or network) | Legal/DBA names, tax id, HQ address, owner/primary contacts                                     |
-| **Contact / Vendor**      | Org-owned master data             | Practice-group read-elevation: members can read Network-owned rows                              |
-| **Equipment**             | Practice or network               | Optional allocation to one or more locations (`equipment_location`)                             |
-| **VendorContract**        | Practice or network               | Scope: location / practice / **network**                                                        |
-| **OpsLicense**            | Practice or network               | Same scope pattern as contracts                                                                 |
-| **Document**              | Polymorphic host                  | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
+`/api/locations` accepts **either** `org-admin.locations.manage` or `operational.facilities.manage` so practice admins and portfolio IWMS users share the same practice-owned Location rows.
+
+Portfolio Operational nav leads with **Practices** and **Locations**, then Agreements / Equipment / Directory subheadings.
+
+| Entity                    | Ownership             | Notes                                                                                           |
+| ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------- |
+| **Location**              | Practice org only     | Sites (physical/virtual); network create requires `ownerPracticeSlug`                           |
+| **OrgOperationalProfile** | One per org           | Self profile for practices and practice-group Networks; portfolio uses `ownerPracticeSlug`      |
+| **Contact / Vendor**      | Org-owned master data | Practice-group read-elevation: members can read Network-owned rows                              |
+| **Equipment**             | Practice or network   | Optional allocation to one or more locations (`equipment_location`)                             |
+| **VendorContract**        | Practice or network   | Scope: location / practice / **network**                                                        |
+| **OpsLicense**            | Practice or network   | Same scope pattern as contracts                                                                 |
+| **Document**              | Polymorphic host      | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
 
 ---
 
@@ -74,7 +79,8 @@ When the active org is an Audiology or ENT practice:
 - Lists show only that practice’s rows (plus any network-owned master data visible via practice-group elevation for contacts/vendors).
 - Scope options are **Location** and **Practice**.
 - The owner picker is hidden when there is only one practice and network-wide is not available.
-- Locations belong to the practice; creating a location always uses the effective practice org.
+- Locations belong to the practice; creating a location uses the effective practice org when `ownerPracticeSlug` is omitted.
+- Practice profile edits the effective org’s `OrgOperationalProfile` (no owner picker).
 
 Behavior matches the original single-org model: `resolveOpsScope` returns `scopeOrgIds = [self]` and `operationalScopeOrgCount = 1`.
 
@@ -86,23 +92,39 @@ When the active org is a **Network** with portfolio (and/or holding) practices u
 
 ### Aggregated lists
 
-Contracts, licenses, equipment, and locations list across the effective org **and** reachable practices (`WHERE org_id IN scopeOrgIds`). Each row carries `ownerOrgSlug` / `ownerName` so the UI can show an **Owner** column (practice name, or network name for network-scoped / network-owned rows).
+Contracts, licenses, equipment, and locations list across the effective org **and** reachable practices (`WHERE org_id IN scopeOrgIds`). Each row carries `ownerOrgSlug` / `ownerName` so the UI can show an **Owner** / **Practice** column (practice name, or network name for network-scoped / network-owned rows).
+
+### Portfolio Practices and Locations (Operational)
+
+The portfolio shell exposes facilities-manager dashboards (client-derived signals from the unpaginated list endpoints — no extra APIs):
+
+- **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes sites, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Sites / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
+- **Operational → Locations** (`/operational/locations`) — same strip + card grid for sites; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
+
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, and coverage gaps (leased site without rent, missing insurance, no licenses). Neither surface provider hours or appointment-type mapping (those remain practice-admin). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 
 On create/edit, a leading **Owner** control offers:
 
-- Each portfolio practice (and, when applicable, “Network-wide”).
+- Each portfolio practice (and, when applicable, “Network-wide” for contracts/licenses/equipment).
 - Choosing a practice authors a **practice-owned** location/practice-scoped row (`org_id` = that practice), as if staff were acting inside that practice.
 - Choosing **Network-wide** authors a **network-scoped** row (`scope = network`, `org_id` = the Network) with optional applies-to-practices.
+- **Locations** never use Network-wide ownership; create requires a practice owner (`ownerPracticeSlug` when the session is a Network).
 
 Cross-org writes into a practice require **full** access along the portfolio path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
 
+### Practice profiles
+
+- Regular Networks edit child practice profiles from **Operational → Practices → detail → Profile** (`ownerPracticeSlug`).
+- **Practice-group** Networks (`is_practice_group`) keep a self **Practice profile** (legal entity on the Network).
+- Profile nav lives under Operational, not Admin.
+
 ### Nav gating
 
-`SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network has **no** portfolio practices).
+`SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network has **no** portfolio practices). `SessionPrincipal.isPracticeGroup` is true when the effective org is a practice-group Network.
 
-When the count is **0**, the SPA hides facilities/equipment nav (contracts, licenses, documents, equipment, contacts, vendors, practice profile). A Network with an empty portfolio does not see the operational feature set.
+When the count is **0**, the SPA hides the Operational portfolio groups (Practices, Locations, Agreements, Equipment, Directory). A Network with an empty portfolio does not see the operational feature set.
 
 ---
 
@@ -141,15 +163,16 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 ## 8. Source map
 
-| Concern                    | Path                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Scope vocabulary           | [`packages/types/src/opsScopes.ts`](../packages/types/src/opsScopes.ts)                                                         |
-| Downward resolver          | [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts)               |
-| Write targeting + access   | [`apps/api/src/services/operational/opsScopeWriteTarget.ts`](../apps/api/src/services/operational/opsScopeWriteTarget.ts)       |
-| Applies-to-practices joins | `vendor_contract_practice`, `ops_license_practice`                                                                              |
-| Session count              | `operationalScopeOrgCount` on [`SessionPrincipal`](../packages/types/src/api/session.ts)                                        |
-| Nav gating                 | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                               |
-| Owner picker UI            | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
+| Concern                        | Path                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Scope vocabulary               | [`packages/types/src/opsScopes.ts`](../packages/types/src/opsScopes.ts)                                                         |
+| Downward resolver              | [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts)               |
+| Write targeting + access       | [`apps/api/src/services/operational/opsScopeWriteTarget.ts`](../apps/api/src/services/operational/opsScopeWriteTarget.ts)       |
+| Applies-to-practices joins     | `vendor_contract_practice`, `ops_license_practice`                                                                              |
+| Session count / practice group | `operationalScopeOrgCount`, `isPracticeGroup` on [`SessionPrincipal`](../packages/types/src/api/session.ts)                     |
+| Nav gating                     | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                               |
+| Owner picker UI                | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
+| Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                            |
 
 ---
 

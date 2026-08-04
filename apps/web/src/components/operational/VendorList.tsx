@@ -126,9 +126,13 @@ export function VendorList() {
                   </TableCell>
                   <TableCell>{locationLabel(v)}</TableCell>
                   <TableCell>
-                    {v.defaultContactSlug != null
-                      ? (contactNameBySlug.get(v.defaultContactSlug) ?? v.defaultContactSlug)
-                      : '—'}
+                    {v.defaultContactSlug != null ? (
+                      <span data-slug={v.defaultContactSlug}>
+                        {contactNameBySlug.get(v.defaultContactSlug) ?? '—'}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
                   </TableCell>
                   <TableCell>
                     {v.deactivatedAt != null ? (

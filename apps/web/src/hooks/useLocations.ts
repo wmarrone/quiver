@@ -12,6 +12,21 @@ export function useLocationsList(query: LocationListQuery) {
   })
 }
 
+export function useLocationGet(slug: string | undefined, includeDeactivated = false) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const enabled = slug != null && slug.length > 0
+  return useQuery({
+    queryKey: [
+      'locations',
+      'get',
+      { slug: slug ?? null, includeDeactivated, xOrgContext: xOrgContext ?? null },
+    ],
+    queryFn: () => client.locations.get(slug!, { includeDeactivated }, xOrgContext),
+    enabled,
+  })
+}
+
 export function useCreateLocationMutation() {
   const client = useApiClient()
   const qc = useQueryClient()

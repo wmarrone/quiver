@@ -46,10 +46,9 @@ export function GuestTestLinkDialog({
         {devLinkUrl != null ? (
           <CopyableField id="guest-test-link" label="Magic link" value={devLinkUrl} />
         ) : (
-          <p className="text-muted-foreground text-sm">
-            Test assignment <span className="font-mono">{assignmentSlug}</span> was created. A magic
-            link URL is not returned in this environment — use dev or test deployment to generate
-            one.
+          <p className="text-muted-foreground text-sm" data-slug={assignmentSlug}>
+            A test assignment was created. A magic link URL is not returned in this environment —
+            use a dev or test deployment to generate one.
           </p>
         )}
 

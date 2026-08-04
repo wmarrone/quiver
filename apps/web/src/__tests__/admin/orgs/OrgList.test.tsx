@@ -60,7 +60,12 @@ describe('OrgList', () => {
     await waitFor(() => {
       expect(screen.getByText('Alpha Clinic')).toBeInTheDocument()
     })
-    expect(screen.getByText('beta')).toBeInTheDocument()
+    expect(screen.getByText('Beta Network')).toBeInTheDocument()
+    expect(screen.queryByText('beta')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open organization Alpha Clinic' })).toHaveAttribute(
+      'data-slug',
+      'alpha',
+    )
     expect(screen.getByRole('link', { name: 'View users for Alpha Clinic (3)' })).toHaveAttribute(
       'href',
       '/admin/orgs/alpha/users',

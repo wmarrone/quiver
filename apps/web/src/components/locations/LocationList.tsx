@@ -3,6 +3,7 @@ import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocat
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { useLocationsList } from '@/hooks/useLocations'
+import { useSessionQuery } from '@/hooks/useSession'
 import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
 import {
   CLINIC_TYPE_BY_KEY,
@@ -87,6 +88,8 @@ export function LocationList({
   reportingHoursPath,
   appointmentTypesPath,
 }: LocationListProps) {
+  const { data: session } = useSessionQuery()
+  const showOwnerColumn = (session?.principal.operationalScopeOrgCount ?? 1) > 1
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [typeFilter, setTypeFilter] = useState<string>(ALL)
   const [statusFilter, setStatusFilter] = useState<string>(ALL)
@@ -102,14 +105,21 @@ export function LocationList({
 
   const rows = useMemo(() => {
     const raw = listQuery.data ?? []
-    if (statusFilter === 'active') {
-      return raw.filter((l) => l.deactivatedAt == null)
+    const filtered =
+      statusFilter === 'active'
+        ? raw.filter((l) => l.deactivatedAt == null)
+        : statusFilter === 'deactivated'
+          ? raw.filter((l) => l.deactivatedAt != null)
+          : raw
+    if (!showOwnerColumn) {
+      return filtered
     }
-    if (statusFilter === 'deactivated') {
-      return raw.filter((l) => l.deactivatedAt != null)
-    }
-    return raw
-  }, [listQuery.data, statusFilter])
+    return [...filtered].sort((a, b) => {
+      const byOwner = (a.ownerName || a.ownerOrgSlug).localeCompare(b.ownerName || b.ownerOrgSlug)
+      if (byOwner !== 0) return byOwner
+      return a.name.localeCompare(b.name)
+    })
+  }, [listQuery.data, statusFilter, showOwnerColumn])
 
   if (listQuery.isLoading) {
     return (
@@ -214,6 +224,7 @@ export function LocationList({
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                {showOwnerColumn ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Type</TableHead>
                 <TableHead>Clinic</TableHead>
                 <TableHead>Ops status</TableHead>
@@ -229,6 +240,11 @@ export function LocationList({
               {rows.map((loc) => (
                 <TableRow key={loc.id}>
                   <TableCell className="font-medium">{loc.name}</TableCell>
+                  {showOwnerColumn ? (
+                    <TableCell className="text-muted-foreground text-sm">
+                      <span data-slug={loc.ownerOrgSlug}>{loc.ownerName?.trim() || '—'}</span>
+                    </TableCell>
+                  ) : null}
                   <TableCell>
                     <Badge variant="secondary">{typeLabel(loc.type)}</Badge>
                   </TableCell>

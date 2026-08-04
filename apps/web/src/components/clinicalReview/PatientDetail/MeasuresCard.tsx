@@ -97,10 +97,11 @@ function measureSummary(data: Record<string, unknown> | undefined, typeCode: str
 }
 
 function remEarSourceLabel(measure: CdrPatientMeasureItem, multiEar: boolean): string {
-  if (!multiEar) return `Measure ${measure.slug}`
+  const typeName = MEASURE_TYPE_BY_CODE.get(measure.typeCode)?.name ?? measure.typeCode
+  if (!multiEar) return typeName
   const ear = extractRemEarSide(measure)
   const earName = ear === 'left' ? 'Left' : ear === 'right' ? 'Right' : 'Ear'
-  return `${earName} · ${measure.slug}`
+  return `${earName} · ${typeName}`
 }
 
 function remSessionClassName(group: RemMeasureSessionGroup): string {
@@ -258,8 +259,17 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                             <span className="text-muted-foreground text-xs">Restricted</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-xs">{group.visitSlug ?? '—'}</TableCell>
-                        <TableCell className="text-xs">{formatRemDeviceSlugs(group)}</TableCell>
+                        <TableCell className="text-xs" data-slug={group.visitSlug ?? undefined}>
+                          —
+                        </TableCell>
+                        <TableCell
+                          className="text-xs"
+                          data-slug={
+                            group.measures.find((m) => m.deviceSlug)?.deviceSlug ?? undefined
+                          }
+                        >
+                          {formatRemDeviceSlugs(group)}
+                        </TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-wrap items-center justify-end gap-2">
                             {group.measures.map((measure) => (
@@ -267,6 +277,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                                 key={measure.slug}
                                 title="Measure raw payload"
                                 recordLabel={remEarSourceLabel(measure, multiEar)}
+                                recordSlug={measure.slug}
                                 rawPayloadAccess={detail.rawPayloadAccess}
                                 latestCapture={measure.latestCapture}
                               />
@@ -287,7 +298,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                     measure.typeCode === 'USLG' &&
                     measure.data?.payloadStatus === 'metadata_only'
                   return (
-                    <TableRow key={measure.slug}>
+                    <TableRow key={measure.slug} data-slug={measure.slug}>
                       <TableCell className="whitespace-nowrap text-xs">
                         {formatDateTime(measure.observedAt)}
                       </TableCell>
@@ -307,8 +318,12 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="text-xs">{measure.visitSlug ?? '—'}</TableCell>
-                      <TableCell className="text-xs">{measure.deviceSlug ?? '—'}</TableCell>
+                      <TableCell className="text-xs" data-slug={measure.visitSlug ?? undefined}>
+                        —
+                      </TableCell>
+                      <TableCell className="text-xs" data-slug={measure.deviceSlug ?? undefined}>
+                        —
+                      </TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           {canPhi && measure.typeCode === 'AUDG' ? (
@@ -316,7 +331,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                               data={measure.data}
                               description={
                                 <>
-                                  Measure {measure.slug}
+                                  {typeName}
                                   {measure.observedAt != null
                                     ? ` · ${formatDateTime(measure.observedAt)}`
                                     : null}
@@ -326,7 +341,8 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
                           ) : null}
                           <RawPayloadTrigger
                             title="Measure raw payload"
-                            recordLabel={`Measure ${measure.slug}`}
+                            recordLabel={typeName}
+                            recordSlug={measure.slug}
                             rawPayloadAccess={detail.rawPayloadAccess}
                             latestCapture={measure.latestCapture}
                           />

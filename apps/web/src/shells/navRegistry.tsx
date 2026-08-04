@@ -49,8 +49,31 @@ export const FEE_MAPPING_NAV_LINK: NavLinkDefinition = {
   icon: <CircleDollarSign className="size-4" />,
 }
 
+/** Portfolio IWMS practices list (primary anchor). */
+export const OPERATIONAL_PRACTICES_NAV_LINK: NavLinkDefinition = {
+  title: 'Practices',
+  url: '/operational/practices',
+  icon: <Landmark className="size-4" />,
+  matchEnd: true,
+}
+
+/** Portfolio IWMS locations (facilities lens). Practice shell uses Admin → Locations. */
+export const OPERATIONAL_LOCATIONS_NAV_LINK: NavLinkDefinition = {
+  title: 'Locations',
+  url: '/operational/locations',
+  icon: <MapPin className="size-4" />,
+  matchEnd: true,
+}
+
 export const PRACTICE_PROFILE_NAV_LINK: NavLinkDefinition = {
   title: 'Practice profile',
+  url: '/org-profile',
+  icon: <Landmark className="size-4" />,
+}
+
+/** @deprecated Replaced by Practices list for regular portfolio networks. */
+export const PRACTICE_PROFILES_NAV_LINK: NavLinkDefinition = {
+  title: 'Practice profiles',
   url: '/org-profile',
   icon: <Landmark className="size-4" />,
 }

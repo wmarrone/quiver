@@ -22,7 +22,7 @@ export default function PlatformOrgUserDetailRoute() {
 
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
   const orgUsersPath = `${orgDetailPath}/users`
-  const orgCrumbLabel = orgQuery.data?.name ?? orgSlug
+  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
   const user = userQuery.data
   const displayName =
     user != null

@@ -45,12 +45,11 @@ export function PatientDetailView({
 
   const data = detailQuery.data
   const joinedName = [data.patient.givenName, data.patient.familyName].filter(Boolean).join(' ')
-  const name =
-    data.patient.displayFullName ?? (joinedName.length > 0 ? joinedName : data.patient.slug)
+  const name = data.patient.displayFullName ?? (joinedName.length > 0 ? joinedName : '—')
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
+      <div data-slug={data.patient.slug}>
         <Link className="text-primary text-sm hover:underline" to={backPath}>
           ← Back to patients
         </Link>

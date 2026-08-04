@@ -1,4 +1,5 @@
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
+import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
 import { notifyFormErrors } from '@/lib/formErrors'
@@ -71,7 +72,7 @@ function emptyHours(): NonNullable<LocationFormValues['hours']> {
   }))
 }
 
-function emptyDefaults(): LocationFormValues {
+function emptyDefaults(ownerPracticeSlug = ''): LocationFormValues {
   return {
     name: '',
     type: 'physical',
@@ -97,6 +98,7 @@ function emptyDefaults(): LocationFormValues {
     operatingSchedule: '',
     operationalStatus: '',
     acquiredDate: '',
+    ownerPracticeSlug: ownerPracticeSlug.trim(),
     hours: emptyHours(),
   }
 }
@@ -158,15 +160,25 @@ function fromLocation(loc: LocationResponse): LocationFormValues {
     operatingSchedule: loc.operatingSchedule ?? '',
     operationalStatus: loc.operationalStatus ?? '',
     acquiredDate: loc.acquiredDate ?? '',
+    ownerPracticeSlug: loc.ownerOrgSlug ?? '',
     hours: hoursFromLocation(loc),
   }
 }
+
+export type LocationFormVariant = 'admin' | 'facilities'
 
 type LocationFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** When set, dialog edits this location; otherwise creates a new one. */
   location?: LocationResponse | null
+  /**
+   * `admin` — practice-admin form (hours, opened-on, time zone).
+   * `facilities` — IWMS portfolio lens; omits scheduling fields on submit.
+   */
+  variant?: LocationFormVariant
+  /** Prefill owning practice when creating from a practice detail page. */
+  initialOwnerPracticeSlug?: string
 }
 
 function trimOrNull(s: string | undefined): string | null | undefined {
@@ -192,11 +204,18 @@ function optionalNonNegInt(s: string | undefined): number | null {
   return n
 }
 
-export function LocationForm({ open, onOpenChange, location }: LocationFormProps) {
+export function LocationForm({
+  open,
+  onOpenChange,
+  location,
+  variant = 'admin',
+  initialOwnerPracticeSlug,
+}: LocationFormProps) {
   const createMut = useCreateLocationMutation()
   const updateMut = useUpdateLocationMutation()
   const uploadStaged = useUploadStagedDocuments()
   const isEdit = location != null
+  const isFacilities = variant === 'facilities'
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
 
@@ -278,14 +297,17 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
   }
 
   const tenureValue = useWatch({ control: form.control, name: 'tenure' })
+  const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' })
   const isOwned = tenureValue === 'owned'
 
   useEffect(() => {
     if (open) {
-      form.reset(location != null ? fromLocation(location) : emptyDefaults())
+      form.reset(
+        location != null ? fromLocation(location) : emptyDefaults(initialOwnerPracticeSlug ?? ''),
+      )
       setStaged([])
     }
-  }, [open, location, form])
+  }, [open, location, form, initialOwnerPracticeSlug])
 
   useEffect(() => {
     if (!isOwned) {
@@ -311,7 +333,6 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
       postalCode: trimOrNull(values.postalCode),
       country: values.country.trim().toUpperCase(),
       phone: trimOrNull(values.phone),
-      openedOn: trimOrNull(values.openedOn),
       clinicType: optionalEnumOrNull(values.clinicType, isClinicTypeKey) as ClinicTypeKey | null,
       fax: trimOrNull(values.fax),
       website: trimOrNull(values.website),
@@ -319,7 +340,6 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
       squareFootage: optionalNonNegInt(values.squareFootage),
       treatmentRoomCount: optionalNonNegInt(values.treatmentRoomCount),
       internalCode: trimOrNull(values.internalCode),
-      timeZone: optionalEnumOrNull(values.timeZone, isUsTimeZoneId) as UsTimeZoneId | null,
       tenure: optionalEnumOrNull(values.tenure, isLocationTenureKey) as LocationTenureKey | null,
       hasMortgage: values.tenure === 'owned' ? values.hasMortgage === true : null,
       occupiedSince: trimOrNull(values.occupiedSince),
@@ -332,7 +352,15 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         isOperationalStatusKey,
       ) as OperationalStatusKey | null,
       acquiredDate: trimOrNull(values.acquiredDate),
-      hours: hoursPayload,
+      // Facilities lens does not edit scheduling fields; omit so PATCH leaves them unchanged
+      // and CREATE does not invent default hours/opened-on/time-zone.
+      ...(isFacilities
+        ? {}
+        : {
+            openedOn: trimOrNull(values.openedOn),
+            timeZone: optionalEnumOrNull(values.timeZone, isUsTimeZoneId) as UsTimeZoneId | null,
+            hours: hoursPayload,
+          }),
     }
     try {
       if (isEdit) {
@@ -342,7 +370,11 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         })
         toast.success('Location updated.')
       } else {
-        const created = await createMut.mutateAsync(bodyBase)
+        const ownerSlug = values.ownerPracticeSlug?.trim()
+        const created = await createMut.mutateAsync({
+          ...bodyBase,
+          ...(ownerSlug != null && ownerSlug.length > 0 ? { ownerPracticeSlug: ownerSlug } : {}),
+        })
         if (staged.length > 0) {
           setUploadingDocs(true)
           try {
@@ -375,7 +407,9 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Edit location' : 'Add location'}</DialogTitle>
           <DialogDescription>
-            Physical sites and virtual service areas can be assigned to users.
+            {isFacilities
+              ? 'Practice sites for facilities, leases, and equipment. Scheduling fields are managed by the practice.'
+              : 'Physical sites and virtual service areas can be assigned to users.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -384,6 +418,19 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
           }}
         >
           <FieldGroup className="max-h-[70vh] gap-4 overflow-y-auto py-2 pr-1">
+            {!isEdit ? (
+              <OwnerPracticePicker
+                value={ownerPracticeSlug || undefined}
+                allowNetworkWide={false}
+                disabled={pending}
+                onChange={({ practiceSlug }) => {
+                  form.setValue(
+                    'ownerPracticeSlug',
+                    practiceSlug != null && practiceSlug.length > 0 ? practiceSlug : '',
+                  )
+                }}
+              />
+            ) : null}
             <Controller
               name="name"
               control={form.control}
@@ -399,20 +446,22 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
                 </Field>
               )}
             />
-            <Controller
-              name="openedOn"
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel htmlFor="loc-opened-on">Opened on</FieldLabel>
-                  <Input {...field} id="loc-opened-on" type="date" />
-                  <FieldDescription>
-                    Optional. Used for provider-hours history. When unset, the first scheduled
-                    appointment month is used.
-                  </FieldDescription>
-                </Field>
-              )}
-            />
+            {!isFacilities ? (
+              <Controller
+                name="openedOn"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="loc-opened-on">Opened on</FieldLabel>
+                    <Input {...field} id="loc-opened-on" type="date" />
+                    <FieldDescription>
+                      Optional. Used for provider-hours history. When unset, the first scheduled
+                      appointment month is used.
+                    </FieldDescription>
+                  </Field>
+                )}
+              />
+            ) : null}
             <Controller
               name="type"
               control={form.control}
@@ -517,31 +566,33 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
                   </Field>
                 )}
               />
-              <Controller
-                name="timeZone"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Time zone</FieldLabel>
-                    <Select
-                      value={field.value && field.value.length > 0 ? field.value : UNSET}
-                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Unset" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNSET}>Unset</SelectItem>
-                        {US_TIME_ZONES.map((t) => (
-                          <SelectItem key={t.id} value={t.id}>
-                            {t.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
+              {!isFacilities ? (
+                <Controller
+                  name="timeZone"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>Time zone</FieldLabel>
+                      <Select
+                        value={field.value && field.value.length > 0 ? field.value : UNSET}
+                        onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Unset" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={UNSET}>Unset</SelectItem>
+                          {US_TIME_ZONES.map((t) => (
+                            <SelectItem key={t.id} value={t.id}>
+                              {t.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  )}
+                />
+              ) : null}
               <Controller
                 name="tenure"
                 control={form.control}
@@ -717,86 +768,92 @@ export function LocationForm({ open, onOpenChange, location }: LocationFormProps
               </div>
             </Field>
 
-            <Field>
-              <FieldLabel>Hours of operation</FieldLabel>
-              <FieldDescription>
-                Weekly schedule. Add up to three intervals per day for split shifts. Closed days
-                ignore open/close times.
-              </FieldDescription>
-              <div className="mt-2 space-y-3">
-                {DAYS_OF_WEEK.map((day) => {
-                  const dayEntries = hoursByDay.get(day.code) ?? []
-                  const isClosed = dayEntries.length === 0 || dayEntries.every((e) => e.isClosed)
-                  const openEntries = dayEntries.filter((e) => !e.isClosed)
-                  return (
-                    <div key={day.code} className="space-y-2 rounded-md border p-2">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="w-12 text-sm font-medium">{day.shortName}</span>
-                        <label className="flex items-center gap-1.5 text-sm">
-                          <Checkbox
-                            checked={isClosed}
-                            onCheckedChange={(c) => setDayClosed(day.code, c === true)}
-                          />
-                          Closed
-                        </label>
-                        {!isClosed && openEntries.length < 3 ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2"
-                            onClick={() => addInterval(day.code)}
-                          >
-                            Add interval
-                          </Button>
-                        ) : null}
-                      </div>
-                      {!isClosed
-                        ? openEntries.map((entry) => {
-                            const index = entry.fieldIndex
-                            const field = hourFields[index]
-                            if (field == null) return null
-                            return (
-                              <div
-                                key={field.id}
-                                className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pl-12"
-                              >
-                                <Controller
-                                  name={`hours.${index}.opensAt`}
-                                  control={form.control}
-                                  render={({ field: f }) => (
-                                    <Input {...f} type="time" aria-label={`${day.name} opens at`} />
-                                  )}
-                                />
-                                <Controller
-                                  name={`hours.${index}.closesAt`}
-                                  control={form.control}
-                                  render={({ field: f }) => (
-                                    <Input
-                                      {...f}
-                                      type="time"
-                                      aria-label={`${day.name} closes at`}
-                                    />
-                                  )}
-                                />
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-8 px-2"
-                                  onClick={() => removeInterval(index, day.code)}
+            {!isFacilities ? (
+              <Field>
+                <FieldLabel>Hours of operation</FieldLabel>
+                <FieldDescription>
+                  Weekly schedule. Add up to three intervals per day for split shifts. Closed days
+                  ignore open/close times.
+                </FieldDescription>
+                <div className="mt-2 space-y-3">
+                  {DAYS_OF_WEEK.map((day) => {
+                    const dayEntries = hoursByDay.get(day.code) ?? []
+                    const isClosed = dayEntries.length === 0 || dayEntries.every((e) => e.isClosed)
+                    const openEntries = dayEntries.filter((e) => !e.isClosed)
+                    return (
+                      <div key={day.code} className="space-y-2 rounded-md border p-2">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="w-12 text-sm font-medium">{day.shortName}</span>
+                          <label className="flex items-center gap-1.5 text-sm">
+                            <Checkbox
+                              checked={isClosed}
+                              onCheckedChange={(c) => setDayClosed(day.code, c === true)}
+                            />
+                            Closed
+                          </label>
+                          {!isClosed && openEntries.length < 3 ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2"
+                              onClick={() => addInterval(day.code)}
+                            >
+                              Add interval
+                            </Button>
+                          ) : null}
+                        </div>
+                        {!isClosed
+                          ? openEntries.map((entry) => {
+                              const index = entry.fieldIndex
+                              const field = hourFields[index]
+                              if (field == null) return null
+                              return (
+                                <div
+                                  key={field.id}
+                                  className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pl-12"
                                 >
-                                  Remove
-                                </Button>
-                              </div>
-                            )
-                          })
-                        : null}
-                    </div>
-                  )
-                })}
-              </div>
-            </Field>
+                                  <Controller
+                                    name={`hours.${index}.opensAt`}
+                                    control={form.control}
+                                    render={({ field: f }) => (
+                                      <Input
+                                        {...f}
+                                        type="time"
+                                        aria-label={`${day.name} opens at`}
+                                      />
+                                    )}
+                                  />
+                                  <Controller
+                                    name={`hours.${index}.closesAt`}
+                                    control={form.control}
+                                    render={({ field: f }) => (
+                                      <Input
+                                        {...f}
+                                        type="time"
+                                        aria-label={`${day.name} closes at`}
+                                      />
+                                    )}
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 px-2"
+                                    onClick={() => removeInterval(index, day.code)}
+                                  >
+                                    Remove
+                                  </Button>
+                                </div>
+                              )
+                            })
+                          : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </Field>
+            ) : null}
             {!isEdit ? (
               <DocumentsStager
                 value={staged}

@@ -70,7 +70,7 @@ export function AuthDomainDetailPanel({
   const verified = authDomain.verifiedAt != null
 
   const heading = (
-    <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-4" data-slug={authDomain.slug}>
       <div className="space-y-1">
         {variant === 'page' ? (
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
@@ -85,7 +85,6 @@ export function AuthDomainDetailPanel({
             {authDomain.impersonationOnly ? <ImpersonationOnlyBadge /> : null}
           </h2>
         )}
-        <p className="text-muted-foreground font-mono text-sm">{authDomain.slug}</p>
         {variant === 'embedded' ? (
           <p className="text-muted-foreground text-xs">
             <Link
@@ -249,8 +248,12 @@ export function AuthDomainDetailPanel({
                   <h4 className="font-medium">Re-attached on app client</h4>
                   <ul className="divide-y rounded-md border">
                     {reconcileResult.repaired.map((r) => (
-                      <li key={`${r.slug}-${r.cognitoIdpName}`} className="p-3 font-mono text-xs">
-                        {r.cognitoIdpName} ({r.slug})
+                      <li
+                        key={`${r.slug}-${r.cognitoIdpName}`}
+                        className="p-3 font-mono text-xs"
+                        data-slug={r.slug}
+                      >
+                        {r.cognitoIdpName}
                       </li>
                     ))}
                   </ul>
@@ -261,10 +264,12 @@ export function AuthDomainDetailPanel({
                   <h4 className="text-destructive font-medium">Repair errors</h4>
                   <ul className="border-destructive/30 divide-y rounded-md border">
                     {reconcileResult.errors.map((e) => (
-                      <li key={`${e.slug}-${e.cognitoIdpName}`} className="space-y-1 p-3">
-                        <div className="font-mono text-xs">
-                          {e.cognitoIdpName} ({e.slug})
-                        </div>
+                      <li
+                        key={`${e.slug}-${e.cognitoIdpName}`}
+                        className="space-y-1 p-3"
+                        data-slug={e.slug}
+                      >
+                        <div className="font-mono text-xs">{e.cognitoIdpName}</div>
                         <div className="text-muted-foreground">{e.message}</div>
                       </li>
                     ))}
@@ -278,8 +283,7 @@ export function AuthDomainDetailPanel({
                   <h4 className="font-medium">Remaining drift</h4>
                   <ul className="divide-y rounded-md border">
                     {reconcileResult.drift.map((d) => (
-                      <li key={d.authDomainId} className="space-y-1 p-3">
-                        <div className="font-mono text-xs">{d.slug}</div>
+                      <li key={d.authDomainId} className="space-y-1 p-3" data-slug={d.slug}>
                         <div>
                           <Badge variant="outline" className="mr-2">
                             {d.syncStatus}

@@ -19,11 +19,10 @@ function displayName(row: {
   displayFullName: string | null
   givenName: string | null
   familyName: string | null
-  slug: string
 }): string {
   if (row.displayFullName) return row.displayFullName
   const parts = [row.givenName, row.familyName].filter(Boolean)
-  return parts.length > 0 ? parts.join(' ') : row.slug
+  return parts.length > 0 ? parts.join(' ') : '—'
 }
 
 export function BullseyePatientPicker({
@@ -61,7 +60,7 @@ export function BullseyePatientPicker({
         </SelectTrigger>
         <SelectContent>
           {(listQuery.data?.items ?? []).map((p) => (
-            <SelectItem key={p.slug} value={p.slug}>
+            <SelectItem key={p.slug} value={p.slug} data-slug={p.slug}>
               {displayName(p)}
             </SelectItem>
           ))}

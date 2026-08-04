@@ -1,9 +1,13 @@
-import { testApiBase } from '@/__tests__/test-utils'
+import { renderWithProviders as renderRoute, testApiBase } from '@/__tests__/test-utils'
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import ContactsRoute from '@/routes/operational/contacts'
 import ContractsRoute from '@/routes/operational/contracts'
 import LicensesRoute from '@/routes/operational/licenses'
+import LocationsRoute from '@/routes/operational/locations'
+import LocationDetailRoute from '@/routes/operational/locations/[slug]'
+import PracticesRoute from '@/routes/operational/practices'
+import PracticeDetailRoute from '@/routes/operational/practices/[slug]'
 import VendorsRoute from '@/routes/operational/vendors'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -15,12 +19,17 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const { mockSessionQuery } = vi.hoisted(() => ({
+const { mockSessionQuery, mockActiveOrgName } = vi.hoisted(() => ({
   mockSessionQuery: vi.fn(),
+  mockActiveOrgName: vi.fn(() => 'Practice Org'),
 }))
 
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => mockSessionQuery(),
+}))
+
+vi.mock('@/hooks/useActiveOrgName', () => ({
+  useActiveOrgName: () => mockActiveOrgName(),
 }))
 
 const emptyProfile = {
@@ -47,15 +56,65 @@ const emptyProfile = {
   updatedAt: null,
 }
 
+const hubLocation = {
+  id: 1,
+  slug: 'hub-main',
+  orgId: 10,
+  ownerOrgSlug: 'hub',
+  ownerName: 'Hub Practice',
+  name: 'Hub Main',
+  type: 'physical',
+  addressLine1: '100 Main St',
+  addressLine2: null,
+  city: 'Austin',
+  state: 'TX',
+  postalCode: '78701',
+  country: 'US',
+  phone: null,
+  clinicType: null,
+  fax: null,
+  website: null,
+  taxId: null,
+  squareFootage: 2400,
+  treatmentRoomCount: 2,
+  internalCode: null,
+  timeZone: null,
+  tenure: null,
+  hasMortgage: null,
+  occupiedSince: null,
+  operatingSchedule: null,
+  operationalStatus: null,
+  acquiredDate: null,
+  hours: [],
+  openedOn: null,
+  deactivatedAt: null,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+}
+
 const server = setupServer(
   http.get(`${testApiBase}/api/org-profile`, () => HttpResponse.json(emptyProfile)),
   http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/vendors`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
-  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([hubLocation])),
+  http.get(`${testApiBase}/api/locations/:slug`, ({ params }) => {
+    if (params.slug === 'hub-main') return HttpResponse.json(hubLocation)
+    return HttpResponse.json({ title: 'Not found' }, { status: 404 })
+  }),
   http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/documents`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-scope/practices`, () =>
+    HttpResponse.json({
+      practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', isSelf: false }],
+      selfOrgId: 1,
+      selfOrgSlug: 'net',
+      selfName: 'Network',
+      canOwnNetworkScope: true,
+      operationalScopeOrgCount: 1,
+    }),
+  ),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -109,7 +168,7 @@ describe('operational routes smoke', () => {
     renderWithProviders(<ContractsRoute />)
 
     expect(screen.getByRole('heading', { name: /^Contracts$/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No contracts yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add contract/i })).toBeInTheDocument()
   })
@@ -129,7 +188,7 @@ describe('operational routes smoke', () => {
     renderWithProviders(<ContactsRoute />)
 
     expect(screen.getByRole('heading', { name: /^Contacts$/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No contacts yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add contact/i })).toBeInTheDocument()
 
@@ -143,7 +202,7 @@ describe('operational routes smoke', () => {
     renderWithProviders(<VendorsRoute />)
 
     expect(screen.getByRole('heading', { name: /^Vendors$/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No vendors yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add vendor/i })).toBeInTheDocument()
 
@@ -155,8 +214,10 @@ describe('operational routes smoke', () => {
     mockPracticeSession()
     renderWithProviders(<PracticeProfileRoute />)
 
-    expect(screen.getByRole('heading', { name: /Practice profile/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Practice profile$/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Legal names, tax ID, HQ address, and owner contacts for this practice/i),
+    ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument())
   })
 
@@ -167,7 +228,7 @@ describe('operational routes smoke', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: /Audiology equipment/i })).toBeInTheDocument(),
     )
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument()
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
     expect(screen.queryByText(/^Category$/)).not.toBeInTheDocument()
@@ -182,5 +243,87 @@ describe('operational routes smoke', () => {
     )
     expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument()
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
+  })
+
+  it('renders practices list page', async () => {
+    mockPracticeSession()
+    renderRoute(<PracticesRoute />, {
+      initialEntries: ['/operational/practices'],
+      path: '/operational/practices',
+    })
+
+    expect(screen.getByRole('heading', { name: /^Practices$/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Hub Practice')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Hub Practice' })).toHaveAttribute(
+      'href',
+      '/operational/practices/hub',
+    )
+  })
+
+  it('renders practice detail dashboard sections', async () => {
+    const user = userEvent.setup()
+    mockPracticeSession()
+    renderRoute(<PracticeDetailRoute />, {
+      initialEntries: ['/operational/practices/hub'],
+      path: '/operational/practices/:slug',
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Hub Practice' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('heading', { name: /^Needs attention$/i })).toBeInTheDocument()
+    expect(document.getElementById('section-locations')).toBeTruthy()
+    expect(document.getElementById('section-contracts')).toBeTruthy()
+    expect(document.getElementById('section-licenses')).toBeTruthy()
+    expect(document.getElementById('section-equipment')).toBeTruthy()
+    expect(document.getElementById('section-documents')).toBeTruthy()
+    expect(document.getElementById('section-profile')).toBeTruthy()
+
+    const manageButtons = screen.getAllByRole('button', { name: /Manage all/i })
+    expect(manageButtons.length).toBeGreaterThan(0)
+    const before = manageButtons.length
+    await user.click(manageButtons[0]!)
+    await waitFor(() => {
+      const after = screen.getAllByRole('button', { name: /Manage all/i }).length
+      expect(after).toBeLessThan(before)
+    })
+  })
+
+  it('renders locations list page', async () => {
+    mockPracticeSession()
+    renderRoute(<LocationsRoute />, {
+      initialEntries: ['/operational/locations'],
+      path: '/operational/locations',
+    })
+
+    expect(screen.getByRole('heading', { name: /^Locations$/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Hub Main' })).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Hub Main' })).toHaveAttribute(
+      'href',
+      '/operational/locations/hub-main',
+    )
+    expect(screen.getByText('Annual run-rate')).toBeInTheDocument()
+  })
+
+  it('renders location detail dashboard sections', async () => {
+    mockPracticeSession()
+    renderRoute(<LocationDetailRoute />, {
+      initialEntries: ['/operational/locations/hub-main'],
+      path: '/operational/locations/:slug',
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Hub Main' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('link', { name: 'Hub Practice' })).toHaveAttribute(
+      'href',
+      '/operational/practices/hub',
+    )
+    expect(screen.getByText('Facilities')).toBeInTheDocument()
+    expect(screen.getByText('Contracts')).toBeInTheDocument()
+    expect(screen.getByText('Licenses')).toBeInTheDocument()
+    expect(screen.getByText('Equipment')).toBeInTheDocument()
+    expect(screen.getByText('Documents')).toBeInTheDocument()
+    expect(screen.getByText(/100 Main St/)).toBeInTheDocument()
   })
 })

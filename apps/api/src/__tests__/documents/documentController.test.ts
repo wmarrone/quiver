@@ -10,6 +10,13 @@ import { createDocumentController } from '../../controllers/documentController'
 import type { DocumentStorageService } from '../../services/documents/DocumentStorageService'
 import type { Principal } from '../../types/principal'
 
+vi.mock('../../services/operational/resolveOpsScope', () => ({
+  resolveOpsScope: vi.fn(),
+  resolveOpsScopeOrgIds: vi.fn(async () => [1, 10]),
+}))
+
+import { resolveOpsScope } from '../../services/operational/resolveOpsScope'
+
 function mockRes() {
   const res = {
     statusCode: 200,
@@ -280,5 +287,67 @@ describe('documentController', () => {
       vi.fn(),
     )
     expect(res.statusCode).toBe(409)
+  })
+
+  it('list with ownerPracticeSlug scopes to that practice org host documents', async () => {
+    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
+      self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },
+      practices: [{ id: 10, slug: 'hubpracticeslug1234567', name: 'Hub', type: 2 }],
+      scopeOrgIds: [1, 10],
+      canOwnNetworkScope: true,
+      operationalScopeOrgCount: 1,
+    })
+
+    const qb = {
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([]),
+    }
+    documentRepo.createQueryBuilder = vi.fn().mockReturnValue(qb)
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.list(
+      {
+        principal: operatorPrincipal(),
+        query: { ownerPracticeSlug: 'hubpracticeslug1234567' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toEqual([])
+    expect(qb.where).toHaveBeenCalledWith('d.orgId = :orgId', { orgId: 10 })
+    const orgHost = DOCUMENT_HOST_TYPE_BY_KEY.get('org')!
+    expect(qb.andWhere).toHaveBeenCalledWith('d.hostType = :ht', { ht: orgHost.code })
+    expect(qb.andWhere).toHaveBeenCalledWith('d.hostId = :hid', { hid: 10 })
+  })
+
+  it('list with ownerPracticeSlug 404s when practice is outside ops scope', async () => {
+    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
+      self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },
+      practices: [],
+      scopeOrgIds: [1],
+      canOwnNetworkScope: true,
+      operationalScopeOrgCount: 0,
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.list(
+      {
+        principal: operatorPrincipal(),
+        query: { ownerPracticeSlug: 'unknownpracticeslug123' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(404)
+    expect(documentRepo.createQueryBuilder).not.toHaveBeenCalled()
   })
 })

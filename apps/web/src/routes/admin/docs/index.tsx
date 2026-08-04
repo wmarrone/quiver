@@ -44,15 +44,13 @@ export default function AdminDocsListRoute() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Title</TableHead>
-                    <TableHead>Slug</TableHead>
                     <TableHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {groupItems.map((item) => (
-                    <TableRow key={item.slug}>
+                    <TableRow key={item.slug} data-slug={item.slug}>
                       <TableCell className="font-medium">{item.title}</TableCell>
-                      <TableCell className="font-mono text-xs">{item.slug}</TableCell>
                       <TableCell className="text-right">
                         <Button variant="link" asChild>
                           <Link to={`/admin/docs/${item.slug}`}>Open</Link>

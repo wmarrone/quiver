@@ -179,13 +179,20 @@ export function ReportingHoursAdmin() {
                     <SelectValue placeholder="Select provider" />
                   </SelectTrigger>
                   <SelectContent>
-                    {(providersQuery.data ?? []).map((provider) => (
-                      <SelectItem key={provider.slug} value={provider.slug}>
-                        {provider.fullName ??
-                          [provider.givenName, provider.familyName].filter(Boolean).join(' ') ??
-                          provider.slug}
-                      </SelectItem>
-                    ))}
+                    {(providersQuery.data ?? []).map((provider) => {
+                      const name =
+                        provider.fullName?.trim() ||
+                        [provider.givenName, provider.familyName].filter(Boolean).join(' ').trim()
+                      return (
+                        <SelectItem
+                          key={provider.slug}
+                          value={provider.slug}
+                          data-slug={provider.slug}
+                        >
+                          {name.length > 0 ? name : '—'}
+                        </SelectItem>
+                      )
+                    })}
                   </SelectContent>
                 </Select>
               </div>

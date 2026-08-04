@@ -52,5 +52,13 @@ describe('buildFeatureDefaultRows family posture', () => {
   it('practices still get clinical defaults for managers', () => {
     expect(enabled(aud, 'practice_manager', 'cdr.clinical-review.read')).toBe(true)
     expect(enabled(aud, 'practice_manager', 'org-admin.users.manage')).toBe(true)
+    expect(enabled(aud, 'practice_manager', 'org-admin.locations.manage')).toBe(true)
+  })
+
+  it('network org_admin does not get locations.manage (IWMS uses operational.facilities)', () => {
+    const network = ORG_TYPE_BY_KEY.get('network')!.code
+    expect(enabled(network, 'org_admin', 'org-admin.locations.manage')).toBe(false)
+    expect(enabled(network, 'org_user', 'org-admin.locations.manage')).toBe(false)
+    expect(enabled(network, 'org_admin', 'operational.facilities.manage')).toBe(true)
   })
 })

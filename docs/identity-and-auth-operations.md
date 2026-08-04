@@ -393,13 +393,14 @@ Every cross-organization action is audited with `effective_org_id` set to the ta
 
 **Org context** (`X-Org-Context`) switches which **organization** rows apply for a request, but the **user** is still the signed-in account.
 
-**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner and exposes **Act as user…** from the operator shell.
+**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner (target email + **current org name**) and exposes **Act as user…** from the operator shell.
 
 Operational rules:
 
 - Targets must be **active** users in an **active** org; you cannot impersonate another **platform admin**.
 - **Start** and **stop** write `IMPERSONATION_STARTED` / `IMPERSONATION_STOPPED` audit rows. While impersonating, other audit rows set **`actor_user_id`** to the operator and **`acting_as_user_id`** to the target so SQL can answer “who did what on behalf of whom.”
 - **`GET /api/me/impersonate/candidates`** lists users in a chosen org (operator only) for the picker.
+- **Active org (hats):** starting impersonation clears `session.activeOrgId` so the session begins on the target’s **default org**. Operators may then switch among the target’s memberships with `POST /api/me/active-org` or the account-menu **Working as** control (same as the customer). The principal’s roles/features follow the active membership; the banner and header show the current org. There is no `/auth/select-org` redirect while impersonating.
 
 ---
 

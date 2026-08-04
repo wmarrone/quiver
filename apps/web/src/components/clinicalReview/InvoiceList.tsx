@@ -51,7 +51,7 @@ function ClinicCell({
         className="text-primary hover:underline"
         to={`${invoicesBase}?location=${encodeURIComponent(location.slug)}`}
       >
-        {location.name ?? clinicName ?? location.slug}
+        {location.name ?? clinicName ?? '—'}
       </Link>
     )
   }
@@ -73,7 +73,7 @@ function StaffCell({
         className="text-primary hover:underline"
         to={`${invoicesBase}?staff=${encodeURIComponent(staff.slug)}`}
       >
-        {staff.fullName ?? staffName ?? staff.slug}
+        {staff.fullName ?? staffName ?? '—'}
       </Link>
     )
   }

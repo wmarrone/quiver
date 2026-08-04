@@ -16,7 +16,7 @@ export default function AdminOrgAppointmentTypesRoute() {
   const orgQuery = useOrg(slug.length > 0 ? slug : undefined)
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(slug)}`
   const locationsPath = `/admin/orgs/${encodeURIComponent(slug)}/locations`
-  const orgCrumbLabel = orgQuery.data?.name ?? slug
+  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">

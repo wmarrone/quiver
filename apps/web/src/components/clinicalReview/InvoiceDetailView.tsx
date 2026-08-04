@@ -34,7 +34,7 @@ function displayPatientName(row: {
 }): string {
   if (row.displayFullName) return row.displayFullName
   const parts = [row.givenName, row.familyName].filter(Boolean)
-  return parts.length > 0 ? parts.join(' ') : row.slug
+  return parts.length > 0 ? parts.join(' ') : '—'
 }
 
 function RefLink({
@@ -54,7 +54,7 @@ function RefLink({
         className="text-primary hover:underline"
         to={`${invoicesBase}?location=${encodeURIComponent(location.slug)}`}
       >
-        {location.name ?? location.slug}
+        {location.name ?? '—'}
       </Link>
     )
   }
@@ -64,7 +64,7 @@ function RefLink({
         className="text-primary hover:underline"
         to={`${invoicesBase}?staff=${encodeURIComponent(staff.slug)}`}
       >
-        {staff.fullName ?? staff.slug}
+        {staff.fullName ?? '—'}
       </Link>
     )
   }
@@ -102,9 +102,7 @@ export function InvoiceDetailView({
         <Link className="text-primary text-sm hover:underline" to={listBack}>
           ← Back to invoices
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Invoice {data.ehrId ?? data.slug}
-        </h1>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Invoice {data.ehrId ?? '—'}</h1>
         <p className="text-muted-foreground text-sm">
           <Link
             className="text-primary hover:underline"
@@ -127,7 +125,8 @@ export function InvoiceDetailView({
           <CardTitle>Summary</CardTitle>
           <RawPayloadTrigger
             title="Invoice raw payload"
-            recordLabel={`Invoice ${data.slug}`}
+            recordLabel={data.ehrId ?? 'Invoice'}
+            recordSlug={data.slug}
             rawPayloadAccess={data.rawPayloadAccess}
             latestCapture={data.latestCapture}
           />

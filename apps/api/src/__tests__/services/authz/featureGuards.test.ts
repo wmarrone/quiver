@@ -2,7 +2,11 @@ import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
-import { requireFeature, requireFeatureOrOperator } from '../../../services/authz/featureGuards'
+import {
+  requireAnyFeatureOrOperator,
+  requireFeature,
+  requireFeatureOrOperator,
+} from '../../../services/authz/featureGuards'
 import type { Principal } from '../../../types/principal'
 import { testPrincipal } from '../../testPrincipal'
 
@@ -199,6 +203,35 @@ describe('featureGuards', () => {
     })
     await m(makeReq(p), res, next)
     expect(mockIsFeatureEnabled).toHaveBeenCalled()
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  it('requireAnyFeatureOrOperator: portfolio facilities.manage unlocks locations without locations.manage', async () => {
+    mockIsFeatureEnabled.mockImplementation(
+      async (key: string) => key === 'operational.facilities.manage',
+    )
+    const m = requireAnyFeatureOrOperator(ds, [
+      'org-admin.locations.manage',
+      'operational.facilities.manage',
+    ])
+    const { res } = makeRes()
+    const next = vi.fn()
+    const p = testPrincipal({
+      userId: 42,
+      orgId: 100,
+      orgSlug: 'net',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['org_admin'],
+      orgType: 1,
+      effectiveOrgId: 100,
+      effectiveOrgSlug: 'net',
+      effectiveOrgType: 1,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      actingAsUserId: 42,
+    })
+    await m(makeReq(p), res, next)
     expect(next).toHaveBeenCalledTimes(1)
   })
 })

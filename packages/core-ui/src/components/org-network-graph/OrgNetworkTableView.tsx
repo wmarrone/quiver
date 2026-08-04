@@ -34,7 +34,6 @@ export function OrgNetworkTableView({
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead>Slug</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Flags</TableHead>
             </TableRow>
@@ -43,6 +42,7 @@ export function OrgNetworkTableView({
             {orgs.map((o) => (
               <TableRow
                 key={o.id}
+                data-slug={o.slug}
                 className={onSelectOrg != null ? 'cursor-pointer' : undefined}
                 onClick={() => onSelectOrg?.(o)}
                 tabIndex={onSelectOrg != null ? 0 : undefined}
@@ -54,7 +54,6 @@ export function OrgNetworkTableView({
                 }}
               >
                 <TableCell>{o.name}</TableCell>
-                <TableCell>{o.slug}</TableCell>
                 <TableCell>{ORG_TYPE_BY_CODE.get(o.type)?.name ?? o.type}</TableCell>
                 <TableCell className="text-xs">
                   {[

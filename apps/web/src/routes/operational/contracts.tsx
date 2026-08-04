@@ -1,10 +1,12 @@
 import { VendorContractList } from '@/components/operational/VendorContractList'
+import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
 export default function ContractsRoute() {
   const { data: session, isLoading } = useSessionQuery()
   const principal = session?.principal
+  const orgName = useActiveOrgName()
 
   if (isLoading || principal == null) {
     return (
@@ -21,7 +23,7 @@ export default function ContractsRoute() {
         <h1 className="text-2xl font-semibold tracking-tight">Contracts</h1>
         <p className="text-muted-foreground text-sm">
           Leases, insurance, utilities, HVAC, and other facility service agreements. Organization:{' '}
-          {principal.orgSlug}
+          {orgName}
         </p>
       </div>
       <VendorContractList />

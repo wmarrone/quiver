@@ -151,13 +151,16 @@ export function ReportingHoursAssignmentsPanel({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>All providers</SelectItem>
-              {(providersQuery.data ?? []).map((provider) => (
-                <SelectItem key={provider.slug} value={provider.slug}>
-                  {provider.fullName ??
-                    [provider.givenName, provider.familyName].filter(Boolean).join(' ') ??
-                    provider.slug}
-                </SelectItem>
-              ))}
+              {(providersQuery.data ?? []).map((provider) => {
+                const name =
+                  provider.fullName?.trim() ||
+                  [provider.givenName, provider.familyName].filter(Boolean).join(' ').trim()
+                return (
+                  <SelectItem key={provider.slug} value={provider.slug} data-slug={provider.slug}>
+                    {name.length > 0 ? name : '—'}
+                  </SelectItem>
+                )
+              })}
             </SelectContent>
           </Select>
         </div>
@@ -205,9 +208,7 @@ export function ReportingHoursAssignmentsPanel({
           {editAssignment != null ? (
             <div className="grid gap-4 py-2">
               <div className="text-sm">
-                <div className="font-medium">
-                  {editAssignment.providerName ?? editAssignment.providerSlug}
-                </div>
+                <div className="font-medium">{editAssignment.providerName?.trim() || '—'}</div>
                 <div className="text-muted-foreground">{editAssignment.locationName}</div>
               </div>
               <div className="grid gap-2">
@@ -266,7 +267,7 @@ function LocationAssignmentGroup({
   onEdit: (assignment: RptProviderLocationAssignmentResponse) => void
   onRemove: (slug: string) => void
 }) {
-  const locationName = assignments[0]?.locationName ?? locationSlug
+  const locationName = assignments[0]?.locationName?.trim() || '—'
 
   return (
     <Collapsible defaultOpen className="rounded-lg border">
@@ -274,6 +275,7 @@ function LocationAssignmentGroup({
         <button
           type="button"
           className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+          data-slug={locationSlug}
         >
           <div className="flex items-center gap-2">
             <ChevronDown className="size-4 shrink-0 transition-transform [[data-state=open]_&]:rotate-180" />
@@ -294,8 +296,10 @@ function LocationAssignmentGroup({
           </TableHeader>
           <TableBody>
             {assignments.map((assignment) => (
-              <TableRow key={assignment.slug}>
-                <TableCell>{assignment.providerName ?? assignment.providerSlug}</TableCell>
+              <TableRow key={assignment.slug} data-slug={assignment.slug}>
+                <TableCell data-slug={assignment.providerSlug}>
+                  {assignment.providerName?.trim() || '—'}
+                </TableCell>
                 <TableCell>{assignment.weeklyHours}</TableCell>
                 <TableCell>
                   {assignment.effectiveStart}

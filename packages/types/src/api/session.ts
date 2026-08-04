@@ -40,6 +40,11 @@ export type SessionPrincipal = {
    * be hidden (e.g. a Network with no practices in portfolio).
    */
   operationalScopeOrgCount?: number
+  /**
+   * When true, the effective org is a Network flagged as a practice group (one legal
+   * practice across multiple EHR practice orgs). Used to show a self practice profile.
+   */
+  isPracticeGroup?: boolean
 }
 
 /** When the signed-in operator is impersonating a customer user; otherwise null on the response. */

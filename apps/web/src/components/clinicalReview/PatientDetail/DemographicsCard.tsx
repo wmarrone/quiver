@@ -28,7 +28,8 @@ export function DemographicsCard({ data }: { data: CdrPatientDetailResponse }) {
         <CardTitle>Demographics</CardTitle>
         <RawPayloadTrigger
           title="Patient raw payload"
-          recordLabel={`Patient ${p.slug}`}
+          recordLabel={p.displayFullName ?? p.ehrId ?? 'Patient'}
+          recordSlug={p.slug}
           rawPayloadAccess={data.rawPayloadAccess}
           latestCapture={data.latestCapture}
         />
