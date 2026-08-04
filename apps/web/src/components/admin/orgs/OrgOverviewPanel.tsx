@@ -129,7 +129,7 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
 
   return (
     <>
-      <Card id="org-overview" className="scroll-mt-4">
+      <Card id="org-overview" className="scroll-mt-4" data-slug={org.slug}>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
           <div className="space-y-1">
             {ancestors.length > 0 ? (
@@ -140,6 +140,7 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
                     <Link
                       to={`/admin/orgs/${encodeURIComponent(ancestor.slug)}`}
                       className="hover:text-foreground underline-offset-2 hover:underline"
+                      data-slug={ancestor.slug}
                     >
                       {ancestor.name}
                     </Link>
@@ -158,7 +159,6 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
               ) : null}
               {showHipaaBaBadge ? <HipaaBaBadge /> : null}
             </CardTitle>
-            <p className="text-muted-foreground font-mono text-sm">{org.slug}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>

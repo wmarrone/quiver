@@ -35,10 +35,9 @@ export default function AdminQuestionnaireResponsesRoute() {
             Questionnaire detail
           </Link>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2" data-slug={slug}>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         </div>
-        <p className="text-muted-foreground mt-1 font-mono text-xs">{slug}</p>
         <p className="text-muted-foreground mt-2 text-sm">
           Responses across all versions of this questionnaire. Test responses are included and
           flagged.

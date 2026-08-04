@@ -109,7 +109,7 @@ export function LineItemList({ basePath = '/clinical-review', contextLabel }: Li
                     className="text-primary hover:underline"
                     to={`${basePath}/${encodeURIComponent(row.patient.slug)}`}
                   >
-                    {row.patient.displayFullName ?? row.patient.ehrId ?? row.patient.slug}
+                    {row.patient.displayFullName ?? row.patient.ehrId ?? '—'}
                   </Link>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs">

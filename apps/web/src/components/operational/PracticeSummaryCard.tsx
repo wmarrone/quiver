@@ -80,12 +80,11 @@ export function PracticeSummaryCard({
       <CardHeader className="space-y-2 pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <CardTitle className="text-base leading-snug">
+            <CardTitle className="text-base leading-snug" data-slug={orgSlug}>
               <Link to={href} className="text-primary hover:underline">
                 {name}
               </Link>
             </CardTitle>
-            <p className="text-muted-foreground mt-0.5 font-mono text-xs">{orgSlug}</p>
           </div>
           {severityBadge(signals.worst)}
         </div>

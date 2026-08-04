@@ -50,7 +50,7 @@ function ClinicCell({
         className="text-primary hover:underline"
         to={`${paymentsBase}?location=${encodeURIComponent(location.slug)}`}
       >
-        {location.name ?? clinicName ?? location.slug}
+        {location.name ?? clinicName ?? '—'}
       </Link>
     )
   }
@@ -72,7 +72,7 @@ function StaffCell({
         className="text-primary hover:underline"
         to={`${paymentsBase}?staff=${encodeURIComponent(staff.slug)}`}
       >
-        {staff.fullName ?? staffName ?? staff.slug}
+        {staff.fullName ?? staffName ?? '—'}
       </Link>
     )
   }
@@ -202,7 +202,7 @@ export function PaymentList({ basePath = '/clinical-review', contextLabel }: Pay
                       className="text-primary hover:underline"
                       to={`${invoicesBase}/${encodeURIComponent(row.invoice.slug)}`}
                     >
-                      {row.invoice.ehrId ?? row.invoice.slug}
+                      {row.invoice.ehrId ?? '—'}
                     </Link>
                   ) : (
                     '—'
@@ -215,7 +215,7 @@ export function PaymentList({ basePath = '/clinical-review', contextLabel }: Pay
                       to={`${lineItemsBase}?lineItem=${encodeURIComponent(row.lineItem.slug)}`}
                       title={row.lineItem.description ?? undefined}
                     >
-                      {row.lineItem.description ?? row.lineItem.slug}
+                      {row.lineItem.description ?? '—'}
                     </Link>
                   ) : (
                     '—'

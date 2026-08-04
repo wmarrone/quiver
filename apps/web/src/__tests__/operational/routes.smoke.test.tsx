@@ -19,12 +19,17 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const { mockSessionQuery } = vi.hoisted(() => ({
+const { mockSessionQuery, mockActiveOrgName } = vi.hoisted(() => ({
   mockSessionQuery: vi.fn(),
+  mockActiveOrgName: vi.fn(() => 'Practice Org'),
 }))
 
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => mockSessionQuery(),
+}))
+
+vi.mock('@/hooks/useActiveOrgName', () => ({
+  useActiveOrgName: () => mockActiveOrgName(),
 }))
 
 const emptyProfile = {
@@ -163,7 +168,7 @@ describe('operational routes smoke', () => {
     renderWithProviders(<ContractsRoute />)
 
     expect(screen.getByRole('heading', { name: /^Contracts$/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No contracts yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add contract/i })).toBeInTheDocument()
   })
@@ -183,7 +188,7 @@ describe('operational routes smoke', () => {
     renderWithProviders(<ContactsRoute />)
 
     expect(screen.getByRole('heading', { name: /^Contacts$/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No contacts yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add contact/i })).toBeInTheDocument()
 
@@ -197,7 +202,7 @@ describe('operational routes smoke', () => {
     renderWithProviders(<VendorsRoute />)
 
     expect(screen.getByRole('heading', { name: /^Vendors$/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/No vendors yet/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Add vendor/i })).toBeInTheDocument()
 
@@ -223,7 +228,7 @@ describe('operational routes smoke', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: /Audiology equipment/i })).toBeInTheDocument(),
     )
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument()
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
     expect(screen.queryByText(/^Category$/)).not.toBeInTheDocument()

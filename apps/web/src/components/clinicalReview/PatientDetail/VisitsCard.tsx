@@ -104,7 +104,10 @@ export function VisitsCard({ data }: { data: CdrPatientDetailResponse }) {
                     <TableCell className="text-right">
                       <RawPayloadTrigger
                         title="Visit raw payload"
-                        recordLabel={`Visit ${visit.slug}`}
+                        recordLabel={
+                          visit.appointmentType?.name ?? visit.ehrAppointmentTypeId ?? 'Visit'
+                        }
+                        recordSlug={visit.slug}
                         rawPayloadAccess={data.rawPayloadAccess}
                         latestCapture={visit.latestCapture}
                       />

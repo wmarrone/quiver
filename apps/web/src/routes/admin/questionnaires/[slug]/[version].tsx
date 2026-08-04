@@ -60,13 +60,12 @@ export default function AdminQuestionnaireDetailRoute() {
         <Link to="/admin/questionnaires" className="text-muted-foreground text-sm hover:underline">
           ← Catalog
         </Link>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" data-slug={data.slug}>
           <h1 className="text-2xl font-semibold tracking-tight">{data.title}</h1>
           <Badge>{data.status}</Badge>
           <Badge variant="outline">v{data.version}</Badge>
           {data.isPhi && <Badge variant="destructive">PHI</Badge>}
         </div>
-        <p className="text-muted-foreground font-mono text-xs">{data.slug}</p>
       </div>
 
       <div className="flex flex-wrap gap-2">

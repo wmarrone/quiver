@@ -33,13 +33,13 @@ export function OrgNetworkNode({ data }: NodeProps) {
         deactivated && 'opacity-60',
       )}
       aria-label={ariaParts.join('; ')}
+      data-slug={org.slug}
     >
       <Handle type="target" position={Position.Top} className="!bg-border !h-2 !w-2" />
       <div className="flex items-start gap-2">
         <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium leading-tight">{org.name}</p>
-          <p className="text-muted-foreground truncate text-xs">{org.slug}</p>
           <p className="text-muted-foreground text-xs">{typeDef?.name}</p>
         </div>
       </div>

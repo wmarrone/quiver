@@ -1,10 +1,12 @@
 import { OpsLicenseList } from '@/components/operational/OpsLicenseList'
+import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
 export default function LicensesRoute() {
   const { data: session, isLoading } = useSessionQuery()
   const principal = session?.principal
+  const orgName = useActiveOrgName()
 
   if (isLoading || principal == null) {
     return (
@@ -21,7 +23,7 @@ export default function LicensesRoute() {
         <h1 className="text-2xl font-semibold tracking-tight">Licenses</h1>
         <p className="text-muted-foreground text-sm">
           Business operating permits, sales-tax registrations, occupancy certificates, and related
-          licenses. Organization: {principal.orgSlug}
+          licenses. Organization: {orgName}
         </p>
       </div>
       <OpsLicenseList />

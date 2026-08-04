@@ -1,6 +1,7 @@
 import { ManagerDashboardPlaceholder } from '@/components/financial/practice/ManagerDashboardPlaceholder'
 import { PccDashboardPlaceholder } from '@/components/financial/practice/PccDashboardPlaceholder'
 import { ProviderDashboardPlaceholder } from '@/components/financial/practice/ProviderDashboardPlaceholder'
+import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { resolvePracticeDashboardPersona } from '@/lib/financial/practiceDashboardPersona'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -8,6 +9,7 @@ import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 export function PracticeFinancialDashboard() {
   const { data: session, isLoading } = useSessionQuery()
   const principal = session?.principal
+  const orgName = useActiveOrgName()
 
   if (isLoading || principal == null) {
     return (
@@ -19,13 +21,12 @@ export function PracticeFinancialDashboard() {
   }
 
   const persona = resolvePracticeDashboardPersona(principal)
-  const orgLabel = principal.orgSlug
 
   return (
     <div className="space-y-6">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Financial dashboard</h1>
-        <p className="text-muted-foreground text-sm">Organization: {orgLabel}</p>
+        <p className="text-muted-foreground text-sm">Organization: {orgName}</p>
       </div>
       {persona === 'manager' && <ManagerDashboardPlaceholder />}
       {persona === 'provider' && <ProviderDashboardPlaceholder />}

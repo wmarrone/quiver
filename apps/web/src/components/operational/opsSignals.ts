@@ -221,7 +221,7 @@ export function buildOpsSignals(
         kind: 'contract',
         severity: endSev,
         title: `${typeName} contract`,
-        detail: c.description?.trim() || c.vendorSlug,
+        detail: c.description?.trim() || '—',
         dueDate: c.endDate,
         daysUntil: endDays,
         section: 'contracts',

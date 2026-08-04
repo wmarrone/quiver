@@ -4,6 +4,7 @@ import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
 import { useOrg } from '@/hooks/useOrg'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
+import { MISSING_LABEL, displayLabel } from '@/lib/display'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AppShell, BrandWordmark } from '@quiver/core-ui/layouts'
@@ -71,7 +72,7 @@ export function ShellSelector() {
       orgDetailSlug != null
         ? buildOrgDetailNav({
             orgSlug: orgDetailSlug,
-            orgName: orgDetailQuery.data?.name ?? orgDetailSlug,
+            orgName: orgDetailQuery.data?.name ?? '',
             orgType: orgDetailQuery.data?.type,
             features: featureList,
           })
@@ -126,7 +127,8 @@ export function ShellSelector() {
     const slug = principal?.orgSlug
     if (slug == null || slug.length === 0) return undefined
     const fromList = myOrgs?.orgs?.find((o) => o.orgSlug === slug)?.orgName
-    return fromList != null && fromList.length > 0 ? fromList : slug
+    const label = displayLabel(fromList)
+    return label === MISSING_LABEL ? undefined : label
   }, [principal?.orgSlug, myOrgs?.orgs])
 
   if (sessionLoading || principal == null) {

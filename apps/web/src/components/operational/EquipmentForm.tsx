@@ -189,18 +189,23 @@ function toPatchBody(
 
 function groupLocationsByOwner(locations: LocationResponse[]): Array<{
   ownerName: string
+  ownerOrgSlug: string
   locations: LocationResponse[]
 }> {
   const map = new Map<string, LocationResponse[]>()
   for (const loc of locations) {
-    const key = loc.ownerName || loc.ownerOrgSlug
+    const key = loc.ownerOrgSlug
     const list = map.get(key)
     if (list != null) list.push(loc)
     else map.set(key, [loc])
   }
   return [...map.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([ownerName, locs]) => ({ ownerName, locations: locs }))
+    .map(([ownerOrgSlug, locs]) => ({
+      ownerOrgSlug,
+      ownerName: locs[0]?.ownerName?.trim() || '—',
+      locations: locs,
+    }))
+    .sort((a, b) => a.ownerName.localeCompare(b.ownerName))
 }
 
 export function EquipmentForm({
@@ -582,7 +587,11 @@ export function EquipmentForm({
                   <p className="text-muted-foreground text-sm">No active locations.</p>
                 ) : locationGroups != null && locationGroups.length > 1 ? (
                   locationGroups.map((group) => (
-                    <div key={group.ownerName} className="space-y-2">
+                    <div
+                      key={group.ownerOrgSlug}
+                      className="space-y-2"
+                      data-slug={group.ownerOrgSlug}
+                    >
                       <p className="text-muted-foreground text-xs font-medium">{group.ownerName}</p>
                       {group.locations.map(renderLocationCheckbox)}
                     </div>

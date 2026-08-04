@@ -86,7 +86,8 @@ export function DevicesCard({ data }: { data: CdrPatientDetailResponse }) {
                     <TableCell className="text-right">
                       <RawPayloadTrigger
                         title="Device raw payload"
-                        recordLabel={`Device ${device.slug}`}
+                        recordLabel={device.serialNumber ?? 'Device'}
+                        recordSlug={device.slug}
                         rawPayloadAccess={data.rawPayloadAccess}
                         latestCapture={device.latestCapture}
                       />

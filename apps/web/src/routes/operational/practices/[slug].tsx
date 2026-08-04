@@ -161,9 +161,8 @@ export default function OperationalPracticeDetailRoute() {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <div>
+      <div data-slug={practice.orgSlug}>
         <h1 className="text-2xl font-semibold tracking-tight">{practice.name}</h1>
-        <p className="text-muted-foreground mt-1 font-mono text-sm">{practice.orgSlug}</p>
       </div>
 
       <OpsMetricStrip signals={signals} loading={loading} />

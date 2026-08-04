@@ -55,7 +55,7 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
   const ac: FeatureAccessResponse = { features }
 
   const overviewGroup: NavGroup = {
-    label: truncateLabel(orgName.length > 0 ? orgName : orgSlug),
+    label: truncateLabel(orgName.length > 0 ? orgName : 'Organization'),
     items: [
       {
         title: 'Overview',

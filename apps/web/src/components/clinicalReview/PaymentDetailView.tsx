@@ -25,7 +25,7 @@ function displayPatientName(row: {
 }): string {
   if (row.displayFullName) return row.displayFullName
   const parts = [row.givenName, row.familyName].filter(Boolean)
-  return parts.length > 0 ? parts.join(' ') : row.slug
+  return parts.length > 0 ? parts.join(' ') : '—'
 }
 
 export function PaymentDetailView({
@@ -61,7 +61,7 @@ export function PaymentDetailView({
           ← Back to payments
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Payment {data.chargeId ?? data.ehrId ?? data.slug}
+          Payment {data.chargeId ?? data.ehrId ?? '—'}
         </h1>
         <p className="text-muted-foreground text-sm">
           <Link
@@ -78,7 +78,8 @@ export function PaymentDetailView({
           <CardTitle>Summary</CardTitle>
           <RawPayloadTrigger
             title="Payment raw payload"
-            recordLabel={`Payment ${data.slug}`}
+            recordLabel={data.chargeId ?? data.ehrId ?? 'Payment'}
+            recordSlug={data.slug}
             rawPayloadAccess={data.rawPayloadAccess}
             latestCapture={data.latestCapture}
           />
@@ -130,7 +131,7 @@ export function PaymentDetailView({
                   className="text-primary hover:underline"
                   to={`${invoicesBase}/${encodeURIComponent(data.invoice.slug)}`}
                 >
-                  {data.invoice.ehrId ?? data.invoice.slug}
+                  {data.invoice.ehrId ?? '—'}
                 </Link>
               ) : (
                 '—'
@@ -145,7 +146,7 @@ export function PaymentDetailView({
                   className="text-primary hover:underline"
                   to={`${lineItemsBase}?lineItem=${encodeURIComponent(data.lineItem.slug)}`}
                 >
-                  {data.lineItem.description ?? data.lineItem.slug}
+                  {data.lineItem.description ?? '—'}
                 </Link>
               ) : (
                 '—'

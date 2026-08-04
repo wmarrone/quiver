@@ -6,6 +6,7 @@ import {
   equipmentMatchesOpsContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
+import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { EquipmentCategoryKey, EquipmentResponse } from '@quiver/types'
@@ -69,6 +70,7 @@ export function EquipmentManagementView({
 }: EquipmentManagementViewProps) {
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
   const principal = session?.principal
+  const orgName = useActiveOrgName()
   const lockedCategory = category != null
   const hideChrome = embedded === true || context != null
   const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
@@ -136,7 +138,7 @@ export function EquipmentManagementView({
       {!hideChrome ? (
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">{pageTitle}</h1>
-          <p className="text-muted-foreground text-sm">Organization: {principal.orgSlug}</p>
+          <p className="text-muted-foreground text-sm">Organization: {orgName}</p>
         </div>
       ) : null}
 

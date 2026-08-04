@@ -206,6 +206,7 @@ function AuthDomainRow({ row, onNavigate }: { row: AuthDomainListRow; onNavigate
   return (
     <TableRow
       className="hover:bg-muted/50 cursor-pointer"
+      data-slug={row.slug}
       onClick={onNavigate}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -225,10 +226,7 @@ function AuthDomainRow({ row, onNavigate }: { row: AuthDomainListRow; onNavigate
       </TableCell>
       <TableCell>
         {row.org != null ? (
-          <div className="flex flex-col">
-            <span>{row.org.name}</span>
-            <span className="text-muted-foreground font-mono text-xs">{row.org.slug}</span>
-          </div>
+          <span data-slug={row.org.slug}>{row.org.name}</span>
         ) : (
           <span className="text-muted-foreground">—</span>
         )}

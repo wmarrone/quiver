@@ -102,8 +102,9 @@ export function LocationSummaryCard({
                 <Link
                   to={`/operational/practices/${encodeURIComponent(loc.ownerOrgSlug)}`}
                   className="hover:underline"
+                  data-slug={loc.ownerOrgSlug}
                 >
-                  {loc.ownerName || loc.ownerOrgSlug}
+                  {loc.ownerName?.trim() || '—'}
                 </Link>
               </p>
             ) : null}

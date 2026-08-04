@@ -15,6 +15,8 @@ type RawPayloadModalProps = {
   onOpenChange: (open: boolean) => void
   title: string
   recordLabel: string
+  /** Opaque entity slug for debugging only (not shown). */
+  recordSlug?: string
   rawPayloadAccess: 'granted' | 'denied'
   latestCapture: CdrSourceCaptureSummary | null
 }
@@ -24,6 +26,7 @@ export function RawPayloadModal({
   onOpenChange,
   title,
   recordLabel,
+  recordSlug,
   rawPayloadAccess,
   latestCapture,
 }: RawPayloadModalProps) {
@@ -31,7 +34,10 @@ export function RawPayloadModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92vh,720px)] max-w-2xl flex-col gap-0 overflow-hidden sm:max-w-3xl">
+      <DialogContent
+        className="flex max-h-[min(92vh,720px)] max-w-2xl flex-col gap-0 overflow-hidden sm:max-w-3xl"
+        data-slug={recordSlug ?? latestCapture?.slug}
+      >
         <DialogHeader className="shrink-0">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -39,7 +45,7 @@ export function RawPayloadModal({
             {latestCapture != null ? (
               <>
                 {' '}
-                · capture {latestCapture.slug} ({latestCapture.ehrRecordKind}) · last seen{' '}
+                · {latestCapture.ehrRecordKind} · last seen{' '}
                 {new Date(latestCapture.lastSeenAt).toLocaleString()}
               </>
             ) : null}

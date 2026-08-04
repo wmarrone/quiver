@@ -133,7 +133,7 @@ export function OverridesEditor() {
   }
 
   const orgSelected = orgSlug.length > 0
-  const selectedOrgName = selectedOrg?.name ?? orgSlug
+  const selectedOrgName = selectedOrg?.name?.trim() || '—'
 
   return (
     <div className="space-y-4">
@@ -155,8 +155,8 @@ export function OverridesEditor() {
           </SelectTrigger>
           <SelectContent>
             {(orgsQuery.data ?? []).map((o) => (
-              <SelectItem key={o.slug} value={o.slug}>
-                {o.name} ({o.slug})
+              <SelectItem key={o.slug} value={o.slug} data-slug={o.slug}>
+                {o.name}
               </SelectItem>
             ))}
           </SelectContent>

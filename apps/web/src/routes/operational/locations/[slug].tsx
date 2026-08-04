@@ -162,15 +162,16 @@ export default function OperationalLocationDetailRoute() {
       </Breadcrumb>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+        <div data-slug={loc.slug}>
           <h1 className="text-2xl font-semibold tracking-tight">{loc.name}</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             Owned by{' '}
             <Link
               to={`/operational/practices/${encodeURIComponent(loc.ownerOrgSlug)}`}
               className="text-primary hover:underline"
+              data-slug={loc.ownerOrgSlug}
             >
-              {loc.ownerName || loc.ownerOrgSlug}
+              {loc.ownerName?.trim() || '—'}
             </Link>
           </p>
         </div>

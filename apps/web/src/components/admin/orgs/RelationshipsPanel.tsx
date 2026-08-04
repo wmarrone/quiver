@@ -152,7 +152,7 @@ export function RelationshipsPanel({
           ) : null}
         </div>
       ) : null}
-      <RelationshipSection rows={rows} org={org} onRemove={setRemoveSlug} />
+      <RelationshipSection rows={rows} onRemove={setRemoveSlug} />
 
       <AddRelationshipDialog
         preset={creationPreset}
@@ -198,11 +198,9 @@ export function RelationshipsPanel({
 
 function RelationshipSection({
   rows,
-  org,
   onRemove,
 }: {
   rows: RowModel[]
-  org: OrgResponse
   onRemove: (slug: string) => void
 }) {
   return (
@@ -227,23 +225,20 @@ function RelationshipSection({
                 const ctxDef = RELATIONSHIP_CONTEXT_BY_CODE.get(rel.context)
                 const ctxName = ctxDef?.name ?? 'Unknown type'
                 const roleLabel = relationshipViewerRoleLabel(rel.context, viewerIsSource)
-                const slug =
-                  counterpart?.slug ??
-                  `id:${rel.sourceOrgId === org.id ? rel.targetOrgId : rel.sourceOrgId}`
                 return (
-                  <TableRow key={rel.id}>
+                  <TableRow key={rel.id} data-slug={counterpart?.slug}>
                     <TableCell>
                       {counterpart != null ? (
                         <Link
                           className="text-primary font-medium underline-offset-4 hover:underline"
                           to={`/admin/orgs/${encodeURIComponent(counterpart.slug)}`}
+                          data-slug={counterpart.slug}
                         >
                           {counterpart.name}
                         </Link>
                       ) : (
                         <span className="text-muted-foreground">Unknown org</span>
                       )}
-                      <div className="text-muted-foreground font-mono text-xs">{slug}</div>
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline">{ctxName}</Badge>

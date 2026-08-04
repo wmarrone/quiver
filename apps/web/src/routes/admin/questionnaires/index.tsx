@@ -38,7 +38,6 @@ export default function AdminQuestionnairesListRoute() {
           <TableHeader>
             <TableRow>
               <TableHead>Title</TableHead>
-              <TableHead>Slug</TableHead>
               <TableHead>Version</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>PHI</TableHead>
@@ -47,9 +46,8 @@ export default function AdminQuestionnairesListRoute() {
           </TableHeader>
           <TableBody>
             {data.items.map((item) => (
-              <TableRow key={`${item.slug}-${item.version}`}>
+              <TableRow key={`${item.slug}-${item.version}`} data-slug={item.slug}>
                 <TableCell className="font-medium">{item.title}</TableCell>
-                <TableCell className="font-mono text-xs">{item.slug}</TableCell>
                 <TableCell>{item.version}</TableCell>
                 <TableCell>
                   <Badge variant={item.status === 'published' ? 'default' : 'secondary'}>

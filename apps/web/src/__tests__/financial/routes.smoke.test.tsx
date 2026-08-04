@@ -7,12 +7,17 @@ import { render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-const { mockSessionQuery } = vi.hoisted(() => ({
+const { mockSessionQuery, mockActiveOrgName } = vi.hoisted(() => ({
   mockSessionQuery: vi.fn(),
+  mockActiveOrgName: vi.fn(),
 }))
 
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => mockSessionQuery(),
+}))
+
+vi.mock('@/hooks/useActiveOrgName', () => ({
+  useActiveOrgName: () => mockActiveOrgName(),
 }))
 
 function renderWithProviders(ui: ReactNode) {
@@ -28,6 +33,7 @@ function renderWithProviders(ui: ReactNode) {
 
 describe('financial dashboard routes smoke', () => {
   it('renders practice manager dashboard placeholder', () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
     mockSessionQuery.mockReturnValue({
       data: {
         principal: {
@@ -58,10 +64,11 @@ describe('financial dashboard routes smoke', () => {
 
     expect(screen.getByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /Manager view/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
   })
 
   it('renders portfolio dashboard placeholder', () => {
+    mockActiveOrgName.mockReturnValue('Network Org')
     mockSessionQuery.mockReturnValue({
       data: {
         principal: {
@@ -93,7 +100,7 @@ describe('financial dashboard routes smoke', () => {
     expect(
       screen.getByRole('heading', { name: /Portfolio financial dashboard/i }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Organization: network-org/i)).toBeInTheDocument()
+    expect(screen.getByText(/Organization: Network Org/i)).toBeInTheDocument()
     expect(
       screen.getByText(/Portfolio rollup financial dashboard is coming soon/i),
     ).toBeInTheDocument()

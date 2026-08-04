@@ -131,7 +131,9 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
                 <TableCell className="font-medium">
                   {CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType}
                 </TableCell>
-                <TableCell>{vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug}</TableCell>
+                <TableCell data-slug={c.vendorSlug}>
+                  {vendorNameBySlug.get(c.vendorSlug) ?? '—'}
+                </TableCell>
                 {!hideOwner ? (
                   <TableCell>{c.scope === 'network' ? 'Network-wide' : c.ownerName}</TableCell>
                 ) : null}

@@ -60,7 +60,7 @@ export function BullseyeMeasurePicker({
           </SelectTrigger>
           <SelectContent>
             {audgMeasures.map((m) => (
-              <SelectItem key={m.slug} value={m.slug}>
+              <SelectItem key={m.slug} value={m.slug} data-slug={m.slug}>
                 {formatMeasureOptionLabel(m)}
               </SelectItem>
             ))}
@@ -79,7 +79,7 @@ export function BullseyeMeasurePicker({
           </SelectTrigger>
           <SelectContent>
             {remSessionGroups.map((group) => (
-              <SelectItem key={group.key} value={group.primarySlug}>
+              <SelectItem key={group.key} value={group.primarySlug} data-slug={group.primarySlug}>
                 {formatRemSessionGroupLabel(group)}
               </SelectItem>
             ))}

@@ -76,7 +76,7 @@ export function AssigneeSelect({
       const parsed = parseAssigneeSelection(value)
       mapped.push({
         value,
-        label: parsed.slug.length > 0 ? parsed.slug : value,
+        label: '—',
         source: parsed.kind === 'ehr' ? 'ehr' : 'user',
       })
     }

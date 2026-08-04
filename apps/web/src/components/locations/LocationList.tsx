@@ -242,7 +242,7 @@ export function LocationList({
                   <TableCell className="font-medium">{loc.name}</TableCell>
                   {showOwnerColumn ? (
                     <TableCell className="text-muted-foreground text-sm">
-                      {loc.ownerName || loc.ownerOrgSlug || '—'}
+                      <span data-slug={loc.ownerOrgSlug}>{loc.ownerName?.trim() || '—'}</span>
                     </TableCell>
                   ) : null}
                   <TableCell>

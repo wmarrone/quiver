@@ -286,7 +286,7 @@ export function OperationalLocationList({ context }: OperationalLocationListProp
                   <TableRow key={loc.id}>
                     {!hidePractice ? (
                       <TableCell className="text-muted-foreground text-sm">
-                        {loc.ownerName || loc.ownerOrgSlug || '—'}
+                        <span data-slug={loc.ownerOrgSlug}>{loc.ownerName?.trim() || '—'}</span>
                       </TableCell>
                     ) : null}
                     <TableCell className="font-medium">

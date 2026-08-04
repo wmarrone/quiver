@@ -1,6 +1,7 @@
 import { OrgProfileForm } from '@/components/operational/OrgProfileForm'
 import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { pickShell } from '@/shells/pickShell'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -10,6 +11,7 @@ export default function PracticeProfileRoute() {
   const { data: session, isLoading } = useSessionQuery()
   const principal = session?.principal
   const impersonation = session?.impersonation ?? null
+  const orgName = useActiveOrgName()
   const [selectedPracticeSlug, setSelectedPracticeSlug] = useState<string | null>(null)
 
   if (isLoading || principal == null) {
@@ -57,7 +59,7 @@ export default function PracticeProfileRoute() {
               inline
               hostType="org"
               hostSlug={principal.orgSlug}
-              hostLabel={principal.orgSlug}
+              hostLabel={orgName}
             />
           ) : null}
         </>

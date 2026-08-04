@@ -141,7 +141,6 @@ export function OrgList({ onCreateClick }: OrgListProps) {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Slug</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Users</TableHead>
@@ -180,6 +179,7 @@ function OrgRow({
   return (
     <TableRow
       className="hover:bg-muted/50 cursor-pointer"
+      data-slug={org.slug}
       onClick={onNavigate}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -201,7 +201,6 @@ function OrgRow({
           ) : null}
         </span>
       </TableCell>
-      <TableCell className="text-muted-foreground font-mono text-sm">{org.slug}</TableCell>
       <TableCell>{typeName}</TableCell>
       <TableCell>
         {deactivated ? (
