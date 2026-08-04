@@ -110,6 +110,12 @@ export async function buildSessionResponseForRequest(
   const opsScope = await resolveOpsScope(dataSource, effectiveHome.orgId)
   const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
 
+  const effectiveOrg = await dataSource.getRepository(Org).findOne({
+    where: { id: effectiveHome.orgId, deactivatedAt: IsNull() },
+    select: ['id', 'isPracticeGroup'],
+  })
+  const isPracticeGroup = effectiveOrg?.isPracticeGroup === true
+
   const principal: SessionPrincipal = {
     id: effective.id,
     slug: effective.slug,
@@ -129,6 +135,7 @@ export async function buildSessionResponseForRequest(
     homeIsAdmin: actorHome.isAdmin,
     needsOrgSelection,
     operationalScopeOrgCount,
+    isPracticeGroup,
   }
 
   return { principal, impersonation }

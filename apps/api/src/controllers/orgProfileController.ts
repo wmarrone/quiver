@@ -1,15 +1,19 @@
 import type { Request, RequestHandler, Response } from 'express'
-import { In, type DataSource } from 'typeorm'
+import { In, IsNull, type DataSource } from 'typeorm'
 import type { EntityStructureKey, OrgOperationalProfileResponse } from '@quiver/types'
 import {
   ENTITY_STRUCTURE_BY_CODE,
   ENTITY_STRUCTURE_BY_KEY,
+  isPracticeOrgTypeCode,
   patchOrgProfileRequestSchema,
 } from '@quiver/types'
 import { Contact } from '../entities/Contact'
+import { Org } from '../entities/Org'
 import { OrgOperationalProfile } from '../entities/OrgOperationalProfile'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import { resolveOpsWriteTarget } from '../services/operational/opsScopeWriteTarget'
+import { resolveOpsScope } from '../services/operational/resolveOpsScope'
 import { parseBody, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { applyPatchFields } from '../util/patch'
@@ -134,6 +138,101 @@ function stringArraysEqual(a: string[] | null, b: string[] | null): boolean {
   return left.every((v, i) => v === right[i])
 }
 
+function parseOwnerPracticeSlugQuery(req: Request): string | null {
+  const raw = req.query.ownerPracticeSlug
+  if (typeof raw !== 'string') {
+    return null
+  }
+  const t = raw.trim()
+  return t.length > 0 ? t : null
+}
+
+/**
+ * Resolves which org's operational profile to read.
+ * - `ownerPracticeSlug` → that practice must be in the IWMS ops scope (same set as the picker).
+ * - otherwise → effective org, only when it is a practice or practice-group Network.
+ *
+ * Reads do not require cross-org `full` write access; writes use {@link resolveProfileTargetOrgIdForWrite}.
+ */
+async function resolveProfileTargetOrgIdForRead(
+  dataSource: DataSource,
+  principal: Principal,
+  ownerPracticeSlug: string | null | undefined,
+  res: Response,
+): Promise<number | null> {
+  if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
+    const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+    if (scope == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+      return null
+    }
+    if (scope.self.slug === ownerPracticeSlug && isPracticeOrgTypeCode(scope.self.type)) {
+      return scope.self.id
+    }
+    const practice = scope.practices.find((p) => p.slug === ownerPracticeSlug)
+    if (practice == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, `Practice not found: ${ownerPracticeSlug}`)
+      return null
+    }
+    return practice.id
+  }
+
+  const org = await dataSource.getRepository(Org).findOne({
+    where: { id: principal.effectiveOrgId, deactivatedAt: IsNull() },
+    select: ['id', 'type', 'isPracticeGroup'],
+  })
+  if (org == null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+    return null
+  }
+  if (isPracticeOrgTypeCode(org.type) || org.isPracticeGroup === true) {
+    return org.id
+  }
+  sendProblem(
+    res,
+    400,
+    PROBLEM_TYPES.badRequest,
+    'Invalid request',
+    'ownerPracticeSlug is required when operating as a Network that is not a practice group',
+  )
+  return null
+}
+
+/**
+ * Resolves which org's operational profile to write.
+ * - `ownerPracticeSlug` → practice in portfolio scope + full cross-org access.
+ * - otherwise → effective org when it is a practice or practice-group Network.
+ */
+async function resolveProfileTargetOrgIdForWrite(
+  dataSource: DataSource,
+  principal: Principal,
+  ownerPracticeSlug: string | null | undefined,
+  res: Response,
+): Promise<number | null> {
+  if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
+    const target = await resolveOpsWriteTarget(dataSource, principal, {
+      ownerPracticeSlug,
+      res,
+    })
+    if (target == null) {
+      return null
+    }
+    if (!target.isPractice) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid request',
+        'ownerPracticeSlug must refer to a practice organization',
+      )
+      return null
+    }
+    return target.ownerOrgId
+  }
+
+  return resolveProfileTargetOrgIdForRead(dataSource, principal, null, res)
+}
+
 export function createOrgProfileController(dataSource: DataSource): {
   get: RequestHandler
   update: RequestHandler
@@ -145,11 +244,20 @@ export function createOrgProfileController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      const targetOrgId = await resolveProfileTargetOrgIdForRead(
+        dataSource,
+        p,
+        parseOwnerPracticeSlugQuery(req),
+        res,
+      )
+      if (targetOrgId == null) {
+        return
+      }
       const row = await dataSource.getRepository(OrgOperationalProfile).findOne({
-        where: { orgId: p.effectiveOrgId },
+        where: { orgId: targetOrgId },
       })
       if (row == null || row.deactivatedAt != null) {
-        res.json(emptyProfileResponse(p.effectiveOrgId))
+        res.json(emptyProfileResponse(targetOrgId))
         return
       }
       const slugById = await loadContactSlugMap(dataSource, [
@@ -178,12 +286,21 @@ export function createOrgProfileController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
+      const targetOrgId = await resolveProfileTargetOrgIdForWrite(
+        dataSource,
+        p,
+        v.ownerPracticeSlug,
+        res,
+      )
+      if (targetOrgId == null) {
+        return
+      }
       const repo = dataSource.getRepository(OrgOperationalProfile)
-      let row = await repo.findOne({ where: { orgId: p.effectiveOrgId } })
+      let row = await repo.findOne({ where: { orgId: targetOrgId } })
       const isCreate = row == null
       if (row == null) {
         row = repo.create({
-          orgId: p.effectiveOrgId,
+          orgId: targetOrgId,
           legalNames: null,
           dbaNames: null,
           taxId: null,
@@ -283,7 +400,7 @@ export function createOrgProfileController(dataSource: DataSource): {
       )
 
       if ('ownerContactSlug' in v || 'primaryContactSlug' in v) {
-        const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
+        const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, targetOrgId)
         if ('ownerContactSlug' in v) {
           const resolved = await resolveScopedContact(
             dataSource,
@@ -349,7 +466,11 @@ export function createOrgProfileController(dataSource: DataSource): {
               : 'ORG_OPERATIONAL_PROFILE_UPDATED',
             resourceType: 'org_operational_profile',
             resourceId: profile.id,
-            details: { changed, slug: profile.slug },
+            details: {
+              changed,
+              slug: profile.slug,
+              targetPracticeSlug: v.ownerPracticeSlug ?? null,
+            },
           },
           p,
         )
@@ -380,8 +501,17 @@ export function createOrgProfileController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      const targetOrgId = await resolveProfileTargetOrgIdForWrite(
+        dataSource,
+        p,
+        parseOwnerPracticeSlugQuery(req),
+        res,
+      )
+      if (targetOrgId == null) {
+        return
+      }
       const repo = dataSource.getRepository(OrgOperationalProfile)
-      const row = await repo.findOne({ where: { orgId: p.effectiveOrgId } })
+      const row = await repo.findOne({ where: { orgId: targetOrgId } })
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Operational profile not found')
         return

@@ -23,7 +23,10 @@ import {
 import { Location } from '../entities/Location'
 import { LocationHours } from '../entities/LocationHours'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { loadOrgOwnerLabels } from '../services/operational/opsScopeWriteTarget'
+import {
+  loadOrgOwnerLabels,
+  resolveOpsWriteTarget,
+} from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
   locationCreateBodyLegacyKeys,
@@ -308,14 +311,28 @@ export function createLocationController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const orgId = p.effectiveOrgId
       const v = parsed.value
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug: v.ownerPracticeSlug,
+        res,
+      })
+      if (target == null) return
+      if (!target.isPractice) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'Locations must be owned by a practice (set ownerPracticeSlug when operating as a Network)',
+        )
+        return
+      }
       let saved: Location
       try {
         saved = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Location)
           const l = repo.create({
-            orgId,
+            orgId: target.ownerOrgId,
             name: v.name,
             type: v.type,
             addressLine1: v.addressLine1,
@@ -372,22 +389,26 @@ export function createLocationController(dataSource: DataSource): {
             action: 'LOCATION_CREATED',
             resourceType: 'location',
             resourceId: saved.id,
-            details: { name: saved.name, type: saved.type, slug: saved.slug },
+            details: {
+              name: saved.name,
+              type: saved.type,
+              slug: saved.slug,
+              ownerOrgSlug: target.ownerOrgSlug,
+              targetPracticeSlug: v.ownerPracticeSlug ?? null,
+            },
           },
           p,
         )
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [saved.orgId])
-      const owner = ownerLabels.get(saved.orgId)
       res
         .status(201)
         .json(
           locationToResponse(
             saved,
             hoursToEntries(hoursMap.get(saved.id) ?? []),
-            owner?.slug ?? '',
-            owner?.name ?? '',
+            target.ownerOrgSlug,
+            target.ownerName,
           ),
         )
     },
@@ -409,12 +430,37 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const existing = await dataSource.getRepository(Location).findOne({
+        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      })
+      if (existing == null || existing.deactivatedAt != null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
+        return
+      }
+      const existingOwnerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])
+      const existingOwnerSlug = existingOwnerLabels.get(existing.orgId)?.slug ?? null
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug: existing.orgId === p.effectiveOrgId ? null : existingOwnerSlug,
+        res,
+      })
+      if (target == null) return
+      if (!target.isPractice) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'Locations must be owned by a practice',
+        )
+        return
+      }
       let saved: Location
       let changed: string[] = []
       try {
         const result = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Location)
-          const l = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
+          const l = await repo.findOne({ where: { id: existing.id } })
           if (l == null || l.deactivatedAt != null) {
             return null
           }
@@ -515,14 +561,12 @@ export function createLocationController(dataSource: DataSource): {
         )
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [saved.orgId])
-      const owner = ownerLabels.get(saved.orgId)
       res.json(
         locationToResponse(
           saved,
           hoursToEntries(hoursMap.get(saved.id) ?? []),
-          owner?.slug ?? '',
-          owner?.name ?? '',
+          target.ownerOrgSlug,
+          target.ownerName,
         ),
       )
     },
@@ -536,8 +580,9 @@ export function createLocationController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
+      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const repo = dataSource.getRepository(Location)
-      const l = await repo.findOne({ where: { slug: slugParsed, orgId: p.effectiveOrgId } })
+      const l = await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
       if (l == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -546,6 +591,13 @@ export function createLocationController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
       }
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [l.orgId])
+      const ownerSlug = ownerLabels.get(l.orgId)?.slug ?? null
+      const target = await resolveOpsWriteTarget(dataSource, p, {
+        ownerPracticeSlug: l.orgId === p.effectiveOrgId ? null : ownerSlug,
+        res,
+      })
+      if (target == null) return
       l.deactivatedAt = new Date()
       await repo.save(l)
       const audit = (

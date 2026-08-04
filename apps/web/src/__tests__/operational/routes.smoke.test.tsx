@@ -155,8 +155,10 @@ describe('operational routes smoke', () => {
     mockPracticeSession()
     renderWithProviders(<PracticeProfileRoute />)
 
-    expect(screen.getByRole('heading', { name: /Practice profile/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: practice-org/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Practice profile$/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Legal names, tax ID, HQ address, and owner contacts for this practice/i),
+    ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument())
   })
 

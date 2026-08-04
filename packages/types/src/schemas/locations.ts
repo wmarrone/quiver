@@ -5,7 +5,9 @@ import { isLocationTenureKey } from '../locationTenures.js'
 import { isOperatingScheduleKey } from '../operatingSchedules.js'
 import { isOperationalStatusKey } from '../operationalStatuses.js'
 import { isUsTimeZoneId } from '../timeZones.js'
-import { nameField, addressPartFieldWithDefaultNull, countryField } from './_fields.js'
+import { nameField, addressPartFieldWithDefaultNull, countryField, slugField } from './_fields.js'
+
+const optionalNullableSlug = z.union([slugField, z.null()]).optional()
 
 const locationTypeEnum = z.enum(['physical', 'virtual'])
 
@@ -108,6 +110,8 @@ const createLocationShape = {
   operationalStatus: operationalStatusField.nullable().optional(),
   acquiredDate: isoDateField.nullable().optional(),
   hours: hoursArrayField.optional(),
+  /** When operating as a Network, target practice in portfolio scope. */
+  ownerPracticeSlug: optionalNullableSlug.default(null),
 }
 
 /**
@@ -180,6 +184,8 @@ export const locationFormSchema = z.object({
   operatingSchedule: z.string().optional(),
   operationalStatus: z.string().optional(),
   acquiredDate: z.string().optional(),
+  /** Owning practice slug when creating from a Network portfolio session. */
+  ownerPracticeSlug: z.string().optional(),
   /** Weekly hours rows (1–3 intervals per day); mapped to API `hours[]` on submit. */
   hours: z
     .array(

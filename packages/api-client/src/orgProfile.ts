@@ -8,21 +8,30 @@ function ctx(xOrgContext?: string) {
   return xOrgContext != null ? { xOrgContext } : undefined
 }
 
+export type OrgProfileGetQuery = {
+  ownerPracticeSlug?: string
+}
+
 export type OrgProfileApi = {
-  get(xOrgContext?: string): Promise<OrgOperationalProfileResponse>
+  get(query?: OrgProfileGetQuery, xOrgContext?: string): Promise<OrgOperationalProfileResponse>
   update(
     body: PatchOrgOperationalProfileRequest,
     xOrgContext?: string,
   ): Promise<OrgOperationalProfileResponse>
-  remove(xOrgContext?: string): Promise<void>
+  remove(query?: OrgProfileGetQuery, xOrgContext?: string): Promise<void>
 }
 
 export function createOrgProfileApi(client: ApiRequester): OrgProfileApi {
   return {
-    get(xOrgContext) {
+    get(query, xOrgContext) {
+      const params = new URLSearchParams()
+      if (query?.ownerPracticeSlug != null && query.ownerPracticeSlug.length > 0) {
+        params.set('ownerPracticeSlug', query.ownerPracticeSlug)
+      }
+      const qs = params.toString()
       return client.request<OrgOperationalProfileResponse>(
         'GET',
-        '/api/org-profile',
+        qs.length > 0 ? `/api/org-profile?${qs}` : '/api/org-profile',
         ctx(xOrgContext),
       )
     },
@@ -34,8 +43,17 @@ export function createOrgProfileApi(client: ApiRequester): OrgProfileApi {
       })
     },
 
-    remove(xOrgContext) {
-      return client.request<undefined>('DELETE', '/api/org-profile', ctx(xOrgContext))
+    remove(query, xOrgContext) {
+      const params = new URLSearchParams()
+      if (query?.ownerPracticeSlug != null && query.ownerPracticeSlug.length > 0) {
+        params.set('ownerPracticeSlug', query.ownerPracticeSlug)
+      }
+      const qs = params.toString()
+      return client.request<undefined>(
+        'DELETE',
+        qs.length > 0 ? `/api/org-profile?${qs}` : '/api/org-profile',
+        ctx(xOrgContext),
+      )
     },
   }
 }

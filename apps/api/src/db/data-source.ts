@@ -98,6 +98,8 @@ import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
 import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
+import { LocationsManagePortfolioDefaults1745645100058 } from '../migrations/1745645100058-LocationsManagePortfolioDefaults'
+import { RevertLocationsManagePortfolioDefaults1745645100059 } from '../migrations/1745645100059-RevertLocationsManagePortfolioDefaults'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -281,6 +283,8 @@ export const AppDataSource = new DataSource({
     CdrVisitVisitAnchorAt1745645100055,
     RptOrgPlannerMetricSnapshot1745645100056,
     VcpPlan1745645100057,
+    LocationsManagePortfolioDefaults1745645100058,
+    RevertLocationsManagePortfolioDefaults1745645100059,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

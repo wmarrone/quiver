@@ -78,6 +78,8 @@ export type CreateLocationRequest = {
   acquiredDate?: string | null
   hours?: LocationHoursEntry[]
   openedOn?: string | null
+  /** When operating as a Network, target practice in portfolio scope. */
+  ownerPracticeSlug?: string | null
   orgId?: number
 }
 

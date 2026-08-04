@@ -136,7 +136,29 @@ describe('buildShellNav', () => {
     expect(portfolioTitles).toContain('Vendors')
     expect(portfolioTitles).toContain('Audiology equipment')
     expect(portfolioTitles).toContain('Business equipment')
-    expect(portfolioTitles).toContain('Practice profile')
+    expect(portfolioTitles).toContain('Practice profiles')
+    expect(portfolioTitles).not.toContain('Practice profile')
+    expect(portfolioTitles).toContain('Locations')
+    expect(
+      buildShellNav({
+        shell: 'portfolio',
+        principal: principal({ orgType: 1, homeOrgType: 1 }),
+        features: operationalFeatures,
+      })
+        .flatMap((g) => g.items)
+        .some((i) => i.url === '/operational/facilities/locations'),
+    ).toBe(true)
+
+    const practiceGroupTitles = flattenNavTitles(
+      buildShellNav({
+        shell: 'portfolio',
+        principal: principal({ orgType: 1, homeOrgType: 1, isPracticeGroup: true }),
+        features: operationalFeatures,
+      }),
+    )
+    expect(practiceGroupTitles).toContain('Practice profile')
+    expect(practiceGroupTitles).not.toContain('Practice profiles')
+    expect(practiceGroupTitles).toContain('Locations')
   })
 
   it('shows Contacts and Vendors for equipment-only grant without Contracts/Licenses', () => {
@@ -215,7 +237,7 @@ describe('buildShellNav', () => {
     expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
   })
 
-  it('uses Organization admin under Admin and gates Locations to practice shell', () => {
+  it('shows Admin Locations and CDR links only in the practice shell', () => {
     const features = ['org-admin.users.manage', 'org-admin.locations.manage']
     const practice = buildShellNav({
       shell: 'practice',
@@ -235,18 +257,38 @@ describe('buildShellNav', () => {
 
     const portfolio = buildShellNav({
       shell: 'portfolio',
-      principal: principal({ orgType: 1, homeOrgType: 1 }),
+      principal: principal({ orgType: 1, homeOrgType: 1, operationalScopeOrgCount: 2 }),
       features,
     })
     expect(portfolio.map((g) => g.label)).toEqual(['Admin'])
-    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual([
-      'Organization admin',
-    ])
-    expect(categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
-      'Users',
-      'Appointment types',
-      'TPA fee mappings',
-    ])
+    // Only Users remains → section collapses to a single flat link (no Organization admin group).
+    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual(['Users'])
+    expect(flattenNavTitles(portfolio)).not.toContain('Locations')
+    expect(flattenNavTitles(portfolio)).not.toContain('Appointment types')
+    expect(flattenNavTitles(portfolio)).not.toContain('TPA fee mappings')
+  })
+
+  it('keeps Practice profile out of Admin and under Operational', () => {
+    const features = ['org-admin.users.manage', 'operational.facilities.manage']
+    const practice = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features,
+    })
+    const practiceAdminTitles =
+      categoryGroup(practice, 'Admin')?.items[0]?.items?.map((s) => s.title) ?? []
+    expect(practiceAdminTitles).not.toContain('Practice profile')
+    expect(flattenNavTitles(practice)).toContain('Practice profile')
+
+    const portfolio = buildShellNav({
+      shell: 'portfolio',
+      principal: principal({ orgType: 1, homeOrgType: 1, operationalScopeOrgCount: 2 }),
+      features,
+    })
+    const portfolioAdminTitles =
+      categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title) ?? []
+    expect(portfolioAdminTitles).not.toContain('Practice profiles')
+    expect(flattenNavTitles(portfolio)).toContain('Practice profiles')
   })
 
   it('places clinical review and vcp under Clinical and Financial', () => {
@@ -360,5 +402,20 @@ describe('shell routing helpers', () => {
     expect(isShellPathAllowed('practice', '/valuation', p, features)).toBe(false)
     expect(isShellPathAllowed('practice', '/clinical-review', p, features)).toBe(true)
     expect(isShellPathAllowed('practice', '/clinical-review/invoices', p, features)).toBe(true)
+  })
+
+  it('allows /reporting-hours when locations.manage is granted without adding it to nav defaults', () => {
+    const p = principal({ orgType: 2, homeOrgType: 2 })
+    const features = { features: ['org-admin.locations.manage'] as string[] }
+    expect(isShellPathAllowed('practice', '/reporting-hours', p, features)).toBe(true)
+    expect(isShellPathAllowed('practice', '/locations', p, features)).toBe(true)
+    expect(shellDefaultPath('practice', p, features)).toBe('/locations')
+    expect(shellDefaultPath('practice', p, features)).not.toBe('/reporting-hours')
+  })
+
+  it('does not allow /reporting-hours without locations.manage', () => {
+    const p = principal({ orgType: 2, homeOrgType: 2 })
+    const features = { features: ['org-admin.users.manage'] as string[] }
+    expect(isShellPathAllowed('practice', '/reporting-hours', p, features)).toBe(false)
   })
 })

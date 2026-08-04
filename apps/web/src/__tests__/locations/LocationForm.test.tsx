@@ -50,6 +50,13 @@ const existing: LocationResponse = {
 }
 
 const server = setupServer(
+  http.get(`${testApiBase}/api/ops-scope/practices`, () =>
+    HttpResponse.json({
+      practices: [{ slug: 'org', name: 'Test Org', type: 2 }],
+      canOwnNetworkScope: false,
+      operationalScopeOrgCount: 1,
+    }),
+  ),
   http.post(`${testApiBase}/api/locations`, async ({ request }) => {
     postBody = await request.json()
     return HttpResponse.json(
@@ -158,5 +165,44 @@ describe('LocationForm', () => {
     await user.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(patchBody).toMatchObject({ name: 'Branch updated', type: 'virtual' })
+  })
+
+  it('facilities variant hides scheduling fields and omits them on create', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/operational/facilities/locations']}>
+            <Routes>
+              <Route
+                path="/operational/facilities/locations"
+                element={
+                  <LocationForm
+                    open
+                    onOpenChange={onOpenChange}
+                    location={null}
+                    variant="facilities"
+                  />
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+    expect(screen.queryByLabelText(/opened on/i)).toBeNull()
+    expect(screen.queryByText(/hours of operation/i)).toBeNull()
+    expect(screen.queryByText(/^time zone$/i)).toBeNull()
+    await user.type(screen.getByLabelText(/name/i), 'Hub site')
+    await user.click(screen.getByRole('button', { name: /create location/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(postBody).toMatchObject({ name: 'Hub site', type: 'physical' })
+    expect(postBody).not.toHaveProperty('hours')
+    expect(postBody).not.toHaveProperty('openedOn')
+    expect(postBody).not.toHaveProperty('timeZone')
   })
 })

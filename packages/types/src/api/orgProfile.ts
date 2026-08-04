@@ -41,5 +41,7 @@ export type PatchOrgOperationalProfileRequest = {
   notes?: string | null
   ownerContactSlug?: string | null
   primaryContactSlug?: string | null
+  /** When operating as a Network, target practice in portfolio scope. */
+  ownerPracticeSlug?: string | null
   orgId?: never
 }

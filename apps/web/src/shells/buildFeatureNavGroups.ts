@@ -11,7 +11,9 @@ import {
   FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
+  OPERATIONAL_LOCATIONS_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
+  PRACTICE_PROFILES_NAV_LINK,
   CONTACTS_NAV_LINK,
   VENDORS_NAV_LINK,
   VCP_PLANS_NAV_LINK,
@@ -137,16 +139,27 @@ function buildSectionLinks(
   }
   if (
     sectionKey === 'org-admin' &&
+    shell === 'practice' &&
     (canAccessFeature(ac, 'org-admin.users.manage') ||
       canAccessFeature(ac, 'org-admin.locations.manage'))
   ) {
     links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
     links.push(FEE_MAPPING_NAV_LINK)
   }
-  if (sectionKey === 'org-admin' && canAccessFeature(ac, 'operational.facilities.manage')) {
-    // Hide practice profile when IWMS scope is empty (e.g. network with no practices).
-    if ((opts.principal.operationalScopeOrgCount ?? 1) > 0) {
+  if (
+    sectionKey === 'facilities' &&
+    (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
+    canAccessFeature(ac, 'operational.facilities.manage')
+  ) {
+    // Portfolio IWMS locations (facilities lens). Practice shell keeps Admin → Locations.
+    if (opts.shell === 'portfolio') {
+      links.push(OPERATIONAL_LOCATIONS_NAV_LINK)
+    }
+    // Practice / practice-group: self profile. Regular portfolio: child-practice picker.
+    if (opts.shell === 'practice' || opts.principal.isPracticeGroup === true) {
       links.push(PRACTICE_PROFILE_NAV_LINK)
+    } else if (opts.shell === 'portfolio') {
+      links.push(PRACTICE_PROFILES_NAV_LINK)
     }
   }
   if (

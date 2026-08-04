@@ -76,6 +76,7 @@ import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
+import FacilitiesLocationsRoute from '@/routes/operational/locations'
 import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import OperationalDocumentsRoute from '@/routes/operational/documents'
@@ -178,6 +179,10 @@ export default function App() {
                   <Route
                     path="/operational/facilities/licenses"
                     element={<FacilitiesLicensesRoute />}
+                  />
+                  <Route
+                    path="/operational/facilities/locations"
+                    element={<FacilitiesLocationsRoute />}
                   />
                   <Route path="/operational/documents" element={<OperationalDocumentsRoute />} />
                   <Route path="/org-profile" element={<PracticeProfileRoute />} />

@@ -42,15 +42,20 @@ const patchOrgProfileShape = {
   notes: optionalNullableNotes,
   ownerContactSlug: optionalNullableContactSlug,
   primaryContactSlug: optionalNullableContactSlug,
+  /** When operating as a Network, target practice in portfolio scope. */
+  ownerPracticeSlug: optionalNullableContactSlug,
 }
 
 /**
- * PATCH /api/org-profile — at least one field; strict; orgId from context.
+ * PATCH /api/org-profile — at least one profile field; strict.
+ * `ownerPracticeSlug` is write targeting only and does not count toward the required field.
  */
 export const patchOrgProfileRequestSchema = z
   .object(patchOrgProfileShape)
   .strict()
-  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
+  .refine((v) => Object.keys(v).some((k) => k !== 'ownerPracticeSlug'), {
+    message: 'At least one field is required',
+  })
 
 export const orgProfileFormSchema = z.object({
   legalNames: z.array(z.object({ value: z.string() })),

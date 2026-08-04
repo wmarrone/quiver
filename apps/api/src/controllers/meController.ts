@@ -47,6 +47,7 @@ function principalToSessionPrincipal(
     homeIsAdmin: p.homeIsAdmin,
     needsOrgSelection: extras.needsOrgSelection,
     operationalScopeOrgCount: extras.operationalScopeOrgCount,
+    isPracticeGroup: extras.isPracticeGroup,
   }
 }
 
@@ -109,6 +110,12 @@ export function createMeController(dataSource: DataSource): {
       const opsScope = await resolveOpsScope(dataSource, p.effectiveOrgId)
       const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
 
+      const effectiveOrg = await dataSource.getRepository(Org).findOne({
+        where: { id: p.effectiveOrgId, deactivatedAt: IsNull() },
+        select: ['id', 'isPracticeGroup'],
+      })
+      const isPracticeGroup = effectiveOrg?.isPracticeGroup === true
+
       const principal: SessionPrincipal = {
         ...principalToSessionPrincipal(p, {
           email: effective.email ?? '',
@@ -118,6 +125,7 @@ export function createMeController(dataSource: DataSource): {
           cognitoSub: effective.cognitoSub,
           needsOrgSelection,
           operationalScopeOrgCount,
+          isPracticeGroup,
         }),
       }
 
