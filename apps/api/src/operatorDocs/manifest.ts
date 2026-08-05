@@ -62,6 +62,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'platform',
   },
   {
+    slug: 'iwms-operations-and-portfolio-scoping',
+    title: 'IWMS operations & portfolio scoping',
+    sourceFile: 'iwms-operations-and-portfolio-scoping.md',
+    group: 'platform',
+  },
+  {
     slug: 'identity-and-auth-architecture',
     title: 'Identity & auth — architecture',
     sourceFile: 'identity-and-auth-architecture.md',
@@ -137,6 +143,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     slug: 'sftp-relay-operations',
     title: 'SFTP file relay — operations',
     sourceFile: 'sftp-relay-operations.md',
+    group: 'operations',
+  },
+  {
+    slug: 'operational-documents-storage',
+    title: 'Operational documents storage',
+    sourceFile: 'operational-documents-storage.md',
+    group: 'operations',
+  },
+  {
+    slug: 'vcp-planner-data-and-attribution',
+    title: 'VCP Planner — data sources and attribution',
+    sourceFile: 'vcp-planner-data-and-attribution.md',
     group: 'operations',
   },
   {

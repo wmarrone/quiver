@@ -23,7 +23,16 @@ Engineering also defines **feature sets** in the catalog (legacy key groupings).
 
 Every user belongs to exactly one **home organization**. That org has a **type** (Platform, Network, Audiology Practice, ENT Practice, Buying Group, Support Service, Franchisor, Investor). Types drive relationship rules, cross-organization access, and **default** product access.
 
-**Practices** are the org types where **locations** are a core workflow. **Manage locations** is a feature; navigation shows it in the **Practice** shell when the feature is enabled.
+**Locations** are practice-owned sites with two UI lenses:
+
+- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
+- **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.
+
+Both lenses call `/api/locations`, which accepts either feature.
+
+**Practices** (portfolio shell) lead the Operational nav alongside Locations. The Practices list is a mini-dashboard card grid; `/operational/practices/:slug` is a single-scroll facilities dashboard (not tabbed CRUD). Practice orgs and practice-group Networks keep a self **Practice profile** link; regular portfolio Networks no longer use a parent-org profile picker page. Attention/spend signals are computed client-side from existing list payloads.
+
+Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors).
 
 ---
 
@@ -127,7 +136,7 @@ Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and 
 
 They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. acquisitions) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
 
-Shells (`operator` / `practice` / `portfolio`) still choose which sections can appear and filters such as hiding **Locations** outside the practice shell.
+Shells (`operator` / `practice` / `portfolio`) still choose which sections can appear (for example practice vs portfolio practice-profile labeling, Admin vs Operational Locations, and hiding facilities nav when the portfolio has no practices).
 
 Route guards still enforce **features** on the server; shells and nav sections only control **navigation** layout.
 
