@@ -22,5 +22,8 @@ export function useArchimedesSimulate(request: ArchimedesSimulateRequest | null)
     enabled: debounced != null,
     // Deterministic for a given request (name/color are not in the payload).
     staleTime: Infinity,
+    // Keep the prior result painted while the debounced key changes so the
+    // compare matrix / fork buttons don't unmount during refetch.
+    placeholderData: (previousData) => previousData,
   })
 }

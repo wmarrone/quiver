@@ -25,5 +25,8 @@ export function useArchimedesPlannerSimulate(request: ArchimedesPlannerSimulateR
     queryFn: () => client.archimedes.plannerSimulate(debounced!, xOrgContext),
     enabled: debounced != null,
     staleTime: Infinity,
+    // Keep the prior result painted while the debounced key changes so the
+    // compare matrix / fork buttons don't unmount during refetch.
+    placeholderData: (previousData) => previousData,
   })
 }
