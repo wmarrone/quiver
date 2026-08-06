@@ -203,6 +203,9 @@ export async function createApp(
     store,
     secret: sessionSecret,
     resave: false,
+    // Reset cookie + store TTL on every authenticated response so active use
+    // extends the session (idle wall-clock from last request, not from login).
+    rolling: true,
     saveUninitialized: false,
     cookie: {
       ...sessionCookieConfig,
@@ -220,6 +223,8 @@ export async function createApp(
     store,
     secret: sessionSecret,
     resave: false,
+    // Guest idle TTL is rolling (see docs/guest-workflow-platform.md).
+    rolling: true,
     saveUninitialized: false,
     cookie: {
       ...sessionCookieConfig,

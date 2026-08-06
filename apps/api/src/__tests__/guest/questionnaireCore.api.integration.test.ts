@@ -121,6 +121,7 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
     store,
     secret: 'integration-test-guest-secret-32chars!!',
     resave: false,
+    rolling: true,
     saveUninitialized: false,
     cookie: { ...sessionCookieConfig, maxAge: 60_000 },
   })

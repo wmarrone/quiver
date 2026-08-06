@@ -118,7 +118,7 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex rounded-sm focus-visible:outline-none focus-visible:ring-2"
+                className="text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
                 aria-label="About count-the-dots overlay"
               >
                 <Info className="size-4" />

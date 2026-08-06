@@ -57,7 +57,19 @@ export const OPERATIONAL_PRACTICES_NAV_LINK: NavLinkDefinition = {
   matchEnd: true,
 }
 
-/** Portfolio IWMS locations (facilities lens). Practice shell uses Admin → Locations. */
+/**
+ * Practice-shell IWMS anchor: the caller's own practice dashboard.
+ * Portfolio shells use {@link OPERATIONAL_PRACTICES_NAV_LINK} instead.
+ */
+export function operationalSelfPracticeNavLink(orgSlug: string): NavLinkDefinition {
+  return {
+    title: 'Practice',
+    url: `/operational/practices/${encodeURIComponent(orgSlug)}`,
+    icon: <Landmark className="size-4" />,
+  }
+}
+
+/** Portfolio / practice IWMS locations (facilities lens). Practice shell also has Admin → Locations & scheduling. */
 export const OPERATIONAL_LOCATIONS_NAV_LINK: NavLinkDefinition = {
   title: 'Locations',
   url: '/operational/locations',
@@ -181,7 +193,7 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     icon: <Users className="size-4" />,
   },
   'org-admin.locations.manage': {
-    title: 'Locations',
+    title: 'Locations & scheduling',
     url: '/locations',
     icon: <MapPin className="size-4" />,
   },

@@ -22,7 +22,7 @@ IWMS is the **operations** half of acquisition → integration → operations. I
 
 `/api/locations` accepts **either** `org-admin.locations.manage` or `operational.facilities.manage` so practice admins and portfolio IWMS users share the same practice-owned Location rows.
 
-Portfolio Operational nav leads with **Practices** and **Locations**, then Agreements / Equipment / Directory subheadings.
+Portfolio Operational nav leads with **Practices** and **Locations**, then Agreements / Equipment / Directory subheadings. Practice Operational nav uses the same groups, with **Practice** (self dashboard) instead of **Practices**.
 
 | Entity                    | Ownership             | Notes                                                                                           |
 | ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------- |
@@ -82,7 +82,17 @@ When the active org is an Audiology or ENT practice:
 - Locations belong to the practice; creating a location uses the effective practice org when `ownerPracticeSlug` is omitted.
 - Practice profile edits the effective org’s `OrgOperationalProfile` (no owner picker).
 
-Behavior matches the original single-org model: `resolveOpsScope` returns `scopeOrgIds = [self]` and `operationalScopeOrgCount = 1`.
+Behavior matches the original single-org model: `resolveOpsScope` returns `scopeOrgIds = [self]` and `operationalScopeOrgCount = 1`. `GET /api/ops-scope/practices` surfaces the practice itself (`isSelf: true`) so the same drill-in dashboard works for practice users.
+
+### Practice Operational nav
+
+The practice shell uses the same Operational grouping as portfolio (Agreements / Equipment / Directory), with practice-specific anchors:
+
+- **Operational → Practice** (`/operational/practices/:selfSlug`) — the practice’s own facilities dashboard (metric strip, needs-attention, Sites / Contracts / Licenses / Equipment / Documents, collapsed Practice profile). No Practices list; the breadcrumb back to `/operational/practices` is omitted when `isSelf`.
+- **Operational → Locations** (`/operational/locations`) — facilities card grid for the practice’s sites (same page as portfolio; owner links hidden when scope is a single practice).
+- **Admin → Locations & scheduling** (`/locations`) — remains the scheduling / provider-hours / appointment-types lens; not replaced by the facilities Locations entry.
+
+There is no standalone **Practice profile** nav link for practice users; profile editing lives on the practice dashboard.
 
 ---
 
@@ -101,7 +111,7 @@ The portfolio shell exposes facilities-manager dashboards (client-derived signal
 - **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes sites, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Sites / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
 - **Operational → Locations** (`/operational/locations`) — same strip + card grid for sites; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
 
-Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, and coverage gaps (leased site without rent, missing insurance, no licenses). Neither surface provider hours or appointment-type mapping (those remain practice-admin). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, and coverage gaps (leased site without rent, missing insurance, no licenses). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 
@@ -117,14 +127,16 @@ Cross-org writes into a practice require **full** access along the portfolio pat
 ### Practice profiles
 
 - Regular Networks edit child practice profiles from **Operational → Practices → detail → Profile** (`ownerPracticeSlug`).
-- **Practice-group** Networks (`is_practice_group`) keep a self **Practice profile** (legal entity on the Network).
-- Profile nav lives under Operational, not Admin.
+- **Practice-group** Networks (`is_practice_group`) keep a self **Practice profile** nav link (legal entity on the Network).
+- Practice-shell users edit profile from their practice dashboard (no separate nav link). Profile nav otherwise lives under Operational, not Admin.
 
 ### Nav gating
 
 `SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network has **no** portfolio practices). `SessionPrincipal.isPracticeGroup` is true when the effective org is a practice-group Network.
 
-When the count is **0**, the SPA hides the Operational portfolio groups (Practices, Locations, Agreements, Equipment, Directory). A Network with an empty portfolio does not see the operational feature set.
+When the count is **0**, the SPA hides the Operational groups (Practices/Practice, Locations, Agreements, Equipment, Directory). A Network with an empty portfolio does not see the operational feature set.
+
+Both **practice** and **portfolio** shells build Operational via the same grouped layout in `buildFeatureNavGroups`; only the leading Practice(s) anchor differs. The operator shell keeps the legacy flat facilities links.
 
 ---
 

@@ -31,10 +31,10 @@ import { useMemo, useState, type ReactNode } from 'react'
 const columnHelper = createColumnHelper<PnlDetailRow>()
 
 const editableTriggerClass =
-  'inline-flex min-h-8 w-full min-w-[6rem] cursor-pointer items-center justify-end rounded-md border border-dashed border-primary/50 bg-muted/40 px-2 py-1 text-right font-medium tabular-nums text-foreground shadow-sm transition-colors hover:border-primary hover:bg-primary/10 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background'
+  'inline-flex min-h-8 w-full min-w-[6rem] cursor-pointer items-center justify-end rounded-md border border-dashed border-primary/50 bg-muted/40 px-2 py-1 text-right font-medium tabular-nums text-foreground shadow-sm transition-colors hover:border-primary hover:bg-primary/10 hover:shadow focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-0'
 
 const editableInputClass =
-  'ml-auto h-8 min-w-[6rem] border-primary/60 text-right font-medium tabular-nums shadow-sm focus-visible:ring-2 focus-visible:ring-ring'
+  'ml-auto h-8 min-w-[6rem] border-primary/60 text-right font-medium tabular-nums shadow-sm'
 
 const readOnlyNumericClass = 'text-muted-foreground tabular-nums'
 

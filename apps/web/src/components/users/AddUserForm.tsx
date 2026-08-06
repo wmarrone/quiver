@@ -145,7 +145,7 @@ export function AddUserForm({
             void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
-          <FieldGroup className="gap-4 py-2">
+          <FieldGroup className="px-2 py-3">
             <Controller
               name="email"
               control={form.control}

@@ -90,6 +90,9 @@ describe('CdrBillingCsvImportService', () => {
     vi.spyOn(await import('../../cdrAccess.js'), 'assertOrgEligibleForCdrWrite').mockResolvedValue(
       undefined,
     )
+    vi.spyOn(await import('../../audit/AuditLogWriter.js'), 'appendAuditEvent').mockResolvedValue(
+      undefined,
+    )
 
     const service = new CdrBillingCsvImportService({ dataSource: dataSource as never })
     const result = await service.runBillingCsvImport({

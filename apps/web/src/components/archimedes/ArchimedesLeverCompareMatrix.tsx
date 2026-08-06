@@ -237,7 +237,7 @@ export function ArchimedesLeverCompareMatrix({
                             disabled={disabled}
                             aria-label={`New scenario from ${col.name} with ${createLabel} improved by ${tornadoPct}%`}
                             onClick={() => onCreateScenarioFromLever(key, col.id)}
-                            className="focus-visible:ring-ring enabled:hover:border-primary enabled:hover:bg-muted group flex h-full min-h-8 w-full items-center justify-end gap-1.5 border border-transparent px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 enabled:hover:cursor-pointer disabled:cursor-default disabled:opacity-60"
+                            className="focus-visible:outline-ring enabled:hover:border-primary enabled:hover:bg-muted group flex h-full min-h-8 w-full items-center justify-end gap-1.5 border border-transparent px-2 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 enabled:hover:cursor-pointer disabled:cursor-default disabled:opacity-60"
                           >
                             <PlusIcon className="text-muted-foreground size-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
                             {rank != null ? <ImpactRankBadge rank={rank} /> : null}

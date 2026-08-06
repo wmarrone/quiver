@@ -89,7 +89,7 @@ export function EditEhrUserDialog({ ehrUser, open, onOpenChange }: EditEhrUserDi
             void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
-          <FieldGroup className="gap-4 py-2">
+          <FieldGroup className="px-2 py-3">
             <Field>
               <FieldLabel htmlFor="edit-ehr-name">Name</FieldLabel>
               <Input id="edit-ehr-name" value={displayName} readOnly disabled />
