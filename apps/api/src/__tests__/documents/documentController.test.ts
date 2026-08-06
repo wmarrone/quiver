@@ -289,6 +289,48 @@ describe('documentController', () => {
     expect(res.statusCode).toBe(409)
   })
 
+  it('confirm 409s when Content-Type does not match stored type', async () => {
+    ;(storage.headObject as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      exists: true,
+      contentLength: 1024,
+      contentType: 'image/png',
+    })
+    const pendingCode = DOCUMENT_STATUS_BY_KEY.get('pending')!.code
+    documentRepo.findOne = vi.fn().mockResolvedValue({
+      id: 7,
+      slug: 'docabcdefghijklmnopqrs12',
+      orgId: 5,
+      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+      hostId: 20,
+      documentType: DOCUMENT_TYPE_BY_KEY.get('other')!.code,
+      title: 'X',
+      fileName: 'x.pdf',
+      contentType: 'application/pdf',
+      byteSize: '1024',
+      storageKey: 'k',
+      status: pendingCode,
+      uploadedByUserId: null,
+      notes: null,
+      deactivatedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'docabcdefghijklmnopqrs12' },
+        body: {},
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(409)
+  })
+
   it('list with ownerPracticeSlug scopes to that practice org host documents', async () => {
     ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
       self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },

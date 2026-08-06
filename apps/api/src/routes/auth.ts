@@ -7,13 +7,13 @@ import { AuthOtpAttempt } from '../entities/AuthOtpAttempt'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import {
-  authInitiateRateLimitByEmail,
-  authInitiateRateLimitByIp,
+  createAuthInitiateRateLimitByEmail,
+  createAuthInitiateRateLimitByIp,
 } from '../middleware/authRateLimit'
 import {
-  authOtpStartRateLimitByEmail,
-  authOtpStartRateLimitByIp,
-  authOtpVerifyRateLimitByIp,
+  createAuthOtpStartRateLimitByEmail,
+  createAuthOtpStartRateLimitByIp,
+  createAuthOtpVerifyRateLimitByIp,
 } from '../middleware/authOtpRateLimit'
 import { withMinDuration } from '../middleware/withMinDuration'
 import {
@@ -56,16 +56,32 @@ import {
   initiateCustomAuthEmailOtp,
   respondCustomAuthOtp,
 } from '../services/cognito/cognitoOtpAuth'
+import { decryptRefreshToken, encryptRefreshToken } from '../services/auth/refreshTokenCipher'
 
 const OTP_ATTEMPT_TTL_MS = 15 * 60 * 1000
 
 export type AuthRoutesDeps = {
   dataSource: DataSource
   stateSigningSecret: string
+  /** AES-256 key for encrypting Cognito refresh tokens in the session blob. */
+  refreshTokenEncryptionKey: Buffer
   idTokenVerifier: CognitoIdTokenVerifier
   cognitoAppClient: CognitoAppClientCredentials
   callbackRedirectUri: string
   spaBaseUrl: string
+}
+
+function regenerateSession(req: Request): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof req.session.regenerate !== 'function') {
+      resolve()
+      return
+    }
+    req.session.regenerate((err) => {
+      if (err) reject(err)
+      else resolve()
+    })
+  })
 }
 
 function appendQuery(u: string, p: Record<string, string>): string {
@@ -83,6 +99,11 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
   const r = createRouter()
   const resolver = new AuthDomainResolver(deps.dataSource)
   const defaultPath = getDefaultPostLoginPath()
+  const authInitiateRateLimitByIp = createAuthInitiateRateLimitByIp(deps.dataSource)
+  const authInitiateRateLimitByEmail = createAuthInitiateRateLimitByEmail(deps.dataSource)
+  const authOtpStartRateLimitByIp = createAuthOtpStartRateLimitByIp(deps.dataSource)
+  const authOtpStartRateLimitByEmail = createAuthOtpStartRateLimitByEmail(deps.dataSource)
+  const authOtpVerifyRateLimitByIp = createAuthOtpVerifyRateLimitByIp(deps.dataSource)
 
   r.post(
     '/initiate',
@@ -220,6 +241,8 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         ipAddress: ip,
         audit: (req as Request & { audit?: AuditLogWriter }).audit,
       })
+      // Prevent session fixation: issue a fresh session id before privilege elevation.
+      await regenerateSession(req)
       await new Promise<void>((resolve, reject) => {
         ;(req as Request & { login: (u: unknown, cb: (e?: Error) => void) => void }).login(
           user,
@@ -229,12 +252,14 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
           },
         )
       })
-      ;(
+      const sess = (
         req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
-      ).session.cognitoRefreshToken = tokens.refreshToken
-      ;(
-        req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
-      ).session.cognitoUsername = cognitoUsername
+      ).session
+      sess.cognitoRefreshToken = encryptRefreshToken(
+        tokens.refreshToken,
+        deps.refreshTokenEncryptionKey,
+      )
+      sess.cognitoUsername = cognitoUsername
       const session = (req as Request & { session: { activeOrgId?: number } }).session
       const postLoginNext = await resolvePostLoginNextUrl(
         deps.dataSource,
@@ -314,6 +339,8 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         ipAddress: ip,
         audit: (req as Request & { audit?: AuditLogWriter }).audit,
       })
+      // Prevent session fixation: issue a fresh session id before privilege elevation.
+      await regenerateSession(req)
       await new Promise<void>((resolve, reject) => {
         ;(req as Request & { login: (u: unknown, cb: (e?: Error) => void) => void }).login(
           user,
@@ -323,12 +350,14 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
           },
         )
       })
-      ;(
+      const sess = (
         req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
-      ).session.cognitoRefreshToken = tokens.refreshToken
-      ;(
-        req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
-      ).session.cognitoUsername = cognitoUsername
+      ).session
+      sess.cognitoRefreshToken = encryptRefreshToken(
+        tokens.refreshToken,
+        deps.refreshTokenEncryptionKey,
+      )
+      sess.cognitoUsername = cognitoUsername
       const session = (req as Request & { session: { activeOrgId?: number } }).session
       const postLoginNext = await resolvePostLoginNextUrl(
         deps.dataSource,
@@ -388,15 +417,23 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
       const s = (
         req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
       ).session
-      const rt = s.cognitoRefreshToken
+      const stored = s.cognitoRefreshToken
       const un = s.cognitoUsername
-      if (rt == null || un == null) {
+      if (stored == null || un == null) {
+        res.status(401).json({ error: 'no_refresh_token' })
+        return
+      }
+      const rt = decryptRefreshToken(stored, deps.refreshTokenEncryptionKey)
+      if (rt == null) {
         res.status(401).json({ error: 'no_refresh_token' })
         return
       }
       try {
         const nextTokens = await refreshWithRefreshToken(rt, deps.cognitoAppClient, un)
-        s.cognitoRefreshToken = nextTokens.refreshToken
+        s.cognitoRefreshToken = encryptRefreshToken(
+          nextTokens.refreshToken,
+          deps.refreshTokenEncryptionKey,
+        )
         const v = await verifyCognitoIdToken(deps.idTokenVerifier, nextTokens.idToken)
         const u = req.user
         if (u != null) {
@@ -415,7 +452,8 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
     const s = (
       req as Request & { session: { cognitoRefreshToken?: string; cognitoUsername?: string } }
     ).session
-    const rt = s.cognitoRefreshToken
+    const stored = s.cognitoRefreshToken
+    const rt = stored != null ? decryptRefreshToken(stored, deps.refreshTokenEncryptionKey) : null
     const u = req.user
     if (u != null) {
       await recordAuditEvent(

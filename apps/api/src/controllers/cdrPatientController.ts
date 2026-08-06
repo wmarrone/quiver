@@ -26,6 +26,7 @@ import { parseBoolQuery } from '../util/requestQuery'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
 import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
+import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
 import { serializeInvoiceItem, toCaptureSummary } from './cdrInvoiceSerialize'
 import { serializePaymentItem } from './cdrPaymentSerialize'
@@ -113,6 +114,25 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const payload: CdrPatientListResponse = {
         items,
         nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.patient.list,
+            resourceType: 'cdr_patient',
+            resourceId: 0,
+            details: {
+              count: items.length,
+              filters: {
+                q: q.length > 0,
+                includeDeactivated,
+                hasInsurancePolicy,
+                hasRemsMeasures,
+              },
+            },
+          },
+          p,
+        )
       }
       res.json(payload)
     },
@@ -322,6 +342,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       if (captureIdsToLoad.length > 0) {
         const captures = await dataSource.getRepository(CdrSourceCapture).findBy({
           id: In(captureIdsToLoad),
+          orgId: p.effectiveOrgId,
         })
         for (const capture of captures) {
           captureById.set(capture.id, capture)
@@ -488,6 +509,17 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.patient.read,
+            resourceType: 'cdr_patient',
+            resourceId: patient.id,
+            details: { slug: patient.slug },
+          },
+          p,
+        )
       }
       res.json(payload)
     },

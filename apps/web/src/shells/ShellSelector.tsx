@@ -6,6 +6,7 @@ import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
 import { MISSING_LABEL, displayLabel } from '@/lib/display'
 import { isOperatorSession } from '@/lib/platformAdmin'
+import { resetAllQueries } from '@/lib/resetAppState'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AppShell, BrandWordmark } from '@quiver/core-ui/layouts'
 import type { AppShellConfig, OrgSwitcherConfig } from '@quiver/core-ui/layouts'
@@ -159,8 +160,8 @@ export function ShellSelector() {
 
   async function onSignOut() {
     await client.auth.logout()
-    await qc.invalidateQueries({ queryKey: ['session'] })
-    await qc.invalidateQueries({ queryKey: ['featureAccess'] })
+    await resetAllQueries(qc)
+    window.location.assign('/auth/initiate')
   }
 
   const title = <BrandWordmark markup={aaLogoWide} />

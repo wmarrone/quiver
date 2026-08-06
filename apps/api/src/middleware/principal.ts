@@ -63,12 +63,18 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
     if (!isImpersonating && requestedActiveOrgId != null && requestedActiveOrgId !== home.orgId) {
       setSessionActiveOrgId(req, null)
       if (typeof req.session.save === 'function') {
-        void new Promise<void>((resolve, reject) => {
-          req.session.save((err) => {
-            if (err) reject(err)
-            else resolve()
+        try {
+          await new Promise<void>((resolve, reject) => {
+            req.session.save((err) => {
+              if (err) reject(err)
+              else resolve()
+            })
           })
-        })
+        } catch (err) {
+          void process.stderr.write(
+            `principal: failed to clear stale activeOrgId: ${err instanceof Error ? err.message : String(err)}\n`,
+          )
+        }
       }
     }
     const roleKeys = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)

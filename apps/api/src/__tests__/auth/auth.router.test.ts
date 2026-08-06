@@ -7,35 +7,18 @@ import { AuthDomain } from '../../entities/AuthDomain'
 import type { DataSource, EntityTarget } from 'typeorm'
 import type { CognitoIdTokenVerifier } from '../../services/cognito/tokenVerifier'
 
+const passThrough = (_a: express.Request, _b: express.Response, next: express.NextFunction) =>
+  next()
+
 vi.mock('../../middleware/authRateLimit', () => ({
-  authInitiateRateLimitByIp: (
-    _a: express.Request,
-    _b: express.Response,
-    next: express.NextFunction,
-  ) => next(),
-  authInitiateRateLimitByEmail: (
-    _a: express.Request,
-    _b: express.Response,
-    next: express.NextFunction,
-  ) => next(),
+  createAuthInitiateRateLimitByIp: () => passThrough,
+  createAuthInitiateRateLimitByEmail: () => passThrough,
 }))
 
 vi.mock('../../middleware/authOtpRateLimit', () => ({
-  authOtpStartRateLimitByIp: (
-    _a: express.Request,
-    _b: express.Response,
-    next: express.NextFunction,
-  ) => next(),
-  authOtpStartRateLimitByEmail: (
-    _a: express.Request,
-    _b: express.Response,
-    next: express.NextFunction,
-  ) => next(),
-  authOtpVerifyRateLimitByIp: (
-    _a: express.Request,
-    _b: express.Response,
-    next: express.NextFunction,
-  ) => next(),
+  createAuthOtpStartRateLimitByIp: () => passThrough,
+  createAuthOtpStartRateLimitByEmail: () => passThrough,
+  createAuthOtpVerifyRateLimitByIp: () => passThrough,
 }))
 
 function makeDataSource(overrides: { auth: AuthDomain | null }): DataSource {
@@ -97,6 +80,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: ad }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: stubVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -129,6 +113,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: ad }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -155,6 +140,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: ad }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -176,6 +162,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: null }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -195,6 +182,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: null }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -220,6 +208,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: ad }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -233,6 +222,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: null }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',
@@ -262,6 +252,7 @@ describe('createAuthRouter', () => {
       createAuthRouter({
         dataSource: makeDataSource({ auth: null }),
         stateSigningSecret: '0'.repeat(32),
+        refreshTokenEncryptionKey: Buffer.alloc(32, 1),
         idTokenVerifier: {} as CognitoIdTokenVerifier,
         cognitoAppClient: { clientId: 'c', clientSecret: null },
         callbackRedirectUri: 'http://127.0.0.1:3000/auth/callback',

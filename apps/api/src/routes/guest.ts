@@ -4,7 +4,10 @@ import type { DataSource } from 'typeorm'
 import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
-import { guestClaimRateLimitByIp, guestVerifyRateLimitByIp } from '../middleware/guestRateLimit'
+import {
+  createGuestClaimRateLimitByIp,
+  createGuestVerifyRateLimitByIp,
+} from '../middleware/guestRateLimit'
 import { createGuestPrincipalMiddleware, requireGuestPrincipal } from '../middleware/guestPrincipal'
 import { getGuestSessionCookieName } from '../config/env'
 import { sessionCookieConfig } from '../app'
@@ -18,20 +21,24 @@ import {
 import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
+  tryIncrementGrantUse,
   checkPacketCompletion,
   expireGrant,
   markAssignmentCompleted,
 } from '../services/guest/workflowGrantService'
 import {
+  clearKnowledgeFailures,
   isFullyVerifiedForPolicy,
+  isKnowledgeLockedOut,
+  recordKnowledgeFailure,
   startEmailOtpAttempt,
   verificationPolicyNeedsEmailOtp,
   verificationPolicyNeedsKnowledge,
   verifyEmailOtp,
   verifyKnowledgeForGrant,
 } from '../services/guest/guestVerificationService'
+import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabledForOrg'
 import { workflowEmailService } from '../services/email/WorkflowEmailService'
-import { WorkflowAccessGrant } from '../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
 
@@ -48,6 +55,8 @@ function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
 export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
+  const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
+  const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
 
   // withMinDuration adds a minimum response floor (not constant-time): valid and
   // invalid claim paths both wait at least ~250ms before responding.
@@ -71,10 +80,25 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       return
     }
 
+    const featureOn = await isFeatureEnabledForOrg(
+      dataSource,
+      assignment.ownerOrgId,
+      'guest-workflow-access',
+    )
+    if (!featureOn) {
+      sendGuestLinkInvalid(res)
+      return
+    }
+
+    const claimed = await tryIncrementGrantUse(dataSource, grant.id, clientIpFromRequest(req))
+    if (!claimed) {
+      sendGuestLinkInvalid(res)
+      return
+    }
+    // Refresh in-memory grant after atomic increment for audit details.
     grant.useCount += 1
     grant.lastUsedAt = new Date()
     grant.lastUsedIp = clientIpFromRequest(req)
-    await dataSource.getRepository(WorkflowAccessGrant).save(grant)
 
     if (assignment.status === 'draft') {
       assignment.status = 'issued'
@@ -178,6 +202,16 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     }
 
     if (verificationPolicyNeedsKnowledge(assignment.verificationPolicy)) {
+      if (await isKnowledgeLockedOut(dataSource, principal.grantId)) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.guestVerificationFailed,
+          'Verification failed',
+          'The information provided could not be verified.',
+        )
+        return
+      }
       const dob = typeof body.dateOfBirth === 'string' ? body.dateOfBirth : ''
       const phoneLastFour = typeof body.phoneLastFour === 'string' ? body.phoneLastFour : ''
       if (dob.length === 0 || phoneLastFour.length === 0) {
@@ -188,6 +222,9 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         dateOfBirth: dob,
         phoneLastFour,
       })
+      if (!knowledgePassed) {
+        await recordKnowledgeFailure(dataSource, principal.grantId, principal.assignmentId)
+      }
     }
 
     if (
@@ -204,6 +241,10 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         'The information provided could not be verified.',
       )
       return
+    }
+
+    if (verificationPolicyNeedsKnowledge(assignment.verificationPolicy)) {
+      await clearKnowledgeFailures(dataSource, principal.grantId)
     }
 
     principal.verifiedAt = new Date()

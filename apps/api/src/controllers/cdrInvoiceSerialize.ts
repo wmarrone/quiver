@@ -51,7 +51,21 @@ export function staffRef(staff: CdrEhrUser | null | undefined) {
   return { slug: staff.slug, fullName: staff.fullName }
 }
 
-export function patientSummaryRef(patient: CdrPatient) {
+/**
+ * Patient identity summary for invoice/payment list/detail.
+ * When `canPhi` is false (stakeholder / non-PHI cross-org context), return only the
+ * public slug so financial rollups remain usable without exposing demographics.
+ */
+export function patientSummaryRef(patient: CdrPatient, canPhi: boolean = true) {
+  if (!canPhi) {
+    return {
+      slug: patient.slug,
+      displayFullName: null,
+      givenName: null,
+      familyName: null,
+      ehrId: null,
+    }
+  }
   return {
     slug: patient.slug,
     displayFullName: patient.displayFullName,

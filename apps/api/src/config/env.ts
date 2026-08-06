@@ -293,10 +293,10 @@ export function getDocumentsBucketName(): string {
   return name
 }
 
-/** Presigned URL TTL in seconds (default 15 minutes). */
+/** Presigned URL TTL in seconds (default 5 minutes). */
 export function getDocumentsUrlTtlSeconds(): number {
-  const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '900', 10)
-  return Number.isFinite(n) && n > 0 ? n : 900
+  const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '300', 10)
+  return Number.isFinite(n) && n > 0 ? n : 300
 }
 
 /**

@@ -22,7 +22,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@quiver/types": "workspace:*"
+    "@quiver/types": "workspace:*",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@quiver/eslint-config": "workspace:*",
