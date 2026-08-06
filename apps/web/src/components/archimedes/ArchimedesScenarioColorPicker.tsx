@@ -27,7 +27,7 @@ export function ArchimedesScenarioColorPicker({
         <button
           type="button"
           className={cn(
-            'border-border hover:ring-ring/40 size-3 shrink-0 rounded-full border transition-shadow hover:ring-2 focus-visible:outline-none focus-visible:ring-2',
+            'border-border hover:outline-ring/40 focus-visible:outline-ring size-3 shrink-0 rounded-full border outline-offset-2 transition-shadow hover:outline-2 focus-visible:outline-2',
             className,
           )}
           style={{ backgroundColor: color }}

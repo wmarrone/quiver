@@ -284,7 +284,7 @@ function TailwindShadeColumn({
         aria-label={`Copy ${family}-${shade} as ${copyFormat}`}
         title={toCopy ? `Copy: ${toCopy}` : cls}
         className={cn(
-          'focus-visible:ring-ring shrink-0 rounded border outline-none transition-shadow focus-visible:ring-2',
+          'focus-visible:outline-ring shrink-0 rounded border transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2',
           toCopy && 'hover:ring-primary/40 cursor-pointer hover:ring-2',
           !toCopy && 'cursor-not-allowed opacity-50',
           copied && 'ring-primary ring-2',

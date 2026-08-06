@@ -197,7 +197,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
         <FieldDescription>
           Registered names, tax identity, and entity structure for this practice.
         </FieldDescription>
-        <FieldGroup className="gap-4">
+        <FieldGroup>
           <div className="space-y-2">
             <FieldLabel>Legal names</FieldLabel>
             {legalNamesArray.fields.map((field, index) => (
@@ -286,10 +286,10 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
                     <FieldSelectTrigger>
-                      <SelectValue placeholder="Unset" />
+                      <SelectValue placeholder="None" />
                     </FieldSelectTrigger>
                     <SelectContent>
-                      <SelectItem value={UNSET}>Unset</SelectItem>
+                      <SelectItem value={UNSET}>None</SelectItem>
                       {ENTITY_STRUCTURES.map((t) => (
                         <SelectItem key={t.key} value={t.key}>
                           {t.name}
@@ -330,7 +330,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
       <FieldSet>
         <FieldLegend>Headquarters</FieldLegend>
         <FieldDescription>Primary business address for the practice.</FieldDescription>
-        <FieldGroup className="gap-4">
+        <FieldGroup>
           <div className="grid gap-4 sm:grid-cols-2">
             <Controller
               name="hqAddressLine1"
@@ -402,7 +402,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
         <FieldDescription>
           Owner and day-to-day contacts. Search existing contacts or add a new one on the fly.
         </FieldDescription>
-        <FieldGroup className="gap-4">
+        <FieldGroup>
           <div className="grid gap-4 sm:grid-cols-2">
             <Controller
               name="ownerContactSlug"
@@ -416,7 +416,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
-                        placeholder="Unset"
+                        placeholder="None"
                       />
                     )}
                   </FieldControlBind>
@@ -436,7 +436,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
-                        placeholder="Unset"
+                        placeholder="None"
                       />
                     )}
                   </FieldControlBind>
@@ -449,7 +449,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
 
       <FieldSet>
         <FieldLegend>Notes</FieldLegend>
-        <FieldGroup className="gap-4">
+        <FieldGroup>
           <Controller
             name="notes"
             control={form.control}

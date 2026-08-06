@@ -496,9 +496,10 @@ Defined in [apps/api/src/app.ts](../apps/api/src/app.ts):
 
 - Cookie name: `quiver.sid` (override via `SESSION_COOKIE_NAME`).
 - `httpOnly: true`, `secure: true`, `sameSite: 'lax'`, `path: '/'`.
-- `maxAge: 24h`.
+- `maxAge: 24h`, `rolling: true` (idle wall-clock from last `/auth` or `/api` response, not from login).
 - Optional `Domain` from `SESSION_COOKIE_DOMAIN`.
-- Store: TypeORM-backed `express_session` table ([apps/api/src/session/typeOrmSessionStore.ts](../apps/api/src/session/typeOrmSessionStore.ts)).
+- Store: TypeORM-backed `express_session` table ([apps/api/src/session/typeOrmSessionStore.ts](../apps/api/src/session/typeOrmSessionStore.ts)); `touch` advances `expiresAt` from rolling `maxAge`.
+- SPA keep-alive: authenticated routes call `POST /auth/token/refresh` on a timer (`useSessionKeepAlive`) so Cognito refresh tokens rotate and the rolling cookie keeps extending while the tab is open.
 - Session secret resolved from `SESSION_SECRET` env (≥ 32 chars) or Secrets Manager `quiver/{env}/session-secret`.
 
 Behind a load balancer, set `TRUST_PROXY=1` so Express honours `X-Forwarded-*` headers (which `secure: true` cookies require).

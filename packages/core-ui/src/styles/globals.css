@@ -56,6 +56,7 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-hover: var(--secondary-hover);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
@@ -198,6 +199,9 @@
   --primary: oklch(0.333 0.046 263.7); /* #2a364e Nightfall (primary) */
   --primary-foreground: oklch(1 0 0); /* #ffffff on Nightfall */
   --secondary: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
+  --secondary-hover: oklch(
+    0.856 0.024 264.4
+  ); /* #c8d0e0 — deepened mist, 7.8:1 under Nightfall text */
   --secondary-foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --muted: oklch(0.955 0.011 89.7); /* #f3f0e8 warm muted */
   --muted-foreground: oklch(0.518 0.033 263.7); /* #5f697c night-500 — AA secondary text */
@@ -287,6 +291,7 @@
   --primary: oklch(0.467 0.053 262.7); /* #4a5a78 steel (lighter Nightfall for contrast) */
   --primary-foreground: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
   --secondary: oklch(0.409 0.055 262.6); /* #3a4a68 */
+  --secondary-hover: oklch(0.467 0.053 262.7); /* #4a5a78 steel — 5.9:1 under mist text */
   --secondary-foreground: oklch(0.942 0.012 264.5);
   --muted: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --muted-foreground: oklch(0.795 0.015 263.7); /* #b7bcc6 night-200 — AA on cards */

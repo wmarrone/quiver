@@ -123,7 +123,7 @@ export function EditUserDialog({
             void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
-          <FieldGroup className="gap-4 py-2">
+          <FieldGroup className="px-2 py-3">
             <Field>
               <FieldLabel htmlFor="edit-user-email">Email</FieldLabel>
               <Input

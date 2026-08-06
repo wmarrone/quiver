@@ -533,7 +533,7 @@ export function EquipmentForm({
                       <SelectValue placeholder="Condition" />
                     </FieldSelectTrigger>
                     <SelectContent>
-                      <SelectItem value={UNSET}>Unset</SelectItem>
+                      <SelectItem value={UNSET}>None</SelectItem>
                       {EQUIPMENT_CONDITIONS.map((c) => (
                         <SelectItem key={c.key} value={c.key}>
                           {c.name}
