@@ -14,6 +14,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
@@ -121,6 +122,9 @@ export default function AdminOrgAuthDomainsRoute() {
         <DialogContent className="max-h-[min(90vh,900px)] max-w-[min(96vw,960px)] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>New auth domain</DialogTitle>
+            <DialogDescription>
+              Map an email domain to an identity provider for this organization.
+            </DialogDescription>
           </DialogHeader>
           <AuthDomainCreateWizard
             initialOrgSlug={org.slug}

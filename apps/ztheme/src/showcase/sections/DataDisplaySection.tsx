@@ -11,10 +11,22 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import { FormattedEditableValue } from '@quiver/core-ui/components/ui/formatted-editable-value'
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from '@quiver/core-ui/components/ui/item'
 import { Progress } from '@quiver/core-ui/components/ui/progress'
 import { Separator } from '@quiver/core-ui/components/ui/separator'
 import { ScrollArea } from '@quiver/core-ui/components/ui/scroll-area'
 import { Kbd } from '@quiver/core-ui/components/ui/kbd'
+import { BellIcon, InboxIcon } from 'lucide-react'
 import { DemoGrid, DemoRow } from './ButtonsSection'
 
 const users = [
@@ -51,6 +63,7 @@ const metricSpans = groupSpans(metricCols, (c) => c.group!)
 
 export function DataDisplaySection() {
   const [progress] = React.useState(68)
+  const [metric, setMetric] = React.useState<number | null>(128.5)
 
   return (
     <div className="flex flex-col gap-6">
@@ -230,6 +243,47 @@ export function DataDisplaySection() {
           <Kbd>P</Kbd>
         </div>
       </DemoRow>
+
+      <DemoRow label="Formatted Editable Value">
+        <div className="flex items-center gap-3 text-sm">
+          <span className="text-muted-foreground">Revenue / hr</span>
+          <FormattedEditableValue
+            value={metric}
+            onValueChange={setMetric}
+            formatDisplay={(v) => (v == null ? '—' : `$${v.toFixed(2)}`)}
+            aria-label="Revenue per hour"
+            className="w-28"
+          />
+        </div>
+      </DemoRow>
+
+      <DemoGrid label="Item">
+        <ItemGroup className="max-w-md">
+          <Item variant="outline">
+            <ItemMedia variant="icon">
+              <InboxIcon />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Inbox</ItemTitle>
+              <ItemDescription>12 unread messages from the last hour.</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button size="sm" variant="outline">
+                Open
+              </Button>
+            </ItemActions>
+          </Item>
+          <Item variant="muted">
+            <ItemMedia variant="icon">
+              <BellIcon />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Notifications</ItemTitle>
+              <ItemDescription>Digest delivery is enabled for this org.</ItemDescription>
+            </ItemContent>
+          </Item>
+        </ItemGroup>
+      </DemoGrid>
     </div>
   )
 }

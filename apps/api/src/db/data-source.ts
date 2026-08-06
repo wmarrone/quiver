@@ -8,6 +8,7 @@ import {
   AuthDomainOrgMembership,
   AuthOtpAttempt,
   GuestVerificationAttempt,
+  RateLimitHit,
   WorkflowDefinition,
   WorkflowAssignment,
   WorkflowAssignmentItem,
@@ -100,6 +101,7 @@ import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnap
 import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
 import { LocationsManagePortfolioDefaults1745645100058 } from '../migrations/1745645100058-LocationsManagePortfolioDefaults'
 import { RevertLocationsManagePortfolioDefaults1745645100059 } from '../migrations/1745645100059-RevertLocationsManagePortfolioDefaults'
+import { RateLimitHit1745645100060 } from '../migrations/1745645100060-RateLimitHit'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -165,6 +167,7 @@ export const AppDataSource = new DataSource({
     AuthDomainOrgMembership,
     AuthOtpAttempt,
     GuestVerificationAttempt,
+    RateLimitHit,
     WorkflowDefinition,
     WorkflowAssignment,
     WorkflowAssignmentItem,
@@ -285,6 +288,7 @@ export const AppDataSource = new DataSource({
     VcpPlan1745645100057,
     LocationsManagePortfolioDefaults1745645100058,
     RevertLocationsManagePortfolioDefaults1745645100059,
+    RateLimitHit1745645100060,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

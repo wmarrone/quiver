@@ -35,6 +35,12 @@ export type ApiClientConfig = {
   baseUrl: string
   fetch?: typeof globalThis.fetch
   defaultHeaders?: Record<string, string>
+  /**
+   * Default request timeout in ms (AbortController). Default 30000.
+   * Pass `0` to disable the default timeout (useful under Vitest/jsdom + MSW,
+   * where cross-realm AbortSignals are rejected by the fetch interceptor).
+   */
+  defaultTimeoutMs?: number
 }
 
 export type RequestOptions = {
@@ -49,6 +55,45 @@ export type RequestOptions = {
    * Default true for 2xx except 204/205.
    */
   parseJson?: boolean
+}
+
+const DEFAULT_TIMEOUT_MS = 30_000
+
+/**
+ * Build a timeout AbortSignal with the ambient `AbortController` (same realm as
+ * `fetch`). Avoid `AbortSignal.timeout()` — in jsdom/Vitest that returns a Node
+ * signal which fails MSW's `instanceof AbortSignal` check.
+ */
+function createTimeoutSignal(timeoutMs: number): AbortSignal {
+  const controller = new AbortController()
+  const timer = setTimeout(() => {
+    controller.abort()
+  }, timeoutMs)
+  // Node timers expose unref(); browser ReturnType<typeof setTimeout> does not.
+  const withUnref = timer as { unref?: () => void }
+  withUnref.unref?.()
+  return controller.signal
+}
+
+function composeAbortSignal(
+  caller: AbortSignal | undefined,
+  timeoutMs: number,
+): AbortSignal | undefined {
+  if (!(timeoutMs > 0)) return caller
+  const timeoutSignal = createTimeoutSignal(timeoutMs)
+  if (caller == null) return timeoutSignal
+
+  const controller = new AbortController()
+  const abort = () => {
+    if (!controller.signal.aborted) controller.abort()
+  }
+  if (caller.aborted || timeoutSignal.aborted) {
+    abort()
+    return controller.signal
+  }
+  caller.addEventListener('abort', abort, { once: true })
+  timeoutSignal.addEventListener('abort', abort, { once: true })
+  return controller.signal
 }
 
 function trimBaseUrl(baseUrl: string): string {
@@ -95,6 +140,7 @@ export class ApiClient implements ApiRequester {
   private readonly baseUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly defaultHeaders: Record<string, string>
+  private readonly defaultTimeoutMs: number
 
   readonly auth: AuthApi
   readonly me: MeApi
@@ -127,6 +173,8 @@ export class ApiClient implements ApiRequester {
     this.baseUrl = trimBaseUrl(config.baseUrl)
     this.fetchImpl = config.fetch ?? globalThis.fetch.bind(globalThis)
     this.defaultHeaders = { ...config.defaultHeaders }
+    this.defaultTimeoutMs =
+      typeof config.defaultTimeoutMs === 'number' ? config.defaultTimeoutMs : DEFAULT_TIMEOUT_MS
     this.auth = createAuthApi(this)
     this.me = createMeApi(this)
     this.internalFeatureAccess = createInternalFeatureAccessApi(this)
@@ -199,6 +247,7 @@ export class ApiClient implements ApiRequester {
       )
     }
     const parseJsonOpt = options && 'parseJson' in options ? options.parseJson : undefined
+    const signal = composeAbortSignal(options?.signal, this.defaultTimeoutMs)
     const res = await this.fetchImpl(url, {
       method,
       credentials: 'include',
@@ -208,7 +257,7 @@ export class ApiClient implements ApiRequester {
           ? options.body
           : JSON.stringify(options?.body)
         : undefined,
-      signal: options?.signal,
+      signal,
     })
     const ct = res.headers.get('content-type')
     const bodyText = await res.text()

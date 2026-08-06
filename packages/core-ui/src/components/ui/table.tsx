@@ -34,9 +34,45 @@ type TableProps = React.ComponentProps<'table'> & {
   maxHeight?: string
   /** Extra classes on the outer card container. */
   containerClassName?: string
+  /**
+   * Accessible name for the table. Rendered as an sr-only caption and used as the
+   * scroll region's aria-label when horizontal/vertical overflow is detected.
+   */
+  accessibleName?: string
 }
 
-function Table({ className, maxHeight, containerClassName, ...props }: TableProps) {
+function Table({
+  className,
+  maxHeight,
+  containerClassName,
+  accessibleName,
+  children,
+  ...props
+}: TableProps) {
+  const scrollRef = React.useRef<HTMLDivElement>(null)
+  const [overflows, setOverflows] = React.useState(false)
+
+  React.useEffect(() => {
+    const el = scrollRef.current
+    if (el == null) return
+
+    const check = () => {
+      setOverflows(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+    }
+
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    const table = el.querySelector('table')
+    if (table != null) ro.observe(table)
+    return () => ro.disconnect()
+  }, [])
+
+  const regionLabel =
+    accessibleName != null && accessibleName.length > 0
+      ? `${accessibleName} (scrollable)`
+      : 'Scrollable table'
+
   return (
     <div
       data-slot="table-container"
@@ -46,14 +82,27 @@ function Table({ className, maxHeight, containerClassName, ...props }: TableProp
       )}
     >
       <div
+        ref={scrollRef}
         className={cn('rounded-lg', maxHeight != null ? 'overflow-auto' : 'overflow-x-auto')}
         style={maxHeight != null ? { maxHeight } : undefined}
+        {...(overflows
+          ? {
+              role: 'region' as const,
+              tabIndex: 0,
+              'aria-label': regionLabel,
+            }
+          : {})}
       >
         <table
           data-slot="table"
           className={cn('w-full caption-bottom text-sm', className)}
           {...props}
-        />
+        >
+          {accessibleName != null && accessibleName.length > 0 ? (
+            <TableCaption className="sr-only">{accessibleName}</TableCaption>
+          ) : null}
+          {children}
+        </table>
       </div>
     </div>
   )
@@ -114,10 +163,19 @@ type TableHeadProps = React.ComponentProps<'th'> & {
   sticky?: TableSticky
 }
 
-function TableHead({ className, size = 'default', align, edge, sticky, ...props }: TableHeadProps) {
+function TableHead({
+  className,
+  size = 'default',
+  align,
+  edge,
+  sticky,
+  scope = 'col',
+  ...props
+}: TableHeadProps) {
   return (
     <th
       data-slot="table-head"
+      scope={scope}
       className={cn(
         'text-foreground whitespace-nowrap align-middle font-medium [&:has([role=checkbox])]:pr-0',
         size === 'compact' ? 'h-8 px-1.5 text-xs' : 'h-10 px-2 text-left',
@@ -132,10 +190,11 @@ function TableHead({ className, size = 'default', align, edge, sticky, ...props 
 }
 
 /** Group band cell for two-tier headers (uppercase section label spanning N columns). */
-function TableGroupHead({ className, ...props }: React.ComponentProps<'th'>) {
+function TableGroupHead({ className, scope = 'colgroup', ...props }: React.ComponentProps<'th'>) {
   return (
     <th
       data-slot="table-group-head"
+      scope={scope}
       className={cn(
         'text-muted-foreground border-border h-7 whitespace-nowrap border-b-0 border-l border-r px-2 text-center align-middle text-[10px] font-semibold uppercase tracking-wide',
         className,

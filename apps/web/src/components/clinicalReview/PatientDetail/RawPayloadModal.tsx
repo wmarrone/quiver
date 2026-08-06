@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/format'
 import type { CdrSourceCaptureSummary } from '@quiver/types'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -46,7 +47,7 @@ export function RawPayloadModal({
               <>
                 {' '}
                 · {latestCapture.ehrRecordKind} · last seen{' '}
-                {new Date(latestCapture.lastSeenAt).toLocaleString()}
+                {formatDateTime(latestCapture.lastSeenAt)}
               </>
             ) : null}
           </DialogDescription>

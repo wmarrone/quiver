@@ -1,6 +1,6 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
 import { getAppEnv } from '@/lib/env'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
   AuthDomainProviderTypeValue,
@@ -26,11 +26,11 @@ import {
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
+import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
@@ -40,6 +40,7 @@ import { toast } from 'sonner'
 import { isOidcProvider, PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
 import { DnsVerificationStep } from './DnsVerificationStep'
 import { ProviderConfigFields } from './ProviderConfigFields'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type Step = 'meta' | 'provider' | 'verify' | 'done'
 
@@ -169,7 +170,10 @@ export function AuthDomainCreateWizard({
   }
 
   return (
-    <form className="flex flex-col gap-6" onSubmit={form.handleSubmit(onSubmit, notifyFormErrors)}>
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={form.handleSubmit(onSubmit, createNotifyFormErrors(form))}
+    >
       {step === 'meta' ? (
         <>
           <StepHeader step={1} total={3} title="Organization, domain, and provider" />
@@ -180,9 +184,9 @@ export function AuthDomainCreateWizard({
                 value={orgSlug ?? ''}
                 onValueChange={(v) => setOrgSlug(v.length > 0 ? v : null)}
               >
-                <SelectTrigger className="w-full" aria-label="Organization">
+                <FieldSelectTrigger className="w-full">
                   <SelectValue placeholder="Select an organization" />
-                </SelectTrigger>
+                </FieldSelectTrigger>
                 <SelectContent>
                   {orgs.map((o: OrgResponse) => (
                     <SelectItem key={o.id} value={o.slug}>
@@ -232,9 +236,9 @@ export function AuthDomainCreateWizard({
                       }
                     }}
                   >
-                    <SelectTrigger className="w-full" aria-label="Provider type">
+                    <FieldSelectTrigger className="w-full">
                       <SelectValue />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       {PROVIDER_OPTIONS.map((opt) => (
                         <SelectItem key={opt.code} value={opt.code}>
@@ -359,7 +363,7 @@ export function AuthDomainCreateWizard({
                     return
                   }
                   if (impersonationPath) {
-                    void form.handleSubmit(onSubmit, notifyFormErrors)()
+                    void form.handleSubmit(onSubmit, createNotifyFormErrors(form))()
                     return
                   }
                   setStep('provider')
@@ -393,7 +397,7 @@ export function AuthDomainCreateWizard({
               Back
             </Button>
             <Button type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? 'Saving…' : 'Create'}
+              {createMut.isPending ? PENDING_ACTION.create : 'Create'}
             </Button>
           </div>
         </>

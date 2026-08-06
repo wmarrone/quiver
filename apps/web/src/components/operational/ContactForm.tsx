@@ -1,5 +1,5 @@
 import { useCreateContactMutation, useUpdateContactMutation } from '@/hooks/useContacts'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import type { ContactResponse, CreateContactRequest, PatchContactRequest } from '@quiver/types'
 import { contactFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -12,13 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import { Input } from '@quiver/core-ui/components/ui/input'
-import { Textarea } from '@quiver/core-ui/components/ui/textarea'
+import { FieldInput, FieldTextarea } from '@/components/forms/fieldControls'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type FormValues = z.infer<typeof contactFormSchema>
 
@@ -128,58 +128,62 @@ export function ContactForm({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
           className="space-y-4"
         >
           <FieldGroup>
             <div className="grid gap-4 sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_minmax(0,0.7fr)]">
               <Field>
-                <FieldLabel htmlFor="contact-prefix">Prefix</FieldLabel>
-                <Input id="contact-prefix" placeholder="e.g. Dr." {...form.register('prefix')} />
+                <FieldLabel>Prefix</FieldLabel>
+                <FieldInput
+                  placeholder="e.g. Dr."
+                  autoComplete="honorific-prefix"
+                  {...form.register('prefix')}
+                />
+              </Field>
+              <Field data-invalid={form.formState.errors.firstName != null}>
+                <FieldLabel>First name</FieldLabel>
+                <FieldInput autoComplete="given-name" {...form.register('firstName')} />
+                <FieldError
+                  errors={form.formState.errors.firstName ? [form.formState.errors.firstName] : []}
+                />
+              </Field>
+              <Field data-invalid={form.formState.errors.lastName != null}>
+                <FieldLabel>Last name</FieldLabel>
+                <FieldInput autoComplete="family-name" {...form.register('lastName')} />
+                <FieldError
+                  errors={form.formState.errors.lastName ? [form.formState.errors.lastName] : []}
+                />
               </Field>
               <Field>
-                <FieldLabel htmlFor="contact-first-name">First name</FieldLabel>
-                <Input id="contact-first-name" {...form.register('firstName')} />
-                {form.formState.errors.firstName != null ? (
-                  <p className="text-destructive text-sm">
-                    {form.formState.errors.firstName.message}
-                  </p>
-                ) : null}
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="contact-last-name">Last name</FieldLabel>
-                <Input id="contact-last-name" {...form.register('lastName')} />
-                {form.formState.errors.lastName != null ? (
-                  <p className="text-destructive text-sm">
-                    {form.formState.errors.lastName.message}
-                  </p>
-                ) : null}
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="contact-suffix">Suffix</FieldLabel>
-                <Input id="contact-suffix" placeholder="e.g. Jr." {...form.register('suffix')} />
+                <FieldLabel>Suffix</FieldLabel>
+                <FieldInput
+                  placeholder="e.g. Jr."
+                  autoComplete="honorific-suffix"
+                  {...form.register('suffix')}
+                />
               </Field>
             </div>
 
             <Field>
-              <FieldLabel htmlFor="contact-title">Title</FieldLabel>
-              <Input id="contact-title" {...form.register('title')} />
+              <FieldLabel>Title</FieldLabel>
+              <FieldInput autoComplete="organization-title" {...form.register('title')} />
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <Field>
-                <FieldLabel htmlFor="contact-email">Email</FieldLabel>
-                <Input id="contact-email" type="email" {...form.register('email')} />
+                <FieldLabel>Email</FieldLabel>
+                <FieldInput type="email" autoComplete="email" {...form.register('email')} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="contact-phone">Phone</FieldLabel>
-                <Input id="contact-phone" type="tel" {...form.register('phone')} />
+                <FieldLabel>Phone</FieldLabel>
+                <FieldInput type="tel" autoComplete="tel" {...form.register('phone')} />
               </Field>
             </div>
 
             <Field>
-              <FieldLabel htmlFor="contact-notes">Notes</FieldLabel>
-              <Textarea id="contact-notes" rows={3} {...form.register('notes')} />
+              <FieldLabel>Notes</FieldLabel>
+              <FieldTextarea rows={3} {...form.register('notes')} />
             </Field>
           </FieldGroup>
 
@@ -193,7 +197,13 @@ export function ContactForm({
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : contact == null ? 'Create contact' : 'Save changes'}
+              {pending
+                ? contact == null
+                  ? PENDING_ACTION.create
+                  : PENDING_ACTION.save
+                : contact == null
+                  ? 'Create contact'
+                  : 'Save changes'}
             </Button>
           </DialogFooter>
         </form>

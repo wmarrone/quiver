@@ -1,5 +1,6 @@
 import type { OrgRelationshipsBundle } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { formatDateTime } from '@/lib/format'
 import type { OrgRelationshipResponse, OrgResponse } from '@quiver/types'
 import {
   RELATIONSHIP_CONTEXT_BY_CODE,
@@ -248,7 +249,7 @@ function RelationshipSection({
                       {rel.isHipaaBa ? <Badge variant="secondary">Yes</Badge> : '—'}
                     </TableCell>
                     <TableCell className="text-muted-foreground whitespace-nowrap text-sm">
-                      {new Date(rel.createdAt).toLocaleString()}
+                      {formatDateTime(rel.createdAt)}
                     </TableCell>
                     <TableCell>
                       <Button

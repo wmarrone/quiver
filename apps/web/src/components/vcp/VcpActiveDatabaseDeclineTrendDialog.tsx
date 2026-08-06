@@ -9,6 +9,7 @@ import {
 } from '@quiver/core-ui/components/ui/dialog'
 import type { VcpActiveDatabaseDeclineMonthlySnapshot, VcpActualsHorizon } from '@quiver/types'
 import { VcpMetricTrendButton } from '@/components/vcp/VcpMetricTrendButton'
+import { formatMonthYear, formatPercent } from '@/lib/format'
 
 type VcpActiveDatabaseDeclineTrendDialogProps = {
   open: boolean
@@ -21,12 +22,11 @@ type VcpActiveDatabaseDeclineTrendDialogProps = {
 }
 
 function formatSnapshotMonthLabel(periodEnd: string): string {
-  const date = new Date(`${periodEnd}T00:00:00.000Z`)
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return formatMonthYear(periodEnd)
 }
 
 function formatDeclineRateTooltip(value: number): string {
-  return `${value.toLocaleString()}%`
+  return formatPercent(value, { maximumFractionDigits: 20 })
 }
 
 function toTrendLineChartData(

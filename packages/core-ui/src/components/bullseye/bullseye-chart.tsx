@@ -24,10 +24,28 @@ const BAND_SECTORS: Record<
 
 const BAND_ORDER: BullseyeBandId[] = ['low', 'mid', 'high']
 
-/** Ring fill opacity: center lightest, outer rings stronger (farther = worse). */
-function ringFillOpacity(ringIndex: number, numRings: number): number {
-  if (ringIndex === 0) return 0.12
-  return 0.08 + (ringIndex / Math.max(numRings, 1)) * 0.22
+/**
+ * Ring fill in the light Nightfall family: mist at center, gently mixed toward
+ * steel as severity grows. Mixing steel *into mist* (not into transparent) keeps
+ * the blue mist character and avoids muddy charcoal outer rings.
+ */
+function ringFillColor(ringIndex: number, numRings: number): string {
+  // Center stays near-white so it separates from ring-1 mist/steel fills.
+  if (ringIndex === 0) return 'var(--card)'
+  // Start a bit stronger than before so ring 1 isn't mist-on-mist against the center.
+  const steelPct = Math.round(18 + (ringIndex / Math.max(numRings, 1)) * 28)
+  return `color-mix(in oklch, var(--night-steel) ${Math.min(steelPct, 46)}%, var(--night-mist))`
+}
+
+/**
+ * Selected-slice fill on the Forest ramp: darker near the center, lighter outward.
+ * Uses brand forest + forest-tint so the slice stays on-system in light and dark.
+ */
+function highlightFillColor(ringIndex: number, numRings: number): string {
+  if (ringIndex === 0) return 'var(--forest)'
+  const t = (ringIndex - 1) / Math.max(numRings - 1, 1) // 0 = innermost ring, 1 = outer
+  const tintPct = Math.round(18 + t * 62) // ~18% tint (dark) → ~80% tint (light)
+  return `color-mix(in oklch, var(--forest-tint) ${tintPct}%, var(--forest))`
 }
 
 function describeWedge(
@@ -56,7 +74,8 @@ function describeWedge(
   return `M ${p1x} ${p1y} A ${outerR} ${outerR} 0 0 1 ${p2x} ${p2y} L ${p3x} ${p3y} A ${innerR} ${innerR} 0 0 0 ${p4x} ${p4y} Z`
 }
 
-function isHighlightedWedge(
+/** Exact score cell (band + over/under + ring) — only this wedge is green. */
+function isHighlightCell(
   highlight: BullseyeHighlight,
   bandId: BullseyeBandId,
   sign: 'over' | 'under',
@@ -85,14 +104,20 @@ export function BullseyeChart({ rings, breakpoints, highlight, className }: Bull
     >
       <defs>
         <filter id="bullseye-shadow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="2" stdDeviation="4" floodOpacity="0.12" />
+          <feDropShadow
+            dx="0"
+            dy="1"
+            stdDeviation="2"
+            floodColor="var(--night)"
+            floodOpacity="0.08"
+          />
         </filter>
       </defs>
 
       {Array.from({ length: rings + 1 }, (_, ringIdx) => rings - ringIdx).map((ring) => {
         const innerR = ring === 0 ? 0 : ring * radiusStep + 2
         const outerR = (ring + 1) * radiusStep
-        const fillOpacity = ringFillOpacity(ring, rings)
+        const fill = ringFillColor(ring, rings)
 
         if (ring === 0) {
           const isActive = activeHighlight?.ring === 0
@@ -102,9 +127,9 @@ export function BullseyeChart({ rings, breakpoints, highlight, className }: Bull
               cx={cx}
               cy={cy}
               r={outerR}
-              fill={`color-mix(in oklch, var(--chart-7) ${Math.round(fillOpacity * 100 + 20)}%, transparent)`}
-              stroke={isActive ? 'var(--chart-1)' : 'var(--border)'}
-              strokeWidth={isActive ? 2.5 : 1.5}
+              fill={isActive ? highlightFillColor(0, rings) : fill}
+              stroke={isActive ? 'var(--forest-deep)' : 'var(--night-steel)'}
+              strokeWidth={isActive ? 2.5 : 2}
               filter="url(#bullseye-shadow)"
             />
           )
@@ -119,18 +144,14 @@ export function BullseyeChart({ rings, breakpoints, highlight, className }: Bull
                 { angles: sector.bottom, sign: 'under' },
               ]
               return halves.map(({ angles, sign }) => {
-                const active = isHighlightedWedge(activeHighlight, bandId, sign, ring)
+                const isCell = isHighlightCell(activeHighlight, bandId, sign, ring)
                 return (
                   <path
                     key={`${bandId}-${sign}-${ring}`}
                     d={describeWedge(cx, cy, innerR, outerR, angles[0], angles[1])}
-                    fill={
-                      active
-                        ? 'color-mix(in oklch, var(--chart-1) 35%, transparent)'
-                        : `color-mix(in oklch, var(--chart-5) ${Math.round(fillOpacity * 100)}%, transparent)`
-                    }
-                    stroke={active ? 'var(--chart-1)' : 'var(--border)'}
-                    strokeWidth={active ? 2 : 1}
+                    fill={isCell ? highlightFillColor(ring, rings) : fill}
+                    stroke={isCell ? 'var(--forest-deep)' : 'var(--night-mist-border)'}
+                    strokeWidth={isCell ? 2.5 : 1}
                   />
                 )
               })

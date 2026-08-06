@@ -1,5 +1,5 @@
 import { suggestClientSlug } from '@/lib/clientSlug'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CreateOrgRequest, OrgResponse, PatchOrgRequest } from '@quiver/types'
@@ -26,16 +26,17 @@ import {
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
+import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
@@ -209,7 +210,7 @@ export function OrgForm({
             ...(values.isPracticeGroup === true ? { isPracticeGroup: true } : {}),
           }
           createMut.mutate(body)
-        }, notifyFormErrors)}
+        }, createNotifyFormErrors(createForm))}
       >
         <FieldGroup>
           {followUps != null && followUps.length > 0 ? (
@@ -224,7 +225,7 @@ export function OrgForm({
           ) : null}
           <Field data-invalid={createForm.formState.errors.name != null}>
             <FieldLabel htmlFor="org-name">Name</FieldLabel>
-            <Input id="org-name" {...createForm.register('name')} />
+            <Input id="org-name" autoComplete="organization" {...createForm.register('name')} />
             <FieldError
               errors={createForm.formState.errors.name ? [createForm.formState.errors.name] : []}
             />
@@ -254,9 +255,9 @@ export function OrgForm({
                       value={String(field.value)}
                       onValueChange={(v) => field.onChange(Number(v))}
                     >
-                      <SelectTrigger className="w-full">
+                      <FieldSelectTrigger className="w-full">
                         <SelectValue placeholder="Select organization type" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         {typeOptions.map((t) => (
                           <SelectItem key={t.code} value={String(t.code)}>
@@ -314,9 +315,9 @@ export function OrgForm({
                         field.onChange(v === EHR_NONE_VALUE ? undefined : Number(v))
                       }
                     >
-                      <SelectTrigger className="w-full">
+                      <FieldSelectTrigger className="w-full">
                         <SelectValue placeholder="Not connected" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={EHR_NONE_VALUE}>Not connected</SelectItem>
                         {EHR_SYSTEMS.map((s) => (
@@ -397,7 +398,7 @@ export function OrgForm({
             </Button>
           ) : null}
           <Button type="submit" disabled={createMut.isPending}>
-            {createMut.isPending ? 'Saving…' : 'Create'}
+            {createMut.isPending ? PENDING_ACTION.create : 'Create'}
           </Button>
         </div>
       </form>
@@ -422,12 +423,12 @@ export function OrgForm({
           isPracticeGroup: values.isPracticeGroup,
         }
         editMut.mutate({ slug: org.slug, body })
-      }, notifyFormErrors)}
+      }, createNotifyFormErrors(editForm))}
     >
       <FieldGroup>
         <Field data-invalid={editForm.formState.errors.name != null}>
           <FieldLabel htmlFor="edit-org-name">Name</FieldLabel>
-          <Input id="edit-org-name" {...editForm.register('name')} />
+          <Input id="edit-org-name" autoComplete="organization" {...editForm.register('name')} />
           <FieldError
             errors={editForm.formState.errors.name ? [editForm.formState.errors.name] : []}
           />
@@ -447,9 +448,9 @@ export function OrgForm({
                   value={String(field.value)}
                   onValueChange={(v) => field.onChange(Number(v))}
                 >
-                  <SelectTrigger className="w-full">
+                  <FieldSelectTrigger className="w-full">
                     <SelectValue placeholder="Type" />
-                  </SelectTrigger>
+                  </FieldSelectTrigger>
                   <SelectContent>
                     {ORG_TYPES.map((t) => (
                       <SelectItem key={t.code} value={String(t.code)}>

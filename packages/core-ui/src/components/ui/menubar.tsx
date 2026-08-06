@@ -38,7 +38,7 @@ function MenubarTrigger({
     <MenubarPrimitive.Trigger
       data-slot="menubar-trigger"
       className={cn(
-        'outline-hidden hover:bg-muted aria-expanded:bg-muted flex select-none items-center rounded-sm px-1.5 py-[2px] text-sm font-medium',
+        'hover:bg-muted aria-expanded:bg-muted focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-3 flex select-none items-center rounded-sm px-1.5 py-[2px] text-sm font-medium outline-none focus-visible:ring-offset-2',
         className,
       )}
       {...props}

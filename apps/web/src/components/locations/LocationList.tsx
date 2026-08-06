@@ -1,7 +1,10 @@
+import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { useClientPagination } from '@/hooks/useClientPagination'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
@@ -34,6 +37,7 @@ import {
 import { MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { formatDate } from '@/lib/format'
 
 const ALL = 'all'
 
@@ -121,6 +125,12 @@ export function LocationList({
     })
   }, [listQuery.data, statusFilter, showOwnerColumn])
 
+  const filtersActive = typeFilter !== ALL || statusFilter !== ALL || showDeactivated
+  const pagination = useClientPagination(rows, {
+    pageSize: 25,
+    resetKey: `${typeFilter}|${statusFilter}|${showDeactivated}`,
+  })
+
   if (listQuery.isLoading) {
     return (
       <div className="space-y-4">
@@ -132,9 +142,7 @@ export function LocationList({
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load locations.
-      </p>
+      <QueryError message="Failed to load locations." onRetry={() => void listQuery.refetch()} />
     )
   }
 
@@ -214,19 +222,24 @@ export function LocationList({
 
       {rows.length === 0 ? (
         <EmptyState
-          title="No locations match"
-          description="Try changing filters or add a location."
+          title={filtersActive ? 'No locations match' : 'No locations yet'}
+          description={
+            filtersActive
+              ? 'Try changing filters or add a location.'
+              : 'Add a location to get started.'
+          }
           icon={MapPin}
+          noFilterMatches={filtersActive}
         />
       ) : (
-        <div className="rounded-md border">
-          <Table>
+        <>
+          <Table accessibleName="Locations">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
                 {showOwnerColumn ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Type</TableHead>
-                <TableHead>Clinic</TableHead>
+                <TableHead>Clinic type</TableHead>
                 <TableHead>Ops status</TableHead>
                 <TableHead>Tenure</TableHead>
                 <TableHead>Sq ft</TableHead>
@@ -237,7 +250,7 @@ export function LocationList({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((loc) => (
+              {pagination.pageItems.map((loc) => (
                 <TableRow key={loc.id}>
                   <TableCell className="font-medium">{loc.name}</TableCell>
                   {showOwnerColumn ? (
@@ -274,7 +287,7 @@ export function LocationList({
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {new Date(loc.createdAt).toLocaleDateString()}
+                    {formatDate(loc.createdAt)}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
@@ -314,7 +327,8 @@ export function LocationList({
               ))}
             </TableBody>
           </Table>
-        </div>
+          <ClientPagination pagination={pagination} />
+        </>
       )}
 
       <LocationForm

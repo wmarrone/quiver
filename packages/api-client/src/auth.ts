@@ -1,6 +1,7 @@
-import type { SessionResponse } from '@quiver/types'
+import { sessionResponseSchema, type SessionResponse } from '@quiver/types'
 import { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.js'
 import type { ApiRequester } from './client.js'
+import { parseWithSchema } from './parseResponse.js'
 
 export type InitiateAuthBody = { email: string; next?: string }
 export type InitiateAuthSignInOptions = { emailOtp: boolean; cognitoHosted: boolean }
@@ -95,8 +96,9 @@ export function createAuthApi(client: ApiRequester): AuthApi {
       await client.request<undefined>('POST', '/auth/logout', {})
     },
 
-    session() {
-      return client.request<SessionResponse>('GET', '/auth/session', {})
+    async session() {
+      const raw = await client.request<unknown>('GET', '/auth/session', {})
+      return parseWithSchema(sessionResponseSchema, raw, 'SessionResponse')
     },
 
     async currentSession() {
@@ -134,9 +136,10 @@ export function createAuthApi(client: ApiRequester): AuthApi {
       }
       const bodyText = await res.text()
       try {
-        const j = JSON.parse(bodyText) as SessionResponse
-        return j
+        const j = JSON.parse(bodyText) as unknown
+        return parseWithSchema(sessionResponseSchema, j, 'SessionResponse')
       } catch (e) {
+        if (e instanceof ApiError) throw e
         throw new ApiError({
           type: 'about:blank',
           title: 'Invalid JSON response',

@@ -136,14 +136,16 @@ export async function deprecateQuestionnaire(
 
 export async function listQuestionnaireResponses(
   dataSource: DataSource,
-  opts: { excludeTest?: boolean; slug: string; version?: number },
+  opts: { excludeTest?: boolean; slug: string; version?: number; ownerOrgId: number },
 ) {
   const qb = dataSource
     .getRepository(WorkflowResponse)
     .createQueryBuilder('r')
     .innerJoinAndSelect('r.workflowAssignmentItem', 'item')
     .innerJoinAndSelect('item.workflowDefinition', 'def')
+    .innerJoin('item.workflowAssignment', 'assignment')
     .where('def.slug = :slug', { slug: opts.slug })
+    .andWhere('assignment.ownerOrgId = :ownerOrgId', { ownerOrgId: opts.ownerOrgId })
     .orderBy('def.version', 'DESC')
     .addOrderBy('r.updated_at', 'DESC')
 
@@ -164,11 +166,22 @@ export async function listQuestionnaireResponses(
   }))
 }
 
-export async function getQuestionnaireResponseById(dataSource: DataSource, id: number) {
-  return dataSource.getRepository(WorkflowResponse).findOne({
-    where: { id },
-    relations: { workflowAssignmentItem: { workflowDefinition: true } },
-  })
+export async function getQuestionnaireResponseById(
+  dataSource: DataSource,
+  id: number,
+  opts?: { ownerOrgId?: number },
+) {
+  const qb = dataSource
+    .getRepository(WorkflowResponse)
+    .createQueryBuilder('r')
+    .innerJoinAndSelect('r.workflowAssignmentItem', 'item')
+    .innerJoinAndSelect('item.workflowDefinition', 'def')
+    .innerJoinAndSelect('item.workflowAssignment', 'assignment')
+    .where('r.id = :id', { id })
+  if (opts?.ownerOrgId != null) {
+    qb.andWhere('assignment.ownerOrgId = :ownerOrgId', { ownerOrgId: opts.ownerOrgId })
+  }
+  return qb.getOne()
 }
 
 export async function deleteTestResponse(dataSource: DataSource, id: number): Promise<boolean> {

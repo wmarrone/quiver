@@ -101,4 +101,23 @@ describe('ApiClient.request', () => {
     expect(r.status).toBe(200)
     expect(r.bodyText).toBe('plain')
   })
+
+  it('aborts via defaultTimeoutMs', async () => {
+    server.use(
+      http.get(`${baseUrl}/slow`, async () => {
+        await new Promise((r) => setTimeout(r, 200))
+        return HttpResponse.json({ ok: true })
+      }),
+    )
+    const client = new ApiClient({ baseUrl, defaultTimeoutMs: 20 })
+    await expect(client.request('GET', '/slow')).rejects.toSatisfy(
+      (e: unknown) => e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError'),
+    )
+  })
+
+  it('disables default timeout when defaultTimeoutMs is 0', async () => {
+    server.use(http.get(`${baseUrl}/api/orgs`, () => HttpResponse.json([])))
+    const client = new ApiClient({ baseUrl, defaultTimeoutMs: 0 })
+    await expect(client.request('GET', '/api/orgs')).resolves.toEqual([])
+  })
 })

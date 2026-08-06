@@ -1,3 +1,4 @@
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgResponse } from '@quiver/types'
 import {
@@ -18,6 +19,7 @@ import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
@@ -310,6 +312,9 @@ export function AddRelationshipDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{preset?.title ?? 'Add relationship'}</DialogTitle>
+          <DialogDescription>
+            Choose the counterpart organization and confirm the relationship details.
+          </DialogDescription>
         </DialogHeader>
         {preset == null ? null : (
           <div className="flex flex-col gap-4 py-2">
@@ -413,7 +418,7 @@ export function AddRelationshipDialog({
                 disabled={counterpartId == null || createMut.isPending || clientSideCycle}
                 onClick={() => createMut.mutate()}
               >
-                {createMut.isPending ? 'Saving…' : 'Add'}
+                {createMut.isPending ? PENDING_ACTION.add : 'Add'}
               </Button>
             </div>
           </div>

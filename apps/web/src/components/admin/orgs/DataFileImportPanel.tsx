@@ -27,6 +27,7 @@ import {
 import { Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
+import { formatDateTime } from '@/lib/format'
 
 type DataFileImportPanelProps = {
   org: OrgResponse
@@ -319,7 +320,7 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
                       {run.sourceRef || '—'}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
-                      {new Date(run.startedAt).toLocaleString()}
+                      {formatDateTime(run.startedAt)}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
                       {formatRunDuration(run.startedAt, run.finishedAt)}

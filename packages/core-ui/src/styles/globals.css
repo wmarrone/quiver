@@ -53,7 +53,6 @@
   --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
-  --color-subtle-foreground: var(--subtle-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -201,10 +200,7 @@
   --secondary: oklch(0.942 0.012 264.5); /* #e8ecf4 mist */
   --secondary-foreground: oklch(0.333 0.046 263.7); /* #2a364e Nightfall */
   --muted: oklch(0.955 0.011 89.7); /* #f3f0e8 warm muted */
-  --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 text secondary */
-  --subtle-foreground: oklch(
-    0.763 0.013 96.5
-  ); /* #b4b2a9 text muted — placeholders, captions, metadata */
+  --muted-foreground: oklch(0.518 0.033 263.7); /* #5f697c night-500 — AA secondary text */
   --accent: oklch(0.962 0.062 95.4); /* #fff3c4 gold tint (accent hover/highlight) */
   --accent-foreground: oklch(0.605 0.125 80.6); /* #a87800 gold text on tint */
   --destructive: oklch(0.543 0.174 29.7); /* #c0392b Danger */
@@ -223,9 +219,9 @@
   --success-tint: oklch(0.953 0.024 173.8); /* #e0f5ee */
   --success-border: oklch(0.853 0.068 177.1); /* #9fdece */
   --success-foreground: oklch(0.374 0.074 169.2); /* #014d3a */
-  --border: oklch(0.92 0.012 84.6); /* #e8e4dc warm border */
-  --input: oklch(0.821 0.012 84.6); /* #c8c4bc darker input border */
-  --ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold focus ring (primary accent) */
+  --border: oklch(0.92 0.012 84.6); /* #e8e4dc warm border (decorative; SC 1.4.11 N/A) */
+  --input: oklch(0.61 0.027 263.7); /* #7b8394 night-400 — ≥3:1 control boundary */
+  --ring: oklch(0.333 0.046 263.7); /* #2a364e night-700 — focus on light surfaces */
 
   /* Named brand families */
   --gold: oklch(0.837 0.164 81.6); /* #ffbd27 Golden Treasure */
@@ -293,11 +289,10 @@
   --secondary: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --secondary-foreground: oklch(0.942 0.012 264.5);
   --muted: oklch(0.409 0.055 262.6); /* #3a4a68 */
-  --muted-foreground: oklch(0.658 0.029 262.3); /* #8892a4 */
-  --subtle-foreground: oklch(0.548 0.022 262.3); /* dimmer than secondary on dark */
+  --muted-foreground: oklch(0.795 0.015 263.7); /* #b7bcc6 night-200 — AA on cards */
   --accent: oklch(0.409 0.055 262.6); /* #3a4a68 */
   --accent-foreground: oklch(0.942 0.012 264.5);
-  --destructive: oklch(0.658 0.154 28.2); /* #e0675a brightened danger */
+  --destructive: oklch(0.762 0.092 29.7); /* #e69c8f red-300 — AA as text */
   --destructive-tint: oklch(0.3 0.06 28.2);
   --destructive-border: oklch(0.45 0.1 28.2);
   --destructive-foreground: oklch(1 0 0);
@@ -309,7 +304,7 @@
   --info-tint: oklch(0.333 0.046 263.7);
   --info-border: oklch(0.409 0.055 262.6);
   --info-foreground: oklch(0.942 0.012 264.5);
-  --success: oklch(0.65 0.113 168.8); /* #35a583 forest bright */
+  --success: oklch(0.811 0.035 168.1); /* forest-200 — AA as text on cards */
   --success-tint: oklch(0.28 0.05 169.2);
   --success-border: oklch(0.45 0.08 169.2);
   --success-foreground: oklch(0.853 0.068 177.1);
@@ -358,7 +353,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -373,6 +368,18 @@
   h5,
   h6 {
     @apply font-heading tracking-tight;
+  }
+}
+
+/* Vestibular safety — disable enter/exit motion and skeleton pulse (UI-006). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -437,7 +444,7 @@
   }
 
   .text-caption {
-    @apply text-[0.5625rem] uppercase leading-[0.8125rem] tracking-wide;
+    @apply text-xs uppercase leading-4 tracking-wide;
   }
 
   .shadow-brand {

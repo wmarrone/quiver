@@ -1,9 +1,9 @@
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
+import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
@@ -64,9 +64,9 @@ export function OwnerPracticePicker({
           }
         }}
       >
-        <SelectTrigger>
+        <FieldSelectTrigger>
           <SelectValue placeholder={q.isLoading ? 'Loading…' : 'Select owner'} />
-        </SelectTrigger>
+        </FieldSelectTrigger>
         <SelectContent>
           <SelectItem value={UNSET}>Select owner</SelectItem>
           {canNetwork ? <SelectItem value={NETWORK_WIDE}>Network-wide</SelectItem> : null}

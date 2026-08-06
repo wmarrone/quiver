@@ -282,14 +282,14 @@ function TreeItem({
   }
 
   const chevron = isLeaf ? (
-    <span className="inline-flex size-4 shrink-0" aria-hidden />
+    <span className="inline-flex size-6 shrink-0" aria-hidden />
   ) : (
     <button
       type="button"
       data-slot="tree-item-chevron"
       tabIndex={-1}
       aria-label={expanded ? 'Collapse' : 'Expand'}
-      className="text-muted-foreground hover:text-foreground inline-flex size-4 shrink-0 items-center justify-center rounded-sm"
+      className="text-muted-foreground hover:text-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-sm"
       onClick={toggleExpanded}
     >
       <ChevronRightIcon
@@ -328,7 +328,7 @@ function TreeItem({
           tabIndex={tabIndex}
           className={cn(
             'group/tree-item hover:bg-muted/60 data-[state=selected]:bg-muted border-b text-sm outline-none transition-colors',
-            'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+            'focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-[3px] focus-visible:ring-offset-2',
             selected && 'bg-muted text-foreground',
             className,
           )}
@@ -374,7 +374,7 @@ function TreeItem({
         tabIndex={tabIndex}
         className={cn(
           'group/tree-item flex min-h-8 w-full cursor-default items-center gap-1.5 rounded-md px-2 py-1 text-sm outline-none',
-          'hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+          'hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-[3px] focus-visible:ring-offset-2',
           selected && 'bg-muted text-foreground',
           className,
         )}

@@ -1,3 +1,4 @@
+import * as React from 'react'
 import {
   Dialog,
   DialogContent,
@@ -42,13 +43,51 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@quiver/core-ui/components/ui/dropdown-menu'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@quiver/core-ui/components/ui/context-menu'
+import {
+  Menubar,
+  MenubarContent,
+  MenubarItem,
+  MenubarMenu,
+  MenubarSeparator,
+  MenubarShortcut,
+  MenubarTrigger,
+} from '@quiver/core-ui/components/ui/menubar'
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from '@quiver/core-ui/components/ui/command'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { FieldGroup, Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import { ChevronDownIcon, MailIcon, PlusIcon, SettingsIcon, Trash2Icon } from 'lucide-react'
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  MailIcon,
+  PlusIcon,
+  SettingsIcon,
+  SmileIcon,
+  Trash2Icon,
+  UserIcon,
+} from 'lucide-react'
 import { DemoRow } from './ButtonsSection'
 
 export function OverlaysSection() {
+  const [commandOpen, setCommandOpen] = React.useState(false)
+
   return (
     <div className="flex flex-col gap-6">
       <DemoRow label="Dialog & Alert Dialog">
@@ -200,6 +239,90 @@ export function OverlaysSection() {
             <DropdownMenuItem variant="destructive">Log out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+      </DemoRow>
+
+      <DemoRow label="Context Menu">
+        <ContextMenu>
+          <ContextMenuTrigger className="border-muted-foreground/40 text-muted-foreground flex h-24 w-64 items-center justify-center rounded-lg border border-dashed text-sm">
+            Right-click here
+          </ContextMenuTrigger>
+          <ContextMenuContent className="w-48">
+            <ContextMenuItem>Back</ContextMenuItem>
+            <ContextMenuItem>Forward</ContextMenuItem>
+            <ContextMenuItem>Reload</ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem variant="destructive">Delete</ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      </DemoRow>
+
+      <DemoRow label="Menubar">
+        <Menubar>
+          <MenubarMenu>
+            <MenubarTrigger>File</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem>
+                New Tab <MenubarShortcut>⌘T</MenubarShortcut>
+              </MenubarItem>
+              <MenubarItem>New Window</MenubarItem>
+              <MenubarSeparator />
+              <MenubarItem>Share</MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+          <MenubarMenu>
+            <MenubarTrigger>Edit</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem>
+                Undo <MenubarShortcut>⌘Z</MenubarShortcut>
+              </MenubarItem>
+              <MenubarItem>Find</MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+          <MenubarMenu>
+            <MenubarTrigger>View</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem>Toggle Sidebar</MenubarItem>
+              <MenubarItem>Command Palette…</MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+        </Menubar>
+      </DemoRow>
+
+      <DemoRow label="Command">
+        <Button variant="outline" onClick={() => setCommandOpen(true)}>
+          Open Command Palette
+        </Button>
+        <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
+          <Command>
+            <CommandInput placeholder="Type a command or search…" />
+            <CommandList>
+              <CommandEmpty>No results found.</CommandEmpty>
+              <CommandGroup heading="Suggestions">
+                <CommandItem onSelect={() => setCommandOpen(false)}>
+                  <CalendarIcon />
+                  Calendar
+                </CommandItem>
+                <CommandItem onSelect={() => setCommandOpen(false)}>
+                  <SmileIcon />
+                  Search Emoji
+                </CommandItem>
+                <CommandItem onSelect={() => setCommandOpen(false)}>
+                  <UserIcon />
+                  Profile
+                  <CommandShortcut>⌘P</CommandShortcut>
+                </CommandItem>
+              </CommandGroup>
+              <CommandSeparator />
+              <CommandGroup heading="Settings">
+                <CommandItem onSelect={() => setCommandOpen(false)}>
+                  <SettingsIcon />
+                  Settings
+                  <CommandShortcut>⌘S</CommandShortcut>
+                </CommandItem>
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </CommandDialog>
       </DemoRow>
     </div>
   )

@@ -12,6 +12,7 @@ import {
   remSessionClinicalSummary,
   type RemMeasureSessionGroup,
 } from '@/lib/remMeasureSessions'
+import { formatDateTime } from '@/lib/format'
 import {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT,
   CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
@@ -36,13 +37,6 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-
-function formatDateTime(iso: string | null): string {
-  if (iso == null) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleString()
-}
 
 function measureSummary(data: Record<string, unknown> | undefined, typeCode: string): string {
   if (data == null) return '—'

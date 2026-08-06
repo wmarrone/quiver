@@ -1,23 +1,30 @@
-import type {
-  CdrAppointmentTypeMappingListResponse,
-  CdrAppointmentTypeMappingRow,
-  CdrClinicalMeasuresSyncRunResponse,
-  CdrEhrUserResponse,
-  CdrFeeMappingListResponse,
-  CdrFeeMappingRow,
-  CdrInvoiceDetailResponse,
-  CdrInvoiceListResponse,
-  CdrLineItemListResponse,
-  CdrPaymentDetailResponse,
-  CdrPaymentListResponse,
-  CdrPatientDetailResponse,
-  CdrPatientListResponse,
-  OrgEhrConnectionSyncResponse,
-  PatchCdrAppointmentTypeMappingRequest,
-  PatchCdrEhrUserRequest,
-  PutCdrFeeMappingRequest,
+import {
+  cdrInvoiceDetailResponseSchema,
+  cdrInvoiceListResponseSchema,
+  cdrPatientDetailResponseSchema,
+  cdrPatientListResponseSchema,
+  cdrPaymentDetailResponseSchema,
+  cdrPaymentListResponseSchema,
+  type CdrAppointmentTypeMappingListResponse,
+  type CdrAppointmentTypeMappingRow,
+  type CdrClinicalMeasuresSyncRunResponse,
+  type CdrEhrUserResponse,
+  type CdrFeeMappingListResponse,
+  type CdrFeeMappingRow,
+  type CdrInvoiceDetailResponse,
+  type CdrInvoiceListResponse,
+  type CdrLineItemListResponse,
+  type CdrPaymentDetailResponse,
+  type CdrPaymentListResponse,
+  type CdrPatientDetailResponse,
+  type CdrPatientListResponse,
+  type OrgEhrConnectionSyncResponse,
+  type PatchCdrAppointmentTypeMappingRequest,
+  type PatchCdrEhrUserRequest,
+  type PutCdrFeeMappingRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
+import { parseWithSchema } from './parseResponse.js'
 
 export type CdrPatientsListQuery = {
   q?: string
@@ -135,8 +142,8 @@ export type CdrApi = {
 
 export function createCdrApi(client: ApiRequester): CdrApi {
   return {
-    listPatients(query, xOrgContext) {
-      return client.request<CdrPatientListResponse>('GET', '/api/cdr/patients', {
+    async listPatients(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/patients', {
         ...ctx(xOrgContext),
         query: {
           ...(query?.q != null ? { q: query.q } : {}),
@@ -149,26 +156,46 @@ export function createCdrApi(client: ApiRequester): CdrApi {
           ...(query?.hasRemsMeasures === true ? { hasRemsMeasures: true } : {}),
         },
       })
+      return parseWithSchema(
+        cdrPatientListResponseSchema,
+        raw,
+        'CdrPatientListResponse',
+      ) as CdrPatientListResponse
     },
-    getPatient(slug, xOrgContext) {
-      return client.request<CdrPatientDetailResponse>(
+    async getPatient(slug, xOrgContext) {
+      const raw = await client.request<unknown>(
         'GET',
         `/api/cdr/patients/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
+      return parseWithSchema(
+        cdrPatientDetailResponseSchema,
+        raw,
+        'CdrPatientDetailResponse',
+      ) as CdrPatientDetailResponse
     },
-    listInvoices(query, xOrgContext) {
-      return client.request<CdrInvoiceListResponse>('GET', '/api/cdr/invoices', {
+    async listInvoices(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/invoices', {
         ...ctx(xOrgContext),
         query: listQueryParams(query),
       })
+      return parseWithSchema(
+        cdrInvoiceListResponseSchema,
+        raw,
+        'CdrInvoiceListResponse',
+      ) as CdrInvoiceListResponse
     },
-    getInvoice(slug, xOrgContext) {
-      return client.request<CdrInvoiceDetailResponse>(
+    async getInvoice(slug, xOrgContext) {
+      const raw = await client.request<unknown>(
         'GET',
         `/api/cdr/invoices/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
+      return parseWithSchema(
+        cdrInvoiceDetailResponseSchema,
+        raw,
+        'CdrInvoiceDetailResponse',
+      ) as CdrInvoiceDetailResponse
     },
     listLineItems(query, xOrgContext) {
       return client.request<CdrLineItemListResponse>('GET', '/api/cdr/line-items', {
@@ -176,18 +203,28 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         query: listQueryParams(query),
       })
     },
-    listPayments(query, xOrgContext) {
-      return client.request<CdrPaymentListResponse>('GET', '/api/cdr/payments', {
+    async listPayments(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/payments', {
         ...ctx(xOrgContext),
         query: listQueryParams(query),
       })
+      return parseWithSchema(
+        cdrPaymentListResponseSchema,
+        raw,
+        'CdrPaymentListResponse',
+      ) as CdrPaymentListResponse
     },
-    getPayment(slug, xOrgContext) {
-      return client.request<CdrPaymentDetailResponse>(
+    async getPayment(slug, xOrgContext) {
+      const raw = await client.request<unknown>(
         'GET',
         `/api/cdr/payments/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
+      return parseWithSchema(
+        cdrPaymentDetailResponseSchema,
+        raw,
+        'CdrPaymentDetailResponse',
+      ) as CdrPaymentDetailResponse
     },
     syncPatientClinicalMeasures(slug, xOrgContext) {
       return client.request<OrgEhrConnectionSyncResponse>(

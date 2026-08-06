@@ -15,6 +15,8 @@ export const CDR_AUDIT_ACTIONS = {
     create: 'cdr_patient.create',
     update: 'cdr_patient.update',
     deactivate: 'cdr_patient.deactivate',
+    read: 'cdr_patient.read',
+    list: 'cdr_patient.list',
   },
   patientPolicy: {
     create: 'cdr_patient_policy.create',
@@ -52,6 +54,8 @@ export const CDR_AUDIT_ACTIONS = {
     create: 'cdr_invoice.create',
     update: 'cdr_invoice.update',
     deactivate: 'cdr_invoice.deactivate',
+    read: 'cdr_invoice.read',
+    list: 'cdr_invoice.list',
   },
   patientDevice: {
     create: 'cdr_patient_device.create',
@@ -72,6 +76,8 @@ export const CDR_AUDIT_ACTIONS = {
     create: 'cdr_payment.create',
     update: 'cdr_payment.update',
     deactivate: 'cdr_payment.deactivate',
+    read: 'cdr_payment.read',
+    list: 'cdr_payment.list',
   },
 } as const
 

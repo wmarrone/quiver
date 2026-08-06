@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import type { IssueGrantResponse, KioskGrantResponse } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { formatDateTime } from '@/lib/format'
 
 export default function WorkflowAssignmentDetailRoute() {
   const { slug } = useParams<{ slug: string }>()
@@ -76,7 +77,7 @@ export default function WorkflowAssignmentDetailRoute() {
         <dt className="text-muted-foreground">Email</dt>
         <dd>{a.recipientEmail ?? '—'}</dd>
         <dt className="text-muted-foreground">Expires</dt>
-        <dd>{new Date(a.expiresAt).toLocaleString()}</dd>
+        <dd>{formatDateTime(a.expiresAt)}</dd>
         <dt className="text-muted-foreground">Verification</dt>
         <dd>{a.verificationPolicy}</dd>
       </dl>

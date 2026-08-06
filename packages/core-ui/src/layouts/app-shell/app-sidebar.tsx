@@ -10,7 +10,9 @@ export function AppSidebar({ config, ...props }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarContent>
-        <NavGroups groups={config.navGroups} />
+        <nav aria-label="Primary">
+          <NavGroups groups={config.navGroups} />
+        </nav>
       </SidebarContent>
       <SidebarRail />
     </Sidebar>

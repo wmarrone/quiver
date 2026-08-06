@@ -3,6 +3,7 @@ import {
   useRptPatientCohortRebuildRangeQuery,
   useRptPatientCohortStatusQuery,
 } from '@/hooks/useRptPatientCohorts'
+import { formatDateTime } from '@/lib/format'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
@@ -49,14 +50,8 @@ function formatComputedAt(value: string | null): string {
   if (value == null) {
     return 'Not computed'
   }
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) {
-    return 'Not computed'
-  }
-  return date.toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
+  const formatted = formatDateTime(value, { dateStyle: 'medium', timeStyle: 'short' })
+  return formatted === '—' ? 'Not computed' : formatted
 }
 
 export function RptPatientCohortRefreshCard() {

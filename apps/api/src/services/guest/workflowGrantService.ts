@@ -38,6 +38,35 @@ export async function findGrantByRawToken(
   return { ok: true, grant, assignment }
 }
 
+/**
+ * Atomically increment use_count when still under max_uses and not revoked/expired.
+ * Returns false when the conditional update matches zero rows (race / exhausted).
+ */
+export async function tryIncrementGrantUse(
+  dataSource: DataSource,
+  grantId: number,
+  lastUsedIp: string | null,
+): Promise<boolean> {
+  const result: unknown = await dataSource.query(
+    `UPDATE \`workflow_access_grant\`
+     SET \`use_count\` = \`use_count\` + 1,
+         \`last_used_at\` = UTC_TIMESTAMP(3),
+         \`last_used_ip\` = ?
+     WHERE \`id\` = ?
+       AND \`use_count\` < \`max_uses\`
+       AND \`revoked_at\` IS NULL
+       AND \`expires_at\` > UTC_TIMESTAMP(3)`,
+    [lastUsedIp, grantId],
+  )
+  const header =
+    typeof result === 'object' && result != null && !Array.isArray(result)
+      ? (result as { affectedRows?: number })
+      : Array.isArray(result) && typeof result[0] === 'object' && result[0] != null
+        ? (result[0] as { affectedRows?: number })
+        : null
+  return Number(header?.affectedRows ?? 0) > 0
+}
+
 export function defaultAssignmentExpiresAt(from: Date = new Date()): Date {
   return new Date(from.getTime() + DEFAULT_ASSIGNMENT_DEADLINE_DAYS * 24 * 60 * 60 * 1000)
 }

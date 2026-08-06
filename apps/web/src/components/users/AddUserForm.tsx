@@ -1,6 +1,6 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { AuthDomainEligibleOrgResponse, LocationResponse } from '@quiver/types'
 import { addUserFormSchema } from '@quiver/types'
@@ -23,11 +23,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
+import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -36,6 +36,7 @@ import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type AddUserFormValues = z.infer<typeof addUserFormSchema>
 
@@ -141,7 +142,7 @@ export function AddUserForm({
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
+            void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
           <FieldGroup className="gap-4 py-2">
@@ -172,9 +173,9 @@ export function AddUserForm({
                   pre-provision the user.
                 </FieldDescription>
                 <Select value={inviteOrgSlug ?? ''} onValueChange={setInviteOrgSlug}>
-                  <SelectTrigger className="mt-2">
+                  <FieldSelectTrigger className="mt-2">
                     <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
+                  </FieldSelectTrigger>
                   <SelectContent>
                     {eligibleOrgs.map((o) => (
                       <SelectItem key={o.orgSlug} value={o.orgSlug}>
@@ -279,7 +280,7 @@ export function AddUserForm({
               Cancel
             </Button>
             <Button type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? 'Saving…' : 'Add user'}
+              {createMut.isPending ? PENDING_ACTION.add : 'Add user'}
             </Button>
           </DialogFooter>
         </form>

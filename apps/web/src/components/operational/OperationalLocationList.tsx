@@ -263,7 +263,7 @@ export function OperationalLocationList({ context }: OperationalLocationListProp
                 {!hidePractice ? <TableHead>Practice</TableHead> : null}
                 <TableHead>Site</TableHead>
                 <TableHead>City/State</TableHead>
-                <TableHead>Clinic</TableHead>
+                <TableHead>Clinic type</TableHead>
                 <TableHead>Ops status</TableHead>
                 <TableHead>Tenure</TableHead>
                 <TableHead>Sq ft</TableHead>

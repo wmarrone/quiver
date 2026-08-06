@@ -612,6 +612,19 @@ export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
 export { putCdrFeeMappingRequestSchema } from './schemas/cdrFeeMappings.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
+export {
+  sessionImpersonationSchema,
+  sessionPrincipalSchema,
+  sessionResponseSchema,
+} from './schemas/sessionResponse.js'
+export {
+  cdrInvoiceDetailResponseSchema,
+  cdrInvoiceListResponseSchema,
+  cdrPatientDetailResponseSchema,
+  cdrPatientListResponseSchema,
+  cdrPaymentDetailResponseSchema,
+  cdrPaymentListResponseSchema,
+} from './schemas/cdrResponses.js'
 export type {
   CdrAppointmentTypeMappingListResponse,
   CdrAppointmentTypeMappingRow,

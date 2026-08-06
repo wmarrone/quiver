@@ -1,6 +1,9 @@
+import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { ContactForm } from '@/components/operational/ContactForm'
 import { DeactivateContactDialog } from '@/components/operational/DeactivateContactDialog'
+import { useClientPagination } from '@/hooks/useClientPagination'
 import { useContactsList } from '@/hooks/useContacts'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { ContactResponse } from '@quiver/types'
@@ -31,6 +34,10 @@ export function ContactList() {
   const listQuery = useContactsList({ includeDeactivated: showDeactivated })
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+  const pagination = useClientPagination(rows, {
+    pageSize: 25,
+    resetKey: showDeactivated,
+  })
 
   if (listQuery.isLoading) {
     return (
@@ -43,9 +50,7 @@ export function ContactList() {
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load contacts.
-      </p>
+      <QueryError message="Failed to load contacts." onRetry={() => void listQuery.refetch()} />
     )
   }
 
@@ -76,83 +81,91 @@ export function ContactList() {
       {rows.length === 0 ? (
         <EmptyState
           icon={Contact}
-          title="No contacts yet"
-          description="Add people to assign as owners, primary contacts, and contract or license contacts."
+          title={showDeactivated ? 'No contacts match' : 'No contacts yet'}
+          description={
+            showDeactivated
+              ? 'Try turning off “Load deactivated” or add a contact.'
+              : 'Add people to assign as owners, primary contacts, and contract or license contacts.'
+          }
+          noFilterMatches={showDeactivated}
         />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Title</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Phone</TableHead>
-              <TableHead>Active</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((c) => {
-              const owned = effectiveOrgId == null || c.orgId === effectiveOrgId
-              const writeDisabled = !owned || c.deactivatedAt != null
-              return (
-                <TableRow key={c.slug}>
-                  <TableCell className="font-medium">
-                    <span className="inline-flex items-center gap-2">
-                      {c.displayName}
-                      {!owned ? <Badge variant="outline">Shared</Badge> : null}
-                    </span>
-                  </TableCell>
-                  <TableCell>{c.title ?? '—'}</TableCell>
-                  <TableCell>{c.email ?? '—'}</TableCell>
-                  <TableCell>{c.phone ?? '—'}</TableCell>
-                  <TableCell>
-                    {c.deactivatedAt != null ? (
-                      <Badge variant="outline">Deactivated</Badge>
-                    ) : (
-                      <Badge>Active</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={writeDisabled}
-                        title={
-                          !owned
-                            ? 'Shared contacts can only be edited in their owning org'
-                            : undefined
-                        }
-                        onClick={() => {
-                          setEditContact(c)
-                          setFormOpen(true)
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={writeDisabled}
-                        title={
-                          !owned
-                            ? 'Shared contacts can only be deactivated in their owning org'
-                            : undefined
-                        }
-                        onClick={() => setDeactivateItem(c)}
-                      >
-                        Deactivate
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
+        <>
+          <Table accessibleName="Contacts">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Title</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Phone</TableHead>
+                <TableHead>Active</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pagination.pageItems.map((c) => {
+                const owned = effectiveOrgId == null || c.orgId === effectiveOrgId
+                const writeDisabled = !owned || c.deactivatedAt != null
+                return (
+                  <TableRow key={c.slug}>
+                    <TableCell className="font-medium">
+                      <span className="inline-flex items-center gap-2">
+                        {c.displayName}
+                        {!owned ? <Badge variant="outline">Shared</Badge> : null}
+                      </span>
+                    </TableCell>
+                    <TableCell>{c.title ?? '—'}</TableCell>
+                    <TableCell>{c.email ?? '—'}</TableCell>
+                    <TableCell>{c.phone ?? '—'}</TableCell>
+                    <TableCell>
+                      {c.deactivatedAt != null ? (
+                        <Badge variant="outline">Deactivated</Badge>
+                      ) : (
+                        <Badge>Active</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={writeDisabled}
+                          title={
+                            !owned
+                              ? 'Shared contacts can only be edited in their owning org'
+                              : undefined
+                          }
+                          onClick={() => {
+                            setEditContact(c)
+                            setFormOpen(true)
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={writeDisabled}
+                          title={
+                            !owned
+                              ? 'Shared contacts can only be deactivated in their owning org'
+                              : undefined
+                          }
+                          onClick={() => setDeactivateItem(c)}
+                        >
+                          Deactivate
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+          <ClientPagination pagination={pagination} />
+        </>
       )}
 
       <ContactForm

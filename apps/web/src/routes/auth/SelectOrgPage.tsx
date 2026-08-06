@@ -65,9 +65,11 @@ export function SelectOrgPage() {
     <AuthShell tagline contentClassName="max-w-md">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Building2 className="size-5" aria-hidden />
-            Choose organization
+          <CardTitle asChild className="flex items-center gap-2">
+            <h1>
+              <Building2 className="size-5" aria-hidden />
+              Choose organization
+            </h1>
           </CardTitle>
           <CardDescription>
             Your account belongs to multiple organizations. Select which one to use for this

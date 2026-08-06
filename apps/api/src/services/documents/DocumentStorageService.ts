@@ -1,4 +1,4 @@
-import type { S3Client } from '@aws-sdk/client-s3';
+import type { S3Client } from '@aws-sdk/client-s3'
 import { HeadObjectCommand, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import type { DocumentHostTypeKey, DocumentTypeKey } from '@quiver/types'
@@ -65,6 +65,10 @@ export class DocumentStorageService {
     return getSignedUrl(this.s3, command, { expiresIn: this.urlTtlSeconds })
   }
 
+  /**
+   * Presigned GET URLs are bearer capability tokens for their TTL — never log the
+   * full URL. AuthZ is checked only at issuance time.
+   */
   async presignGet(storageKey: string, fileName: string): Promise<string> {
     const command = new GetObjectCommand({
       Bucket: this.bucketName,

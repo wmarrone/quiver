@@ -184,11 +184,17 @@ function AudiogramChartBody({
         }
       : null
 
+  const seriesSummary = series.map((s) => s.label).join(', ')
+  const ariaLabel =
+    seriesSummary.length > 0 ? `Audiogram chart showing ${seriesSummary}` : 'Audiogram chart'
+
   return (
     <div
       ref={containerRef}
       data-audiogram-chart-root
       className="relative w-full"
+      role="img"
+      aria-label={ariaLabel}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
     >
@@ -198,6 +204,11 @@ function AudiogramChartBody({
         style={{ aspectRatio: AUDIOGRAM_CLINICAL_ASPECT_RATIO }}
         initialDimension={{ width: 480, height: 520 }}
       >
+        {/*
+          Keep accessibilityLayer off: Recharts' keyboard/focus layer conflicts with the
+          custom nearest-point pointer tooltip (hit targets + AudiogramNearestTooltip).
+          Non-visual access is provided via role="img", aria-label, and the sr-only table.
+        */}
         <LineChart key={renderKey} accessibilityLayer={false} margin={AUDIOGRAM_CHART_MARGIN}>
           <XAxis
             xAxisId={FREQ_AXIS_ID}
@@ -267,6 +278,29 @@ function AudiogramChartBody({
       {hoverHit != null && tooltipStyle != null ? (
         <AudiogramNearestTooltip hit={hoverHit} style={tooltipStyle} />
       ) : null}
+      <table className="sr-only">
+        <caption>{ariaLabel}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Series</th>
+            <th scope="col">Frequency (Hz)</th>
+            <th scope="col">Level (dB HL)</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {series.flatMap((s) =>
+            s.points.map((p) => (
+              <tr key={`${s.key}-${p.frequencyHz}`}>
+                <td>{s.label}</td>
+                <td>{formatFrequencyHz(p.frequencyHz)}</td>
+                <td>{p.levelDb}</td>
+                <td>{p.noResponse ? 'No response' : p.status}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
     </div>
   )
 }

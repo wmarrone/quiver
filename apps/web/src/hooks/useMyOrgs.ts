@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { resetAllQueries } from '@/lib/resetAppState'
 import { useApiClient } from '@/providers/ApiClientProvider'
 
 export function useMyOrgsQuery(enabled = true) {
@@ -17,9 +18,10 @@ export function useSetActiveOrgMutation() {
   return useMutation({
     mutationFn: (orgSlug: string) => client.me.setActiveOrg({ orgSlug }),
     onSuccess: async () => {
-      await qc.refetchQueries({ queryKey: ['session'] })
-      await qc.invalidateQueries({ queryKey: ['featureAccess'] })
-      await qc.invalidateQueries({ queryKey: ['myOrgs'] })
+      // Wipe cached PHI/tenant data, then hard-navigate so the shell remounts
+      // against the new active org (HomeRedirect picks the shell default path).
+      await resetAllQueries(qc)
+      window.location.assign('/')
     },
   })
 }

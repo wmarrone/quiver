@@ -18,11 +18,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
+import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { useEffect, useMemo, useState } from 'react'
@@ -145,13 +145,13 @@ export function AddUserMembershipDialog({
               onValueChange={setOrgSlug}
               disabled={eligibleQuery.isLoading || candidates.length === 0}
             >
-              <SelectTrigger>
+              <FieldSelectTrigger>
                 <SelectValue
                   placeholder={
                     eligibleQuery.isLoading ? 'Loading eligible orgs…' : 'Select organization'
                   }
                 />
-              </SelectTrigger>
+              </FieldSelectTrigger>
               <SelectContent>
                 {candidates.map((o) => (
                   <SelectItem key={o.orgSlug} value={o.orgSlug}>

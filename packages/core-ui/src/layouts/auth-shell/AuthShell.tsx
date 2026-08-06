@@ -33,7 +33,7 @@ export function AuthShell({ children, homeHref = '/', contentClassName, tagline 
 
   return (
     <div className="grid min-h-svh lg:grid-cols-2">
-      <div className="bg-background flex flex-col gap-4 p-6 md:p-10">
+      <main className="bg-background flex flex-col gap-4 p-6 md:p-10">
         <div className="flex justify-center gap-2 md:justify-start">
           {homeHref != null ? (
             <a
@@ -50,7 +50,7 @@ export function AuthShell({ children, homeHref = '/', contentClassName, tagline 
         <div className="flex flex-1 items-center justify-center">
           <div className={cn('w-full max-w-sm', contentClassName)}>{children}</div>
         </div>
-      </div>
+      </main>
 
       <div className="bg-night relative hidden overflow-hidden lg:block">
         {/* Night field with a deepened top-left corner. The dark end is mixed

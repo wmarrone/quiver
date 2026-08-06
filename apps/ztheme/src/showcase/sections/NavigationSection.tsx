@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { XIcon } from 'lucide-react'
+import { ChevronDownIcon, XIcon } from 'lucide-react'
 import {
   ActionTab,
   ActionTabAction,
@@ -25,6 +25,11 @@ import {
   BreadcrumbSeparator,
 } from '@quiver/core-ui/components/ui/breadcrumb'
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@quiver/core-ui/components/ui/collapsible'
+import {
   Pagination,
   PaginationContent,
   PaginationEllipsis,
@@ -33,7 +38,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@quiver/core-ui/components/ui/pagination'
-import { DemoGrid } from './ButtonsSection'
+import { DemoGrid, DemoRow } from './ButtonsSection'
 
 type DemoScenario = { id: string; name: string; color: string }
 
@@ -220,6 +225,22 @@ export function NavigationSection() {
           </PaginationContent>
         </Pagination>
       </div>
+
+      <DemoRow label="Collapsible">
+        <Collapsible className="w-full max-w-sm rounded-lg border px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">Advanced options</span>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Toggle advanced options">
+                <ChevronDownIcon className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent className="text-muted-foreground pt-2 text-sm">
+            Extra settings live here — retries, timeouts, and debug flags.
+          </CollapsibleContent>
+        </Collapsible>
+      </DemoRow>
     </div>
   )
 }

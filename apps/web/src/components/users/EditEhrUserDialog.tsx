@@ -1,5 +1,6 @@
 import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
+import { formatDateTime } from '@/lib/format'
 import type { CdrEhrUserResponse } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -40,7 +41,7 @@ function formatOptionalDate(iso: string | null): string {
   if (iso == null) {
     return '—'
   }
-  return new Date(iso).toLocaleString()
+  return formatDateTime(iso)
 }
 
 export function EditEhrUserDialog({ ehrUser, open, onOpenChange }: EditEhrUserDialogProps) {
@@ -85,7 +86,7 @@ export function EditEhrUserDialog({ ehrUser, open, onOpenChange }: EditEhrUserDi
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
+            void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
           <FieldGroup className="gap-4 py-2">

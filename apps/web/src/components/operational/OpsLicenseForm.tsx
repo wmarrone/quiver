@@ -8,7 +8,7 @@ import { useLocationsList } from '@/hooks/useLocations'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useCreateOpsLicenseMutation, useUpdateOpsLicenseMutation } from '@/hooks/useOpsLicenses'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
   CreateOpsLicenseRequest,
   LicenseStatusKey,
@@ -37,21 +37,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import { Input } from '@quiver/core-ui/components/ui/input'
+import {
+  FieldControlBind,
+  FieldInput,
+  FieldSelectTrigger,
+  FieldTextarea,
+} from '@/components/forms/fieldControls'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type FormValues = z.infer<typeof opsLicenseFormSchema>
 
@@ -276,7 +280,7 @@ export function OpsLicenseForm({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
           className="space-y-4"
         >
           <FieldGroup>
@@ -314,16 +318,16 @@ export function OpsLicenseForm({
               />
             ) : null}
 
-            <Field>
+            <Field data-invalid={form.formState.errors.scope != null}>
               <FieldLabel>Scope</FieldLabel>
               <Controller
                 control={form.control}
                 name="scope"
                 render={({ field }) => (
                   <Select value={field.value} disabled={networkWide} onValueChange={field.onChange}>
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Scope" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       {scopeOptions.map((s) => (
                         <SelectItem key={s.key} value={s.key}>
@@ -334,10 +338,13 @@ export function OpsLicenseForm({
                   </Select>
                 )}
               />
+              <FieldError
+                errors={form.formState.errors.scope ? [form.formState.errors.scope] : []}
+              />
             </Field>
 
             {networkWide ? null : scope === 'location' ? (
-              <Field>
+              <Field data-invalid={form.formState.errors.locationSlug != null}>
                 <FieldLabel>Location</FieldLabel>
                 <Controller
                   control={form.control}
@@ -347,9 +354,9 @@ export function OpsLicenseForm({
                       value={field.value || UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger>
+                      <FieldSelectTrigger>
                         <SelectValue placeholder="Select location" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Select location</SelectItem>
                         {locations.map((l) => (
@@ -361,11 +368,11 @@ export function OpsLicenseForm({
                     </Select>
                   )}
                 />
-                {form.formState.errors.locationSlug != null ? (
-                  <p className="text-destructive text-sm">
-                    {form.formState.errors.locationSlug.message}
-                  </p>
-                ) : null}
+                <FieldError
+                  errors={
+                    form.formState.errors.locationSlug ? [form.formState.errors.locationSlug] : []
+                  }
+                />
               </Field>
             ) : (
               <Field>
@@ -400,7 +407,7 @@ export function OpsLicenseForm({
               </Field>
             )}
 
-            <Field>
+            <Field data-invalid={form.formState.errors.licenseType != null}>
               <FieldLabel>License type</FieldLabel>
               <Controller
                 control={form.control}
@@ -410,9 +417,9 @@ export function OpsLicenseForm({
                     value={field.value || UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Type" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>Select type</SelectItem>
                       {LICENSE_TYPES.map((t) => (
@@ -424,40 +431,40 @@ export function OpsLicenseForm({
                   </Select>
                 )}
               />
-              {form.formState.errors.licenseType != null ? (
-                <p className="text-destructive text-sm">
-                  {form.formState.errors.licenseType.message}
-                </p>
-              ) : null}
+              <FieldError
+                errors={
+                  form.formState.errors.licenseType ? [form.formState.errors.licenseType] : []
+                }
+              />
             </Field>
 
-            <Field>
+            <Field data-invalid={form.formState.errors.licenseNumber != null}>
               <FieldLabel>License number</FieldLabel>
-              <Input {...form.register('licenseNumber')} />
-              {form.formState.errors.licenseNumber != null ? (
-                <p className="text-destructive text-sm">
-                  {form.formState.errors.licenseNumber.message}
-                </p>
-              ) : null}
+              <FieldInput {...form.register('licenseNumber')} />
+              <FieldError
+                errors={
+                  form.formState.errors.licenseNumber ? [form.formState.errors.licenseNumber] : []
+                }
+              />
             </Field>
 
             <Field>
               <FieldLabel>Issuing authority</FieldLabel>
-              <Input {...form.register('issuingAuthority')} />
+              <FieldInput {...form.register('issuingAuthority')} />
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-3">
               <Field>
                 <FieldLabel>Issued date</FieldLabel>
-                <Input type="date" {...form.register('issuedDate')} />
+                <FieldInput type="date" {...form.register('issuedDate')} />
               </Field>
               <Field>
                 <FieldLabel>Expiration date</FieldLabel>
-                <Input type="date" {...form.register('expirationDate')} />
+                <FieldInput type="date" {...form.register('expirationDate')} />
               </Field>
               <Field>
                 <FieldLabel>Renewal date</FieldLabel>
-                <Input type="date" {...form.register('renewalDate')} />
+                <FieldInput type="date" {...form.register('renewalDate')} />
               </Field>
             </div>
 
@@ -471,9 +478,9 @@ export function OpsLicenseForm({
                     value={field.value || UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Status" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>None</SelectItem>
                       {LICENSE_STATUSES.map((t) => (
@@ -493,23 +500,28 @@ export function OpsLicenseForm({
                 control={form.control}
                 name="contactSlug"
                 render={({ field }) => (
-                  <ContactSelect
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Optional contact"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <ContactSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Optional contact"
+                      />
+                    )}
+                  </FieldControlBind>
                 )}
               />
             </Field>
 
             <Field>
               <FieldLabel>Portal URL</FieldLabel>
-              <Input {...form.register('portalUrl')} />
+              <FieldInput type="url" {...form.register('portalUrl')} />
             </Field>
 
             <Field>
               <FieldLabel>Notes</FieldLabel>
-              <Textarea rows={3} {...form.register('notes')} />
+              <FieldTextarea rows={3} {...form.register('notes')} />
             </Field>
 
             {license == null ? (
@@ -535,7 +547,9 @@ export function OpsLicenseForm({
               {uploadingDocs
                 ? 'Uploading documents…'
                 : pending
-                  ? 'Saving…'
+                  ? license == null
+                    ? PENDING_ACTION.create
+                    : PENDING_ACTION.save
                   : license == null
                     ? 'Create license'
                     : 'Save changes'}

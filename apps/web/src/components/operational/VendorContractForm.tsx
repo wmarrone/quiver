@@ -7,7 +7,7 @@ import {
 import { VendorSelect } from '@/components/operational/VendorSelect'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useLocationsList } from '@/hooks/useLocations'
 import {
   useCreateVendorContractMutation,
@@ -47,21 +47,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import { Input } from '@quiver/core-ui/components/ui/input'
+import {
+  FieldControlBind,
+  FieldInput,
+  FieldSelectTrigger,
+  FieldTextarea,
+} from '@/components/forms/fieldControls'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type FormValues = z.infer<typeof vendorContractFormSchema>
 
@@ -330,7 +334,7 @@ export function VendorContractForm({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
           className="space-y-4"
         >
           <FieldGroup>
@@ -368,16 +372,16 @@ export function VendorContractForm({
               />
             ) : null}
 
-            <Field>
+            <Field data-invalid={form.formState.errors.scope != null}>
               <FieldLabel>Scope</FieldLabel>
               <Controller
                 control={form.control}
                 name="scope"
                 render={({ field }) => (
                   <Select value={field.value} disabled={networkWide} onValueChange={field.onChange}>
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Scope" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       {scopeOptions.map((s) => (
                         <SelectItem key={s.key} value={s.key}>
@@ -388,10 +392,13 @@ export function VendorContractForm({
                   </Select>
                 )}
               />
+              <FieldError
+                errors={form.formState.errors.scope ? [form.formState.errors.scope] : []}
+              />
             </Field>
 
             {networkWide ? null : scope === 'location' ? (
-              <Field>
+              <Field data-invalid={form.formState.errors.locationSlug != null}>
                 <FieldLabel>Location</FieldLabel>
                 <Controller
                   control={form.control}
@@ -401,9 +408,9 @@ export function VendorContractForm({
                       value={field.value || UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger>
+                      <FieldSelectTrigger>
                         <SelectValue placeholder="Select location" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Select location</SelectItem>
                         {locations.map((l) => (
@@ -415,11 +422,11 @@ export function VendorContractForm({
                     </Select>
                   )}
                 />
-                {form.formState.errors.locationSlug != null ? (
-                  <p className="text-destructive text-sm">
-                    {form.formState.errors.locationSlug.message}
-                  </p>
-                ) : null}
+                <FieldError
+                  errors={
+                    form.formState.errors.locationSlug ? [form.formState.errors.locationSlug] : []
+                  }
+                />
               </Field>
             ) : (
               <Field>
@@ -454,27 +461,30 @@ export function VendorContractForm({
               </Field>
             )}
 
-            <Field>
+            <Field data-invalid={form.formState.errors.vendorSlug != null}>
               <FieldLabel>Vendor</FieldLabel>
               <Controller
                 control={form.control}
                 name="vendorSlug"
                 render={({ field }) => (
-                  <VendorSelect
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Select vendor"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <VendorSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Select vendor"
+                      />
+                    )}
+                  </FieldControlBind>
                 )}
               />
-              {form.formState.errors.vendorSlug != null ? (
-                <p className="text-destructive text-sm">
-                  {form.formState.errors.vendorSlug.message}
-                </p>
-              ) : null}
+              <FieldError
+                errors={form.formState.errors.vendorSlug ? [form.formState.errors.vendorSlug] : []}
+              />
             </Field>
 
-            <Field>
+            <Field data-invalid={form.formState.errors.contractType != null}>
               <FieldLabel>Contract type</FieldLabel>
               <Controller
                 control={form.control}
@@ -484,9 +494,9 @@ export function VendorContractForm({
                     value={field.value || UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Type" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>Select type</SelectItem>
                       {CONTRACT_TYPES.map((t) => (
@@ -498,15 +508,15 @@ export function VendorContractForm({
                   </Select>
                 )}
               />
-              {form.formState.errors.contractType != null ? (
-                <p className="text-destructive text-sm">
-                  {form.formState.errors.contractType.message}
-                </p>
-              ) : null}
+              <FieldError
+                errors={
+                  form.formState.errors.contractType ? [form.formState.errors.contractType] : []
+                }
+              />
             </Field>
 
             {contractType === 'insurance' ? (
-              <Field>
+              <Field data-invalid={form.formState.errors.insuranceType != null}>
                 <FieldLabel>Insurance type</FieldLabel>
                 <Controller
                   control={form.control}
@@ -516,9 +526,9 @@ export function VendorContractForm({
                       value={field.value || UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger>
+                      <FieldSelectTrigger>
                         <SelectValue placeholder="Insurance type" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Select insurance type</SelectItem>
                         {INSURANCE_TYPES.map((t) => (
@@ -530,23 +540,23 @@ export function VendorContractForm({
                     </Select>
                   )}
                 />
-                {form.formState.errors.insuranceType != null ? (
-                  <p className="text-destructive text-sm">
-                    {form.formState.errors.insuranceType.message}
-                  </p>
-                ) : null}
+                <FieldError
+                  errors={
+                    form.formState.errors.insuranceType ? [form.formState.errors.insuranceType] : []
+                  }
+                />
               </Field>
             ) : null}
 
             <Field>
               <FieldLabel>Description</FieldLabel>
-              <Input {...form.register('description')} />
+              <FieldInput {...form.register('description')} />
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Amount</FieldLabel>
-                <Input type="number" step="0.01" min="0" {...form.register('amount')} />
+                <FieldInput type="number" step="0.01" min="0" {...form.register('amount')} />
               </Field>
               <Field>
                 <FieldLabel>Billing frequency</FieldLabel>
@@ -558,9 +568,9 @@ export function VendorContractForm({
                       value={field.value || UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger>
+                      <FieldSelectTrigger>
                         <SelectValue placeholder="Frequency" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>None</SelectItem>
                         {BILLING_FREQUENCIES.map((t) => (
@@ -578,15 +588,15 @@ export function VendorContractForm({
             <div className="grid gap-4 sm:grid-cols-3">
               <Field>
                 <FieldLabel>Start date</FieldLabel>
-                <Input type="date" {...form.register('startDate')} />
+                <FieldInput type="date" {...form.register('startDate')} />
               </Field>
               <Field>
                 <FieldLabel>End date</FieldLabel>
-                <Input type="date" {...form.register('endDate')} />
+                <FieldInput type="date" {...form.register('endDate')} />
               </Field>
               <Field>
                 <FieldLabel>Renewal date</FieldLabel>
-                <Input type="date" {...form.register('renewalDate')} />
+                <FieldInput type="date" {...form.register('renewalDate')} />
               </Field>
             </div>
 
@@ -610,11 +620,11 @@ export function VendorContractForm({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Cancellation notice (days)</FieldLabel>
-                <Input type="number" min="0" {...form.register('cancellationNoticeDays')} />
+                <FieldInput type="number" min="0" {...form.register('cancellationNoticeDays')} />
               </Field>
               <Field>
                 <FieldLabel>Account number</FieldLabel>
-                <Input {...form.register('accountNumber')} />
+                <FieldInput {...form.register('accountNumber')} />
               </Field>
             </div>
 
@@ -624,18 +634,23 @@ export function VendorContractForm({
                 control={form.control}
                 name="contactSlug"
                 render={({ field }) => (
-                  <ContactSelect
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Optional contact"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <ContactSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Optional contact"
+                      />
+                    )}
+                  </FieldControlBind>
                 )}
               />
             </Field>
 
             <Field>
               <FieldLabel>Portal URL</FieldLabel>
-              <Input {...form.register('portalUrl')} />
+              <FieldInput type="url" {...form.register('portalUrl')} />
             </Field>
 
             <Field>
@@ -648,9 +663,9 @@ export function VendorContractForm({
                     value={field.value || UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Status" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>None</SelectItem>
                       {CONTRACT_STATUSES.map((t) => (
@@ -666,7 +681,7 @@ export function VendorContractForm({
 
             <Field>
               <FieldLabel>Notes</FieldLabel>
-              <Textarea rows={3} {...form.register('notes')} />
+              <FieldTextarea rows={3} {...form.register('notes')} />
             </Field>
 
             {contract == null ? (
@@ -692,7 +707,9 @@ export function VendorContractForm({
               {uploadingDocs
                 ? 'Uploading documents…'
                 : pending
-                  ? 'Saving…'
+                  ? contract == null
+                    ? PENDING_ACTION.create
+                    : PENDING_ACTION.save
                   : contract == null
                     ? 'Create contract'
                     : 'Save changes'}

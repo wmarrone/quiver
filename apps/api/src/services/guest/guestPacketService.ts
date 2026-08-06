@@ -20,9 +20,11 @@ export async function buildPacketResponse(
   }
   const rows = await loadAssignmentItemsWithDefinitions(dataSource, assignmentId)
   const verified = isGuestVerified(principal)
+  // Hide recipient name until step-up verification completes (unless policy is `none`).
+  const showRecipientName = verified || assignment.verificationPolicy === 'none'
   return {
     assignmentSlug: assignment.slug,
-    recipientName: assignment.recipientName,
+    recipientName: showRecipientName ? assignment.recipientName : null,
     status: assignment.status,
     expiresAt: assignment.expiresAt.toISOString(),
     completedAt: assignment.completedAt?.toISOString() ?? null,

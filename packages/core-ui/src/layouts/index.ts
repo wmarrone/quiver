@@ -3,6 +3,7 @@ export type { AppShellProps } from './app-shell/AppShell'
 export { AuthShell } from './auth-shell/AuthShell'
 export type { AuthShellProps } from './auth-shell/AuthShell'
 export { BrandWordmark } from './app-shell/brand-wordmark'
+export { resolveNavTitle } from './app-shell/nav-main'
 export type {
   AppShellConfig,
   NavGroup,

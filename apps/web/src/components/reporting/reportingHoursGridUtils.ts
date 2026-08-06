@@ -1,3 +1,5 @@
+import { formatMonthYear } from '@/lib/format'
+
 const MONTH_LABELS = [
   'Jan',
   'Feb',
@@ -81,10 +83,4 @@ export function openingDescription(context: {
     return `Opened ${monthLabel} (set on location)`
   }
   return `Opened ${monthLabel} (from first appointment)`
-}
-
-function formatMonthYear(isoMonthStart: string): string {
-  const [year, month] = isoMonthStart.split('-')
-  const date = new Date(`${year}-${month}-01T00:00:00.000Z`)
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 }

@@ -2,7 +2,7 @@ import { DocumentsStager, type StagedDocument } from '@/components/operational/D
 import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
   ClinicTypeKey,
   LocationHoursEntry,
@@ -38,9 +38,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
+import { FieldInput, FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
@@ -51,13 +53,13 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type LocationFormValues = z.infer<typeof locationFormSchema>
 
@@ -414,7 +416,7 @@ export function LocationForm({
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
+            void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
           <FieldGroup className="max-h-[70vh] gap-4 overflow-y-auto py-2 pr-1">
@@ -436,13 +438,9 @@ export function LocationForm({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="loc-name">Name</FieldLabel>
-                  <Input {...field} id="loc-name" />
-                  {fieldState.error ? (
-                    <FieldDescription className="text-destructive">
-                      {fieldState.error.message}
-                    </FieldDescription>
-                  ) : null}
+                  <FieldLabel>Name</FieldLabel>
+                  <FieldInput {...field} autoComplete="organization" />
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
             />
@@ -501,9 +499,9 @@ export function LocationForm({
                       value={field.value && field.value.length > 0 ? field.value : UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger className="w-full">
+                      <FieldSelectTrigger className="w-full">
                         <SelectValue placeholder="Unset" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Unset</SelectItem>
                         {CLINIC_TYPES.map((t) => (
@@ -526,9 +524,9 @@ export function LocationForm({
                       value={field.value && field.value.length > 0 ? field.value : UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger className="w-full">
+                      <FieldSelectTrigger className="w-full">
                         <SelectValue placeholder="Unset" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Unset</SelectItem>
                         {OPERATIONAL_STATUSES.map((t) => (
@@ -551,9 +549,9 @@ export function LocationForm({
                       value={field.value && field.value.length > 0 ? field.value : UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger className="w-full">
+                      <FieldSelectTrigger className="w-full">
                         <SelectValue placeholder="Unset" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Unset</SelectItem>
                         {OPERATING_SCHEDULES.map((t) => (
@@ -577,9 +575,9 @@ export function LocationForm({
                         value={field.value && field.value.length > 0 ? field.value : UNSET}
                         onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                       >
-                        <SelectTrigger className="w-full">
+                        <FieldSelectTrigger className="w-full">
                           <SelectValue placeholder="Unset" />
-                        </SelectTrigger>
+                        </FieldSelectTrigger>
                         <SelectContent>
                           <SelectItem value={UNSET}>Unset</SelectItem>
                           {US_TIME_ZONES.map((t) => (
@@ -603,9 +601,9 @@ export function LocationForm({
                       value={field.value && field.value.length > 0 ? field.value : UNSET}
                       onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                     >
-                      <SelectTrigger className="w-full">
+                      <FieldSelectTrigger className="w-full">
                         <SelectValue placeholder="Unset" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         <SelectItem value={UNSET}>Unset</SelectItem>
                         {LOCATION_TENURES.map((t) => (
@@ -704,7 +702,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-fax">Fax</FieldLabel>
-                    <Input {...field} id="loc-fax" type="tel" />
+                    <Input {...field} id="loc-fax" type="tel" autoComplete="tel" />
                   </Field>
                 )}
               />
@@ -720,53 +718,88 @@ export function LocationForm({
               />
             </div>
 
-            <Field>
-              <FieldLabel>Address details</FieldLabel>
-              <FieldDescription>Optional metadata for this location.</FieldDescription>
-              <div className="mt-2 grid gap-3">
+            <div className="grid gap-3">
+              <FieldDescription>Optional address and phone for this location.</FieldDescription>
+              <Controller
+                name="addressLine1"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Address line 1</FieldLabel>
+                    <FieldInput {...field} placeholder="123 Main St" autoComplete="address-line1" />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="addressLine2"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Address line 2</FieldLabel>
+                    <FieldInput {...field} placeholder="Suite 100" autoComplete="address-line2" />
+                  </Field>
+                )}
+              />
+              <div className="grid grid-cols-2 gap-3">
                 <Controller
-                  name="addressLine1"
+                  name="city"
                   control={form.control}
                   render={({ field }) => (
-                    <Input {...field} placeholder="Address line 1" autoComplete="street-address" />
+                    <Field>
+                      <FieldLabel>City</FieldLabel>
+                      <FieldInput {...field} autoComplete="address-level2" />
+                    </Field>
                   )}
                 />
                 <Controller
-                  name="addressLine2"
+                  name="state"
                   control={form.control}
-                  render={({ field }) => <Input {...field} placeholder="Address line 2" />}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <Controller
-                    name="city"
-                    control={form.control}
-                    render={({ field }) => <Input {...field} placeholder="City" />}
-                  />
-                  <Controller
-                    name="state"
-                    control={form.control}
-                    render={({ field }) => <Input {...field} placeholder="State / region" />}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <Controller
-                    name="postalCode"
-                    control={form.control}
-                    render={({ field }) => <Input {...field} placeholder="Postal code" />}
-                  />
-                  <Controller
-                    name="country"
-                    control={form.control}
-                    render={({ field }) => <Input {...field} placeholder="Country (ISO)" />}
-                  />
-                </div>
-                <Controller
-                  name="phone"
-                  control={form.control}
-                  render={({ field }) => <Input {...field} placeholder="Phone" type="tel" />}
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>State / region</FieldLabel>
+                      <FieldInput {...field} autoComplete="address-level1" />
+                    </Field>
+                  )}
                 />
               </div>
-            </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Controller
+                  name="postalCode"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>Postal code</FieldLabel>
+                      <FieldInput {...field} autoComplete="postal-code" />
+                    </Field>
+                  )}
+                />
+                <Controller
+                  name="country"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>Country</FieldLabel>
+                      <FieldInput
+                        {...field}
+                        placeholder="US"
+                        maxLength={2}
+                        autoComplete="country"
+                      />
+                    </Field>
+                  )}
+                />
+              </div>
+              <Controller
+                name="phone"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Phone</FieldLabel>
+                    <FieldInput {...field} type="tel" autoComplete="tel" />
+                  </Field>
+                )}
+              />
+            </div>
 
             {!isFacilities ? (
               <Field>
@@ -876,7 +909,9 @@ export function LocationForm({
               {uploadingDocs
                 ? 'Uploading documents…'
                 : pending
-                  ? 'Saving…'
+                  ? isEdit
+                    ? PENDING_ACTION.save
+                    : PENDING_ACTION.create
                   : isEdit
                     ? 'Save changes'
                     : 'Create location'}
