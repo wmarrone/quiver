@@ -40,9 +40,13 @@ export type AuthApi = {
   callback(query: AuthCallbackQuery): Promise<{ status: number; location: string | null }>
   refresh(): Promise<RefreshTokenResponse>
   logout(): Promise<void>
-  session(): Promise<SessionResponse>
-  /** `GET /auth/session`; returns `null` on 401, rethrows other failures. */
-  currentSession(): Promise<SessionResponse | null>
+  session(xOrgContext?: string): Promise<SessionResponse>
+  /**
+   * `GET /auth/session`; returns `null` on 401, rethrows other failures.
+   * Optional `xOrgContext` is sent as `X-Org-Context` so `canAccessPhi` reflects
+   * the effective org (e.g. `/admin/orgs/:slug/...`).
+   */
+  currentSession(xOrgContext?: string): Promise<SessionResponse | null>
 }
 
 function buildQuery(q: AuthCallbackQuery): string {
@@ -96,18 +100,24 @@ export function createAuthApi(client: ApiRequester): AuthApi {
       await client.request<undefined>('POST', '/auth/logout', {})
     },
 
-    async session() {
-      const raw = await client.request<unknown>('GET', '/auth/session', {})
+    async session(xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/auth/session', {
+        ...(xOrgContext != null && xOrgContext.length > 0 ? { xOrgContext } : {}),
+      })
       return parseWithSchema(sessionResponseSchema, raw, 'SessionResponse')
     },
 
-    async currentSession() {
+    async currentSession(xOrgContext) {
       const { baseUrl, fetchImpl, defaultHeaders } = client.getHttpContext()
       const url = `${baseUrl}/auth/session`
+      const headers = new Headers(defaultHeaders)
+      if (xOrgContext != null && xOrgContext.length > 0) {
+        headers.set('X-Org-Context', xOrgContext)
+      }
       const res = await fetchImpl(url, {
         method: 'GET',
         credentials: 'include',
-        headers: new Headers(defaultHeaders),
+        headers,
       })
       if (res.status === 401) {
         return null

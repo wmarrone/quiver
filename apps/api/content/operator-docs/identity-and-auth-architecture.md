@@ -468,7 +468,7 @@ The browser arrives here from Cognito with `?code=...&state=...` (or `?error=...
 6. **Active org:** if the user has exactly one active membership, sets `session.activeOrgId` to that org. If they have multiple memberships, leaves `activeOrgId` unset and redirects to `/auth/select-org?next=...` so the SPA can call `POST /api/me/active-org`.
 7. Redirects to the (already validated) `next` (or the select-org URL from step 6).
 
-Errors map to clean redirect-back signals (`auth_error=deactivated`, `auth_error=not_provisioned`, `auth_error=account_mismatch`, `auth_error=login_failed`) so the SPA can render appropriate copy without seeing token internals.
+Errors map to clean redirect-back signals (`auth_error=deactivated`, `auth_error=not_provisioned`, `auth_error=account_mismatch`, `auth_error=login_failed`, plus `cognito` / `missing_code`) so the SPA can render appropriate copy without seeing token internals. [`AuthInitiatePage`](../apps/web/src/routes/auth/AuthInitiatePage.tsx) reads `?auth_error=`, toasts operator-friendly copy, and strips the param from the URL.
 
 ### 5.3 `GET /auth/session`
 
@@ -476,7 +476,7 @@ Returns the authenticated user's `principal` (per `SessionPrincipal` in [package
 
 The response includes `principal.canAccessPhi`. When the client sends optional header `X-Org-Context: <org-slug>`, the handler resolves cross-org access the same way as API middleware and sets `canAccessPhi` from the resulting grant (so the SPA can hide PHI navigation before calling `/api/*`). Without the header, `canAccessPhi` is `true` for the home org.
 
-**SPA convention:** Use [`sessionCanAccessPhi`](../apps/web/src/lib/phiAccess.ts) on the hydrated `SessionPrincipal`. For PHI-heavy routes or layout regions, prefer a small boundary component (e.g. `<RequirePhiAccess>`) that reads the session and either renders children or a "not available in this org context" fallback when `canAccessPhi` is `false`, so investor sessions never flash PHI before an API `403`.
+**SPA wiring:** [`useSessionQuery`](../apps/web/src/hooks/useSession.ts) sends `X-Org-Context` when browsing `/admin/orgs/:slug/...` so hydrated `canAccessPhi` matches the effective org. PHI route trees are wrapped in [`RequirePhiAccess`](../apps/web/src/routes/RequirePhiAccess.tsx) (clinical review, Bullseye), and [`buildFeatureNavGroups`](../apps/web/src/shells/buildFeatureNavGroups.ts) hides PHI nav when `sessionCanAccessPhi` is false.
 
 ### 5.4 `POST /auth/token/refresh`
 
@@ -499,7 +499,7 @@ Defined in [apps/api/src/app.ts](../apps/api/src/app.ts):
 - `maxAge: 24h`, `rolling: true` (idle wall-clock from last `/auth` or `/api` response, not from login).
 - Optional `Domain` from `SESSION_COOKIE_DOMAIN`.
 - Store: TypeORM-backed `express_session` table ([apps/api/src/session/typeOrmSessionStore.ts](../apps/api/src/session/typeOrmSessionStore.ts)); `touch` advances `expiresAt` from rolling `maxAge`.
-- SPA keep-alive: authenticated routes call `POST /auth/token/refresh` on a timer (`useSessionKeepAlive`) so Cognito refresh tokens rotate and the rolling cookie keeps extending while the tab is open.
+- SPA keep-alive: authenticated routes call `POST /auth/token/refresh` on a timer (`useSessionKeepAlive`) so Cognito refresh tokens rotate and the rolling cookie keeps extending while the tab is open. On refresh `401`, the SPA clears the full React Query cache (`resetAllQueries`) before redirecting to sign-in.
 - Session secret resolved from `SESSION_SECRET` env (≥ 32 chars) or Secrets Manager `quiver/{env}/session-secret`.
 
 Behind a load balancer, set `TRUST_PROXY=1` so Express honours `X-Forwarded-*` headers (which `secure: true` cookies require).
@@ -919,7 +919,7 @@ These are factual gaps in the current implementation, not aspirational items.
 
 - **No audit-log read API.** The data is in `audit_log` and is queryable by SQL but no `GET /api/audit-logs` route exists yet. The four indexes are sized for the planned future surface.
 - **`GET /api/auth-domains` returns `[]`.** Per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface; a global list endpoint is reserved for future pagination.
-- **Cross-org context is header-only.** `X-Org-Context` is honored by the API and audited on denial; the SPA does not yet have a UI affordance that sets it dynamically.
+- **Cross-org context is URL-driven in the operator SPA.** `X-Org-Context` is honored by the API and audited on denial. Platform operators browsing `/admin/orgs/:slug/...` set the header via [`useOrgContext`](../apps/web/src/hooks/useOrgContext.ts) (including session hydration). There is no separate global “act as org” control outside that URL pattern and impersonation.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
 - **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
 - **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.

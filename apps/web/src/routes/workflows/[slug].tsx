@@ -2,14 +2,28 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import { Input } from '@quiver/core-ui/components/ui/input'
 import type { IssueGrantResponse, KioskGrantResponse } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { formatDateTime } from '@/lib/format'
+import { useEffect, useMemo, useState } from 'react'
+
+function toDatetimeLocalValue(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 export default function WorkflowAssignmentDetailRoute() {
   const { slug } = useParams<{ slug: string }>()
   const client = useApiClient()
   const qc = useQueryClient()
+  const [addDefinitionSlug, setAddDefinitionSlug] = useState('')
+  const [editName, setEditName] = useState('')
+  const [editEmail, setEditEmail] = useState('')
+  const [editExpiresLocal, setEditExpiresLocal] = useState('')
 
   const detail = useQuery({
     queryKey: ['workflows', 'assignment', slug],
@@ -17,6 +31,26 @@ export default function WorkflowAssignmentDetailRoute() {
     enabled: slug != null,
   })
 
+  const definitions = useQuery({
+    queryKey: ['workflows', 'definitions'],
+    queryFn: () => client.workflows.listDefinitions(),
+  })
+
+  useEffect(() => {
+    const a = detail.data
+    if (a == null) return
+    setEditName(a.recipientName)
+    setEditEmail(a.recipientEmail ?? '')
+    setEditExpiresLocal(toDatetimeLocalValue(a.expiresAt))
+  }, [detail.data])
+
+  const addableDefinitions = useMemo(() => {
+    const existing = new Set((detail.data?.items ?? []).map((i) => i.definitionSlug))
+    return (definitions.data?.definitions ?? []).filter((d) => !existing.has(d.slug))
+  }, [definitions.data?.definitions, detail.data?.items])
+
+  const invalidate = () =>
+    void qc.invalidateQueries({ queryKey: ['workflows', 'assignment', slug] })
   const issueGrant = useMutation({
     mutationFn: (reissue: boolean) =>
       client.workflows.issueGrant(slug!, { reissue, sendEmail: true }),
@@ -25,7 +59,7 @@ export default function WorkflowAssignmentDetailRoute() {
       if (data.devLinkUrl) {
         toast.message('Dev link', { description: data.devLinkUrl })
       }
-      void qc.invalidateQueries({ queryKey: ['workflows', 'assignment', slug] })
+      invalidate()
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -42,7 +76,7 @@ export default function WorkflowAssignmentDetailRoute() {
     mutationFn: () => client.workflows.completeAssignment(slug!),
     onSuccess: () => {
       toast.success('Assignment marked complete')
-      void qc.invalidateQueries({ queryKey: ['workflows', 'assignment', slug] })
+      invalidate()
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -52,6 +86,50 @@ export default function WorkflowAssignmentDetailRoute() {
     onSuccess: (data: KioskGrantResponse) => {
       toast.success('Kiosk handoff ready')
       toast.message('Handoff URL', { description: data.handoffUrl })
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const revokeGrant = useMutation({
+    mutationFn: (grantId: number) => client.workflows.revokeGrant(slug!, grantId),
+    onSuccess: () => {
+      toast.success('Grant revoked')
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const addItem = useMutation({
+    mutationFn: (definitionSlug: string) =>
+      client.workflows.addAssignmentItem(slug!, { definitionSlug }),
+    onSuccess: () => {
+      toast.success('Item added')
+      setAddDefinitionSlug('')
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const removeItem = useMutation({
+    mutationFn: (itemId: number) => client.workflows.removeAssignmentItem(slug!, itemId),
+    onSuccess: () => {
+      toast.success('Item removed')
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const patchAssignment = useMutation({
+    mutationFn: () =>
+      client.workflows.patchAssignment(slug!, {
+        recipientName: editName.trim(),
+        recipientEmail: editEmail.trim() || null,
+        expiresAt: new Date(editExpiresLocal).toISOString(),
+      }),
+    onSuccess: () => {
+      toast.success('Assignment updated')
+      invalidate()
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -61,6 +139,8 @@ export default function WorkflowAssignmentDetailRoute() {
   }
 
   const a = detail.data
+  const isDraft = a.status === 'draft'
+  const canEdit = a.status !== 'completed' && a.status !== 'revoked'
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
@@ -81,6 +161,48 @@ export default function WorkflowAssignmentDetailRoute() {
         <dt className="text-muted-foreground">Verification</dt>
         <dd>{a.verificationPolicy}</dd>
       </dl>
+
+      {canEdit ? (
+        <section className="flex flex-col gap-3 rounded-lg border p-4">
+          <h2 className="font-medium">Edit assignment</h2>
+          <Field>
+            <FieldLabel htmlFor="edit-recipient-name">Recipient name</FieldLabel>
+            <Input
+              id="edit-recipient-name"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="edit-recipient-email">Recipient email</FieldLabel>
+            <Input
+              id="edit-recipient-email"
+              type="email"
+              value={editEmail}
+              onChange={(e) => setEditEmail(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="edit-expires">Deadline</FieldLabel>
+            <Input
+              id="edit-expires"
+              type="datetime-local"
+              value={editExpiresLocal}
+              onChange={(e) => setEditExpiresLocal(e.target.value)}
+            />
+          </Field>
+          <Button
+            disabled={
+              editName.trim().length === 0 ||
+              editExpiresLocal.length === 0 ||
+              patchAssignment.isPending
+            }
+            onClick={() => patchAssignment.mutate()}
+          >
+            Save changes
+          </Button>
+        </section>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => issueGrant.mutate(false)} disabled={issueGrant.isPending}>
@@ -111,17 +233,81 @@ export default function WorkflowAssignmentDetailRoute() {
       </div>
 
       <section>
+        <h2 className="mb-2 font-medium">Active grants</h2>
+        {(a.grants?.length ?? 0) === 0 ? (
+          <p className="text-muted-foreground text-sm">No active grants.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {a.grants.map((g) => (
+              <li key={g.id} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
+                <span>
+                  #{g.id} · {g.grantType} · expires {formatDateTime(g.expiresAt)} · uses{' '}
+                  {g.useCount}/{g.maxUses}
+                </span>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={revokeGrant.isPending}
+                  onClick={() => revokeGrant.mutate(g.id)}
+                >
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
         <h2 className="mb-2 font-medium">Items</h2>
         <ul className="divide-y rounded-lg border">
           {a.items.map((item) => (
-            <li key={item.id} className="flex justify-between px-4 py-2 text-sm">
+            <li key={item.id} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
               <span>
                 {item.title} {item.isRequired ? '(required)' : '(optional)'}
               </span>
-              <span className="text-muted-foreground">{item.status}</span>
+              <span className="flex items-center gap-2">
+                <span className="text-muted-foreground">{item.status}</span>
+                {isDraft ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={removeItem.isPending}
+                    onClick={() => removeItem.mutate(item.id)}
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
+        {isDraft ? (
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <Field className="min-w-[16rem] flex-1">
+              <FieldLabel htmlFor="add-item-def">Add questionnaire</FieldLabel>
+              <select
+                id="add-item-def"
+                className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+                value={addDefinitionSlug}
+                onChange={(e) => setAddDefinitionSlug(e.target.value)}
+              >
+                <option value="">Select definition…</option>
+                {addableDefinitions.map((d) => (
+                  <option key={`${d.slug}@${d.version}`} value={d.slug}>
+                    {d.title} ({d.slug})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Button
+              disabled={addDefinitionSlug.length === 0 || addItem.isPending}
+              onClick={() => addItem.mutate(addDefinitionSlug)}
+            >
+              Add item
+            </Button>
+          </div>
+        ) : null}
       </section>
     </div>
   )

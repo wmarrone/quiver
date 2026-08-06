@@ -29,6 +29,7 @@ export async function buildPacketResponse(
     expiresAt: assignment.expiresAt.toISOString(),
     completedAt: assignment.completedAt?.toISOString() ?? null,
     verified,
+    verificationPolicy: assignment.verificationPolicy,
     items: rows.map(({ item, definition, response }) => ({
       id: item.id,
       sequence: item.sequence,

@@ -78,10 +78,11 @@ export function createWorkflowsApi(client: ApiRequester): WorkflowsApi {
       client.request('DELETE', `/api/workflows/assignments/${slug}/items/${itemId}`, opts),
     kioskGrant: (slug, opts) =>
       client.request('POST', `/api/workflows/assignments/${slug}/kiosk`, opts),
-    revokeGrant: (slug, grantId, opts) =>
-      client.request('POST', `/api/workflows/assignments/${slug}/grants/${grantId}/revoke`, {
+    async revokeGrant(slug, grantId, opts) {
+      await client.request('POST', `/api/workflows/assignments/${slug}/grants/${grantId}/revoke`, {
         ...opts,
         parseJson: false,
-      }),
+      })
+    },
   }
 }

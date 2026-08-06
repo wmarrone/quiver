@@ -1,10 +1,13 @@
-import { getApiBaseUrl } from '@/lib/env'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type { SessionImpersonation } from '@quiver/types'
 import { useQueryClient } from '@tanstack/react-query'
 import { UserRound } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
+import { resetAllQueries } from '@/lib/resetAppState'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import { ApiError } from '@quiver/api-client'
 
 export function ImpersonationBanner({
   impersonation,
@@ -14,8 +17,10 @@ export function ImpersonationBanner({
   /** Current effective org name (or slug fallback) while impersonating. */
   orgName?: string
 }) {
+  const client = useApiClient()
   const qc = useQueryClient()
   const [pinned, setPinned] = useState(false)
+  const [stopping, setStopping] = useState(false)
 
   if (impersonation == null) {
     return null
@@ -53,18 +58,22 @@ export function ImpersonationBanner({
         variant="outline"
         size="sm"
         className="border-warning-border bg-background/80 shrink-0"
+        disabled={stopping}
         onClick={async () => {
-          const base = getApiBaseUrl()
-          await fetch(`${base}/api/me/impersonate`, {
-            method: 'DELETE',
-            credentials: 'include',
-          })
-          await qc.invalidateQueries({ queryKey: ['session'] })
-          await qc.invalidateQueries({ queryKey: ['featureAccess'] })
-          window.location.assign('/admin/orgs')
+          setStopping(true)
+          try {
+            await client.me.stopImpersonation()
+            await resetAllQueries(qc)
+            window.location.assign('/admin/orgs')
+          } catch (e) {
+            const msg =
+              e instanceof ApiError ? (e.detail ?? e.title) : 'Could not exit impersonation.'
+            toast.error(msg)
+            setStopping(false)
+          }
         }}
       >
-        Exit impersonation
+        {stopping ? 'Exiting…' : 'Exit impersonation'}
       </Button>
       <Button
         type="button"

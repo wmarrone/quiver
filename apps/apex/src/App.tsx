@@ -24,6 +24,7 @@ import {
 } from '@quiver/core-ui/components/ui/item'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { CheckIcon } from 'lucide-react'
+import { GuestVerifyForm } from './GuestVerifyForm'
 import { guestApi } from './guestApi'
 
 function statusBadgeVariant(status: string): 'success' | 'info' | 'outline' | 'secondary' {
@@ -43,11 +44,11 @@ function LoadingState() {
 
 function HomePage() {
   return (
-    <main className="mx-auto max-w-2xl p-8">
+    <main className="mx-auto max-w-lg p-8">
       <h1 className="text-h1">Arrow Apex</h1>
       <p className="text-muted-foreground mt-2 text-sm">
-        Consulting client questionnaires. Open your engagement link or a test handoff URL from the
-        platform catalog.
+        Consulting guest intake. Open a magic link from your assignment email, or use a test handoff
+        URL from the platform catalog.
       </p>
     </main>
   )
@@ -74,8 +75,8 @@ function ClaimPage() {
   }
 
   return (
-    <main className="mx-auto max-w-2xl space-y-4 p-8">
-      <h1 className="text-h2">Your engagement</h1>
+    <main className="mx-auto max-w-lg space-y-4 p-8">
+      <h1 className="text-h2">Start your intake</h1>
       <p className="text-muted-foreground text-sm">Assignment: {assignmentSlug}</p>
       {error != null && (
         <Alert variant="destructive">
@@ -89,7 +90,7 @@ function ClaimPage() {
 
 function CompletedPacket({ packet }: { packet: GuestPacketResponse }) {
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-8">
+    <main className="mx-auto max-w-lg space-y-6 p-8">
       <Empty className="border-0 p-0">
         <EmptyHeader>
           <EmptyMedia variant="icon" className="bg-success-tint text-success-foreground size-12">
@@ -97,8 +98,8 @@ function CompletedPacket({ packet }: { packet: GuestPacketResponse }) {
           </EmptyMedia>
           <EmptyTitle className="text-h1">All done — thank you</EmptyTitle>
           <EmptyDescription>
-            {packet.recipientName}, your questionnaire has been submitted. There is nothing more for
-            you to do. You may close this page.
+            {packet.recipientName != null ? `${packet.recipientName}, your` : 'Your'} forms have
+            been submitted. There is nothing more for you to do. You may close this page.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -125,9 +126,8 @@ function PacketPage() {
   const [packet, setPacket] = useState<GuestPacketResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sessionEnded, setSessionEnded] = useState(false)
-
-  useEffect(() => {
-    void guestApi
+  function loadPacket() {
+    return guestApi
       .getPacket()
       .then(setPacket)
       .catch((err: unknown) => {
@@ -137,14 +137,18 @@ function PacketPage() {
         }
         setError('Unable to load packet')
       })
+  }
+
+  useEffect(() => {
+    void loadPacket()
   }, [])
 
   if (sessionEnded) {
     return (
-      <main className="mx-auto max-w-2xl space-y-4 p-8 text-center">
+      <main className="mx-auto max-w-lg space-y-4 p-8 text-center">
         <h1 className="text-h1">You're all set</h1>
         <p className="text-muted-foreground text-sm">
-          This link is no longer active. If you already submitted your questionnaire, it has been
+          This link is no longer active. If you already submitted your forms, they have been
           received — there is nothing more for you to do.
         </p>
       </main>
@@ -166,10 +170,39 @@ function PacketPage() {
     return <CompletedPacket packet={packet} />
   }
 
+  const needsVerify = packet.items.some((i) => i.gated) && !packet.verified
+
   return (
-    <main className="mx-auto max-w-2xl space-y-4 p-8">
-      <h1 className="text-h2">Questionnaire checklist</h1>
-      <p className="text-muted-foreground text-sm">Hello, {packet.recipientName}</p>
+    <main className="mx-auto max-w-lg space-y-4 p-8">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-h2">Your forms</h1>
+          <p className="text-muted-foreground text-sm">
+            {packet.recipientName != null ? `Hello, ${packet.recipientName}` : 'Hello'}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            void guestApi
+              .logout()
+              .then(() => setSessionEnded(true))
+              .catch(() => setSessionEnded(true))
+          }}
+        >
+          End session
+        </Button>
+      </div>
+      {needsVerify ? (
+        <GuestVerifyForm
+          policy={packet.verificationPolicy}
+          onVerified={() => {
+            void loadPacket()
+          }}
+        />
+      ) : null}
       <ItemGroup>
         {packet.items.map((item) => (
           <Item key={item.id} variant="outline">
@@ -180,7 +213,7 @@ function PacketPage() {
             <ItemActions>
               {item.gated ? (
                 <Button variant="outline" size="sm" disabled>
-                  Verify first
+                  Verify above
                 </Button>
               ) : (
                 <Button variant="outline" size="sm" asChild>
