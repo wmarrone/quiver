@@ -40,6 +40,14 @@ export type WorkflowAssignmentItemSummary = {
   submittedAt: string | null
 }
 
+export type WorkflowGrantSummary = {
+  id: number
+  grantType: string
+  expiresAt: string
+  useCount: number
+  maxUses: number
+}
+
 export type WorkflowAssignmentDetail = {
   slug: string
   recipientName: string
@@ -56,6 +64,8 @@ export type WorkflowAssignmentDetail = {
   createdInOrgId: number
   ownerOrgId: number
   items: WorkflowAssignmentItemSummary[]
+  /** Active (non-revoked) grants for revoke / handoff management. */
+  grants: WorkflowGrantSummary[]
 }
 
 export type IssueGrantRequest = {

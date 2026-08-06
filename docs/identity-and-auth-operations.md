@@ -289,7 +289,7 @@ What a customer's user actually sees:
 6. **Organization picker (multi-org users only).** If the account has more than one active org membership, Quiver sends them to `/auth/select-org` to choose which organization to use for this session. A single-membership account skips this step; the API sets `session.activeOrgId` automatically.
 7. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, is HttpOnly + Secure + SameSite=Lax, and uses a **rolling** 24-hour idle TTL (each `/auth` or `/api` response resets the countdown). Users with multiple memberships can switch orgs later from the header switcher without signing out.
 8. **Session refresh.** While authenticated, the SPA silently calls `POST /auth/token/refresh` on a timer (`useSessionKeepAlive`) so Cognito refresh tokens rotate and the rolling cookie keeps extending while the tab is open; users do not see this happen unless their refresh token has been revoked.
-9. **Session expiry.** When the session cookie expires after idle (or the refresh fails with `401`), the SPA clears session state and redirects the user to the email page, where they sign in again.
+9. **Session expiry.** When the session cookie expires after idle (or the refresh fails with `401`), the SPA clears the full React Query cache (including PHI) and redirects the user to the email page, where they sign in again. Login failures from Cognito/callback bounce show as `?auth_error=` toasts on that page.
    Things the user **never** sees:
 
 - ID tokens, access tokens, or refresh tokens — they never leave the API.
@@ -393,7 +393,7 @@ Every cross-organization action is audited with `effective_org_id` set to the ta
 
 **Org context** (`X-Org-Context`) switches which **organization** rows apply for a request, but the **user** is still the signed-in account.
 
-**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner (target email + **current org name**) and exposes **Act as user…** from the operator shell.
+**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner (target email + **current org name**), an **Act as user…** dialog on the operator shell (org slug + email search via `GET /api/me/impersonate/candidates`), and a per-row Impersonate action on org user lists.
 
 Operational rules:
 

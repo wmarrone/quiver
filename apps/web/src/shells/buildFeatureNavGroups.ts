@@ -1,4 +1,6 @@
 import { canAccessFeature } from '@/lib/featureAccess'
+import { isPhiFeatureKey } from '@/lib/phiFeatures'
+import { sessionCanAccessPhi } from '@/lib/phiAccess'
 import { isPlatformStaff } from '@/lib/platformAdmin'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
@@ -75,6 +77,7 @@ function shouldIncludeFeature(
   ac: FeatureAccessResponse,
   includeLocations: boolean,
   operationalScopeOrgCount: number,
+  canAccessPhi: boolean,
 ): boolean {
   if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
     return false
@@ -90,6 +93,9 @@ function shouldIncludeFeature(
     return false
   }
   if (featureKey === 'financial.dashboard.portfolio' && shell !== 'portfolio') {
+    return false
+  }
+  if (isPhiFeatureKey(featureKey) && !canAccessPhi) {
     return false
   }
   return canAccessFeature(ac, featureKey)
@@ -114,6 +120,7 @@ function buildSectionLinks(
   // SHOW_LEGACY_VCP_NAV_EXTRAS (sidebar hidden; routes kept).
   const includeExtras = SHOW_LEGACY_VCP_NAV_EXTRAS && isPlatformStaff(principal)
 
+  const canAccessPhi = sessionCanAccessPhi(principal)
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
     if (
@@ -123,6 +130,7 @@ function buildSectionLinks(
         ac,
         opts.includeLocations,
         opts.principal.operationalScopeOrgCount ?? 1,
+        canAccessPhi,
       )
     ) {
       continue

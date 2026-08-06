@@ -5,14 +5,14 @@
 
 ## Time-to-live defaults
 
-| Constant                          | Default                                 | Env override                       |
-| --------------------------------- | --------------------------------------- | ---------------------------------- |
-| Assignment completion deadline    | 14 days from issue                      | Set per assignment at create/issue |
-| Guest session idle TTL            | 30 minutes (rolling touch)              | `GUEST_SESSION_MAX_AGE_MS`         |
-| Kiosk grant TTL                   | 4 hours                                 | `GUEST_KIOSK_GRANT_TTL_MS`         |
-| Magic-link claim cap (`max_uses`) | 50 claims (abuse bound, not single-use) | Per grant at issue                 |
-| Guest email OTP TTL               | 15 minutes                              | Matches auth OTP pattern           |
-| Guest verification attempt TTL    | 15 minutes                              | Same as email OTP                  |
+| Constant                          | Default                                 | Env override                                                                             |
+| --------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Assignment completion deadline    | 14 days from issue                      | Set per assignment at create/issue                                                       |
+| Guest session idle TTL            | 30 minutes (rolling touch)              | `GUEST_SESSION_MAX_AGE_MS` (wired in API `getGuestSessionMaxAgeMs`)                      |
+| Kiosk grant TTL                   | 4 hours                                 | `GUEST_KIOSK_GRANT_TTL_MS` (wired in API `getGuestKioskGrantTtlMs` → `createKioskGrant`) |
+| Magic-link claim cap (`max_uses`) | 50 claims (abuse bound, not single-use) | Per grant at issue                                                                       |
+| Guest email OTP TTL               | 15 minutes                              | Matches auth OTP pattern                                                                 |
+| Guest verification attempt TTL    | 15 minutes                              | Same as email OTP                                                                        |
 
 ## Verification policy
 
@@ -32,6 +32,11 @@
 - **Submitted items:** locked after submit; not re-openable by recipient before packet completion.
 - **Concurrent sessions:** last-writer-wins on autosave; no soft lock in v1.
 - **Magic-link grants:** reusable until assignment completes, expires, or is revoked.
+
+## SPA / delivery surfaces
+
+- **Staff (`apps/web` `/workflows`):** create assignments with definition + verification policy pickers; issue / re-issue / remind / kiosk; revoke active grants; add/remove draft items.
+- **Care / Apex:** claim magic link → optional email OTP / knowledge verify (`GuestVerifyForm`) → complete gated PHI items; **End session** calls `POST /guest/logout`.
 
 ## Audit
 

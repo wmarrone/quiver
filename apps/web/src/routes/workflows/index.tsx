@@ -1,32 +1,66 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { STUB_WORKFLOW_DEFINITION_SLUGS } from '@quiver/types'
+import {
+  STUB_WORKFLOW_DEFINITION_SLUGS,
+  WORKFLOW_VERIFICATION_POLICIES,
+  type WorkflowVerificationPolicy,
+} from '@quiver/types'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { formatDate } from '@/lib/format'
+
+const POLICY_LABELS: Record<WorkflowVerificationPolicy, string> = {
+  none: 'Link only (no extra verification)',
+  email_otp: 'Email one-time code',
+  knowledge: 'Knowledge factor (DOB + phone last 4)',
+  knowledge_and_otp: 'Knowledge factor and email OTP',
+}
 
 export default function WorkflowsAssignmentsRoute() {
   const client = useApiClient()
   const qc = useQueryClient()
   const [recipientName, setRecipientName] = useState('')
   const [recipientEmail, setRecipientEmail] = useState('')
+  const [definitionSlug, setDefinitionSlug] = useState<string>(
+    STUB_WORKFLOW_DEFINITION_SLUGS.consulting,
+  )
+  const [verificationPolicy, setVerificationPolicy] = useState<WorkflowVerificationPolicy>('none')
 
   const assignments = useQuery({
     queryKey: ['workflows', 'assignments'],
     queryFn: () => client.workflows.listAssignments(),
   })
 
+  const definitions = useQuery({
+    queryKey: ['workflows', 'definitions'],
+    queryFn: () => client.workflows.listDefinitions(),
+  })
+
+  const definitionOptions = useMemo(() => {
+    const fromApi = definitions.data?.definitions ?? []
+    const seen = new Set(fromApi.map((d) => d.slug))
+    const stubs = Object.values(STUB_WORKFLOW_DEFINITION_SLUGS)
+      .filter((slug) => !seen.has(slug))
+      .map((slug) => ({
+        slug,
+        version: 1,
+        title: slug,
+        isPhi: false,
+      }))
+    return [...fromApi, ...stubs]
+  }, [definitions.data?.definitions])
+
   const createMutation = useMutation({
     mutationFn: () =>
       client.workflows.createAssignment({
         recipientName: recipientName.trim(),
         recipientEmail: recipientEmail.trim() || null,
-        verificationPolicy: 'none',
-        items: [{ definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.consulting }],
+        verificationPolicy,
+        items: [{ definitionSlug }],
       }),
     onSuccess: () => {
       toast.success('Assignment created')
@@ -69,8 +103,43 @@ export default function WorkflowsAssignmentsRoute() {
             onChange={(e) => setRecipientEmail(e.target.value)}
           />
         </Field>
+        <Field>
+          <FieldLabel htmlFor="workflow-definition">Questionnaire definition</FieldLabel>
+          <select
+            id="workflow-definition"
+            className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+            value={definitionSlug}
+            onChange={(e) => setDefinitionSlug(e.target.value)}
+          >
+            {definitionOptions.map((d) => (
+              <option key={`${d.slug}@${d.version}`} value={d.slug}>
+                {d.title} ({d.slug}
+                {d.isPhi ? ', PHI' : ''})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="workflow-policy">Verification policy</FieldLabel>
+          <select
+            id="workflow-policy"
+            className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+            value={verificationPolicy}
+            onChange={(e) => setVerificationPolicy(e.target.value as WorkflowVerificationPolicy)}
+          >
+            {WORKFLOW_VERIFICATION_POLICIES.map((p) => (
+              <option key={p} value={p}>
+                {POLICY_LABELS[p]}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Button
-          disabled={recipientName.trim().length === 0 || createMutation.isPending}
+          disabled={
+            recipientName.trim().length === 0 ||
+            definitionSlug.length === 0 ||
+            createMutation.isPending
+          }
           onClick={() => createMutation.mutate()}
         >
           Create draft assignment
@@ -81,24 +150,28 @@ export default function WorkflowsAssignmentsRoute() {
         <h2 className="font-medium">Assignments</h2>
         {assignments.isLoading ? (
           <p className="text-muted-foreground text-sm">Loading…</p>
+        ) : (assignments.data?.assignments.length ?? 0) === 0 ? (
+          <p className="text-muted-foreground text-sm">No assignments yet.</p>
         ) : (
           <ul className="divide-y rounded-lg border">
-            {(assignments.data?.assignments ?? []).map((a) => (
-              <li key={a.slug} className="flex items-center justify-between px-4 py-3">
+            {assignments.data!.assignments.map((a) => (
+              <li key={a.slug} className="flex items-center justify-between px-4 py-3 text-sm">
                 <div>
-                  <p className="font-medium">{a.recipientName}</p>
-                  <p className="text-muted-foreground text-sm">
+                  <Link
+                    className="font-medium underline-offset-2 hover:underline"
+                    to={`/workflows/${a.slug}`}
+                  >
+                    {a.recipientName}
+                  </Link>
+                  <div className="text-muted-foreground">
                     {a.status} · expires {formatDate(a.expiresAt)}
-                  </p>
+                  </div>
                 </div>
-                <Button variant="outline" size="sm" asChild>
-                  <Link to={`/workflows/${a.slug}`}>Manage</Link>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to={`/workflows/${a.slug}`}>Open</Link>
                 </Button>
               </li>
             ))}
-            {(assignments.data?.assignments.length ?? 0) === 0 ? (
-              <li className="text-muted-foreground px-4 py-6 text-sm">No assignments yet.</li>
-            ) : null}
           </ul>
         )}
       </section>

@@ -6,6 +6,7 @@ import type {
   WorkflowDeliveryMethod,
   WorkflowVerificationPolicy,
 } from '@quiver/types'
+import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
@@ -111,6 +112,10 @@ export async function buildStaffAssignmentDetail(
   assignment: WorkflowAssignment,
 ) {
   const rows = await loadAssignmentItemsWithDefinitions(dataSource, assignment.id)
+  const grants = await dataSource.getRepository(WorkflowAccessGrant).find({
+    where: { workflowAssignmentId: assignment.id, revokedAt: IsNull() },
+    order: { id: 'DESC' },
+  })
   return {
     slug: assignment.slug,
     recipientName: assignment.recipientName,
@@ -136,6 +141,13 @@ export async function buildStaffAssignmentDetail(
       title: definition.title,
       isPhi: definition.isPhi,
       submittedAt: response?.submittedAt?.toISOString() ?? null,
+    })),
+    grants: grants.map((g) => ({
+      id: g.id,
+      grantType: g.grantType,
+      expiresAt: g.expiresAt.toISOString(),
+      useCount: g.useCount,
+      maxUses: g.maxUses,
     })),
   }
 }

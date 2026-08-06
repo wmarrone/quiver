@@ -52,13 +52,13 @@ describe('useSessionKeepAlive', () => {
     expect(refresh).toHaveBeenCalledTimes(2)
   })
 
-  it('clears the session query on 401', async () => {
+  it('clears the full query cache on 401', async () => {
     refresh.mockRejectedValue(
       new ApiError({ type: 'about:blank', title: 'Unauthorized', status: 401 }),
     )
     const qc = new QueryClient()
-    qc.setQueryData(['session'], { principal: { userId: 1 } })
-    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
+    qc.setQueryData(['session', null], { principal: { userId: 1 } })
+    qc.setQueryData(['cdr', 'patients'], [{ id: 1 }])
 
     render(
       <QueryClientProvider client={qc}>
@@ -70,8 +70,8 @@ describe('useSessionKeepAlive', () => {
       await vi.advanceTimersByTimeAsync(2_700_000)
     })
     expect(refresh).toHaveBeenCalledTimes(1)
-    expect(qc.getQueryData(['session'])).toBeNull()
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['session'] })
+    expect(qc.getQueryData(['session', null])).toBeUndefined()
+    expect(qc.getQueryData(['cdr', 'patients'])).toBeUndefined()
   })
 
   it('does not schedule when disabled', async () => {
