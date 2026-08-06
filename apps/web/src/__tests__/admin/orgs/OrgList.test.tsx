@@ -87,7 +87,7 @@ describe('OrgList', () => {
     await waitFor(() => expect(screen.getByText('Alpha Clinic')).toBeInTheDocument())
     const search = screen.getByPlaceholderText('Name or slug')
     await user.type(search, 'zzznomatch')
-    expect(screen.getByText('No organizations')).toBeInTheDocument()
+    expect(screen.getByText('No organizations match')).toBeInTheDocument()
   })
 
   it('refresh triggers another list request', async () => {

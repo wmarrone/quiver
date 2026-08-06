@@ -101,7 +101,7 @@ export function InvoicesCard({
                 <TableRow>
                   <TableHead className="w-8" />
                   <TableHead>Service date</TableHead>
-                  <TableHead>Clinic</TableHead>
+                  <TableHead>Location</TableHead>
                   <TableHead>Staff</TableHead>
                   <TableHead>Payment</TableHead>
                   <TableHead>Status</TableHead>

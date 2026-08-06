@@ -7,6 +7,7 @@ import { CdrLineItem } from '../entities/CdrLineItem'
 import { CdrPayment } from '../entities/CdrPayment'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { Location } from '../entities/Location'
+import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
@@ -153,13 +154,31 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
             paymentCapture: null,
             canPhi,
           }),
-          patient: patientSummaryRef(payment.patient),
+          patient: patientSummaryRef(payment.patient, canPhi),
         }
       })
 
       const payload: CdrPaymentListResponse = {
         items,
         nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.payment.list,
+            resourceType: 'cdr_payment',
+            resourceId: 0,
+            details: {
+              count: items.length,
+              filters: {
+                q: q.length > 0,
+                patientSlug: patientSlug.length > 0,
+                includeDeactivated,
+              },
+            },
+          },
+          p,
+        )
       }
       res.json(payload)
     },
@@ -207,8 +226,19 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
           paymentCapture,
           canPhi,
         }),
-        patient: patientSummaryRef(payment.patient),
+        patient: patientSummaryRef(payment.patient, canPhi),
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.payment.read,
+            resourceType: 'cdr_payment',
+            resourceId: Number(payment.id),
+            details: { slug: payment.slug },
+          },
+          p,
+        )
       }
       res.json(payload)
     },

@@ -1,9 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
-import {
-  useDeactivateDocumentMutation,
-  useDownloadDocument,
-  usePracticeDocuments,
-} from '@/hooks/useDocuments'
+import { QueryError } from '@/components/common/QueryError'
+import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
+import { useDownloadDocument, usePracticeDocuments } from '@/hooks/useDocuments'
 import type { DocumentResponse } from '@quiver/types'
 import { DOCUMENT_TYPE_BY_KEY } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -36,8 +34,8 @@ type PracticeDocumentsViewProps = {
 
 export function PracticeDocumentsView({ ownerPracticeSlug }: PracticeDocumentsViewProps) {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
   const listQuery = usePracticeDocuments(ownerPracticeSlug, showDeactivated)
-  const deactivateMut = useDeactivateDocumentMutation()
   const download = useDownloadDocument()
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
@@ -47,15 +45,6 @@ export function PracticeDocumentsView({ ownerPracticeSlug }: PracticeDocumentsVi
       await download(doc)
     } catch {
       toast.error('Could not download document.')
-    }
-  }
-
-  async function onDelete(doc: DocumentResponse) {
-    try {
-      await deactivateMut.mutateAsync(doc.slug)
-      toast.success('Document removed.')
-    } catch {
-      toast.error('Could not remove document.')
     }
   }
 
@@ -70,9 +59,7 @@ export function PracticeDocumentsView({ ownerPracticeSlug }: PracticeDocumentsVi
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load documents.
-      </p>
+      <QueryError message="Failed to load documents." onRetry={() => void listQuery.refetch()} />
     )
   }
 
@@ -141,8 +128,8 @@ export function PracticeDocumentsView({ ownerPracticeSlug }: PracticeDocumentsVi
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={doc.deactivatedAt != null || deactivateMut.isPending}
-                      onClick={() => void onDelete(doc)}
+                      disabled={doc.deactivatedAt != null}
+                      onClick={() => setPendingRemove(doc)}
                     >
                       Remove
                     </Button>
@@ -153,6 +140,14 @@ export function PracticeDocumentsView({ ownerPracticeSlug }: PracticeDocumentsVi
           </TableBody>
         </Table>
       )}
+
+      <RemoveDocumentDialog
+        document={pendingRemove}
+        open={pendingRemove != null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRemove(null)
+        }}
+      />
     </div>
   )
 }

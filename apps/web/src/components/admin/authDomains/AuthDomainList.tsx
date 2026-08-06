@@ -27,6 +27,7 @@ import { Fingerprint } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PROVIDER_OPTIONS } from '@/lib/authDomainProviders'
+import { formatDateTime } from '@/lib/format'
 import { ImpersonationOnlyBadge } from './ImpersonationOnlyBadge'
 import { SyncStatusBadge } from './SyncStatusBadge'
 
@@ -201,7 +202,7 @@ function AuthDomainRow({ row, onNavigate }: { row: AuthDomainListRow; onNavigate
     PROVIDER_OPTIONS.find((p) => p.code === row.providerType)?.label ?? row.providerType
   const verified = row.verifiedAt != null
   const lastSyncedRaw = row.updatedAt
-  const lastSynced = lastSyncedRaw != null ? new Date(lastSyncedRaw).toLocaleString() : '—'
+  const lastSynced = lastSyncedRaw != null ? formatDateTime(lastSyncedRaw) : '—'
 
   return (
     <TableRow

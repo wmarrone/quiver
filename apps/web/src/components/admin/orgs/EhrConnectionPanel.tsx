@@ -9,6 +9,7 @@ import {
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
+import { formatDate, formatDateTime } from '@/lib/format'
 import type {
   AppointmentsHarvestStateResponse,
   IncrementalHarvestStateResponse,
@@ -135,7 +136,7 @@ function formatRelativeTime(iso: string): string {
 
 function formatAppointmentsBackfillState(state: AppointmentsHarvestStateResponse): string | null {
   if (state.backfillCompletedAt != null) {
-    return `Historical appointment backfill completed to ${new Date(state.earliestBackfillEpoch).toLocaleDateString()}.`
+    return `Historical appointment backfill completed to ${formatDate(state.earliestBackfillEpoch)}.`
   }
   const backfillFrom = state.backfillFromMoment
   if (backfillFrom == null) {
@@ -152,7 +153,7 @@ function formatAppointmentsBackfillState(state: AppointmentsHarvestStateResponse
       : null
   const progress =
     monthsTotal != null && monthsCovered != null ? ` (${monthsCovered}/${monthsTotal} months)` : ''
-  return `Historical appointment backfill in progress through ${new Date(backfillFrom).toLocaleDateString()}${progress}.`
+  return `Historical appointment backfill in progress through ${formatDate(backfillFrom)}${progress}.`
 }
 
 function formatPatientMeasuresHarvestState(state: PatientMeasuresHarvestStateResponse): string {
@@ -362,7 +363,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   )}
                   {connection?.bearerTokenRotatedAt != null ? (
                     <span className="text-muted-foreground text-xs">
-                      rotated {new Date(connection.bearerTokenRotatedAt).toLocaleString()}
+                      rotated {formatDateTime(connection.bearerTokenRotatedAt)}
                     </span>
                   ) : null}
                 </div>
@@ -375,7 +376,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     >
                       {connection.lastTest.status}
                     </Badge>{' '}
-                    {new Date(connection.lastTest.at).toLocaleString()}
+                    {formatDateTime(connection.lastTest.at)}
                   </p>
                 ) : null}
 
@@ -388,7 +389,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       {connection.lastSync.status}
                     </Badge>{' '}
                     ({formatWrittenCounts(connection.lastSync.countsByKind)}){' '}
-                    {new Date(connection.lastSync.at).toLocaleString()}
+                    {formatDateTime(connection.lastSync.at)}
                   </p>
                 ) : null}
 
@@ -535,7 +536,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                           </Badge>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
-                          {new Date(run.startedAt).toLocaleString()}
+                          {formatDateTime(run.startedAt)}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
                           {formatRunDuration(run.startedAt, run.finishedAt)}
@@ -571,9 +572,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                             <ul className="text-muted-foreground list-disc pl-4">
                               {run.appointmentWindows.map((w) => (
                                 <li key={`${run.slug}-${w.from}-${w.phase}`}>
-                                  {w.phase}: {new Date(w.from).toLocaleDateString()} →{' '}
-                                  {new Date(w.to).toLocaleDateString()} — {w.seen} seen /{' '}
-                                  {w.written} written ({w.status})
+                                  {w.phase}: {formatDate(w.from)} → {formatDate(w.to)} — {w.seen}{' '}
+                                  seen / {w.written} written ({w.status})
                                 </li>
                               ))}
                             </ul>

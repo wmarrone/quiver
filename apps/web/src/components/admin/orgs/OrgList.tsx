@@ -1,5 +1,8 @@
+import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
 import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
+import { QueryError } from '@/components/common/QueryError'
+import { useClientPagination } from '@/hooks/useClientPagination'
 import { useOrgIdsWithHipaaBa } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgListResponse } from '@quiver/types'
@@ -61,6 +64,12 @@ export function OrgList({ onCreateClick }: OrgListProps) {
     return raw.filter((o) => o.name.toLowerCase().includes(q) || o.slug.toLowerCase().includes(q))
   }, [listQuery.data, search])
 
+  const filtersActive = search.trim().length > 0 || typeFilter !== 'all' || includeDeactivated
+  const pagination = useClientPagination(rows, {
+    pageSize: 25,
+    resetKey: `${typeFilter}|${includeDeactivated}|${search}`,
+  })
+
   if (listQuery.isLoading) {
     return (
       <div className="space-y-4">
@@ -72,9 +81,10 @@ export function OrgList({ onCreateClick }: OrgListProps) {
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load organizations.
-      </p>
+      <QueryError
+        message="Failed to load organizations."
+        onRetry={() => void listQuery.refetch()}
+      />
     )
   }
 
@@ -131,13 +141,18 @@ export function OrgList({ onCreateClick }: OrgListProps) {
 
       {rows.length === 0 ? (
         <EmptyState
-          title="No organizations"
-          description="Try changing filters or create a new organization."
+          title={filtersActive ? 'No organizations match' : 'No organizations yet'}
+          description={
+            filtersActive
+              ? 'Try changing filters or search.'
+              : 'Create a new organization to get started.'
+          }
           icon={Building2}
+          noFilterMatches={filtersActive}
         />
       ) : (
-        <div className="rounded-md border">
-          <Table>
+        <>
+          <Table accessibleName="Organizations">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
@@ -148,7 +163,7 @@ export function OrgList({ onCreateClick }: OrgListProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((org) => (
+              {pagination.pageItems.map((org) => (
                 <OrgRow
                   key={org.id}
                   org={org}
@@ -158,7 +173,8 @@ export function OrgList({ onCreateClick }: OrgListProps) {
               ))}
             </TableBody>
           </Table>
-        </div>
+          <ClientPagination pagination={pagination} />
+        </>
       )}
     </div>
   )

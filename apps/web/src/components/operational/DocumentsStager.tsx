@@ -137,7 +137,9 @@ export function DocumentsStager({
             <li key={row.id} className="rounded-md border p-3">
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{row.file.name}</p>
+                  <p className="truncate text-sm font-medium" title={row.file.name}>
+                    {row.file.name}
+                  </p>
                   <p className="text-muted-foreground text-xs">{formatBytes(row.file.size)}</p>
                 </div>
                 <Button

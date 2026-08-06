@@ -16,6 +16,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -204,6 +205,9 @@ export function ReportingHoursAssignmentsPanel({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit assignment</DialogTitle>
+            <DialogDescription>
+              Update weekly hours and the effective date range for this provider assignment.
+            </DialogDescription>
           </DialogHeader>
           {editAssignment != null ? (
             <div className="grid gap-4 py-2">
@@ -243,11 +247,20 @@ export function ReportingHoursAssignmentsPanel({
             </div>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setEditAssignment(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={patchAssignment.isPending}
+              onClick={() => setEditAssignment(null)}
+            >
               Cancel
             </Button>
-            <Button type="button" onClick={() => void handleSaveEdit()}>
-              Save changes
+            <Button
+              type="button"
+              disabled={patchAssignment.isPending || !effectiveStart}
+              onClick={() => void handleSaveEdit()}
+            >
+              {patchAssignment.isPending ? 'Saving…' : 'Save changes'}
             </Button>
           </DialogFooter>
         </DialogContent>

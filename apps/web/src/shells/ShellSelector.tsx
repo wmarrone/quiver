@@ -6,15 +6,16 @@ import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
 import { MISSING_LABEL, displayLabel } from '@/lib/display'
 import { isOperatorSession } from '@/lib/platformAdmin'
+import { resetAllQueries } from '@/lib/resetAppState'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import { AppShell, BrandWordmark } from '@quiver/core-ui/layouts'
+import { AppShell, BrandWordmark, resolveNavTitle } from '@quiver/core-ui/layouts'
 import type { AppShellConfig, OrgSwitcherConfig } from '@quiver/core-ui/layouts'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
-import { useMemo, useCallback } from 'react'
+import { useMemo, useCallback, useEffect } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { buildOrgDetailNav } from './buildOrgDetailNav'
 import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
@@ -131,6 +132,22 @@ export function ShellSelector() {
     return label === MISSING_LABEL ? undefined : label
   }, [principal?.orgSlug, myOrgs?.orgs])
 
+  const pageTitle = useMemo(() => {
+    if (shellConfig == null) return undefined
+    return resolveNavTitle(location.pathname, location.hash, shellConfig.navGroups) ?? 'Dashboard'
+  }, [shellConfig, location.pathname, location.hash])
+
+  useEffect(() => {
+    if (pageTitle == null) return
+    document.title = `${pageTitle} · Quiver`
+  }, [pageTitle])
+
+  const onSignOut = useCallback(async () => {
+    await client.auth.logout()
+    await resetAllQueries(qc)
+    window.location.assign('/auth/initiate')
+  }, [client, qc])
+
   if (sessionLoading || principal == null) {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-8">
@@ -140,7 +157,7 @@ export function ShellSelector() {
     )
   }
 
-  if (accessLoading || shellConfig == null) {
+  if (accessLoading || shellConfig == null || pageTitle == null) {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-8">
         <Skeleton className="h-10 w-64" />
@@ -157,20 +174,13 @@ export function ShellSelector() {
     return <Navigate to={shellDefaultPath(shell, principal, { features: featureList })} replace />
   }
 
-  async function onSignOut() {
-    await client.auth.logout()
-    await qc.invalidateQueries({ queryKey: ['session'] })
-    await qc.invalidateQueries({ queryKey: ['featureAccess'] })
-  }
-
-  const title = <BrandWordmark markup={aaLogoWide} />
-
   return (
     <>
       <ImpersonationBanner impersonation={impersonation} orgName={activeOrgName} />
       <AppShell
         config={shellConfig}
-        title={title}
+        title={<BrandWordmark markup={aaLogoWide} />}
+        pageTitle={pageTitle}
         theme={theme}
         onThemeToggle={toggleTheme}
         onSignOut={onSignOut}

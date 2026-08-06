@@ -108,7 +108,7 @@ export function PaymentsCard({
           <TableHeader>
             <TableRow>
               <TableHead>Date</TableHead>
-              <TableHead>Clinic</TableHead>
+              <TableHead>Location</TableHead>
               <TableHead>Staff</TableHead>
               <TableHead>Invoice</TableHead>
               <TableHead>Method</TableHead>

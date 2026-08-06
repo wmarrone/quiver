@@ -191,6 +191,7 @@ function createRouter(ds: DataSource) {
   return createAuthRouter({
     dataSource: ds,
     stateSigningSecret: '0'.repeat(32),
+    refreshTokenEncryptionKey: Buffer.alloc(32, 1),
     idTokenVerifier: CognitoIdTokenVerifier.forTestJwks({
       issuer: buildCognitoIssuerIdToken(region, pool),
       audience: clientId,

@@ -3,7 +3,17 @@ import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@quiver/core-ui/components/ui/radio-group'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { Slider } from '@quiver/core-ui/components/ui/slider'
+import { LabeledSlider } from '@quiver/core-ui/components/ui/labeled-slider'
+import { Toggle } from '@quiver/core-ui/components/ui/toggle'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '@quiver/core-ui/components/ui/combobox'
 import {
   Select,
   SelectContent,
@@ -19,12 +29,31 @@ import {
   FieldLabel,
   FieldDescription,
 } from '@quiver/core-ui/components/ui/field'
-import { AlignCenterIcon, AlignJustifyIcon, AlignLeftIcon, AlignRightIcon } from 'lucide-react'
+import {
+  AlignCenterIcon,
+  AlignJustifyIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  BoldIcon,
+  ItalicIcon,
+} from 'lucide-react'
 import { DemoGrid, DemoRow } from './ButtonsSection'
+
+type Framework = { value: string; label: string }
+
+const FRAMEWORKS: Framework[] = [
+  { value: 'react', label: 'React' },
+  { value: 'vue', label: 'Vue' },
+  { value: 'svelte', label: 'Svelte' },
+  { value: 'solid', label: 'Solid' },
+]
 
 export function SelectionSection() {
   const [slider, setSlider] = React.useState([50])
   const [notify, setNotify] = React.useState(true)
+  const [framework, setFramework] = React.useState<Framework | null>(null)
+  const [volume, setVolume] = React.useState(40)
+  const [bold, setBold] = React.useState(false)
 
   return (
     <div className="flex flex-col gap-6">
@@ -132,6 +161,18 @@ export function SelectionSection() {
         </div>
       </DemoRow>
 
+      <DemoRow label="Toggle">
+        <Toggle pressed={bold} onPressedChange={setBold} aria-label="Toggle bold" variant="outline">
+          <BoldIcon />
+        </Toggle>
+        <Toggle aria-label="Toggle italic" variant="outline">
+          <ItalicIcon />
+        </Toggle>
+        <Toggle aria-label="Toggle disabled" disabled variant="outline">
+          Off
+        </Toggle>
+      </DemoRow>
+
       <DemoRow label="Toggle Group (alignment)">
         <ToggleGroup type="single" defaultValue="left" variant="outline">
           <ToggleGroupItem value="left" aria-label="Align left">
@@ -149,6 +190,31 @@ export function SelectionSection() {
         </ToggleGroup>
       </DemoRow>
 
+      <DemoGrid label="Combobox">
+        <Field>
+          <FieldLabel htmlFor="sel-combobox">Framework</FieldLabel>
+          <Combobox
+            items={FRAMEWORKS}
+            value={framework}
+            onValueChange={setFramework}
+            itemToStringLabel={(item) => item.label}
+            isItemEqualToValue={(a, b) => a.value === b.value}
+          >
+            <ComboboxInput id="sel-combobox" placeholder="Select framework…" showClear />
+            <ComboboxContent>
+              <ComboboxEmpty>No framework found.</ComboboxEmpty>
+              <ComboboxList>
+                {(item: Framework) => (
+                  <ComboboxItem key={item.value} value={item}>
+                    {item.label}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
+        </Field>
+      </DemoGrid>
+
       <div className="flex flex-col gap-2">
         <span className="text-muted-foreground text-sm font-medium uppercase tracking-wider">
           Slider — {slider[0]}%
@@ -162,6 +228,23 @@ export function SelectionSection() {
           className="max-w-xs"
         />
       </div>
+
+      <DemoGrid label="Labeled Slider">
+        <LabeledSlider
+          label="Volume"
+          value={volume}
+          onValueChange={setVolume}
+          min={0}
+          max={100}
+          step={1}
+          unit="%"
+          help="Demo lever with reset when changed."
+          changed={volume !== 40}
+          onReset={() => setVolume(40)}
+          showSlider
+          className="max-w-sm"
+        />
+      </DemoGrid>
     </div>
   )
 }

@@ -1,6 +1,9 @@
+import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { DeactivateVendorDialog } from '@/components/operational/DeactivateVendorDialog'
 import { VendorForm } from '@/components/operational/VendorForm'
+import { useClientPagination } from '@/hooks/useClientPagination'
 import { useContactsList } from '@/hooks/useContacts'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorsList } from '@/hooks/useVendors'
@@ -46,6 +49,10 @@ export function VendorList() {
   }, [contactsQuery.data])
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+  const pagination = useClientPagination(rows, {
+    pageSize: 25,
+    resetKey: showDeactivated,
+  })
 
   if (listQuery.isLoading) {
     return (
@@ -57,11 +64,7 @@ export function VendorList() {
   }
 
   if (listQuery.isError) {
-    return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load vendors.
-      </p>
-    )
+    return <QueryError message="Failed to load vendors." onRetry={() => void listQuery.refetch()} />
   }
 
   return (
@@ -91,96 +94,104 @@ export function VendorList() {
       {rows.length === 0 ? (
         <EmptyState
           icon={Store}
-          title="No vendors yet"
-          description="Add vendors to assign on facility contracts and related operational records."
+          title={showDeactivated ? 'No vendors match' : 'No vendors yet'}
+          description={
+            showDeactivated
+              ? 'Try turning off “Load deactivated” or add a vendor.'
+              : 'Add vendors to assign on facility contracts and related operational records.'
+          }
+          noFilterMatches={showDeactivated}
         />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Website / Phone</TableHead>
-              <TableHead>Location</TableHead>
-              <TableHead>Default contact</TableHead>
-              <TableHead>Active</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((v) => {
-              const owned = effectiveOrgId == null || v.orgId === effectiveOrgId
-              const writeDisabled = !owned || v.deactivatedAt != null
-              return (
-                <TableRow key={v.slug}>
-                  <TableCell className="font-medium">
-                    <span className="inline-flex items-center gap-2">
-                      {v.name}
-                      {!owned ? <Badge variant="outline">Shared</Badge> : null}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    {v.website ?? '—'}
-                    {v.phone != null ? (
-                      <span className="text-muted-foreground block text-xs">{v.phone}</span>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>{locationLabel(v)}</TableCell>
-                  <TableCell>
-                    {v.defaultContactSlug != null ? (
-                      <span data-slug={v.defaultContactSlug}>
-                        {contactNameBySlug.get(v.defaultContactSlug) ?? '—'}
+        <>
+          <Table accessibleName="Vendors">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Website / Phone</TableHead>
+                <TableHead>Location</TableHead>
+                <TableHead>Default contact</TableHead>
+                <TableHead>Active</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pagination.pageItems.map((v) => {
+                const owned = effectiveOrgId == null || v.orgId === effectiveOrgId
+                const writeDisabled = !owned || v.deactivatedAt != null
+                return (
+                  <TableRow key={v.slug}>
+                    <TableCell className="font-medium">
+                      <span className="inline-flex items-center gap-2">
+                        {v.name}
+                        {!owned ? <Badge variant="outline">Shared</Badge> : null}
                       </span>
-                    ) : (
-                      '—'
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {v.deactivatedAt != null ? (
-                      <Badge variant="outline">Deactivated</Badge>
-                    ) : (
-                      <Badge>Active</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={writeDisabled}
-                        title={
-                          !owned
-                            ? 'Shared vendors can only be edited in their owning org'
-                            : undefined
-                        }
-                        onClick={() => {
-                          setEditVendor(v)
-                          setFormOpen(true)
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={writeDisabled}
-                        title={
-                          !owned
-                            ? 'Shared vendors can only be deactivated in their owning org'
-                            : undefined
-                        }
-                        onClick={() => setDeactivateItem(v)}
-                      >
-                        Deactivate
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
+                    </TableCell>
+                    <TableCell>
+                      {v.website ?? '—'}
+                      {v.phone != null ? (
+                        <span className="text-muted-foreground block text-xs">{v.phone}</span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{locationLabel(v)}</TableCell>
+                    <TableCell>
+                      {v.defaultContactSlug != null ? (
+                        <span data-slug={v.defaultContactSlug}>
+                          {contactNameBySlug.get(v.defaultContactSlug) ?? '—'}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {v.deactivatedAt != null ? (
+                        <Badge variant="outline">Deactivated</Badge>
+                      ) : (
+                        <Badge>Active</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={writeDisabled}
+                          title={
+                            !owned
+                              ? 'Shared vendors can only be edited in their owning org'
+                              : undefined
+                          }
+                          onClick={() => {
+                            setEditVendor(v)
+                            setFormOpen(true)
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={writeDisabled}
+                          title={
+                            !owned
+                              ? 'Shared vendors can only be deactivated in their owning org'
+                              : undefined
+                          }
+                          onClick={() => setDeactivateItem(v)}
+                        >
+                          Deactivate
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+          <ClientPagination pagination={pagination} />
+        </>
       )}
 
       <VendorForm

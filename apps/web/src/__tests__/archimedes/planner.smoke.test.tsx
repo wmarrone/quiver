@@ -546,6 +546,8 @@ describe('Archimedes planner smoke', () => {
       expect(screen.getByText('Scenario 2')).toBeInTheDocument()
     })
 
+    // Clear before the hours edit so waitFor below cannot pass on an earlier call.
+    archimedesMocks.plannerSimulate.mockClear()
     const hoursInput = screen.getByRole('spinbutton', {
       name: /Provider hours used for Scenario 1/i,
     })
@@ -555,11 +557,10 @@ describe('Archimedes planner smoke', () => {
     await new Promise((r) => setTimeout(r, 400))
     archimedesMocks.plannerSimulate.mockClear()
 
-    await user.click(
-      screen.getByRole('button', {
-        name: /New scenario from Current Actuals with Close rate improved by 10%/i,
-      }),
-    )
+    const forkCloseRate = await screen.findByRole('button', {
+      name: /New scenario from Current Actuals with Close rate improved by 10%/i,
+    })
+    await user.click(forkCloseRate)
     await waitFor(() => {
       expect(screen.getByText(/Close rate \+10%/i)).toBeInTheDocument()
     })

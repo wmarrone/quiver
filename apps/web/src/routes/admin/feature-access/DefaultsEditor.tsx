@@ -3,6 +3,7 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
@@ -209,6 +210,9 @@ export function DefaultsEditor() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Advanced</DialogTitle>
+            <DialogDescription className="sr-only">
+              Reset the feature access defaults editor to the catalog seed baseline.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-muted-foreground text-sm">

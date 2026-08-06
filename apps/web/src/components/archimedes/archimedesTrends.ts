@@ -1,6 +1,7 @@
 import type { TrendLineChartPoint } from '@quiver/core-ui/components/charts'
 import { toProviderHoursTrendChartData } from '@/components/vcp/vcpProviderHoursTrendData'
 import type { ArchimedesLeverKey, VcpPlannerActualsResponse } from '@quiver/types'
+import { formatMonthYear, formatPercent } from '@/lib/format'
 
 export type ArchimedesTrendMetricKey =
   | Extract<
@@ -23,8 +24,7 @@ export type ArchimedesTrendDefinition = {
 }
 
 function formatSnapshotMonthLabel(periodEnd: string): string {
-  const date = new Date(`${periodEnd}T00:00:00.000Z`)
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return formatMonthYear(periodEnd)
 }
 
 function practiceRollupLabel(practiceOrgCount: number): string {
@@ -36,7 +36,7 @@ function periodLabel(actuals: VcpPlannerActualsResponse): string {
 }
 
 function formatDeclineRateTooltip(value: number): string {
-  return `${value.toLocaleString()}%`
+  return formatPercent(value, { maximumFractionDigits: 20 })
 }
 
 function formatCountTooltip(value: number): string {

@@ -710,7 +710,9 @@ function ProjectionNameLabel({
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium">{name}</span>
+        <span className="truncate font-medium" title={name}>
+          {name}
+        </span>
         {subtitle != null ? (
           <span className="text-muted-foreground truncate text-xs font-normal">{subtitle}</span>
         ) : null}

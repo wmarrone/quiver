@@ -1,4 +1,4 @@
-import type { FieldErrors } from 'react-hook-form'
+import type { FieldErrors, FieldValues, Path, UseFormSetFocus } from 'react-hook-form'
 import { toast } from 'sonner'
 
 /**
@@ -25,9 +25,38 @@ export function collectFormErrorMessages(errors: FieldErrors): string[] {
 }
 
 /**
- * Surface a toast when form validation blocks submission. Pass as the
- * `onInvalid` argument to `form.handleSubmit(onValid, notifyFormErrors)` so the
- * user always gets feedback instead of a Save button that appears to do nothing.
+ * First errored field path in document order, suitable for `form.setFocus`.
+ * Skips RHF internals (`ref`/`type`/`types`/`root`/`message`).
+ */
+export function getFirstFormErrorPath(errors: FieldErrors): string | undefined {
+  const visit = (node: unknown, prefix: string): string | undefined => {
+    if (node == null || typeof node !== 'object') return undefined
+    const obj = node as Record<string, unknown>
+    if (typeof obj.message === 'string' && obj.message.trim().length > 0) {
+      return prefix.length > 0 ? prefix : undefined
+    }
+    for (const [key, value] of Object.entries(obj)) {
+      if (
+        key === 'ref' ||
+        key === 'type' ||
+        key === 'types' ||
+        key === 'message' ||
+        key === 'root'
+      ) {
+        continue
+      }
+      const path = prefix.length > 0 ? `${prefix}.${key}` : key
+      const found = visit(value, path)
+      if (found != null) return found
+    }
+    return undefined
+  }
+  return visit(errors, '')
+}
+
+/**
+ * Surface a toast when form validation blocks submission. Prefer
+ * `createNotifyFormErrors(form)` so the first invalid field also receives focus.
  */
 export function notifyFormErrors(errors: FieldErrors): void {
   const messages = collectFormErrorMessages(errors)
@@ -37,4 +66,20 @@ export function notifyFormErrors(errors: FieldErrors): void {
   }
   const [first, ...rest] = messages
   toast.error(rest.length > 0 ? `${first} (and ${rest.length} more)` : first)
+}
+
+/**
+ * Factory for react-hook-form `onInvalid`: focus the first errored field, then
+ * toast. Pass as `form.handleSubmit(onValid, createNotifyFormErrors(form))`.
+ */
+export function createNotifyFormErrors<TFieldValues extends FieldValues>(form: {
+  setFocus: UseFormSetFocus<TFieldValues>
+}): (errors: FieldErrors<TFieldValues>) => void {
+  return (errors) => {
+    const path = getFirstFormErrorPath(errors)
+    if (path != null) {
+      form.setFocus(path as Path<TFieldValues>)
+    }
+    notifyFormErrors(errors)
+  }
 }

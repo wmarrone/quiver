@@ -1,4 +1,5 @@
 import { useVcpPlanMutations, useVcpPlansQuery } from '@/hooks/useVcpPlans'
+import { formatDateTime } from '@/lib/format'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -182,7 +183,7 @@ export function VcpPlansListView() {
                       <TableCell className="text-right tabular-nums">{p.unitCount}</TableCell>
                       <TableCell className="text-right tabular-nums">{p.groupCount}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">
-                        {new Date(p.updatedAt).toLocaleString()}
+                        {formatDateTime(p.updatedAt)}
                       </TableCell>
                     </TableRow>
                   ))

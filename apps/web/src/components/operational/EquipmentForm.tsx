@@ -4,7 +4,7 @@ import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicke
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateEquipmentMutation, useUpdateEquipmentMutation } from '@/hooks/useEquipment'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useEnsureUserFromEhrUserMutation } from '@/hooks/useUsers'
 import type {
@@ -39,21 +39,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import { Input } from '@quiver/core-ui/components/ui/input'
+import {
+  FieldControlBind,
+  FieldInput,
+  FieldSelectTrigger,
+  FieldTextarea,
+} from '@/components/forms/fieldControls'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type EquipmentFormValues = z.infer<typeof equipmentFormSchema>
 
@@ -397,7 +401,7 @@ export function EquipmentForm({
         </DialogHeader>
         <form
           className="space-y-4"
-          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
         >
           <FieldGroup>
             <OwnerPracticePicker
@@ -419,7 +423,7 @@ export function EquipmentForm({
               }}
             />
             {lockedCategory == null ? (
-              <Field>
+              <Field data-invalid={form.formState.errors.category != null}>
                 <FieldLabel>Category</FieldLabel>
                 <Controller
                   control={form.control}
@@ -433,9 +437,9 @@ export function EquipmentForm({
                         }
                       }}
                     >
-                      <SelectTrigger>
+                      <FieldSelectTrigger>
                         <SelectValue placeholder="Category" />
-                      </SelectTrigger>
+                      </FieldSelectTrigger>
                       <SelectContent>
                         {EQUIPMENT_CATEGORIES.map((c) => (
                           <SelectItem key={c.key} value={c.key}>
@@ -446,9 +450,12 @@ export function EquipmentForm({
                     </Select>
                   )}
                 />
+                <FieldError
+                  errors={form.formState.errors.category ? [form.formState.errors.category] : []}
+                />
               </Field>
             ) : null}
-            <Field>
+            <Field data-invalid={form.formState.errors.equipmentType != null}>
               <FieldLabel>Type</FieldLabel>
               <Controller
                 control={form.control}
@@ -458,9 +465,9 @@ export function EquipmentForm({
                     value={field.value || UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Type" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>Select type</SelectItem>
                       {typeOptions.map((t) => (
@@ -472,44 +479,44 @@ export function EquipmentForm({
                   </Select>
                 )}
               />
-              {form.formState.errors.equipmentType != null ? (
-                <p className="text-destructive text-sm">
-                  {form.formState.errors.equipmentType.message}
-                </p>
-              ) : null}
+              <FieldError
+                errors={
+                  form.formState.errors.equipmentType ? [form.formState.errors.equipmentType] : []
+                }
+              />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Make</FieldLabel>
-                <Input {...form.register('make')} />
+                <FieldInput {...form.register('make')} />
               </Field>
               <Field>
                 <FieldLabel>Model</FieldLabel>
-                <Input {...form.register('model')} />
+                <FieldInput {...form.register('model')} />
               </Field>
             </div>
             <Field>
               <FieldLabel>Serial number</FieldLabel>
-              <Input {...form.register('serialNumber')} />
+              <FieldInput {...form.register('serialNumber')} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Purchase cost</FieldLabel>
-                <Input type="number" step="0.01" min="0" {...form.register('purchaseCost')} />
+                <FieldInput type="number" step="0.01" min="0" {...form.register('purchaseCost')} />
               </Field>
               <Field>
                 <FieldLabel>Current value</FieldLabel>
-                <Input type="number" step="0.01" min="0" {...form.register('currentValue')} />
+                <FieldInput type="number" step="0.01" min="0" {...form.register('currentValue')} />
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Purchase date</FieldLabel>
-                <Input type="date" {...form.register('purchaseDate')} />
+                <FieldInput type="date" {...form.register('purchaseDate')} />
               </Field>
               <Field>
                 <FieldLabel>Warranty expires</FieldLabel>
-                <Input type="date" {...form.register('warrantyExpiration')} />
+                <FieldInput type="date" {...form.register('warrantyExpiration')} />
               </Field>
             </div>
             <Field>
@@ -522,9 +529,9 @@ export function EquipmentForm({
                     value={field.value && field.value.length > 0 ? field.value : UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Condition" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>Unset</SelectItem>
                       {EQUIPMENT_CONDITIONS.map((c) => (
@@ -541,11 +548,11 @@ export function EquipmentForm({
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel>Last calibrated</FieldLabel>
-                  <Input type="date" {...form.register('calibrationDate')} />
+                  <FieldInput type="date" {...form.register('calibrationDate')} />
                 </Field>
                 <Field>
                   <FieldLabel>Calibration due</FieldLabel>
-                  <Input type="date" {...form.register('calibrationDueDate')} />
+                  <FieldInput type="date" {...form.register('calibrationDueDate')} />
                 </Field>
               </div>
             ) : null}
@@ -566,17 +573,21 @@ export function EquipmentForm({
               </Label>
             </div>
             <Field>
-              <FieldLabel htmlFor="equip-assignee">Assigned to</FieldLabel>
+              <FieldLabel>Assigned to</FieldLabel>
               <Controller
                 control={form.control}
                 name="assignedToUserSlug"
                 render={({ field }) => (
-                  <AssigneeSelect
-                    id="equip-assignee"
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Optional staff assignee"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <AssigneeSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Optional staff assignee"
+                      />
+                    )}
+                  </FieldControlBind>
                 )}
               />
             </Field>
@@ -603,7 +614,7 @@ export function EquipmentForm({
             </Field>
             <Field>
               <FieldLabel>Notes</FieldLabel>
-              <Textarea rows={3} {...form.register('notes')} />
+              <FieldTextarea rows={3} {...form.register('notes')} />
             </Field>
 
             {equipment == null ? (
@@ -628,7 +639,9 @@ export function EquipmentForm({
               {uploadingDocs
                 ? 'Uploading documents…'
                 : pending
-                  ? 'Saving…'
+                  ? equipment == null
+                    ? PENDING_ACTION.create
+                    : PENDING_ACTION.save
                   : equipment == null
                     ? 'Create'
                     : 'Save'}

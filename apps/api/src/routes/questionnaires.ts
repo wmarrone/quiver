@@ -23,8 +23,10 @@ import {
   toCatalogEntry,
   ValidationFailedError,
 } from '../services/questionnaires'
+import { IsNull } from 'typeorm'
 import { questionnaireSchema } from '@quiver/types'
 import { buildGuestMagicLinkUrl } from '../config/env'
+import { Org } from '../entities/Org'
 
 export function createQuestionnairesController(dataSource: DataSource) {
   async function list(_req: Request, res: Response): Promise<void> {
@@ -146,16 +148,42 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Questionnaire not found')
       return
     }
+    const orgSlug = typeof req.query.orgSlug === 'string' ? req.query.orgSlug.trim() : ''
+    if (orgSlug.length === 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'orgSlug is required',
+        'Pass ?orgSlug=<organization-slug> to scope questionnaire responses to one tenant.',
+      )
+      return
+    }
+    const org = await dataSource.getRepository(Org).findOne({
+      where: { slug: orgSlug, deactivatedAt: IsNull() },
+    })
+    if (org == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+      return
+    }
     const includeTest = req.query.includeTest === 'true'
     const rows = await listQuestionnaireResponses(dataSource, {
       slug,
       excludeTest: !includeTest,
+      ownerOrgId: org.id,
     })
     await req.audit!.log({
       action: WORKFLOW_AUDIT_ACTIONS.RESPONSES_LISTED,
       resourceType: QUESTIONNAIRE_AUDIT_RESOURCE_TYPES.response,
       resourceId: def.id,
-      details: { count: rows.length, includeTest, slug, allVersions: true },
+      details: {
+        count: rows.length,
+        includeTest,
+        slug,
+        allVersions: true,
+        ownerOrgId: org.id,
+        orgSlug: org.slug,
+      },
     })
     res.json({
       items: rows.map(({ response, definition }) => ({
@@ -179,7 +207,25 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid id')
       return
     }
-    const row = await getQuestionnaireResponseById(dataSource, id)
+    const orgSlug = typeof req.query.orgSlug === 'string' ? req.query.orgSlug.trim() : ''
+    if (orgSlug.length === 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'orgSlug is required',
+        'Pass ?orgSlug=<organization-slug> to scope the response to one tenant.',
+      )
+      return
+    }
+    const org = await dataSource.getRepository(Org).findOne({
+      where: { slug: orgSlug, deactivatedAt: IsNull() },
+    })
+    if (org == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+      return
+    }
+    const row = await getQuestionnaireResponseById(dataSource, id, { ownerOrgId: org.id })
     if (row == null) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Response not found')
       return
@@ -198,6 +244,8 @@ export function createQuestionnairesController(dataSource: DataSource) {
         definitionVersion: def.version,
         isPhi: def.isPhi,
         isTest: row.isTest,
+        ownerOrgId: org.id,
+        orgSlug: org.slug,
       },
     })
     res.json({

@@ -11,6 +11,7 @@ import { CdrLineItem } from '../entities/CdrLineItem'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { Location } from '../entities/Location'
+import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
@@ -101,6 +102,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         }
       }
 
+      const canPhi = p.canAccessPhi === true
       const items = page.map((invoice, index) => {
         const raw = rawPage[index] as Record<string, unknown>
         const location =
@@ -130,13 +132,33 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           paymentSourceName: invoice.paymentSourceName,
           managedCarePlan: invoice.managedCarePlan,
           insurancePolicy: invoice.insurancePolicy,
-          patient: patientSummaryRef(invoice.patient),
+          patient: patientSummaryRef(invoice.patient, canPhi),
         }
       })
 
       const payload: CdrInvoiceListResponse = {
         items,
         nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.invoice.list,
+            resourceType: 'cdr_invoice',
+            resourceId: 0,
+            details: {
+              count: items.length,
+              filters: {
+                q: q.length > 0,
+                patientSlug: patientSlug.length > 0,
+                locationSlug: locationSlug.length > 0,
+                staffSlug: staffSlug.length > 0,
+                includeDeactivated,
+              },
+            },
+          },
+          p,
+        )
       }
       res.json(payload)
     },
@@ -181,8 +203,19 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           invoiceCapture,
           canPhi,
         }),
-        patient: patientSummaryRef(invoice.patient),
+        patient: patientSummaryRef(invoice.patient, canPhi),
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.invoice.read,
+            resourceType: 'cdr_invoice',
+            resourceId: Number(invoice.id),
+            details: { slug: invoice.slug },
+          },
+          p,
+        )
       }
       res.json(payload)
     },
@@ -294,11 +327,21 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
                   }
                 : null,
           },
-          patient: {
-            slug: String(row.patient_slug),
-            displayFullName: (row.patient_displayFullName as string) ?? null,
-            ehrId: (row.patient_ehrId as string) ?? null,
-          },
+          patient: (() => {
+            const canPhi = p.canAccessPhi === true
+            if (!canPhi) {
+              return {
+                slug: String(row.patient_slug),
+                displayFullName: null,
+                ehrId: null,
+              }
+            }
+            return {
+              slug: String(row.patient_slug),
+              displayFullName: (row.patient_displayFullName as string) ?? null,
+              ehrId: (row.patient_ehrId as string) ?? null,
+            }
+          })(),
         }
       })
 

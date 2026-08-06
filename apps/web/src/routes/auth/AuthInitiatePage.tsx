@@ -105,7 +105,9 @@ export function AuthInitiatePage() {
       <AuthShell tagline>
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-2xl">How would you like to sign in?</CardTitle>
+            <CardTitle asChild className="text-2xl">
+              <h1>How would you like to sign in?</h1>
+            </CardTitle>
             <CardDescription>{email.trim()}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -142,7 +144,9 @@ export function AuthInitiatePage() {
       <AuthShell tagline>
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-2xl">Enter your code</CardTitle>
+            <CardTitle asChild className="text-2xl">
+              <h1>Enter your code</h1>
+            </CardTitle>
             <CardDescription>
               We sent a one-time code to {email.trim()}. Codes expire in about 10 minutes.
             </CardDescription>
@@ -186,7 +190,9 @@ export function AuthInitiatePage() {
     <AuthShell tagline>
       <Card>
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Sign in</CardTitle>
+          <CardTitle asChild className="text-2xl">
+            <h1>Sign in</h1>
+          </CardTitle>
           <CardDescription>Enter your work email to continue</CardDescription>
         </CardHeader>
         <CardContent>

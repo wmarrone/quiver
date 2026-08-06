@@ -1,6 +1,6 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
 import { useCreateVendorMutation, useUpdateVendorMutation } from '@/hooks/useVendors'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from '@quiver/types'
 import { vendorFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -13,13 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import { Input } from '@quiver/core-ui/components/ui/input'
-import { Textarea } from '@quiver/core-ui/components/ui/textarea'
+import { FieldControlBind, FieldInput, FieldTextarea } from '@/components/forms/fieldControls'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect } from 'react'
 import type { z } from 'zod'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type FormValues = z.infer<typeof vendorFormSchema>
 
@@ -138,81 +138,81 @@ export function VendorForm({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(e) => void form.handleSubmit(onSubmit, notifyFormErrors)(e)}
+          onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
           className="space-y-4"
         >
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="vendor-name">Name</FieldLabel>
-              <Input id="vendor-name" {...form.register('name')} />
-              {form.formState.errors.name != null ? (
-                <p className="text-destructive text-sm">{form.formState.errors.name.message}</p>
-              ) : null}
+            <Field data-invalid={form.formState.errors.name != null}>
+              <FieldLabel>Name</FieldLabel>
+              <FieldInput autoComplete="organization" {...form.register('name')} />
+              <FieldError errors={form.formState.errors.name ? [form.formState.errors.name] : []} />
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <Field>
-                <FieldLabel htmlFor="vendor-website">Website</FieldLabel>
-                <Input id="vendor-website" {...form.register('website')} />
+                <FieldLabel>Website</FieldLabel>
+                <FieldInput type="url" autoComplete="url" {...form.register('website')} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="vendor-phone">Phone</FieldLabel>
-                <Input id="vendor-phone" type="tel" {...form.register('phone')} />
+                <FieldLabel>Phone</FieldLabel>
+                <FieldInput type="tel" autoComplete="tel" {...form.register('phone')} />
               </Field>
             </div>
 
             <Field>
-              <FieldLabel htmlFor="vendor-address1">Address line 1</FieldLabel>
-              <Input id="vendor-address1" {...form.register('addressLine1')} />
+              <FieldLabel>Address line 1</FieldLabel>
+              <FieldInput autoComplete="address-line1" {...form.register('addressLine1')} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="vendor-address2">Address line 2</FieldLabel>
-              <Input id="vendor-address2" {...form.register('addressLine2')} />
+              <FieldLabel>Address line 2</FieldLabel>
+              <FieldInput autoComplete="address-line2" {...form.register('addressLine2')} />
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="vendor-city">City</FieldLabel>
-                <Input id="vendor-city" {...form.register('city')} />
+                <FieldLabel>City</FieldLabel>
+                <FieldInput autoComplete="address-level2" {...form.register('city')} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="vendor-state">State / region</FieldLabel>
-                <Input id="vendor-state" {...form.register('state')} />
+                <FieldLabel>State / region</FieldLabel>
+                <FieldInput autoComplete="address-level1" {...form.register('state')} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="vendor-postal">Postal code</FieldLabel>
-                <Input id="vendor-postal" {...form.register('postalCode')} />
+                <FieldLabel>Postal code</FieldLabel>
+                <FieldInput autoComplete="postal-code" {...form.register('postalCode')} />
               </Field>
-              <Field>
-                <FieldLabel htmlFor="vendor-country">Country</FieldLabel>
-                <Input id="vendor-country" maxLength={2} {...form.register('country')} />
-                {form.formState.errors.country != null ? (
-                  <p className="text-destructive text-sm">
-                    {form.formState.errors.country.message}
-                  </p>
-                ) : null}
+              <Field data-invalid={form.formState.errors.country != null}>
+                <FieldLabel>Country</FieldLabel>
+                <FieldInput maxLength={2} autoComplete="country" {...form.register('country')} />
+                <FieldError
+                  errors={form.formState.errors.country ? [form.formState.errors.country] : []}
+                />
               </Field>
             </div>
 
             <Field>
-              <FieldLabel htmlFor="vendor-default-contact">Default contact</FieldLabel>
+              <FieldLabel>Default contact</FieldLabel>
               <Controller
                 control={form.control}
                 name="defaultContactSlug"
                 render={({ field }) => (
-                  <ContactSelect
-                    id="vendor-default-contact"
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Optional contact"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <ContactSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Optional contact"
+                      />
+                    )}
+                  </FieldControlBind>
                 )}
               />
             </Field>
 
             <Field>
-              <FieldLabel htmlFor="vendor-notes">Notes</FieldLabel>
-              <Textarea id="vendor-notes" rows={3} {...form.register('notes')} />
+              <FieldLabel>Notes</FieldLabel>
+              <FieldTextarea rows={3} {...form.register('notes')} />
             </Field>
           </FieldGroup>
 
@@ -226,7 +226,13 @@ export function VendorForm({
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : vendor == null ? 'Create vendor' : 'Save changes'}
+              {pending
+                ? vendor == null
+                  ? PENDING_ACTION.create
+                  : PENDING_ACTION.save
+                : vendor == null
+                  ? 'Create vendor'
+                  : 'Save changes'}
             </Button>
           </DialogFooter>
         </form>

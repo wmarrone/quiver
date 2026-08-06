@@ -1,6 +1,7 @@
 import type { CdrPatientMeasureItem } from '@quiver/types'
 
 import { groupRemMeasuresBySession } from '@/lib/remMeasureSessions'
+import { formatDateTime } from '@/lib/format'
 
 export type { RemEarSide, RemMeasureSessionGroup } from '@/lib/remMeasureSessions'
 
@@ -42,5 +43,5 @@ export function pickDefaultMeasurePair(measures: CdrPatientMeasureItem[]): {
 }
 
 export function formatMeasureOptionLabel(measure: CdrPatientMeasureItem): string {
-  return measure.observedAt != null ? new Date(measure.observedAt).toLocaleString() : 'Unknown date'
+  return measure.observedAt != null ? formatDateTime(measure.observedAt) : 'Unknown date'
 }

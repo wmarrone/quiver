@@ -5,12 +5,16 @@ import { TooltipProvider } from '../../components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import { AppSidebar } from './app-sidebar'
 import { HashScrollTo } from './HashScrollTo'
+import { RouteFocusReset } from './RouteFocusReset'
 import { SiteHeader } from './site-header'
 import type { AppShellConfig, OrgSwitcherConfig } from './types'
 
 export interface AppShellProps {
   config: AppShellConfig
+  /** Brand mark (typically `BrandWordmark`). */
   title?: ReactNode
+  /** Current page label for the header breadcrumb and wayfinding. */
+  pageTitle?: string
   theme?: 'light' | 'dark'
   onThemeToggle?: () => void
   onSignOut?: () => void | Promise<void>
@@ -23,6 +27,7 @@ export interface AppShellProps {
 export function AppShell({
   config,
   title,
+  pageTitle,
   theme,
   onThemeToggle,
   onSignOut,
@@ -32,9 +37,16 @@ export function AppShell({
   return (
     <TooltipProvider>
       <div className="flex h-svh flex-col overflow-hidden [--header-height:--spacing(14)]">
+        <a
+          href="#main-content"
+          className="bg-background text-foreground focus:ring-ring sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:px-4 focus:py-2 focus:shadow-md focus:outline-none focus:ring-2"
+        >
+          Skip to main content
+        </a>
         <SidebarProvider className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <SiteHeader
             title={title}
+            pageTitle={pageTitle}
             theme={theme}
             onThemeToggle={onThemeToggle}
             user={config.user}
@@ -44,12 +56,15 @@ export function AppShell({
           <div className="flex min-h-0 min-w-0 flex-1">
             <AppSidebar config={config} />
             <SidebarInset
+              id="main-content"
+              tabIndex={-1}
               className={cn(
                 'min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6',
                 sidebarInsetClassName,
               )}
             >
               <HashScrollTo />
+              <RouteFocusReset />
               <div
                 data-slot="sidebar-inset-body"
                 className="flex w-full min-w-0 flex-col [&>*]:min-w-0"

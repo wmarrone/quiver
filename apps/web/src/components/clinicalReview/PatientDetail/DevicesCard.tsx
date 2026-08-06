@@ -1,4 +1,5 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
+import { formatDateTime } from '@/lib/format'
 import type { CdrPatientDetailResponse } from '@quiver/types'
 import { PRODUCT_SUBTYPE_BY_CODE, PRODUCT_TYPE_BY_CODE, EAR_SIDE_BY_CODE } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -10,13 +11,6 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-
-function formatDateTime(iso: string | null): string {
-  if (iso == null) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleString()
-}
 
 function formatEar(code: number | null): string {
   if (code == null) return '—'

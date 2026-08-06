@@ -1,15 +1,23 @@
+import { formatPercent, formatUsd, formatUsdCompact } from '@/lib/format'
+
+/** Full USD with sign; wraps {@link formatUsd}. */
 export function fmt$(v: number): string {
-  const sign = v < 0 ? '-$' : '$'
-  return sign + Math.round(Math.abs(v)).toLocaleString()
+  return formatUsd(Math.round(v), { maximumFractionDigits: 0 })
 }
 
+/**
+ * Compact USD for Archimedes/VCP charts.
+ * Uses {@link formatUsdCompact} at ≥$10k; below that keeps the historical always-`k` scale.
+ */
 export function fmt$k(v: number): string {
-  const sign = v < 0 ? '-' : ''
+  if (!Number.isFinite(v)) return '—'
   const abs = Math.abs(v)
-  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`
+  if (abs >= 10_000) return formatUsdCompact(v)
+  const sign = v < 0 ? '-' : ''
   return `${sign}$${Math.round(abs / 1000)}k`
 }
 
+/** Fraction (0–1) → percent string. */
 export function pct(v: number): string {
-  return `${Math.round(v * 100)}%`
+  return formatPercent(v, { fraction: true })
 }

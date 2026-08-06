@@ -5,6 +5,7 @@ import cors from 'cors'
 import type { RequestHandler } from 'express'
 import express from 'express'
 import session from 'express-session'
+import helmet from 'helmet'
 import type { DataSource } from 'typeorm'
 import passport from 'passport'
 import {
@@ -64,6 +65,7 @@ import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createImpersonationMiddleware } from './middleware/impersonation'
 import { createPrincipalMiddleware } from './middleware/principal'
 import { createDocumentStorageService } from './services/documents/DocumentStorageService'
+import { resolveRefreshTokenEncryptionKey } from './services/auth/refreshTokenCipher'
 
 /** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
 export const sessionCookieConfig = {
@@ -165,6 +167,14 @@ export async function createApp(
     res.setHeader('X-Quiver-Env', envName)
     next()
   })
+  // Baseline HTTP security headers. CSP disabled (API returns JSON only);
+  // crossOriginResourcePolicy disabled so credentialed CORS continues to work.
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: false,
+    }),
+  )
   // Cross-origin browser calls from the SPA (e.g. app.arwaud.com -> api.arwaud.com)
   // require explicit CORS headers. Mount before session/passport so preflight
   // OPTIONS requests short-circuit without paying the cost of session lookup.
@@ -262,6 +272,7 @@ export async function createApp(
   const authDeps: AuthRoutesDeps = {
     dataSource,
     stateSigningSecret,
+    refreshTokenEncryptionKey: resolveRefreshTokenEncryptionKey(sessionSecret),
     idTokenVerifier,
     cognitoAppClient,
     callbackRedirectUri: `${getApiPublicBaseUrl()}/auth/callback`,

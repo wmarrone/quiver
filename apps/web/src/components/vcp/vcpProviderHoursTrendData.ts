@@ -1,9 +1,9 @@
 import type { TrendLineChartPoint } from '@quiver/core-ui/components/charts'
 import type { RptLocationMonthlyHoursSnapshot } from '@quiver/types'
+import { formatMonthYear } from '@/lib/format'
 
 function formatSnapshotMonthLabel(periodEnd: string): string {
-  const date = new Date(`${periodEnd}T00:00:00.000Z`)
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return formatMonthYear(periodEnd)
 }
 
 /** Monthly utilization % (0–100), or null when available hours are zero. */

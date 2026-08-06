@@ -1,8 +1,6 @@
-import {
-  useDeactivateDocumentMutation,
-  useDownloadDocument,
-  useOrgDocuments,
-} from '@/hooks/useDocuments'
+import { EmptyState } from '@/components/common/EmptyState'
+import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
+import { useDownloadDocument, useOrgDocuments } from '@/hooks/useDocuments'
 import type { DocumentResponse } from '@quiver/types'
 import { DOCUMENT_HOST_TYPE_BY_KEY, DOCUMENT_TYPE_BY_KEY } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -18,10 +16,10 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { EmptyState } from '@/components/common/EmptyState'
 import { FolderOpen } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { formatDate } from '@/lib/format'
 
 function formatBytes(n: number | null): string {
   if (n == null) return '—'
@@ -32,8 +30,8 @@ function formatBytes(n: number | null): string {
 
 export function OrgDocumentsView() {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
   const listQuery = useOrgDocuments(showDeactivated)
-  const deactivateMut = useDeactivateDocumentMutation()
   const download = useDownloadDocument()
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
@@ -43,15 +41,6 @@ export function OrgDocumentsView() {
       await download(doc)
     } catch {
       toast.error('Could not download document.')
-    }
-  }
-
-  async function onDelete(doc: DocumentResponse) {
-    try {
-      await deactivateMut.mutateAsync(doc.slug)
-      toast.success('Document removed.')
-    } catch {
-      toast.error('Could not remove document.')
     }
   }
 
@@ -125,7 +114,7 @@ export function OrgDocumentsView() {
                     </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {new Date(d.createdAt).toLocaleDateString()}
+                    {formatDate(d.createdAt)}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
                     {formatBytes(d.byteSize)}
@@ -151,7 +140,7 @@ export function OrgDocumentsView() {
                         variant="outline"
                         size="sm"
                         disabled={d.deactivatedAt != null}
-                        onClick={() => void onDelete(d)}
+                        onClick={() => setPendingRemove(d)}
                       >
                         Remove
                       </Button>
@@ -163,6 +152,14 @@ export function OrgDocumentsView() {
           </Table>
         </div>
       )}
+
+      <RemoveDocumentDialog
+        document={pendingRemove}
+        open={pendingRemove != null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRemove(null)
+        }}
+      />
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
+import { formatDate } from '@/lib/format'
 import type { CdrPatientDetailResponse } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 
@@ -39,7 +40,10 @@ export function DemographicsCard({ data }: { data: CdrPatientDetailResponse }) {
           <Field label="Given name" value={p.givenName} />
           <Field label="Family name" value={p.familyName} />
           <Field label="Preferred name" value={p.preferredName} />
-          <Field label="Date of birth" value={p.dateOfBirth} />
+          <Field
+            label="Date of birth"
+            value={p.dateOfBirth != null ? formatDate(p.dateOfBirth) : null}
+          />
           <Field label="Sex" value={p.sex} />
           <Field label="Gender" value={p.gender} />
           <Field label="Email" value={p.email} />

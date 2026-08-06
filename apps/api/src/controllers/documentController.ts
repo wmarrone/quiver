@@ -668,6 +668,22 @@ export function createDocumentController(
         )
         return
       }
+      const normalizeCt = (ct: string) => ct.trim().toLowerCase().split(';')[0]!.trim()
+      if (
+        d.contentType != null &&
+        d.contentType.length > 0 &&
+        head.contentType != null &&
+        normalizeCt(head.contentType) !== normalizeCt(d.contentType)
+      ) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Object content-type mismatch',
+          `Expected ${d.contentType}, found ${head.contentType}.`,
+        )
+        return
+      }
 
       const statusStored = DOCUMENT_STATUS_BY_KEY.get('stored')
       if (statusStored == null) {

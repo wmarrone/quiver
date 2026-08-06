@@ -120,6 +120,10 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
       p.effectiveOrgSlug = home.orgSlug
       p.effectiveOrgType = home.orgType
       p.isCrossOrg = false
+      // Deliberate break-glass: operators impersonating a user always receive PHI access
+      // in the target org (support convenience). Reads are audited via CDR_AUDIT_ACTIONS.*.read
+      // / *.list with acting_as_user_id set from the principal — see
+      // docs/identity-and-auth-architecture.md §4.2.
       p.canAccessPhi = true
       p.actingAsUserId = target.id
       next()

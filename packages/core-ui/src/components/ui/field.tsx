@@ -1,11 +1,70 @@
-import { useMemo } from 'react'
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from '@quiver/core-ui/lib/utils'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Separator } from '@quiver/core-ui/components/ui/separator'
 
-function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>) {
+type FieldControlContextValue = {
+  id: string
+  descriptionId: string
+  errorId: string
+  invalid: boolean
+  descriptionPresent: boolean
+  errorPresent: boolean
+  setDescriptionPresent: (present: boolean) => void
+  setErrorPresent: (present: boolean) => void
+}
+
+const FieldControlContext = createContext<FieldControlContextValue | null>(null)
+
+function useFieldControlContext(): FieldControlContextValue | null {
+  return useContext(FieldControlContext)
+}
+
+/**
+ * Props to spread onto a field control (Input, SelectTrigger, etc.) so the
+ * label, description, and error are correctly associated for assistive tech.
+ * Must be used within a `<Field>`.
+ */
+function useFieldControl(): {
+  id: string
+  'aria-invalid': boolean
+  'aria-describedby': string | undefined
+} {
+  const ctx = useFieldControlContext()
+  if (ctx == null) {
+    throw new Error('useFieldControl must be used within a Field')
+  }
+
+  const describedBy = [
+    ctx.descriptionPresent ? ctx.descriptionId : null,
+    ctx.errorPresent ? ctx.errorId : null,
+  ]
+    .filter((part): part is string => part != null)
+    .join(' ')
+
+  return {
+    id: ctx.id,
+    'aria-invalid': ctx.invalid,
+    'aria-describedby': describedBy.length > 0 ? describedBy : undefined,
+  }
+}
+
+function isDataInvalid(value: unknown): boolean {
+  return value === true || value === 'true' || value === ''
+}
+
+function FieldSet({ className, ...props }: ComponentProps<'fieldset'>) {
   return (
     <fieldset
       data-slot="field-set"
@@ -22,7 +81,7 @@ function FieldLegend({
   className,
   variant = 'legend',
   ...props
-}: React.ComponentProps<'legend'> & { variant?: 'legend' | 'label' }) {
+}: ComponentProps<'legend'> & { variant?: 'legend' | 'label' }) {
   return (
     <legend
       data-slot="field-legend"
@@ -36,7 +95,7 @@ function FieldLegend({
   )
 }
 
-function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
+function FieldGroup({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="field-group"
@@ -67,20 +126,49 @@ const fieldVariants = cva('group/field flex w-full gap-2 data-[invalid=true]:tex
 function Field({
   className,
   orientation = 'vertical',
+  'data-invalid': dataInvalid,
   ...props
-}: React.ComponentProps<'div'> & VariantProps<typeof fieldVariants>) {
+}: ComponentProps<'div'> &
+  VariantProps<typeof fieldVariants> & {
+    'data-invalid'?: boolean | 'true' | 'false'
+  }) {
+  const reactId = useId()
+  const id = `field-${reactId}`
+  const descriptionId = `${id}-description`
+  const errorId = `${id}-error`
+  const [descriptionPresent, setDescriptionPresent] = useState(false)
+  const [errorPresent, setErrorPresent] = useState(false)
+  const invalid = isDataInvalid(dataInvalid) || errorPresent
+
+  const contextValue = useMemo<FieldControlContextValue>(
+    () => ({
+      id,
+      descriptionId,
+      errorId,
+      invalid,
+      descriptionPresent,
+      errorPresent,
+      setDescriptionPresent,
+      setErrorPresent,
+    }),
+    [id, descriptionId, errorId, invalid, descriptionPresent, errorPresent],
+  )
+
   return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
+    <FieldControlContext.Provider value={contextValue}>
+      <div
+        role="group"
+        data-slot="field"
+        data-orientation={orientation}
+        data-invalid={dataInvalid}
+        className={cn(fieldVariants({ orientation }), className)}
+        {...props}
+      />
+    </FieldControlContext.Provider>
   )
 }
 
-function FieldContent({ className, ...props }: React.ComponentProps<'div'>) {
+function FieldContent({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="field-content"
@@ -90,10 +178,12 @@ function FieldContent({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>) {
+function FieldLabel({ className, htmlFor, ...props }: ComponentProps<typeof Label>) {
+  const ctx = useFieldControlContext()
   return (
     <Label
       data-slot="field-label"
+      htmlFor={htmlFor ?? ctx?.id}
       className={cn(
         'group/field-label peer/field-label has-data-checked:border-primary/30 has-data-checked:bg-primary/5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10 flex w-fit gap-2 leading-snug has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border *:data-[slot=field]:p-2.5 group-data-[disabled=true]/field:opacity-50',
         'has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col',
@@ -104,7 +194,7 @@ function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>)
   )
 }
 
-function FieldTitle({ className, ...props }: React.ComponentProps<'div'>) {
+function FieldTitle({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="field-label"
@@ -117,10 +207,21 @@ function FieldTitle({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
+function FieldDescription({ className, id, ...props }: ComponentProps<'p'>) {
+  const ctx = useFieldControlContext()
+  const descriptionId = id ?? ctx?.descriptionId
+  const setDescriptionPresent = ctx?.setDescriptionPresent
+
+  useLayoutEffect(() => {
+    if (setDescriptionPresent == null) return
+    setDescriptionPresent(true)
+    return () => setDescriptionPresent(false)
+  }, [setDescriptionPresent])
+
   return (
     <p
       data-slot="field-description"
+      id={descriptionId}
       className={cn(
         'text-muted-foreground group-has-data-horizontal/field:text-balance text-left text-sm font-normal leading-normal [[data-variant=legend]+&]:-mt-1.5',
         'nth-last-2:-mt-1 last:mt-0',
@@ -136,8 +237,8 @@ function FieldSeparator({
   children,
   className,
   ...props
-}: React.ComponentProps<'div'> & {
-  children?: React.ReactNode
+}: ComponentProps<'div'> & {
+  children?: ReactNode
 }) {
   return (
     <div
@@ -166,10 +267,15 @@ function FieldError({
   className,
   children,
   errors,
+  id,
   ...props
-}: React.ComponentProps<'div'> & {
+}: ComponentProps<'div'> & {
   errors?: Array<{ message?: string } | undefined>
 }) {
+  const ctx = useFieldControlContext()
+  const errorId = id ?? ctx?.errorId
+  const setErrorPresent = ctx?.setErrorPresent
+
   const content = useMemo(() => {
     if (children) {
       return children
@@ -192,7 +298,15 @@ function FieldError({
     )
   }, [children, errors])
 
-  if (!content) {
+  const hasContent = content != null
+
+  useLayoutEffect(() => {
+    if (setErrorPresent == null) return
+    setErrorPresent(hasContent)
+    return () => setErrorPresent(false)
+  }, [setErrorPresent, hasContent])
+
+  if (!hasContent) {
     return null
   }
 
@@ -200,6 +314,7 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
+      id={errorId}
       className={cn('text-destructive text-sm font-normal', className)}
       {...props}
     >
@@ -219,4 +334,5 @@ export {
   FieldSet,
   FieldContent,
   FieldTitle,
+  useFieldControl,
 }

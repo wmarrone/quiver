@@ -155,6 +155,10 @@ export function TrendLineChart({
     ...(point.tooltipExtras != null ? { tooltipExtras: point.tooltipExtras } : {}),
   }))
 
+  const ariaLabel = showSecondary
+    ? `Trend chart of ${valueLabel} and ${secondaryValueLabel}`
+    : `Trend chart of ${valueLabel}`
+
   if (chartData.length === 0) {
     return (
       <div
@@ -169,73 +173,98 @@ export function TrendLineChart({
   }
 
   return (
-    <ChartContainer config={chartConfig} className={cn('h-[260px] w-full', className)}>
-      <LineChart
-        data={chartData}
-        margin={{ left: 8, right: showSecondary ? 8 : 8, top: 8, bottom: 0 }}
-      >
-        <CartesianGrid vertical={false} horizontal syncWithTicks yAxisId="left" />
-        <XAxis
-          dataKey="xLabel"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          interval="preserveStartEnd"
-        />
-        <YAxis
-          yAxisId="left"
-          allowDecimals={false}
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          width={48}
-        />
-        {showSecondary && !secondarySharesLeftAxis ? (
+    <div role="img" aria-label={ariaLabel} className={cn('w-full', className)}>
+      <ChartContainer config={chartConfig} className="h-[260px] w-full">
+        <LineChart
+          data={chartData}
+          margin={{ left: 8, right: showSecondary ? 8 : 8, top: 8, bottom: 0 }}
+        >
+          <CartesianGrid vertical={false} horizontal syncWithTicks yAxisId="left" />
+          <XAxis
+            dataKey="xLabel"
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            interval="preserveStartEnd"
+          />
           <YAxis
-            yAxisId="right"
-            orientation="right"
+            yAxisId="left"
+            allowDecimals={false}
             tickLine={false}
             axisLine={false}
             tickMargin={8}
             width={48}
           />
-        ) : null}
-        <ChartTooltip
-          content={
-            hasTooltipExtras ? (
-              <TrendTooltipWithExtras
-                valueLabel={valueLabel}
-                secondaryValueLabel={secondaryValueLabel}
-                formatPrimary={formatPrimary}
-                formatSecondary={formatSecondary}
-              />
-            ) : (
-              <ChartTooltipContent />
-            )
-          }
-        />
-        {showSecondary ? <ChartLegend content={<ChartLegendContent />} /> : null}
-        <Line
-          yAxisId="left"
-          type="monotone"
-          dataKey={VALUE_KEY}
-          stroke={`var(--color-${VALUE_KEY})`}
-          strokeWidth={2}
-          dot={{ r: 3 }}
-        />
-        {showSecondary ? (
-          <Line
-            yAxisId={secondaryYAxisId}
-            type="monotone"
-            dataKey={SECONDARY_VALUE_KEY}
-            stroke={`var(--color-${SECONDARY_VALUE_KEY})`}
-            strokeWidth={2}
-            strokeDasharray="4 4"
-            dot={{ r: 3 }}
-            connectNulls={false}
+          {showSecondary && !secondarySharesLeftAxis ? (
+            <YAxis
+              yAxisId="right"
+              orientation="right"
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+              width={48}
+            />
+          ) : null}
+          <ChartTooltip
+            content={
+              hasTooltipExtras ? (
+                <TrendTooltipWithExtras
+                  valueLabel={valueLabel}
+                  secondaryValueLabel={secondaryValueLabel}
+                  formatPrimary={formatPrimary}
+                  formatSecondary={formatSecondary}
+                />
+              ) : (
+                <ChartTooltipContent />
+              )
+            }
           />
-        ) : null}
-      </LineChart>
-    </ChartContainer>
+          {showSecondary ? <ChartLegend content={<ChartLegendContent />} /> : null}
+          <Line
+            yAxisId="left"
+            type="monotone"
+            dataKey={VALUE_KEY}
+            stroke={`var(--color-${VALUE_KEY})`}
+            strokeWidth={2}
+            dot={{ r: 3 }}
+          />
+          {showSecondary ? (
+            <Line
+              yAxisId={secondaryYAxisId}
+              type="monotone"
+              dataKey={SECONDARY_VALUE_KEY}
+              stroke={`var(--color-${SECONDARY_VALUE_KEY})`}
+              strokeWidth={2}
+              strokeDasharray="4 4"
+              dot={{ r: 3 }}
+              connectNulls={false}
+            />
+          ) : null}
+        </LineChart>
+      </ChartContainer>
+      <table className="sr-only">
+        <caption>{ariaLabel}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">{valueLabel}</th>
+            {showSecondary ? <th scope="col">{secondaryValueLabel}</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((point) => (
+            <tr key={point.xLabel}>
+              <td>{point.xLabel}</td>
+              <td>{formatPrimary(point.value)}</td>
+              {showSecondary ? (
+                <td>
+                  {point.secondaryValue != null ? formatSecondary(point.secondaryValue) : '—'}
+                </td>
+              ) : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }

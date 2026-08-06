@@ -1,3 +1,4 @@
+import { CursorListFooter } from '@/components/common/CursorListFooter'
 import { useCdrPatients } from '@/hooks/useCdrPatients'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -8,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 type BullseyePatientPickerProps = {
   patientSlug: string | null
@@ -42,6 +43,11 @@ export function BullseyePatientPicker({
     limit: 50,
   })
 
+  const patients = useMemo(
+    () => listQuery.data?.pages.flatMap((p) => p.items) ?? [],
+    [listQuery.data],
+  )
+
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor="bullseye-patient-search">Patient search</Label>
@@ -59,13 +65,20 @@ export function BullseyePatientPicker({
           <SelectValue placeholder="Select patient" />
         </SelectTrigger>
         <SelectContent>
-          {(listQuery.data?.items ?? []).map((p) => (
+          {patients.map((p) => (
             <SelectItem key={p.slug} value={p.slug} data-slug={p.slug}>
               {displayName(p)}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
+      <CursorListFooter
+        shownCount={patients.length}
+        hasMore={listQuery.hasNextPage === true}
+        isFetchingMore={listQuery.isFetchingNextPage}
+        onLoadMore={() => void listQuery.fetchNextPage()}
+        noun="patients"
+      />
     </div>
   )
 }

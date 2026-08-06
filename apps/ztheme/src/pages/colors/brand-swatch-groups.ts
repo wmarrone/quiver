@@ -192,14 +192,8 @@ export const BRAND_SWATCH_GROUPS: BrandSwatchGroup[] = [
       {
         name: 'muted-foreground',
         cssVar: '--muted-foreground',
-        referenceHex: '#8892a4',
-        role: 'Text secondary',
-      },
-      {
-        name: 'subtle-foreground',
-        cssVar: '--subtle-foreground',
-        referenceHex: '#b4b2a9',
-        role: 'Text muted (placeholders, captions, metadata)',
+        referenceHex: '#5f697c',
+        role: 'Text secondary (night-500, AA)',
       },
     ],
   },
@@ -223,7 +217,12 @@ export const BRAND_SWATCH_GROUPS: BrandSwatchGroup[] = [
       { name: 'muted', cssVar: '--muted', referenceHex: '#f3f0e8', role: 'Muted (chart tracks)' },
       { name: 'card', cssVar: '--card', referenceHex: '#ffffff', role: 'White cards' },
       { name: 'border', cssVar: '--border', referenceHex: '#e8e4dc', role: 'Warm border' },
-      { name: 'input', cssVar: '--input', referenceHex: '#c8c4bc', role: 'Input border' },
+      {
+        name: 'input',
+        cssVar: '--input',
+        referenceHex: '#7b8394',
+        role: 'Input border (night-400)',
+      },
     ],
   },
 ]

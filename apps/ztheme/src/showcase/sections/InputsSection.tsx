@@ -1,6 +1,13 @@
 import * as React from 'react'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
+import { Calendar } from '@quiver/core-ui/components/ui/calendar'
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSeparator,
+  InputOTPSlot,
+} from '@quiver/core-ui/components/ui/input-otp'
 import {
   Field,
   FieldDescription,
@@ -14,11 +21,13 @@ import {
 } from '@quiver/core-ui/components/ui/input-group'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { SearchIcon, DollarSignIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
-import { DemoGrid } from './ButtonsSection'
+import { DemoGrid, DemoRow } from './ButtonsSection'
 
 export function InputsSection() {
   const [showPwd, setShowPwd] = React.useState(false)
   const [search, setSearch] = React.useState('')
+  const [date, setDate] = React.useState<Date | undefined>(new Date())
+  const [otp, setOtp] = React.useState('')
 
   return (
     <div className="flex flex-col gap-6">
@@ -100,6 +109,32 @@ export function InputsSection() {
           <Button>Invite</Button>
         </div>
       </DemoGrid>
+
+      <DemoRow label="Calendar">
+        <Calendar mode="single" selected={date} onSelect={setDate} className="rounded-lg border" />
+      </DemoRow>
+
+      <DemoRow label="Input OTP">
+        <Field>
+          <FieldLabel htmlFor="inp-otp">One-time code</FieldLabel>
+          <InputOTP id="inp-otp" maxLength={6} value={otp} onChange={setOtp}>
+            <InputOTPGroup>
+              <InputOTPSlot index={0} />
+              <InputOTPSlot index={1} />
+              <InputOTPSlot index={2} />
+            </InputOTPGroup>
+            <InputOTPSeparator />
+            <InputOTPGroup>
+              <InputOTPSlot index={3} />
+              <InputOTPSlot index={4} />
+              <InputOTPSlot index={5} />
+            </InputOTPGroup>
+          </InputOTP>
+          <FieldDescription>
+            {otp.length === 6 ? `Entered: ${otp}` : 'Enter 6 digits.'}
+          </FieldDescription>
+        </Field>
+      </DemoRow>
     </div>
   )
 }

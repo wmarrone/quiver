@@ -1,11 +1,13 @@
+import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PayerChannelKey, QuiverAppointmentTypeKey } from '@quiver/types'
 
 export function useCdrAppointmentTypeMappingsQuery() {
   const client = useApiClient()
+  const orgSlug = useActiveOrgSlug()
   return useQuery({
-    queryKey: ['cdr', 'appointment-types'],
+    queryKey: ['cdr', 'appointment-types', orgSlug],
     queryFn: () => client.cdr.listAppointmentTypeMappings(),
   })
 }

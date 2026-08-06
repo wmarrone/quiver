@@ -9,6 +9,7 @@ import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
+import { requirePhiAccess } from '../services/authz/withinOrg'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 
 export type MountCdrRoutesDeps = {
@@ -23,6 +24,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
     'cdr.clinical-review.read',
     'bullseye.viewer',
   ])
+  const phi = requirePhiAccess()
   const operator = requireOperator()
   const orgAdmin = requireAnyFeatureOrOperator(d.dataSource, [
     'org-admin.users.manage',
@@ -34,8 +36,11 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const ehrUsers = createCdrEhrUserController(d.dataSource)
   const invoices = createCdrInvoiceController(d)
   const payments = createCdrPaymentController(d)
-  r.get('/patients', read, c.list)
-  r.get('/patients/:slug', read, c.get)
+  // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
+  // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
+  // refs are redacted when canAccessPhi is false (see patientSummaryRef).
+  r.get('/patients', read, phi, c.list)
+  r.get('/patients/:slug', read, phi, c.get)
   r.get('/invoices', read, invoices.listInvoices)
   r.get('/invoices/:slug', read, invoices.getInvoice)
   r.get('/line-items', read, invoices.listLineItems)
@@ -47,7 +52,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.put('/fee-mappings', orgAdmin, feeMappings.putMapping)
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
-  r.post('/patients/:slug/sync-clinical-measures', operator, c.syncClinicalMeasures)
-  r.get('/clinical-measures-sync-runs/:runSlug', operator, c.getClinicalMeasuresSyncRun)
+  r.post('/patients/:slug/sync-clinical-measures', operator, phi, c.syncClinicalMeasures)
+  r.get('/clinical-measures-sync-runs/:runSlug', operator, phi, c.getClinicalMeasuresSyncRun)
   return r
 }
