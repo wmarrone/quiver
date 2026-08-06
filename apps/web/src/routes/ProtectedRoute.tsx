@@ -1,3 +1,4 @@
+import { useSessionKeepAlive } from '@/hooks/useSessionKeepAlive'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
@@ -5,6 +6,8 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 export function ProtectedRoute() {
   const { data, isLoading, isError } = useSessionQuery()
   const location = useLocation()
+  const authenticated = !isLoading && !isError && data != null
+  useSessionKeepAlive(authenticated)
 
   if (isLoading) {
     return (

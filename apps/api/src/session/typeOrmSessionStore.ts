@@ -61,20 +61,34 @@ export function createTypeOrmSessionStore(dataSource: DataSource): session.Store
     }
 
     touch(sid: string, sess: session.SessionData, callback?: Callback): void {
-      this.set(sid, sess, callback)
+      // Prefer rolling maxAge over a stale absolute `cookie.expires` so idle TTL
+      // advances when express-session calls touch without rewriting expires.
+      void (async () => {
+        try {
+          const expires = resolveSessionExpiry(sess, { preferMaxAge: true })
+          await repo.update({ sid }, { expiresAt: expires })
+          callback?.()
+        } catch (e) {
+          callback?.(e)
+        }
+      })()
     }
   }
 
   return new TypeOrmSessionStore()
 }
 
-function resolveSessionExpiry(sess: session.SessionData): Date {
+export function resolveSessionExpiry(
+  sess: session.SessionData,
+  opts?: { preferMaxAge?: boolean },
+): Date {
+  const maxAge =
+    typeof sess.cookie?.maxAge === 'number' && sess.cookie.maxAge > 0 ? sess.cookie.maxAge : null
+  if (opts?.preferMaxAge === true && maxAge != null) {
+    return new Date(Date.now() + maxAge)
+  }
   if (sess.cookie?.expires) {
     return new Date(sess.cookie.expires)
   }
-  const maxAge =
-    typeof sess.cookie?.maxAge === 'number' && sess.cookie.maxAge > 0
-      ? sess.cookie.maxAge
-      : 24 * 60 * 60 * 1000
-  return new Date(Date.now() + maxAge)
+  return new Date(Date.now() + (maxAge ?? 24 * 60 * 60 * 1000))
 }

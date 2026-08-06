@@ -137,7 +137,7 @@ export function AddUserMembershipDialog({
             auth domain if an org is missing.
           </DialogDescription>
         </DialogHeader>
-        <FieldGroup className="gap-4 py-2">
+        <FieldGroup className="px-2 py-3">
           <Field>
             <FieldLabel>Organization</FieldLabel>
             <Select

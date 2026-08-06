@@ -96,17 +96,20 @@ describe('buildShellNav', () => {
 
     const practiceLabels = groupLabels(
       'practice',
-      principal({ orgType: 2, homeOrgType: 2 }),
+      principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
       operationalFeatures,
     )
-    expect(practiceLabels).toContain('Operational')
-    const practiceTitles = flattenNavTitles(
-      buildShellNav({
-        shell: 'practice',
-        principal: principal({ orgType: 2, homeOrgType: 2 }),
-        features: operationalFeatures,
-      }),
+    expect(practiceLabels).toEqual(
+      expect.arrayContaining(['Operational', 'Agreements', 'Equipment', 'Directory']),
     )
+    const practiceNav = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
+      features: operationalFeatures,
+    })
+    const practiceTitles = flattenNavTitles(practiceNav)
+    expect(practiceTitles).toContain('Practice')
+    expect(practiceTitles).toContain('Locations')
     expect(practiceTitles).toContain('Contracts')
     expect(practiceTitles).toContain('Licenses')
     expect(practiceTitles).toContain('Contacts')
@@ -115,7 +118,35 @@ describe('buildShellNav', () => {
     expect(practiceTitles).toContain('Business equipment')
     expect(practiceTitles).not.toContain('Facilities management')
     expect(practiceTitles).not.toContain('Equipment management')
-    expect(practiceTitles).toContain('Practice profile')
+    expect(practiceTitles).not.toContain('Practice profile')
+    expect(practiceTitles).not.toContain('Practices')
+    expect(
+      practiceNav.flatMap((g) => g.items).some((i) => i.url === '/operational/practices/acme'),
+    ).toBe(true)
+    expect(
+      practiceNav.flatMap((g) => g.items).some((i) => i.url === '/operational/practices'),
+    ).toBe(false)
+    expect(
+      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }), {
+        features: operationalFeatures,
+      }),
+    ).toBe('/operational/practices/acme')
+    expect(
+      isShellPathAllowed(
+        'practice',
+        '/operational/practices/acme',
+        principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
+        { features: operationalFeatures },
+      ),
+    ).toBe(true)
+    expect(
+      isShellPathAllowed(
+        'practice',
+        '/operational/practices',
+        principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
+        { features: operationalFeatures },
+      ),
+    ).toBe(false)
 
     const portfolioLabels = groupLabels(
       'portfolio',
@@ -255,7 +286,7 @@ describe('buildShellNav', () => {
     ])
     expect(categoryGroup(practice, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
       'Users',
-      'Locations',
+      'Locations & scheduling',
       'Appointment types',
       'TPA fee mappings',
     ])
@@ -273,17 +304,21 @@ describe('buildShellNav', () => {
     expect(flattenNavTitles(portfolio)).not.toContain('TPA fee mappings')
   })
 
-  it('keeps Practice profile out of Admin and under Operational', () => {
+  it('keeps Practice profile out of Admin; practice shell uses Practice dashboard instead', () => {
     const features = ['org-admin.users.manage', 'operational.facilities.manage']
     const practice = buildShellNav({
       shell: 'practice',
-      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
       features,
     })
     const practiceAdminTitles =
       categoryGroup(practice, 'Admin')?.items[0]?.items?.map((s) => s.title) ?? []
     expect(practiceAdminTitles).not.toContain('Practice profile')
-    expect(flattenNavTitles(practice)).toContain('Practice profile')
+    expect(flattenNavTitles(practice)).not.toContain('Practice profile')
+    expect(flattenNavTitles(practice)).toContain('Practice')
+    expect(
+      practice.flatMap((g) => g.items).some((i) => i.url === '/operational/practices/acme'),
+    ).toBe(true)
 
     const portfolio = buildShellNav({
       shell: 'portfolio',

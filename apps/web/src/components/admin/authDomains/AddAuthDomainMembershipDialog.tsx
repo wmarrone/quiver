@@ -92,7 +92,7 @@ export function AddAuthDomainMembershipDialog({
             is enabled, first-time SSO sign-ins.
           </DialogDescription>
         </DialogHeader>
-        <FieldGroup className="gap-4 py-2">
+        <FieldGroup className="px-2 py-3">
           <Field>
             <FieldLabel>Organization</FieldLabel>
             <Select value={orgSlug} onValueChange={setOrgSlug}>

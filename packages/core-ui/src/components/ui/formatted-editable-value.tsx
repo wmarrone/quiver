@@ -100,7 +100,7 @@ export function FormattedEditableValue({
       type="button"
       className={cn(
         'inline-flex min-h-8 min-w-0 items-center justify-center rounded-lg px-2.5 py-1 text-sm font-semibold tabular-nums transition-colors',
-        'hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-3 focus-visible:outline-none',
+        'hover:bg-muted/60 focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-0',
         disabled && 'pointer-events-none opacity-50',
         displayClassName,
         className,

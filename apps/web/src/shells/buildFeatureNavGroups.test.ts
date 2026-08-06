@@ -96,17 +96,32 @@ describe('buildFeatureNavGroups', () => {
     expect(groups).toEqual([])
   })
 
-  it('emits flat Contacts and Vendors under facilities for facilities or equipment grants', () => {
+  it('emits grouped Operational nav for practice and portfolio shells', () => {
     const withFacilities = buildFeatureNavGroups({
       shell: 'practice',
-      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
       features: { features: ['operational.facilities.manage'] },
       includeLocations: true,
     })
-    const facilitiesTitles = withFacilities.flatMap((g) => g.items).map((i) => i.title)
-    expect(facilitiesTitles).toEqual(
-      expect.arrayContaining(['Contracts', 'Licenses', 'Contacts', 'Vendors', 'Practice profile']),
+    expect(withFacilities.map((g) => g.label)).toEqual(
+      expect.arrayContaining(['Operational', 'Agreements', 'Directory']),
     )
+    const practiceTitles = withFacilities.flatMap((g) => g.items).map((i) => i.title)
+    expect(practiceTitles).toEqual(
+      expect.arrayContaining([
+        'Practice',
+        'Locations',
+        'Contracts',
+        'Licenses',
+        'Contacts',
+        'Vendors',
+      ]),
+    )
+    expect(practiceTitles).not.toContain('Practice profile')
+    expect(practiceTitles).not.toContain('Practices')
+    expect(
+      withFacilities.flatMap((g) => g.items).some((i) => i.url === '/operational/practices/acme'),
+    ).toBe(true)
 
     const portfolio = buildFeatureNavGroups({
       shell: 'portfolio',
@@ -129,7 +144,7 @@ describe('buildFeatureNavGroups', () => {
 
     const equipmentOnly = buildFeatureNavGroups({
       shell: 'practice',
-      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
       features: { features: ['operational.equipment.manage'] },
       includeLocations: true,
     })
@@ -138,6 +153,7 @@ describe('buildFeatureNavGroups', () => {
     expect(equipmentTitles).toContain('Vendors')
     expect(equipmentTitles).toContain('Audiology equipment')
     expect(equipmentTitles).not.toContain('Contracts')
+    expect(equipmentTitles).not.toContain('Practice')
   })
 
   it('hides facilities/equipment nav when operationalScopeOrgCount is 0', () => {

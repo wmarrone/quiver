@@ -80,6 +80,7 @@ Findings are ordered by severity, then by category. IDs are `UI-00N` so they nev
   3. Observe that the gold focus ring is nearly indistinguishable from the warm background.
 - **Recommended fix:** Change light-mode `--ring` to a Nightfall or Nightfall-Steel value that clears 3:1 on both `--background` and `--card` (e.g. `#2a364e` or `#4a5a78`), keep gold as `--sidebar-ring`, and prefer `ring-ring` (full opacity) or `ring-ring/80` over `/50` on light surfaces. Verify dark mode separately (gold on Nightfall already passes).
 - **Correction (remediation):** The recommended fix is incomplete. At `ring-ring/50`, even Nightfall blends to ~2.77:1 and still fails; the alternate `#4a5a78` also misses 3:1 at that opacity. A Nightfall ring drawn directly against a Nightfall primary button is **1.00:1** on its inner edge. Remediation changed light `--ring` to night-700 `#2a364e`, raised opacity to full `ring-ring`, and added `ring-offset-2 ring-offset-background` across the 22 primitives so a light gap separates the ring from dark-filled controls (~11.48:1 on both edges). Gold remains `--sidebar-ring` only.
+- **Correction (follow-up):** The `ring` + `ring-offset` remediation held its contrast but was rejected on appearance: `ring-offset` paints an opaque band in `--background` between the control border and the ring, so a focused control rendered as three stacked bands (border, light gap, ring). The indicator is now built on `outline` instead, which is also paint-only and keeps the same night-700 colour and 2px minimum thickness. Because `outline-offset` leaves a transparent gap rather than painting one, dark-filled controls keep the separation that earned the ~11.48:1 figure without the triple-band look. Three offsets are used: `outline-offset-0` where the outline merges with an existing border (form fields, `Item`, OTP slots), `outline-offset-2` for standalone controls that need separation from a dark fill (buttons, badges, checkbox/radio/switch, toggle, slider thumb), and a negative offset for full-bleed rows where an outward ring would overlap neighbours or be clipped by an `overflow-hidden` ancestor (tree rows, tab triggers, sidebar items, scroll-area viewport). No `ring-offset-*` usages remain in `packages/` or `apps/`.
 - **Confidence:** Confirmed
 
 ---
@@ -438,7 +439,7 @@ Findings are ordered by severity, then by category. IDs are `UI-00N` so they nev
 - **Impact:** Localized keyboard focus loss if/when Menubar is used in product UI.
 - **Evidence:** Trigger className as cited.
 - **Reproduction:** Render Menubar (ztheme or host); Tab to a trigger.
-- **Recommended fix:** Add the standard `focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/…` pattern used by Button.
+- **Recommended fix:** Add the standard focus pattern used by Button — now `focus-visible:outline-2 focus-visible:outline-ring` with an offset chosen for the control's density (see the UI-001 follow-up correction).
 - **Confidence:** Confirmed
 
 ---

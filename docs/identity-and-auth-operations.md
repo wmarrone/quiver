@@ -287,9 +287,9 @@ What a customer's user actually sees:
 4. **Route found.** The browser is redirected to AWS Cognito's Managed Login. Cognito immediately forwards the user to whichever identity provider was configured (Google Workspace, Entra, an OIDC issuer, a SAML IdP) — or, for Quiver-hosted accounts, shows Cognito's own username/password page. The user authenticates there.
 5. **Cognito redirects back.** The browser comes back to Quiver carrying an authorization code. Quiver exchanges that code for tokens, verifies the ID token, finds the local user record by email, marks first-login if necessary, and creates a session cookie.
 6. **Organization picker (multi-org users only).** If the account has more than one active org membership, Quiver sends them to `/auth/select-org` to choose which organization to use for this session. A single-membership account skips this step; the API sets `session.activeOrgId` automatically.
-7. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, lasts up to 24 hours, and is HttpOnly + Secure + SameSite=Lax. Users with multiple memberships can switch orgs later from the header switcher without signing out.
-8. **Session refresh.** The browser silently refreshes Cognito tokens via `POST /auth/token/refresh` while the session is alive; users do not see this happen unless their refresh token has been revoked.
-9. **Session expiry.** When the session cookie expires (or the refresh fails), the next API call returns `401`. The SPA redirects the user to the email page, where they sign in again.
+7. **The user lands on the app.** They are now signed in. The session cookie is stored as `quiver.sid`, is HttpOnly + Secure + SameSite=Lax, and uses a **rolling** 24-hour idle TTL (each `/auth` or `/api` response resets the countdown). Users with multiple memberships can switch orgs later from the header switcher without signing out.
+8. **Session refresh.** While authenticated, the SPA silently calls `POST /auth/token/refresh` on a timer (`useSessionKeepAlive`) so Cognito refresh tokens rotate and the rolling cookie keeps extending while the tab is open; users do not see this happen unless their refresh token has been revoked.
+9. **Session expiry.** When the session cookie expires after idle (or the refresh fails with `401`), the SPA clears session state and redirects the user to the email page, where they sign in again.
    Things the user **never** sees:
 
 - ID tokens, access tokens, or refresh tokens — they never leave the API.

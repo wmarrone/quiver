@@ -327,8 +327,8 @@ function TreeItem({
           aria-expanded={isLeaf ? undefined : expanded}
           tabIndex={tabIndex}
           className={cn(
-            'group/tree-item hover:bg-muted/60 data-[state=selected]:bg-muted border-b text-sm outline-none transition-colors',
-            'focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-[3px] focus-visible:ring-offset-2',
+            'group/tree-item hover:bg-muted/60 data-[state=selected]:bg-muted border-b text-sm transition-colors',
+            'focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2',
             selected && 'bg-muted text-foreground',
             className,
           )}
@@ -373,8 +373,8 @@ function TreeItem({
         aria-expanded={isLeaf ? undefined : expanded}
         tabIndex={tabIndex}
         className={cn(
-          'group/tree-item flex min-h-8 w-full cursor-default items-center gap-1.5 rounded-md px-2 py-1 text-sm outline-none',
-          'hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-[3px] focus-visible:ring-offset-2',
+          'group/tree-item flex min-h-8 w-full cursor-default items-center gap-1.5 rounded-md px-2 py-1 text-sm',
+          'hover:bg-muted/60 focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2',
           selected && 'bg-muted text-foreground',
           className,
         )}
