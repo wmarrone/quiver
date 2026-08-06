@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
 import type { VcpActualsHorizon, VcpRevenueMonthlySnapshot } from '@quiver/types'
+import { formatMonthYear } from '@/lib/format'
 
 type VcpRevenueTrendDialogProps = {
   open: boolean
@@ -21,8 +22,7 @@ type VcpRevenueTrendDialogProps = {
 }
 
 function formatSnapshotMonthLabel(periodEnd: string): string {
-  const date = new Date(`${periodEnd}T00:00:00.000Z`)
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return formatMonthYear(periodEnd)
 }
 
 function toTrendLineChartData(series: readonly VcpRevenueMonthlySnapshot[]): TrendLineChartPoint[] {

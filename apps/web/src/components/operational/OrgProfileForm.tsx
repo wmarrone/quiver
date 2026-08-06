@@ -1,6 +1,6 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
 import { useOrgProfile, useUpdateOrgProfileMutation } from '@/hooks/useOrgProfile'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
   EntityStructureKey,
   OrgOperationalProfileResponse,
@@ -10,23 +10,27 @@ import { ENTITY_STRUCTURES, isEntityStructureKey, orgProfileFormSchema } from '@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
+  FieldControlBind,
+  FieldInput,
+  FieldSelectTrigger,
+  FieldTextarea,
+} from '@/components/forms/fieldControls'
+import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from '@quiver/core-ui/components/ui/field'
-import { Input } from '@quiver/core-ui/components/ui/input'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
-import { Textarea } from '@quiver/core-ui/components/ui/textarea'
 import { Controller, useFieldArray, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect } from 'react'
@@ -184,7 +188,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
   return (
     <form
       onSubmit={(e) => {
-        void form.handleSubmit(onSubmit, notifyFormErrors)(e)
+        void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
       }}
       className="space-y-8"
     >
@@ -198,10 +202,14 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
             <FieldLabel>Legal names</FieldLabel>
             {legalNamesArray.fields.map((field, index) => (
               <div key={field.id} className="flex gap-2">
-                <Input
-                  {...form.register(`legalNames.${index}.value`)}
-                  placeholder="Legal entity name"
-                />
+                <Field className="min-w-0 flex-1">
+                  <FieldLabel className="sr-only">Legal name {index + 1}</FieldLabel>
+                  <FieldInput
+                    {...form.register(`legalNames.${index}.value`)}
+                    placeholder="Legal entity name"
+                    autoComplete="organization"
+                  />
+                </Field>
                 <Button
                   type="button"
                   variant="outline"
@@ -226,10 +234,14 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
             <FieldLabel>DBA names</FieldLabel>
             {dbaNamesArray.fields.map((field, index) => (
               <div key={field.id} className="flex gap-2">
-                <Input
-                  {...form.register(`dbaNames.${index}.value`)}
-                  placeholder="Doing-business-as name"
-                />
+                <Field className="min-w-0 flex-1">
+                  <FieldLabel className="sr-only">DBA name {index + 1}</FieldLabel>
+                  <FieldInput
+                    {...form.register(`dbaNames.${index}.value`)}
+                    placeholder="Doing-business-as name"
+                    autoComplete="organization"
+                  />
+                </Field>
                 <Button
                   type="button"
                   variant="outline"
@@ -256,13 +268,9 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="org-tax-id">Tax ID (EIN)</FieldLabel>
-                  <Input {...field} id="org-tax-id" />
-                  {fieldState.error ? (
-                    <FieldDescription className="text-destructive">
-                      {fieldState.error.message}
-                    </FieldDescription>
-                  ) : null}
+                  <FieldLabel>Tax ID (EIN)</FieldLabel>
+                  <FieldInput {...field} />
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
             />
@@ -277,9 +285,9 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                     value={field.value && field.value.length > 0 ? field.value : UNSET}
                     onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <FieldSelectTrigger>
                       <SelectValue placeholder="Unset" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={UNSET}>Unset</SelectItem>
                       {ENTITY_STRUCTURES.map((t) => (
@@ -298,18 +306,9 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="org-year-founded">Year founded</FieldLabel>
-                  <Input
-                    {...field}
-                    id="org-year-founded"
-                    inputMode="numeric"
-                    placeholder="e.g. 2012"
-                  />
-                  {fieldState.error ? (
-                    <FieldDescription className="text-destructive">
-                      {fieldState.error.message}
-                    </FieldDescription>
-                  ) : null}
+                  <FieldLabel>Year founded</FieldLabel>
+                  <FieldInput {...field} inputMode="numeric" placeholder="e.g. 2012" />
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
             />
@@ -319,8 +318,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field }) => (
                 <Field>
-                  <FieldLabel htmlFor="org-acquisition-date">Acquisition date</FieldLabel>
-                  <Input {...field} id="org-acquisition-date" type="date" />
+                  <FieldLabel>Acquisition date</FieldLabel>
+                  <FieldInput {...field} type="date" />
                 </Field>
               )}
             />
@@ -338,8 +337,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field }) => (
                 <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="org-hq-line1">Address line 1</FieldLabel>
-                  <Input {...field} id="org-hq-line1" />
+                  <FieldLabel>Address line 1</FieldLabel>
+                  <FieldInput {...field} autoComplete="address-line1" />
                 </Field>
               )}
             />
@@ -348,8 +347,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field }) => (
                 <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="org-hq-line2">Address line 2</FieldLabel>
-                  <Input {...field} id="org-hq-line2" />
+                  <FieldLabel>Address line 2</FieldLabel>
+                  <FieldInput {...field} autoComplete="address-line2" />
                 </Field>
               )}
             />
@@ -358,8 +357,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field }) => (
                 <Field>
-                  <FieldLabel htmlFor="org-hq-city">City</FieldLabel>
-                  <Input {...field} id="org-hq-city" />
+                  <FieldLabel>City</FieldLabel>
+                  <FieldInput {...field} autoComplete="address-level2" />
                 </Field>
               )}
             />
@@ -368,8 +367,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field }) => (
                 <Field>
-                  <FieldLabel htmlFor="org-hq-state">State / region</FieldLabel>
-                  <Input {...field} id="org-hq-state" />
+                  <FieldLabel>State / region</FieldLabel>
+                  <FieldInput {...field} autoComplete="address-level1" />
                 </Field>
               )}
             />
@@ -378,8 +377,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field }) => (
                 <Field>
-                  <FieldLabel htmlFor="org-hq-postal">Postal code</FieldLabel>
-                  <Input {...field} id="org-hq-postal" />
+                  <FieldLabel>Postal code</FieldLabel>
+                  <FieldInput {...field} autoComplete="postal-code" />
                 </Field>
               )}
             />
@@ -388,13 +387,9 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="org-hq-country">Country</FieldLabel>
-                  <Input {...field} id="org-hq-country" maxLength={2} />
-                  {fieldState.error ? (
-                    <FieldDescription className="text-destructive">
-                      {fieldState.error.message}
-                    </FieldDescription>
-                  ) : null}
+                  <FieldLabel>Country</FieldLabel>
+                  <FieldInput {...field} maxLength={2} autoComplete="country" />
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
             />
@@ -415,11 +410,16 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Owner / principal contact</FieldLabel>
-                  <ContactSelect
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Unset"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <ContactSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Unset"
+                      />
+                    )}
+                  </FieldControlBind>
                 </Field>
               )}
             />
@@ -430,11 +430,16 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Primary contact</FieldLabel>
-                  <ContactSelect
-                    value={field.value ?? ''}
-                    onChange={field.onChange}
-                    placeholder="Unset"
-                  />
+                  <FieldControlBind>
+                    {(control) => (
+                      <ContactSelect
+                        id={control.id}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        placeholder="Unset"
+                      />
+                    )}
+                  </FieldControlBind>
                 </Field>
               )}
             />
@@ -450,8 +455,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
             control={form.control}
             render={({ field }) => (
               <Field>
-                <FieldLabel htmlFor="org-notes">Operational notes</FieldLabel>
-                <Textarea {...field} id="org-notes" rows={4} />
+                <FieldLabel>Operational notes</FieldLabel>
+                <FieldTextarea {...field} rows={4} />
               </Field>
             )}
           />

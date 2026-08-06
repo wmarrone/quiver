@@ -1,5 +1,5 @@
+import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
 import {
-  useDeactivateDocumentMutation,
   useDocumentsForHost,
   useDownloadDocument,
   useUploadDocumentMutation,
@@ -76,10 +76,10 @@ function DocumentsListBody({
 }) {
   const listQuery = useDocumentsForHost(hostType, hostSlug)
   const uploadMut = useUploadDocumentMutation()
-  const deactivateMut = useDeactivateDocumentMutation()
   const download = useDownloadDocument()
 
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [documentType, setDocumentType] = useState<DocumentTypeKey>('other')
@@ -120,15 +120,6 @@ function DocumentsListBody({
       resetUploadForm()
     } catch {
       toast.error('Could not upload document.')
-    }
-  }
-
-  async function onDelete(doc: DocumentResponse) {
-    try {
-      await deactivateMut.mutateAsync(doc.slug)
-      toast.success('Document removed.')
-    } catch {
-      toast.error('Could not remove document.')
     }
   }
 
@@ -213,7 +204,7 @@ function DocumentsListBody({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => void onDelete(d)}
+                      onClick={() => setPendingRemove(d)}
                       aria-label={`Remove ${d.title}`}
                     >
                       <Trash2 className="size-4" />
@@ -225,6 +216,14 @@ function DocumentsListBody({
           </TableBody>
         </Table>
       )}
+
+      <RemoveDocumentDialog
+        document={pendingRemove}
+        open={pendingRemove != null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRemove(null)
+        }}
+      />
 
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
         <DialogContent>
@@ -253,12 +252,12 @@ function DocumentsListBody({
               <Input id="doc-title" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div className="grid gap-2">
-              <Label>Document type</Label>
+              <Label htmlFor="doc-type">Document type</Label>
               <Select
                 value={documentType}
                 onValueChange={(v) => setDocumentType(v as DocumentTypeKey)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="doc-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

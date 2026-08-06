@@ -3,6 +3,7 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -60,6 +61,9 @@ export function BullseyeSimulatorConfigDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Simulator configuration</DialogTitle>
+          <DialogDescription>
+            Set ring count and hearing-level breakpoints for the Bullseye simulator.
+          </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4 py-2">
           <div className="flex flex-col gap-1">

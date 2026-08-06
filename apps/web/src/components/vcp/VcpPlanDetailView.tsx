@@ -5,6 +5,15 @@ import {
   useVcpPlanMutations,
   useVcpPlanProjectQuery,
 } from '@/hooks/useVcpPlans'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@quiver/core-ui/components/ui/alert-dialog'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -31,6 +40,7 @@ export function VcpPlanDetailView() {
   const navigate = useNavigate()
   const plan = detailQuery.data
   const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const horizon: PlanHorizon = horizonOverride ?? plan?.projectionMonths ?? 36
 
   const projectQuery = useVcpPlanProjectQuery(slug, {
@@ -111,15 +121,37 @@ export function VcpPlanDetailView() {
             variant="outline"
             className="text-destructive"
             disabled={mutations.deletePlan.isPending}
-            onClick={() => {
-              if (!window.confirm('Delete this plan?')) return
-              void mutations.deletePlan.mutateAsync().then(() => navigate('/vcp/plans'))
-            }}
+            onClick={() => setDeleteOpen(true)}
           >
             Delete
           </Button>
         </div>
       </header>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {plan.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the plan and its structure. This cannot be undone from the
+              UI.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={mutations.deletePlan.isPending}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={mutations.deletePlan.isPending}
+              onClick={() => {
+                void mutations.deletePlan.mutateAsync().then(() => navigate('/vcp/plans'))
+              }}
+            >
+              {mutations.deletePlan.isPending ? 'Deleting…' : 'Delete plan'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {mutations.setStatus.isError || mutations.patchPlan.isError || projectQuery.isError ? (
         <Alert variant="destructive">

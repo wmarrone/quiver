@@ -1,4 +1,6 @@
+import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { AddUserForm } from '@/components/users/AddUserForm'
 import {
   buildUnifiedUserRoster,
@@ -9,6 +11,7 @@ import { DeactivateUserDialog } from '@/components/users/DeactivateUserDialog'
 import { EditEhrUserDialog } from '@/components/users/EditEhrUserDialog'
 import { EditUserDialog } from '@/components/users/EditUserDialog'
 import { useCdrEhrUsersList } from '@/hooks/useCdrEhrUsers'
+import { useClientPagination } from '@/hooks/useClientPagination'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUserMembershipsNavVisibility } from '@/hooks/useUserMemberships'
@@ -235,6 +238,18 @@ export function UserList({
   const isLoading = listQuery.isLoading || (practiceOrg && ehrListQuery.isLoading)
   const isError = listQuery.isError || (practiceOrg && ehrListQuery.isError)
 
+  const filtersActive =
+    search.trim().length > 0 ||
+    roleFilter !== ALL ||
+    locationFilter !== ALL ||
+    sourceFilter !== SOURCE_ALL ||
+    showDeactivated
+
+  const pagination = useClientPagination(rows, {
+    pageSize: 25,
+    resetKey: `${roleFilter}|${locationFilter}|${sourceFilter}|${showDeactivated}|${search}|${practiceOrg}`,
+  })
+
   if (isLoading) {
     return (
       <div className="space-y-4">
@@ -261,9 +276,13 @@ export function UserList({
 
   if (isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load users.
-      </p>
+      <QueryError
+        message="Failed to load users."
+        onRetry={() => {
+          void listQuery.refetch()
+          if (practiceOrg) void ehrListQuery.refetch()
+        }}
+      />
     )
   }
 
@@ -351,13 +370,16 @@ export function UserList({
 
       {rows.length === 0 ? (
         <EmptyState
-          title="No users match"
-          description="Try changing filters or add a user."
+          title={filtersActive ? 'No users match' : 'No users yet'}
+          description={
+            filtersActive ? 'Try changing filters or add a user.' : 'Add a user to get started.'
+          }
           icon={Users}
+          noFilterMatches={filtersActive}
         />
       ) : (
-        <div className="rounded-md border">
-          <Table>
+        <>
+          <Table accessibleName="Users">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
@@ -371,13 +393,17 @@ export function UserList({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row) => {
+              {pagination.pageItems.map((row) => {
                 const u = row.quiverUser
                 const status = rowStatus(row)
                 const impersonateBlocked =
                   u == null ||
                   u.deactivatedAt != null ||
                   (effectiveOrgTypeForUsers === PLATFORM_ORG_TYPE_CODE && u.isAdmin)
+                const locationSummary =
+                  u == null || u.locationIds.length === 0
+                    ? null
+                    : u.locationIds.map((id) => locationNameById.get(id) ?? `#${id}`).join(', ')
 
                 return (
                   <TableRow key={row.key}>
@@ -387,7 +413,10 @@ export function UserList({
                         {provisioningBadge(u)}
                       </span>
                     </TableCell>
-                    <TableCell className="max-w-[200px] truncate font-mono text-sm">
+                    <TableCell
+                      className="max-w-[200px] truncate font-mono text-sm"
+                      title={row.email ?? undefined}
+                    >
                       {row.email ?? (
                         <Badge variant="outline" className="font-sans">
                           No email
@@ -410,13 +439,11 @@ export function UserList({
                     </TableCell>
                     {practiceOrg ? <TableCell>{ehrProviderBadge(row.ehrUser)}</TableCell> : null}
                     <TableCell className="max-w-[220px] text-sm">
-                      {u == null || u.locationIds.length === 0 ? (
+                      {locationSummary == null ? (
                         <span className="text-muted-foreground">—</span>
                       ) : (
-                        <span className="line-clamp-2">
-                          {u.locationIds
-                            .map((id) => locationNameById.get(id) ?? `#${id}`)
-                            .join(', ')}
+                        <span className="line-clamp-2" title={locationSummary}>
+                          {locationSummary}
                         </span>
                       )}
                     </TableCell>
@@ -477,7 +504,8 @@ export function UserList({
               })}
             </TableBody>
           </Table>
-        </div>
+          <ClientPagination pagination={pagination} />
+        </>
       )}
 
       <AddUserForm

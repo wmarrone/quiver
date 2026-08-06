@@ -1,4 +1,5 @@
 import { useCdrFeeMappingsQuery, usePutCdrFeeMappingMutation } from '@/hooks/useCdrFeeMappings'
+import { formatUsd } from '@/lib/format'
 import type { CdrFeeMappingRow, TpaFeeRoleKey } from '@quiver/types'
 import { TPA_FEE_ROLES } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -46,11 +47,7 @@ function feeRoleLabel(key: TpaFeeRoleKey | null): string {
 }
 
 function formatUsdFromCents(cents: number): string {
-  return (cents / 100).toLocaleString('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  })
+  return formatUsd(cents / 100, { maximumFractionDigits: 0 })
 }
 
 function compareRows(a: CdrFeeMappingRow, b: CdrFeeMappingRow, key: SortKey, dir: SortDir): number {

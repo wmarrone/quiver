@@ -1,6 +1,10 @@
+import { CursorListFooter } from '@/components/common/CursorListFooter'
+import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { useCdrPatients } from '@/hooks/useCdrPatients'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { canAccessFeature } from '@/lib/featureAccess'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -15,9 +19,9 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Target } from 'lucide-react'
+import { Target, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 type PatientListProps = {
   basePath?: string
@@ -64,6 +68,11 @@ export function PatientList({
     limit: 50,
   })
 
+  const rows = useMemo(() => listQuery.data?.pages.flatMap((p) => p.items) ?? [], [listQuery.data])
+
+  const filtersActive =
+    debouncedSearch.length > 0 || hasInsurancePolicy || hasRemsMeasures || includeDeactivated
+
   if (listQuery.isLoading) {
     return (
       <div className="space-y-4">
@@ -75,13 +84,9 @@ export function PatientList({
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load patients.
-      </p>
+      <QueryError message="Failed to load patients." onRetry={() => void listQuery.refetch()} />
     )
   }
-
-  const rows = listQuery.data?.items ?? []
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,69 +135,80 @@ export function PatientList({
         </div>
       </div>
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>DOB</TableHead>
-            <TableHead>EHR id</TableHead>
-            <TableHead>Updated</TableHead>
-            <TableHead>Status</TableHead>
-            {showBullseyeActions ? <TableHead>Actions</TableHead> : null}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow>
-              <TableCell
-                colSpan={showBullseyeActions ? 6 : 5}
-                className="text-muted-foreground text-center"
-              >
-                {hasRemsMeasures
-                  ? 'No patients with REM data match your filters.'
-                  : hasInsurancePolicy
-                    ? 'No patients with an active insurance policy match your filters.'
-                    : 'No patients found. Run an EHR sync from the org admin panel first.'}
-              </TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row) => (
-              <TableRow key={row.slug}>
-                <TableCell>
-                  <Link
-                    className="text-primary font-medium hover:underline"
-                    to={`${basePath}/${encodeURIComponent(row.slug)}`}
-                  >
-                    {displayName(row)}
-                  </Link>
-                </TableCell>
-                <TableCell>{row.dateOfBirth ?? '—'}</TableCell>
-                <TableCell className="font-mono text-xs">{row.ehrId ?? '—'}</TableCell>
-                <TableCell className="text-muted-foreground text-xs">
-                  {row.ehrUpdatedAt != null ? new Date(row.ehrUpdatedAt).toLocaleString() : '—'}
-                </TableCell>
-                <TableCell>
-                  {row.deactivatedAt != null ? (
-                    <Badge variant="secondary">Deactivated</Badge>
-                  ) : (
-                    <Badge variant="outline">Active</Badge>
-                  )}
-                </TableCell>
-                {showBullseyeActions ? (
-                  <TableCell>
-                    <Button variant="outline" size="sm" asChild>
-                      <Link to={`${bullseyeBasePath}?patient=${encodeURIComponent(row.slug)}`}>
-                        <Target className="mr-2 size-4" />
-                        Bullseye
-                      </Link>
-                    </Button>
-                  </TableCell>
-                ) : null}
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          noFilterMatches={filtersActive}
+          title={filtersActive ? 'No patients match' : 'No patients yet'}
+          description={
+            hasRemsMeasures
+              ? 'No patients with REM data match your filters.'
+              : hasInsurancePolicy
+                ? 'No patients with an active insurance policy match your filters.'
+                : filtersActive
+                  ? 'Try changing search or filters.'
+                  : 'Run an EHR sync from the org admin panel first.'
+          }
+        />
+      ) : (
+        <>
+          <Table accessibleName="Patients">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>DOB</TableHead>
+                <TableHead>EHR id</TableHead>
+                <TableHead>Updated</TableHead>
+                <TableHead>Status</TableHead>
+                {showBullseyeActions ? <TableHead>Actions</TableHead> : null}
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.slug}>
+                  <TableCell>
+                    <Link
+                      className="text-primary font-medium hover:underline"
+                      to={`${basePath}/${encodeURIComponent(row.slug)}`}
+                    >
+                      {displayName(row)}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{formatDate(row.dateOfBirth)}</TableCell>
+                  <TableCell className="font-mono text-xs">{row.ehrId ?? '—'}</TableCell>
+                  <TableCell className="text-muted-foreground text-xs">
+                    {formatDateTime(row.ehrUpdatedAt)}
+                  </TableCell>
+                  <TableCell>
+                    {row.deactivatedAt != null ? (
+                      <Badge variant="secondary">Deactivated</Badge>
+                    ) : (
+                      <Badge variant="outline">Active</Badge>
+                    )}
+                  </TableCell>
+                  {showBullseyeActions ? (
+                    <TableCell>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to={`${bullseyeBasePath}?patient=${encodeURIComponent(row.slug)}`}>
+                          <Target className="mr-2 size-4" />
+                          Bullseye
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <CursorListFooter
+            shownCount={rows.length}
+            hasMore={listQuery.hasNextPage === true}
+            isFetchingMore={listQuery.isFetchingNextPage}
+            onLoadMore={() => void listQuery.fetchNextPage()}
+            noun="patients"
+          />
+        </>
+      )}
     </div>
   )
 }

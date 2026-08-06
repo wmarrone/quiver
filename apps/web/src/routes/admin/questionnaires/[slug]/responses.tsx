@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { useQuestionnairesList, useQuestionnaireResponses } from '@/hooks/useQuestionnaires'
+import { formatDateTime } from '@/lib/format'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -70,8 +71,8 @@ export default function AdminQuestionnaireResponsesRoute() {
                 <TableCell>v{row.definitionVersion}</TableCell>
                 <TableCell>{row.status}</TableCell>
                 <TableCell>{row.isTest ? <Badge variant="secondary">test</Badge> : '—'}</TableCell>
-                <TableCell>{row.submittedAt ?? '—'}</TableCell>
-                <TableCell>{row.updatedAt}</TableCell>
+                <TableCell>{formatDateTime(row.submittedAt)}</TableCell>
+                <TableCell>{formatDateTime(row.updatedAt)}</TableCell>
                 <TableCell className="text-right">
                   <Button variant="outline" size="sm" asChild>
                     <Link to={`/admin/questionnaires/${slug}/responses/${row.id}`}>Open</Link>

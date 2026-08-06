@@ -3,6 +3,9 @@ import {
   formatSignedBillingCents,
   formatTransactionType,
 } from '@/components/clinicalReview/billingFormatters'
+import { CursorListFooter } from '@/components/common/CursorListFooter'
+import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { useCdrPayments } from '@/hooks/useCdrPayments'
 import type { CdrPatientClinicRef, CdrPatientProviderRef } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -17,8 +20,9 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import { CreditCard } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 type PaymentListProps = {
   basePath?: string
@@ -108,6 +112,16 @@ export function PaymentList({ basePath = '/clinical-review', contextLabel }: Pay
     limit: 50,
   })
 
+  const items = useMemo(() => listQuery.data?.pages.flatMap((p) => p.items) ?? [], [listQuery.data])
+
+  const filtersActive =
+    debouncedSearch.length > 0 ||
+    patientFilter != null ||
+    invoiceFilter != null ||
+    lineItemFilter != null ||
+    locationFilter != null ||
+    staffFilter != null
+
   if (listQuery.isLoading) {
     return (
       <div className="space-y-4">
@@ -119,13 +133,9 @@ export function PaymentList({ basePath = '/clinical-review', contextLabel }: Pay
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load payments.
-      </p>
+      <QueryError message="Failed to load payments." onRetry={() => void listQuery.refetch()} />
     )
   }
-
-  const items = listQuery.data?.items ?? []
 
   return (
     <div className="flex flex-col gap-4">
@@ -140,102 +150,120 @@ export function PaymentList({ basePath = '/clinical-review', contextLabel }: Pay
         <Label htmlFor="payment-search">Search</Label>
         <Input
           id="payment-search"
-          placeholder="Patient, charge ID, clinic, staff, method…"
+          placeholder="Patient, charge ID, location, staff, method…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
 
       {items.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No payments found.</p>
+        <EmptyState
+          icon={CreditCard}
+          noFilterMatches={filtersActive}
+          title={filtersActive ? 'No payments match' : 'No payments yet'}
+          description={
+            filtersActive
+              ? 'Try changing search or clearing filters.'
+              : 'Payments appear after billing data is imported.'
+          }
+        />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Patient</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Clinic</TableHead>
-              <TableHead>Staff</TableHead>
-              <TableHead>Invoice</TableHead>
-              <TableHead>Line item</TableHead>
-              <TableHead>Method</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((row) => (
-              <TableRow key={row.slug}>
-                <TableCell className="text-sm">
-                  <Link
-                    className="text-primary hover:underline"
-                    to={`${basePath}/${encodeURIComponent(row.patient.slug)}`}
-                  >
-                    {displayPatientName(row.patient)}
-                  </Link>
-                </TableCell>
-                <TableCell className="text-sm">
-                  <Link
-                    className="text-primary hover:underline"
-                    to={`${paymentsBase}/${encodeURIComponent(row.slug)}`}
-                  >
-                    {formatBillingDate(row.paidAt)}
-                  </Link>
-                </TableCell>
-                <TableCell className="text-sm">
-                  <ClinicCell
-                    clinicName={row.clinicName}
-                    location={row.location}
-                    paymentsBase={paymentsBase}
-                  />
-                </TableCell>
-                <TableCell className="text-sm">
-                  <StaffCell
-                    staffName={row.staffName}
-                    staff={row.staff}
-                    paymentsBase={paymentsBase}
-                  />
-                </TableCell>
-                <TableCell className="text-sm">
-                  {row.invoice != null ? (
-                    <Link
-                      className="text-primary hover:underline"
-                      to={`${invoicesBase}/${encodeURIComponent(row.invoice.slug)}`}
-                    >
-                      {row.invoice.ehrId ?? '—'}
-                    </Link>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell className="max-w-[160px] truncate text-sm">
-                  {row.lineItem != null ? (
-                    <Link
-                      className="text-primary hover:underline"
-                      to={`${lineItemsBase}?lineItem=${encodeURIComponent(row.lineItem.slug)}`}
-                      title={row.lineItem.description ?? undefined}
-                    >
-                      {row.lineItem.description ?? '—'}
-                    </Link>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell className="text-sm">{row.paymentMethod ?? '—'}</TableCell>
-                <TableCell className="text-sm">
-                  {row.transactionType != null ? (
-                    <Badge variant="outline">{formatTransactionType(row.transactionType)}</Badge>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell className="text-right text-sm font-medium">
-                  {formatSignedBillingCents(row.amountCents)}
-                </TableCell>
+        <>
+          <Table accessibleName="Payments">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Patient</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Location</TableHead>
+                <TableHead>Staff</TableHead>
+                <TableHead>Invoice</TableHead>
+                <TableHead>Line item</TableHead>
+                <TableHead>Method</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {items.map((row) => (
+                <TableRow key={row.slug}>
+                  <TableCell className="text-sm">
+                    <Link
+                      className="text-primary hover:underline"
+                      to={`${basePath}/${encodeURIComponent(row.patient.slug)}`}
+                    >
+                      {displayPatientName(row.patient)}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <Link
+                      className="text-primary hover:underline"
+                      to={`${paymentsBase}/${encodeURIComponent(row.slug)}`}
+                    >
+                      {formatBillingDate(row.paidAt)}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <ClinicCell
+                      clinicName={row.clinicName}
+                      location={row.location}
+                      paymentsBase={paymentsBase}
+                    />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <StaffCell
+                      staffName={row.staffName}
+                      staff={row.staff}
+                      paymentsBase={paymentsBase}
+                    />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {row.invoice != null ? (
+                      <Link
+                        className="text-primary hover:underline"
+                        to={`${invoicesBase}/${encodeURIComponent(row.invoice.slug)}`}
+                      >
+                        {row.invoice.ehrId ?? '—'}
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                  <TableCell className="max-w-[160px] truncate text-sm">
+                    {row.lineItem != null ? (
+                      <Link
+                        className="text-primary hover:underline"
+                        to={`${lineItemsBase}?lineItem=${encodeURIComponent(row.lineItem.slug)}`}
+                        title={row.lineItem.description ?? undefined}
+                      >
+                        {row.lineItem.description ?? '—'}
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                  <TableCell className="text-sm">{row.paymentMethod ?? '—'}</TableCell>
+                  <TableCell className="text-sm">
+                    {row.transactionType != null ? (
+                      <Badge variant="outline">{formatTransactionType(row.transactionType)}</Badge>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right text-sm font-medium">
+                    {formatSignedBillingCents(row.amountCents)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <CursorListFooter
+            shownCount={items.length}
+            hasMore={listQuery.hasNextPage === true}
+            isFetchingMore={listQuery.isFetchingNextPage}
+            onLoadMore={() => void listQuery.fetchNextPage()}
+            noun="payments"
+          />
+        </>
       )}
     </div>
   )

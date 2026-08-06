@@ -35,7 +35,7 @@ export default function AdminDocDetailRoute() {
       <div className="grid w-full gap-6 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start">
         <aside className="border-border bg-card shrink-0 rounded-lg border p-4 md:sticky md:top-4 md:self-start">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Docs</h2>
+            <p className="text-sm font-semibold">Docs</p>
             <Button variant="link" className="h-auto p-0 text-xs" asChild>
               <Link to="/admin/docs">All</Link>
             </Button>

@@ -1,4 +1,5 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
+import { formatDateTime } from '@/lib/format'
 import type { CdrPatientDetailResponse } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -20,13 +21,6 @@ function formatDuration(seconds: number | null | undefined): string {
   const hours = Math.floor(minutes / 60)
   const rem = minutes % 60
   return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`
-}
-
-function formatDateTime(iso: string | null): string {
-  if (iso == null) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleString()
 }
 
 export function VisitsCard({ data }: { data: CdrPatientDetailResponse }) {

@@ -1,4 +1,4 @@
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgResponse } from '@quiver/types'
 import { EHR_SYSTEMS, ehrBindingFormSchema, type EhrBindingFormValues } from '@quiver/types'
@@ -22,11 +22,11 @@ import {
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
+import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useForm } from 'react-hook-form'
@@ -95,7 +95,10 @@ export function EhrBindingDialog({ org, open, onOpenChange }: EhrBindingDialogPr
       <DialogContent>
         <form
           className="flex flex-col gap-4"
-          onSubmit={form.handleSubmit((values) => saveMut.mutate(values), notifyFormErrors)}
+          onSubmit={form.handleSubmit(
+            (values) => saveMut.mutate(values),
+            createNotifyFormErrors(form),
+          )}
         >
           <DialogHeader>
             <DialogTitle>EHR binding</DialogTitle>
@@ -117,9 +120,9 @@ export function EhrBindingDialog({ org, open, onOpenChange }: EhrBindingDialogPr
                       field.onChange(v === EHR_NONE_VALUE ? undefined : Number(v))
                     }
                   >
-                    <SelectTrigger className="w-full">
+                    <FieldSelectTrigger className="w-full">
                       <SelectValue placeholder="Not connected" />
-                    </SelectTrigger>
+                    </FieldSelectTrigger>
                     <SelectContent>
                       <SelectItem value={EHR_NONE_VALUE}>Not connected</SelectItem>
                       {EHR_SYSTEMS.map((s) => (

@@ -3,6 +3,7 @@ import { AuthDomainList } from '@/components/admin/authDomains/AuthDomainList'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
@@ -29,6 +30,9 @@ export default function AdminAuthDomainsListRoute() {
         <DialogContent className="max-h-[min(90vh,900px)] max-w-[min(96vw,960px)] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>New auth domain</DialogTitle>
+            <DialogDescription>
+              Map an email domain to an identity provider and configure sign-in for that domain.
+            </DialogDescription>
           </DialogHeader>
           <AuthDomainCreateWizard
             initialOrgSlug={initialOrgSlug}

@@ -1,17 +1,15 @@
+import { formatDate, formatUsd } from '@/lib/format'
+
 export function formatBillingDate(iso: string | null): string {
   if (iso == null) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString()
+  return formatDate(iso)
 }
 
 export function formatBillingCents(cents: string | null): string {
   if (cents == null) return '—'
   const value = Number.parseInt(cents, 10)
   if (!Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(
-    value / 100,
-  )
+  return formatUsd(value / 100)
 }
 
 const INVOICE_STATUS_LABELS: Record<string, string> = {
@@ -51,9 +49,6 @@ export function formatSignedBillingCents(cents: string | null): string {
   if (cents == null) return '—'
   const value = Number.parseInt(cents, 10)
   if (!Number.isFinite(value)) return '—'
-  const formatted = new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: 'USD',
-  }).format(Math.abs(value) / 100)
+  const formatted = formatUsd(Math.abs(value) / 100)
   return value < 0 ? `-${formatted}` : formatted
 }

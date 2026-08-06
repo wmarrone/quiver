@@ -12,6 +12,7 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -170,6 +171,9 @@ export function ReportingHoursAdmin() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Add provider assignment</DialogTitle>
+              <DialogDescription>
+                Assign weekly provider hours to a location with an effective date range.
+              </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-2">
               <div className="grid gap-2">
@@ -242,11 +246,22 @@ export function ReportingHoursAdmin() {
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={createAssignment.isPending}
+                onClick={() => setDialogOpen(false)}
+              >
                 Cancel
               </Button>
-              <Button type="button" onClick={() => void handleCreateAssignment()}>
-                Save
+              <Button
+                type="button"
+                disabled={
+                  createAssignment.isPending || !locationSlug || !providerSlug || !effectiveStart
+                }
+                onClick={() => void handleCreateAssignment()}
+              >
+                {createAssignment.isPending ? 'Saving…' : 'Save'}
               </Button>
             </DialogFooter>
           </DialogContent>

@@ -1,6 +1,6 @@
 import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
-import { notifyFormErrors } from '@/lib/formErrors'
+import { createNotifyFormErrors } from '@/lib/formErrors'
 import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -120,7 +120,7 @@ export function EditUserDialog({
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            void form.handleSubmit(onSubmit, notifyFormErrors)(e)
+            void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)
           }}
         >
           <FieldGroup className="gap-4 py-2">

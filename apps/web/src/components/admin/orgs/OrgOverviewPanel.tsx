@@ -2,6 +2,7 @@ import { OrgForm } from '@/components/admin/orgs/OrgForm'
 import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
+import { formatDateTime } from '@/lib/format'
 import type { OrgResponse } from '@quiver/types'
 import { ORG_TYPE_BY_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -206,7 +207,7 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
           </div>
           <div>
             <div className="text-muted-foreground">Updated</div>
-            <div className="font-medium">{new Date(org.updatedAt).toLocaleString()}</div>
+            <div className="font-medium">{formatDateTime(org.updatedAt)}</div>
           </div>
         </CardContent>
       </Card>

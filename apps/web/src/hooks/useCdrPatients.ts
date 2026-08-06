@@ -2,15 +2,24 @@ import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CdrPatientsListQuery } from '@quiver/api-client'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useCdrPatients(query: CdrPatientsListQuery) {
+type CdrPatientsInfiniteQuery = Omit<CdrPatientsListQuery, 'cursor'>
+
+/** Forward-only cursor list via `nextCursor` (no total / offset). */
+export function useCdrPatients(query: CdrPatientsInfiniteQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['cdrPatients', { ...query, xOrgContext: xOrgContext ?? null, orgSlug }],
-    queryFn: () => client.cdr.listPatients(query, xOrgContext),
+    queryFn: ({ pageParam }) =>
+      client.cdr.listPatients(
+        { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
+        xOrgContext,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   })
 }
 

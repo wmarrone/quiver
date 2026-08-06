@@ -13,6 +13,7 @@ import { SelectionSection } from '../../showcase/sections/SelectionSection'
 import { OverlaysSection } from '../../showcase/sections/OverlaysSection'
 import { NavigationSection } from '../../showcase/sections/NavigationSection'
 import { DataDisplaySection } from '../../showcase/sections/DataDisplaySection'
+import { LayoutSection } from '../../showcase/sections/LayoutSection'
 import { TreeSection } from '../../showcase/sections/TreeSection'
 import { FeedbackSection } from '../../showcase/sections/FeedbackSection'
 
@@ -29,6 +30,7 @@ const COMPONENT_SECTIONS = [
   'overlays',
   'navigation',
   'data-display',
+  'layout',
   'tree',
   'feedback',
 ] as const
@@ -107,6 +109,10 @@ export function ComponentsPage() {
 
       <SectionBlock id="data-display" title="Data Display">
         <DataDisplaySection />
+      </SectionBlock>
+
+      <SectionBlock id="layout" title="Layout">
+        <LayoutSection />
       </SectionBlock>
 
       <SectionBlock id="tree" title="Tree">

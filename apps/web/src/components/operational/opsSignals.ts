@@ -5,6 +5,7 @@ import {
   locationMatchesOpsContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
+import { formatDate, formatUsdCompact } from '@/lib/format'
 import type {
   BillingFrequencyKey,
   EquipmentResponse,
@@ -141,11 +142,7 @@ export function noticeDeadline(contract: {
 }
 
 export function formatCurrencyCompact(n: number): string {
-  const sign = n < 0 ? '-' : ''
-  const abs = Math.abs(n)
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`
-  if (abs >= 10_000) return `${sign}$${Math.round(abs / 1000)}k`
-  return `${sign}$${Math.round(abs).toLocaleString()}`
+  return formatUsdCompact(n)
 }
 
 export function worstSeverity(items: AttentionItem[]): Severity | null {
@@ -410,10 +407,11 @@ function startOfUtcDay(d: Date): Date {
 function formatShortDate(iso: string): string {
   const d = parseIsoDateOnly(iso)
   if (d == null) return iso
-  return d.toLocaleDateString('en-US', {
+  return formatDate(d, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     timeZone: 'UTC',
+    locale: 'en-US',
   })
 }

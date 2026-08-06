@@ -499,7 +499,9 @@ export function ArchimedesScenarioGrid({
                         />
                       ) : (
                         <div className="flex min-w-0 flex-1 items-center gap-0.5">
-                          <span className="truncate text-sm font-medium">{row.name}</span>
+                          <span className="truncate text-sm font-medium" title={row.name}>
+                            {row.name}
+                          </span>
                           <Button
                             type="button"
                             variant="ghost"

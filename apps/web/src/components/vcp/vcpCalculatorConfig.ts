@@ -1,4 +1,5 @@
 import { formatVcpMinutesAsHoursMinutes } from '@/components/vcp/vcpTimeFormat'
+import { formatPercent, formatUsd } from '@/lib/format'
 import {
   VCP_METRIC_DEFINITION_BY_FIELD,
   type VcpMetricField,
@@ -45,12 +46,6 @@ export function parseVcpInputValue(raw: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-const usd = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 0,
-})
-
 export function formatVcpValue(format: VcpMetricFormat, value: number | null = null): string {
   if (value === null) {
     switch (format) {
@@ -67,9 +62,9 @@ export function formatVcpValue(format: VcpMetricFormat, value: number | null = n
 
   switch (format) {
     case 'currency':
-      return usd.format(value)
+      return formatUsd(value, { maximumFractionDigits: 0 })
     case 'percentage':
-      return `${value}%`
+      return formatPercent(value)
     case 'time':
       return formatVcpMinutesAsHoursMinutes(value)
     case 'number':

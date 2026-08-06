@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/format'
 import type { CdrPatientMeasureItem } from '@quiver/types'
 
 export type RemEarSide = 'left' | 'right' | 'unknown'
@@ -200,8 +201,7 @@ export function formatRemDeviceSlugs(_group: RemMeasureSessionGroup): string {
 }
 
 export function formatRemSessionGroupLabel(group: RemMeasureSessionGroup): string {
-  const date =
-    group.observedAt != null ? new Date(group.observedAt).toLocaleString() : 'Unknown date'
+  const date = group.observedAt != null ? formatDateTime(group.observedAt) : 'Unknown date'
   const ears = formatRemEarSummary(group.ears)
   return `${date} · ${ears}`
 }

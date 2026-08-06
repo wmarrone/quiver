@@ -2,15 +2,24 @@ import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CdrPaymentsListQuery } from '@quiver/api-client'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
-export function useCdrPayments(query: CdrPaymentsListQuery) {
+type CdrPaymentsInfiniteQuery = Omit<CdrPaymentsListQuery, 'cursor'>
+
+/** Forward-only cursor list via `nextCursor` (no total / offset). */
+export function useCdrPayments(query: CdrPaymentsInfiniteQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['cdrPayments', { ...query, xOrgContext: xOrgContext ?? null, orgSlug }],
-    queryFn: () => client.cdr.listPayments(query, xOrgContext),
+    queryFn: ({ pageParam }) =>
+      client.cdr.listPayments(
+        { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
+        xOrgContext,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   })
 }
 

@@ -186,6 +186,44 @@ export function NavGroups({ groups }: { groups: NavGroup[] }) {
   )
 }
 
+/**
+ * Resolve the human page label for the current location from shell nav groups,
+ * using the same active-matching rules as the sidebar.
+ */
+export function resolveNavTitle(
+  pathname: string,
+  hash: string,
+  navGroups: NavGroup[],
+): string | undefined {
+  let bestTitle: string | undefined
+  let bestScore = -1
+
+  for (const group of navGroups) {
+    for (const item of group.items) {
+      const hasChildren = (item.items?.length ?? 0) > 0
+      if (hasChildren) {
+        const activeChildUrl = activeSubItemUrl(pathname, hash, item.items)
+        if (activeChildUrl != null) {
+          const sub = item.items?.find((s) => s.url === activeChildUrl)
+          if (sub != null && activeChildUrl.length > bestScore) {
+            bestScore = activeChildUrl.length
+            bestTitle = sub.title
+          }
+          continue
+        }
+      }
+      if (!isNavUrlActive(pathname, item.url, item.matchEnd)) continue
+      const pathOnly = item.url.split('#')[0] ?? ''
+      if (pathOnly.length > bestScore) {
+        bestScore = pathOnly.length
+        bestTitle = item.title
+      }
+    }
+  }
+
+  return bestTitle
+}
+
 /** @deprecated Prefer NavGroups with a single group. */
 export function NavMain({
   items,
