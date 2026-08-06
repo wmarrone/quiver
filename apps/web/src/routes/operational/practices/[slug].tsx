@@ -111,9 +111,12 @@ export default function OperationalPracticeDetailRoute() {
   }
 
   if (slug.length === 0 || practice == null || signals == null) {
+    const scopeIsSelfOnly =
+      (practicesQuery.data?.practices ?? []).length > 0 &&
+      (practicesQuery.data?.practices ?? []).every((p) => p.isSelf)
     return (
       <p className="text-destructive text-sm" role="alert">
-        Practice not found in your portfolio.
+        {scopeIsSelfOnly ? 'Practice not found.' : 'Practice not found in your portfolio.'}
       </p>
     )
   }
@@ -147,19 +150,21 @@ export default function OperationalPracticeDetailRoute() {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
-      <Breadcrumb className="w-full min-w-0">
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link to="/operational/practices">Practices</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{practice.name}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      {practice.isSelf !== true ? (
+        <Breadcrumb className="w-full min-w-0">
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <Link to="/operational/practices">Practices</Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{practice.name}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      ) : null}
 
       <div data-slug={practice.orgSlug}>
         <h1 className="text-2xl font-semibold tracking-tight">{practice.name}</h1>

@@ -121,7 +121,9 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
-function mockPracticeSession() {
+function mockPracticeSession(
+  overrides: { orgSlug?: string; operationalScopeOrgCount?: number } = {},
+) {
   mockSessionQuery.mockReturnValue({
     data: {
       principal: {
@@ -131,7 +133,7 @@ function mockPracticeSession() {
         firstName: 'A',
         lastName: 'B',
         orgId: 10,
-        orgSlug: 'practice-org',
+        orgSlug: overrides.orgSlug ?? 'practice-org',
         orgType: 2,
         isAdmin: true,
         isProvider: false,
@@ -141,6 +143,7 @@ function mockPracticeSession() {
         homeOrgId: 10,
         homeOrgType: 2,
         homeIsAdmin: true,
+        operationalScopeOrgCount: overrides.operationalScopeOrgCount ?? 1,
       },
       impersonation: null,
     },
@@ -271,6 +274,10 @@ describe('operational routes smoke', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Hub Practice' })).toBeInTheDocument(),
     )
+    expect(screen.getByRole('link', { name: 'Practices' })).toHaveAttribute(
+      'href',
+      '/operational/practices',
+    )
     expect(screen.getByRole('heading', { name: /^Needs attention$/i })).toBeInTheDocument()
     expect(document.getElementById('section-locations')).toBeTruthy()
     expect(document.getElementById('section-contracts')).toBeTruthy()
@@ -289,7 +296,35 @@ describe('operational routes smoke', () => {
     })
   })
 
-  it('renders locations list page', async () => {
+  it('renders self practice dashboard without Practices breadcrumb', async () => {
+    mockPracticeSession({ orgSlug: 'hub' })
+    server.use(
+      http.get(`${testApiBase}/api/ops-scope/practices`, () =>
+        HttpResponse.json({
+          practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', isSelf: true }],
+          selfOrgId: 10,
+          selfOrgSlug: 'hub',
+          selfName: 'Hub Practice',
+          canOwnNetworkScope: false,
+          operationalScopeOrgCount: 1,
+        }),
+      ),
+    )
+    renderRoute(<PracticeDetailRoute />, {
+      initialEntries: ['/operational/practices/hub'],
+      path: '/operational/practices/:slug',
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Hub Practice' })).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('link', { name: 'Practices' })).not.toBeInTheDocument()
+    expect(document.getElementById('section-locations')).toBeTruthy()
+    expect(document.getElementById('section-profile')).toBeTruthy()
+  })
+
+  it('renders locations list page and opens add location form', async () => {
+    const user = userEvent.setup()
     mockPracticeSession()
     renderRoute(<LocationsRoute />, {
       initialEntries: ['/operational/locations'],
@@ -297,12 +332,18 @@ describe('operational routes smoke', () => {
     })
 
     expect(screen.getByRole('heading', { name: /^Locations$/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Your practice sites for facilities, leases, licenses, and equipment/i),
+    ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('link', { name: 'Hub Main' })).toBeInTheDocument())
     expect(screen.getByRole('link', { name: 'Hub Main' })).toHaveAttribute(
       'href',
       '/operational/locations/hub-main',
     )
     expect(screen.getByText('Annual run-rate')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Add location/i }))
+    expect(await screen.findByRole('heading', { name: /^Add location$/i })).toBeInTheDocument()
   })
 
   it('renders location detail dashboard sections', async () => {

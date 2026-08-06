@@ -19,6 +19,7 @@ import {
   VCP_PLANS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
+  operationalSelfPracticeNavLink,
   type NavLinkDefinition,
 } from './navRegistry'
 
@@ -149,19 +150,10 @@ function buildSectionLinks(
   if (
     sectionKey === 'facilities' &&
     (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
-    canAccessFeature(ac, 'operational.facilities.manage')
-  ) {
-    // Practice / practice-group: self profile under Operational (flat practice shell).
-    if (opts.shell === 'practice' || opts.principal.isPracticeGroup === true) {
-      links.push(PRACTICE_PROFILE_NAV_LINK)
-    }
-  }
-  if (
-    sectionKey === 'facilities' &&
-    (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
     (canAccessFeature(ac, 'operational.facilities.manage') ||
       canAccessFeature(ac, 'operational.equipment.manage'))
   ) {
+    // Operator shell legacy flat path. Practice/portfolio use buildOperationalGroups.
     links.push(CONTACTS_NAV_LINK)
     links.push(VENDORS_NAV_LINK)
   }
@@ -178,10 +170,11 @@ function buildSectionLinks(
 }
 
 /**
- * Portfolio Operational nav: Practices + Locations lead, then labeled subheadings
- * for Agreements, Equipment, and Directory.
+ * Operational nav for portfolio and practice shells: Practices/Practice + Locations
+ * lead, then labeled subheadings for Agreements, Equipment, and Directory.
+ * Operator shell keeps the legacy flat facilities links via {@link buildSectionLinks}.
  */
-function buildPortfolioOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
+function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
   const ac = opts.features
   const scopeCount = opts.principal.operationalScopeOrgCount ?? 1
   if (scopeCount === 0) {
@@ -197,10 +190,16 @@ function buildPortfolioOperationalGroups(opts: BuildFeatureNavGroupsOptions): Na
   const groups: NavGroup[] = []
 
   if (hasFacilities) {
-    const primary: NavLinkDefinition[] = [
-      OPERATIONAL_PRACTICES_NAV_LINK,
-      OPERATIONAL_LOCATIONS_NAV_LINK,
-    ]
+    const primary: NavLinkDefinition[] = []
+    if (opts.shell === 'practice') {
+      const orgSlug = opts.principal.orgSlug.trim()
+      if (orgSlug.length > 0) {
+        primary.push(operationalSelfPracticeNavLink(orgSlug))
+      }
+    } else {
+      primary.push(OPERATIONAL_PRACTICES_NAV_LINK)
+    }
+    primary.push(OPERATIONAL_LOCATIONS_NAV_LINK)
     if (opts.principal.isPracticeGroup === true) {
       primary.push(PRACTICE_PROFILE_NAV_LINK)
     }
@@ -243,8 +242,8 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
   const groups: NavGroup[] = []
 
   for (const category of navCategoriesOrdered()) {
-    if (category.key === 'operational' && shell === 'portfolio') {
-      groups.push(...buildPortfolioOperationalGroups(opts))
+    if (category.key === 'operational' && shell !== 'operator') {
+      groups.push(...buildOperationalGroups(opts))
       continue
     }
 

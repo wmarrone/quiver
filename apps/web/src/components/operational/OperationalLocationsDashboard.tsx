@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/EmptyState'
+import { LocationForm } from '@/components/locations/LocationForm'
 import { LocationSummaryCard } from '@/components/operational/LocationSummaryCard'
 import { OpsMetricStrip } from '@/components/operational/OpsMetricStrip'
 import { buildOpsSignals } from '@/components/operational/opsSignals'
@@ -6,15 +7,27 @@ import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { MapPin } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+
+type OperationalLocationsDashboardProps = {
+  /** Hide owner practice links on cards (single-practice / practice shell). */
+  hideOwnerLink?: boolean
+  /** Prefill owning practice when creating from a single-practice session. */
+  initialOwnerPracticeSlug?: string
+}
 
 /**
- * Portfolio locations list as a KPI strip + card grid.
+ * Locations list as a KPI strip + card grid (portfolio and practice shells).
  * The table lens ({@link OperationalLocationList}) remains for embedded detail sections.
  */
-export function OperationalLocationsDashboard() {
+export function OperationalLocationsDashboard({
+  hideOwnerLink = false,
+  initialOwnerPracticeSlug,
+}: OperationalLocationsDashboardProps = {}) {
+  const [formOpen, setFormOpen] = useState(false)
   const locationsQuery = useLocationsList({ includeDeactivated: false })
   const contractsQuery = useVendorContractsList({})
   const licensesQuery = useOpsLicensesList({})
@@ -78,38 +91,57 @@ export function OperationalLocationsDashboard() {
     )
   }
 
-  if (cards.length === 0) {
-    return (
-      <EmptyState
-        title="No locations yet"
-        description="Practice sites across your portfolio appear here for facilities management."
-        icon={MapPin}
-      />
-    )
-  }
-
   return (
     <div className="flex flex-col gap-6">
-      <OpsMetricStrip
-        signals={portfolioSignals}
-        leading={{
-          label: 'Locations',
-          value: cards.length,
-          hint: `${portfolioSignals.counts.contracts} contracts · ${portfolioSignals.counts.equipment} assets`,
-        }}
-        loading={loading}
-      />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {cards.map(({ loc, signals, rentContracts }) => (
-          <LocationSummaryCard
-            key={loc.slug}
-            location={loc}
-            signals={signals}
-            rentContracts={rentContracts}
+      <div className="flex justify-end">
+        <Button type="button" onClick={() => setFormOpen(true)}>
+          Add location
+        </Button>
+      </div>
+
+      {cards.length === 0 ? (
+        <EmptyState
+          title="No locations yet"
+          description={
+            hideOwnerLink
+              ? 'Add a site to start tracking facilities, leases, and equipment for your practice.'
+              : 'Add a practice site to start tracking facilities across your portfolio.'
+          }
+          icon={MapPin}
+        />
+      ) : (
+        <>
+          <OpsMetricStrip
+            signals={portfolioSignals}
+            leading={{
+              label: 'Locations',
+              value: cards.length,
+              hint: `${portfolioSignals.counts.contracts} contracts · ${portfolioSignals.counts.equipment} assets`,
+            }}
             loading={loading}
           />
-        ))}
-      </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {cards.map(({ loc, signals, rentContracts }) => (
+              <LocationSummaryCard
+                key={loc.slug}
+                location={loc}
+                signals={signals}
+                rentContracts={rentContracts}
+                loading={loading}
+                hideOwnerLink={hideOwnerLink}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      <LocationForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        location={null}
+        variant="facilities"
+        initialOwnerPracticeSlug={initialOwnerPracticeSlug}
+      />
     </div>
   )
 }
