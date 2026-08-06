@@ -992,6 +992,7 @@ export {
   type GuestVerificationMode,
   type WorkflowDefinitionSchema,
 } from './workflows.js'
+export { canSubmitGuestVerify } from './guestVerifySubmit.js'
 export {
   QUESTION_TYPES,
   questionnaireSchema,
@@ -1068,6 +1069,7 @@ export type {
   CreateWorkflowAssignmentRequest,
   AddAssignmentItemRequest,
   WorkflowAssignmentDetail,
+  WorkflowGrantSummary,
   IssueGrantRequest,
   IssueGrantResponse,
   RemindResponse,

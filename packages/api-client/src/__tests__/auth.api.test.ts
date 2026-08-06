@@ -138,6 +138,40 @@ describe('auth', () => {
     await expect(client.auth.currentSession()).resolves.toBeNull()
   })
 
+  it('currentSession sends X-Org-Context when provided', async () => {
+    let sawHeader: string | null = null
+    server.use(
+      http.get(`${baseUrl}/auth/session`, ({ request }) => {
+        sawHeader = request.headers.get('X-Org-Context')
+        return HttpResponse.json({
+          principal: {
+            id: 9,
+            slug: 'x',
+            email: 'x@y.com',
+            firstName: 'X',
+            lastName: 'Y',
+            orgId: 1,
+            orgSlug: 'org-x',
+            orgType: 2,
+            isAdmin: false,
+            isProvider: false,
+            cognitoSub: null,
+            canAccessPhi: false,
+            homeUserId: 9,
+            homeOrgId: 1,
+            homeOrgType: 2,
+            homeIsAdmin: false,
+          },
+          impersonation: null,
+        })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.auth.currentSession('stakeholder-org')
+    expect(sawHeader).toBe('stakeholder-org')
+    expect(r?.principal.canAccessPhi).toBe(false)
+  })
+
   it('currentSession returns session response on 200', async () => {
     server.use(
       http.get(`${baseUrl}/auth/session`, () =>

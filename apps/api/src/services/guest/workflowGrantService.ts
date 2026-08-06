@@ -3,10 +3,10 @@ import { In, IsNull } from 'typeorm'
 import {
   DEFAULT_ASSIGNMENT_DEADLINE_DAYS,
   DEFAULT_KIOSK_GRANT_MAX_USES,
-  DEFAULT_KIOSK_GRANT_TTL_MS,
   DEFAULT_MAGIC_LINK_MAX_USES,
   type WorkflowVerificationPolicy,
 } from '@quiver/types'
+import { getGuestKioskGrantTtlMs } from '../../config/env'
 import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -112,7 +112,7 @@ export async function createKioskGrant(
   },
 ): Promise<{ grant: WorkflowAccessGrant; rawToken: string }> {
   const rawToken = generateAccessToken()
-  const expiresAt = new Date(Date.now() + DEFAULT_KIOSK_GRANT_TTL_MS)
+  const expiresAt = new Date(Date.now() + getGuestKioskGrantTtlMs())
   const grant = dataSource.getRepository(WorkflowAccessGrant).create({
     workflowAssignmentId: opts.assignmentId,
     grantType: 'kiosk',

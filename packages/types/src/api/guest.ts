@@ -41,11 +41,13 @@ export type GuestPacketItemSummary = {
 
 export type GuestPacketResponse = {
   assignmentSlug: string
-  recipientName: string
+  /** Null until verified when the assignment requires step-up verification. */
+  recipientName: string | null
   status: string
   expiresAt: string
   completedAt: string | null
   verified: boolean
+  verificationPolicy: WorkflowVerificationPolicy
   items: GuestPacketItemSummary[]
 }
 

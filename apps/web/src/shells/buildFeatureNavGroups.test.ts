@@ -35,6 +35,21 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.map((g) => g.label)).toEqual(['Financial'])
   })
 
+  it('hides PHI nav when canAccessPhi is false even if features are granted', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ canAccessPhi: false }),
+      features: {
+        features: ['cdr.clinical-review.read', 'bullseye.viewer', 'financial.dashboard.practice'],
+      },
+      includeLocations: true,
+    })
+    const titles = groups.flatMap((g) => g.items.map((i) => i.title))
+    expect(titles).not.toContain('Clinical Data Review')
+    expect(titles).not.toContain('Bullseye Viewer')
+    expect(groups.some((g) => g.label === 'Financial')).toBe(true)
+  })
+
   it('emits primary VCP links for platform staff (legacy nav extras currently hidden)', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',

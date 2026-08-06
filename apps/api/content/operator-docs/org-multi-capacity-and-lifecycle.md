@@ -80,7 +80,7 @@ Use this as the spine; extend rather than replace.
 | Multi-EHR one business          | Network + `is_practice_group`                                               | [Org.ts](../apps/api/src/entities/Org.ts), ops guide §2.3                                                                                            |
 | Product surfacing               | Features + shells (operator / practice / portfolio)                         | [features-roles-and-shells.md](features-roles-and-shells.md)                                                                                         |
 | Product registry                | `a:ClinicalSuite`, `a:BusinessSuite`, `a:IWMS`                              | [registry/apps.md](registry/apps.md)                                                                                                                 |
-| Cross-org act-as                | `X-Org-Context` (API); SPA affordance incomplete                            | Architecture §12 known limitations                                                                                                                   |
+| Cross-org act-as                | `X-Org-Context` (API); SPA sets header from `/admin/orgs/:slug/...`         | Architecture §12 known limitations                                                                                                                   |
 
 **Allowed relationship pairings (enforced):**
 
@@ -161,7 +161,7 @@ This is **already implemented at the API layer** ([userOrgMembershipController.t
 
 **Direction / gaps:**
 
-- **Admin UI is the missing piece.** Membership assignment is API-only today (the SPA has the end-user `select-org` page + switcher, but no "Memberships" management surface). Add a **Memberships tab** on the user-detail page (§12.2).
+- **Memberships admin UI is shipped.** A **Memberships** panel on the user-detail page manages org memberships and per-org Admin/Provider flags over `/api/users/:slug/memberships` (§4.4 / §12.2).
 - **Authz nuance to revisit for multi-tenant.** `create` checks user-visibility + domain match but **not** that the caller administers the _target_ org—so the shared-domain co-tenant set is the de-facto tenant boundary. That is correct and convenient for single-company Arrow; tighten it before opening membership assignment across unrelated customers.
 
 ---
@@ -457,7 +457,7 @@ Suggested cookbook rows (expand in ops when implementing UX):
 
 **P1 — Multi-org / hat UX**
 
-- **User Memberships admin (the current gap).** A **Memberships tab** on the user-detail page to add/remove a user's org memberships and set per-org **Admin / Provider** flags. The API exists (`/api/users/:slug/memberships`, §4.4); only the UI is missing. Surface the guard failures inline: "org not a co-tenant of this domain" (domain-not-allowed), "Provider only on practice orgs" (invalid-role), "can't remove the last membership."
+- **User Memberships admin.** **Memberships** on the user-detail page adds/removes org memberships and sets per-org **Admin / Provider** flags (`/api/users/:slug/memberships`, §4.4). Surface guard failures inline: "org not a co-tenant of this domain" (domain-not-allowed), "Provider only on practice orgs" (invalid-role), "can't remove the last membership."
 - Persistent **“Working as {org}”** switcher in the account menu for users with >1 membership (not only post-login select-org). Platform operators impersonate rather than using a global act-as control; while impersonating they share that Working as switcher for the target’s hats.
 - Clear copy distinguishing **switch home org (membership)** vs **act in related org (X-Org-Context)**.
 - Platform operator: finish SPA affordance for org context (known limitation today).
@@ -500,7 +500,7 @@ A new platform admin can, without asking an engineer:
 | Phase | Scope                                                                | Outcome                                                                                                                                                                                                                    |
 | ----- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **0** | Docs + Arrow graph configuration (config-only)                       | This doc; ops cookbook stub; real Arrow Holding/Division tree, Consulting + Corporate Networks, Entra co-tenant auth domain, multi-hat memberships. Solves #1 and most of the structural half of #2–#4 with **zero code**. |
-| **1** | Admin UX P0/P1                                                       | Scenario org wizard; richer relationship copy/warnings; **user Memberships tab (assign hats — UI over the existing §4.4 API)**; Working-as switcher                                                                        |
+| **1** | Admin UX P0/P1                                                       | Scenario org wizard; richer relationship copy/warnings; Memberships admin UI (shipped); Working-as switcher                                                                                                                |
 | **2** | Feature families (small)                                             | **Derived** `productFamilyForFeature()`; Feature Access UI regroup; default review                                                                                                                                         |
 | **3** | Overlay primitive                                                    | Edges-first (read-only rollup Networks); **collection v1 only if** arbitrary cross-tree cuts remain—resolved through `CrossOrgAccessResolver`, read-only/non-PHI, soft-delete/time-bound                                   |
 | **4** | Relationship exclusions + support subtypes + **soft-delete cleanup** | Partner carve-outs without shadow Networks; typed `support_service_subtype`; **remaining (non-portfolio)** relationship deletes moved to `deactivated_at`                                                                  |

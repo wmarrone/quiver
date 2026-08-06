@@ -1,6 +1,7 @@
 import { ApiError } from '@quiver/api-client'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { resetAllQueries } from '@/lib/resetAppState'
 import { DEFAULT_TOKEN_EXPIRES_IN_SECONDS, nextRefreshDelayMs } from '@/lib/sessionKeepAlive'
 import { useApiClient } from '@/providers/ApiClientProvider'
 
@@ -12,8 +13,9 @@ const MIN_RETRY_DELAY_MS = 60_000
  * this keeps the Express session cookie alive during active use and rotates
  * the server-stored Cognito refresh token before Cognito access lifetime elapses.
  *
- * On 401, clears the session query so {@link ProtectedRoute} sends the user
- * back to sign-in. Transient errors retry after a short delay.
+ * On 401, clears the full React Query cache (including PHI) so
+ * {@link ProtectedRoute} sends the user back to sign-in without stale data.
+ * Transient errors retry after a short delay.
  */
 export function useSessionKeepAlive(enabled: boolean): void {
   const client = useApiClient()
@@ -55,8 +57,7 @@ export function useSessionKeepAlive(enabled: boolean): void {
       } catch (e) {
         if (cancelled) return
         if (e instanceof ApiError && e.status === 401) {
-          queryClient.setQueryData(['session'], null)
-          await queryClient.invalidateQueries({ queryKey: ['session'] })
+          await resetAllQueries(queryClient)
           return
         }
         // Network / 5xx — retry sooner without forcing sign-out.

@@ -209,6 +209,13 @@ export function getGuestSessionMaxAgeMs(): number {
   return Number.isFinite(n) && n > 0 ? n : 30 * 60 * 1000
 }
 
+/** Kiosk grant lifetime (ms). Default 4h — see `DEFAULT_KIOSK_GRANT_TTL_MS`. */
+export function getGuestKioskGrantTtlMs(): number {
+  const fallback = 4 * 60 * 60 * 1000
+  const n = parseInt(process.env.GUEST_KIOSK_GRANT_TTL_MS ?? String(fallback), 10)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
 /** SES from address for workflow emails. Falls back to noreply@domain from API base. */
 export function getSesFromAddress(): string {
   const from = process.env.SES_FROM_ADDRESS

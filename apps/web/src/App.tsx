@@ -47,6 +47,7 @@ import AdminDocsListRoute from '@/routes/admin/docs/index'
 import AdminDocDetailRoute from '@/routes/admin/docs/[slug]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
+import { RequirePhiAccess } from '@/routes/RequirePhiAccess'
 // Demo: only used by unwired legacy VCP routes
 // import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
@@ -146,11 +147,13 @@ export default function App() {
                     element={<PortfolioFinancialDashboardRoute />}
                   />
                 </Route>
-                <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
-                  <Route path="/bullseye" element={<BullseyeRoute />} />
-                </Route>
-                <Route element={<RequireFeatureLayout feature="bullseye.simulator" />}>
-                  <Route path="/bullseye/simulator" element={<BullseyeSimulatorRoute />} />
+                <Route element={<RequirePhiAccess />}>
+                  <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                    <Route path="/bullseye" element={<BullseyeRoute />} />
+                  </Route>
+                  <Route element={<RequireFeatureLayout feature="bullseye.simulator" />}>
+                    <Route path="/bullseye/simulator" element={<BullseyeSimulatorRoute />} />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
                   <Route path="/users" element={<OrgUsersRoute />} />
@@ -230,21 +233,23 @@ export default function App() {
                     element={<BusinessEquipmentRoute />}
                   />
                 </Route>
-                <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
-                  <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
-                    <Route index element={<ClinicalReviewRoute />} />
-                    <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
-                    <Route
-                      path="invoices/:invoiceSlug"
-                      element={<ClinicalReviewInvoiceDetailRoute />}
-                    />
-                    <Route path="line-items" element={<ClinicalReviewLineItemsRoute />} />
-                    <Route path="payments" element={<ClinicalReviewPaymentsRoute />} />
-                    <Route
-                      path="payments/:paymentSlug"
-                      element={<ClinicalReviewPaymentDetailRoute />}
-                    />
-                    <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
+                <Route element={<RequirePhiAccess />}>
+                  <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
+                    <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
+                      <Route index element={<ClinicalReviewRoute />} />
+                      <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
+                      <Route
+                        path="invoices/:invoiceSlug"
+                        element={<ClinicalReviewInvoiceDetailRoute />}
+                      />
+                      <Route path="line-items" element={<ClinicalReviewLineItemsRoute />} />
+                      <Route path="payments" element={<ClinicalReviewPaymentsRoute />} />
+                      <Route
+                        path="payments/:paymentSlug"
+                        element={<ClinicalReviewPaymentDetailRoute />}
+                      />
+                      <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
+                    </Route>
                   </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="guest-workflow-access" />}>
@@ -269,23 +274,25 @@ export default function App() {
                     <Route path="reporting-hours" element={<AdminOrgReportingHoursRoute />} />
                     <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
                     <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
-                    <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
-                      <Route index element={<AdminClinicalReviewRoute />} />
-                      <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
-                      <Route
-                        path="invoices/:invoiceSlug"
-                        element={<AdminClinicalReviewInvoiceDetailRoute />}
-                      />
-                      <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
-                      <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
-                      <Route
-                        path="payments/:paymentSlug"
-                        element={<AdminClinicalReviewPaymentDetailRoute />}
-                      />
-                      <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
-                    </Route>
-                    <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
-                      <Route path="bullseye" element={<BullseyeRoute />} />
+                    <Route element={<RequirePhiAccess />}>
+                      <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
+                        <Route index element={<AdminClinicalReviewRoute />} />
+                        <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
+                        <Route
+                          path="invoices/:invoiceSlug"
+                          element={<AdminClinicalReviewInvoiceDetailRoute />}
+                        />
+                        <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                        <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
+                        <Route
+                          path="payments/:paymentSlug"
+                          element={<AdminClinicalReviewPaymentDetailRoute />}
+                        />
+                        <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                      </Route>
+                      <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
+                        <Route path="bullseye" element={<BullseyeRoute />} />
+                      </Route>
                     </Route>
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />

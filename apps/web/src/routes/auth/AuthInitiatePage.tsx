@@ -1,5 +1,10 @@
-import { useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import {
+  authErrorFromSearch,
+  messageForAuthError,
+  stripAuthErrorFromSearch,
+} from '@/lib/authErrorMessages'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AuthShell } from '@quiver/core-ui/layouts'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -30,7 +35,19 @@ export function AuthInitiatePage() {
   const [otpAttemptId, setOtpAttemptId] = useState<string | null>(null)
   const client = useApiClient()
   const location = useLocation()
+  const navigate = useNavigate()
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/'
+
+  useEffect(() => {
+    const code = authErrorFromSearch(location.search)
+    if (code == null) return
+    toast.error(messageForAuthError(code))
+    const nextSearch = stripAuthErrorFromSearch(location.search)
+    navigate(
+      { pathname: location.pathname, search: nextSearch },
+      { replace: true, state: location.state },
+    )
+  }, [location.pathname, location.search, location.state, navigate])
 
   async function onSubmitEmail(e: React.FormEvent) {
     e.preventDefault()

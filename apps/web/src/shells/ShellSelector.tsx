@@ -1,3 +1,4 @@
+import { ActAsUserDialog } from '@/components/impersonation/ActAsUserDialog'
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
@@ -10,12 +11,13 @@ import { resetAllQueries } from '@/lib/resetAppState'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AppShell, BrandWordmark, resolveNavTitle } from '@quiver/core-ui/layouts'
 import type { AppShellConfig, OrgSwitcherConfig } from '@quiver/core-ui/layouts'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
-import { useMemo, useCallback, useEffect } from 'react'
+import { useMemo, useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { buildOrgDetailNav } from './buildOrgDetailNav'
 import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
@@ -48,6 +50,7 @@ export function ShellSelector() {
   const client = useApiClient()
   const qc = useQueryClient()
   const { theme, toggleTheme } = useTheme()
+  const [actAsOpen, setActAsOpen] = useState(false)
 
   const principal: SessionPrincipal | undefined = session?.principal
   const impersonation: SessionImpersonation | null = session?.impersonation ?? null
@@ -177,6 +180,20 @@ export function ShellSelector() {
   return (
     <>
       <ImpersonationBanner impersonation={impersonation} orgName={activeOrgName} />
+      {isOperator ? (
+        <>
+          <div className="fixed bottom-3 right-3 z-40">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setActAsOpen(true)}>
+              Act as user…
+            </Button>
+          </div>
+          <ActAsUserDialog
+            open={actAsOpen}
+            onOpenChange={setActAsOpen}
+            initialOrgSlug={orgDetailSlug}
+          />
+        </>
+      ) : null}
       <AppShell
         config={shellConfig}
         title={<BrandWordmark markup={aaLogoWide} />}

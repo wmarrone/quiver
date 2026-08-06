@@ -56,6 +56,12 @@ export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'
 export type { WorkflowsApi } from './workflows.js'
 export type { QuestionnairesApi } from './questionnaires.js'
 export type { OperatorDocsApi } from './operatorDocs.js'
+export type {
+  MeApi,
+  ImpersonationCandidate,
+  ImpersonationCandidatesResponse,
+  ListImpersonationCandidatesQuery,
+} from './me.js'
 export {
   createGuestApi,
   GuestApiError,
