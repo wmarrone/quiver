@@ -949,13 +949,17 @@ export {
 } from './valuation/index.js'
 export {
   EMAIL_RE,
+  MONEY_CENTS_MAX,
   SLUG_MAX,
   addressPartField,
   addressPartFieldWithDefaultNull,
   countryField,
   emailDomainField,
   emailField,
+  moneyCentsField,
   nameField,
+  optionalDollarFormField,
+  optionalNullableMoneyCents,
   orgTypeField,
   queryPositiveIntFor,
   queryRelationshipContext,

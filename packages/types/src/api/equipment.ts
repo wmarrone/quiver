@@ -17,8 +17,10 @@ export type EquipmentResponse = {
   make: string | null
   model: string | null
   serialNumber: string | null
-  purchaseCost: number | null
-  currentValue: number | null
+  /** Signed integer USD cents (TypeORM bigint string; matches CDR). */
+  purchaseCostCents: string | null
+  /** Signed integer USD cents (TypeORM bigint string; matches CDR). */
+  currentValueCents: string | null
   purchaseDate: string | null
   warrantyExpiration: string | null
   condition: EquipmentConditionKey | null
@@ -43,8 +45,8 @@ export type CreateEquipmentRequest = {
   make?: string | null
   model?: string | null
   serialNumber?: string | null
-  purchaseCost?: number | null
-  currentValue?: number | null
+  purchaseCostCents?: string | null
+  currentValueCents?: string | null
   purchaseDate?: string | null
   warrantyExpiration?: string | null
   condition?: EquipmentConditionKey | null
@@ -64,8 +66,8 @@ export type PatchEquipmentRequest = {
   make?: string | null
   model?: string | null
   serialNumber?: string | null
-  purchaseCost?: number | null
-  currentValue?: number | null
+  purchaseCostCents?: string | null
+  currentValueCents?: string | null
   purchaseDate?: string | null
   warrantyExpiration?: string | null
   condition?: EquipmentConditionKey | null

@@ -49,18 +49,6 @@ import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
 
-function moneyToNumber(value: string | null): number | null {
-  if (value == null) return null
-  const n = parseFloat(value)
-  return Number.isFinite(n) ? n : null
-}
-
-function moneyToString(value: number | null | undefined): string | null | undefined {
-  if (value === undefined) return undefined
-  if (value === null) return null
-  return value.toFixed(2)
-}
-
 function scopeKey(code: number): OpsScopeKey {
   const def = OPS_SCOPE_BY_CODE.get(code)
   if (def == null) throw new Error(`Unknown ops scope code ${code}`)
@@ -110,7 +98,7 @@ function vendorContractToResponse(
     contractType: contractTypeKey(row.contractType),
     insuranceType: insuranceTypeKey(row.insuranceType),
     description: row.description,
-    amount: moneyToNumber(row.amount),
+    amountCents: row.amountCents,
     billingFrequency: billingFrequencyKey(row.billingFrequency),
     startDate: row.startDate,
     endDate: row.endDate,
@@ -594,7 +582,7 @@ export function createVendorContractController(dataSource: DataSource): {
             contractType: typeDef.code,
             insuranceType: insuranceCode,
             description: v.description ?? null,
-            amount: moneyToString(v.amount ?? null) ?? null,
+            amountCents: v.amountCents ?? null,
             billingFrequency: billingCode,
             startDate: v.startDate ?? null,
             endDate: v.endDate ?? null,
@@ -944,11 +932,11 @@ export function createVendorContractController(dataSource: DataSource): {
         existing.description = v.description ?? null
         changed.push('description')
       }
-      if ('amount' in v) {
-        const next = moneyToString(v.amount ?? null) ?? null
-        if (next !== existing.amount) {
-          existing.amount = next
-          changed.push('amount')
+      if ('amountCents' in v) {
+        const next = v.amountCents ?? null
+        if (next !== existing.amountCents) {
+          existing.amountCents = next
+          changed.push('amountCents')
         }
       }
       if ('billingFrequency' in v) {

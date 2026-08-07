@@ -1,10 +1,10 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-07-21
+> Last reviewed against code: 2026-08-07
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
-> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md).
+> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention).
 
 This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio users author and view operational data.
 
@@ -163,7 +163,24 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 ---
 
-## 7. Operator / support checklist
+## 7. Money convention (USD cents)
+
+Operational money matches the CDR convention: **signed integer USD cents** stored as MySQL `bigint`, exposed on the API as digit **strings** (optional leading `-`; TypeORM bigint mapping), never as floating-point dollars. Negatives are allowed for credits, rebates, refunds, and write-downs (same idea as CDR payment refunds).
+
+| Column | Table | API field |
+| ------ | ----- | --------- |
+| `purchase_cost_cents` | `equipment` | `purchaseCostCents` |
+| `current_value_cents` | `equipment` | `currentValueCents` |
+| `amount_cents` | `vendor_contract` | `amountCents` |
+
+- Zod: `moneyCentsField` / `optionalNullableMoneyCents` in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts) (signed integer; absolute max `99_999_999_999` cents — former `decimal(12,2)` ceiling).
+- Display: `formatUsdFromCents` / `formatUsdCompactFromCents` in [`apps/web/src/lib/format.ts`](../apps/web/src/lib/format.ts) (both preserve sign for negatives).
+- Forms: dollar strings (optional leading minus, at most two decimal places) validated by `optionalDollarFormField`; convert once via [`apps/web/src/lib/money.ts`](../apps/web/src/lib/money.ts) integer arithmetic (no float multiply) before the API.
+- **Currency:** all Quiver money is USD. CDR invoices carry an explicit `currency` code only because the source EHR supplies it; IWMS tables do not. See [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) §2.3.
+
+---
+
+## 8. Operator / support checklist
 
 1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active.
 2. Confirm the network user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
@@ -173,7 +190,7 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 ---
 
-## 8. Source map
+## 9. Source map
 
 | Concern                        | Path                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -185,6 +202,7 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 | Nav gating                     | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                               |
 | Owner picker UI                | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
 | Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                            |
+| Money (USD cents)              | [`moneyCentsField`](../packages/types/src/schemas/_fields.ts), `equipment.*_cents`, `vendor_contract.amount_cents`              |
 
 ---
 

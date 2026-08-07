@@ -1,9 +1,6 @@
 import { OpsAttentionPanel } from '@/components/operational/OpsAttentionPanel'
-import {
-  formatCurrencyCompact,
-  type OpsSignals,
-  type Severity,
-} from '@/components/operational/opsSignals'
+import { type OpsSignals, type Severity } from '@/components/operational/opsSignals'
+import { formatUsdCompactFromCents } from '@/lib/format'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import {
   Card,
@@ -101,14 +98,14 @@ export function PracticeSummaryCard({
           <span>
             Run-rate{' '}
             <span className="text-foreground font-medium tabular-nums">
-              {loading ? '…' : formatCurrencyCompact(signals.annualSpend)}
+              {loading ? '…' : formatUsdCompactFromCents(signals.annualSpendCents)}
             </span>
             /yr
           </span>
           <span>
             Assets{' '}
             <span className="text-foreground font-medium tabular-nums">
-              {loading ? '…' : formatCurrencyCompact(signals.assetValue)}
+              {loading ? '…' : formatUsdCompactFromCents(signals.assetValueCents)}
             </span>
           </span>
         </div>

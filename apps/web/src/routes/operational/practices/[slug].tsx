@@ -10,10 +10,10 @@ import { PracticeDocumentsView } from '@/components/operational/PracticeDocument
 import { VendorContractList } from '@/components/operational/VendorContractList'
 import {
   buildOpsSignals,
-  formatCurrencyCompact,
   type AttentionItem,
   type AttentionSection,
 } from '@/components/operational/opsSignals'
+import { formatUsdCompactFromCents } from '@/lib/format'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
@@ -213,7 +213,7 @@ export default function OperationalPracticeDetailRoute() {
             <span>
               Run-rate{' '}
               <span className="text-foreground font-medium tabular-nums">
-                {formatCurrencyCompact(signals.annualSpend)}
+                {formatUsdCompactFromCents(signals.annualSpendCents)}
               </span>
               /yr
             </span>
@@ -268,7 +268,7 @@ export default function OperationalPracticeDetailRoute() {
             <span>
               Value{' '}
               <span className="text-foreground font-medium tabular-nums">
-                {formatCurrencyCompact(signals.assetValue)}
+                {formatUsdCompactFromCents(signals.assetValueCents)}
               </span>
             </span>
             <span>{signals.equipmentReadiness.calibrationOverdue} cal overdue</span>

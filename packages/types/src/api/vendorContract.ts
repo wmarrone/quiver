@@ -20,7 +20,8 @@ export type VendorContractResponse = {
   contractType: ContractTypeKey
   insuranceType: InsuranceTypeKey | null
   description: string | null
-  amount: number | null
+  /** Signed integer USD cents (TypeORM bigint string; matches CDR). */
+  amountCents: string | null
   billingFrequency: BillingFrequencyKey | null
   startDate: string | null
   endDate: string | null
@@ -53,7 +54,7 @@ export type CreateVendorContractRequest = {
   contractType: ContractTypeKey
   insuranceType?: InsuranceTypeKey | null
   description?: string | null
-  amount?: number | null
+  amountCents?: string | null
   billingFrequency?: BillingFrequencyKey | null
   startDate?: string | null
   endDate?: string | null
@@ -78,7 +79,7 @@ export type PatchVendorContractRequest = {
   contractType?: ContractTypeKey
   insuranceType?: InsuranceTypeKey | null
   description?: string | null
-  amount?: number | null
+  amountCents?: string | null
   billingFrequency?: BillingFrequencyKey | null
   startDate?: string | null
   endDate?: string | null

@@ -5,6 +5,7 @@ import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateEquipmentMutation, useUpdateEquipmentMutation } from '@/hooks/useEquipment'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { centsToDollarsInput, parseOptionalDollarsToCents } from '@/lib/money'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useEnsureUserFromEhrUserMutation } from '@/hooks/useUsers'
 import type {
@@ -110,8 +111,8 @@ function fromEquipment(
     make: e.make ?? '',
     model: e.model ?? '',
     serialNumber: e.serialNumber ?? '',
-    purchaseCost: e.purchaseCost != null ? String(e.purchaseCost) : '',
-    currentValue: e.currentValue != null ? String(e.currentValue) : '',
+    purchaseCost: centsToDollarsInput(e.purchaseCostCents),
+    currentValue: centsToDollarsInput(e.currentValueCents),
     purchaseDate: e.purchaseDate ?? '',
     warrantyExpiration: e.warrantyExpiration ?? '',
     condition: e.condition ?? '',
@@ -122,13 +123,6 @@ function fromEquipment(
     assignedToUserSlug: e.assignedToUserSlug ?? '',
     locationSlugs: e.locationSlugs,
   }
-}
-
-function parseOptionalMoney(raw: string | undefined): number | null {
-  const t = raw?.trim() ?? ''
-  if (t.length === 0) return null
-  const n = Number(t)
-  return Number.isFinite(n) ? n : null
 }
 
 function parseOptionalDate(raw: string | undefined): string | null {
@@ -144,6 +138,7 @@ function parseOptionalString(raw: string | undefined): string | null {
 function toCreateBody(
   values: EquipmentFormValues,
   networkOwned: boolean,
+  money: { purchaseCostCents: string | null; currentValueCents: string | null },
 ): CreateEquipmentRequest | null {
   if (!isEquipmentCategoryKey(values.category)) return null
   if (
@@ -163,8 +158,8 @@ function toCreateBody(
     make: parseOptionalString(values.make),
     model: parseOptionalString(values.model),
     serialNumber: parseOptionalString(values.serialNumber),
-    purchaseCost: parseOptionalMoney(values.purchaseCost),
-    currentValue: parseOptionalMoney(values.currentValue),
+    purchaseCostCents: money.purchaseCostCents,
+    currentValueCents: money.currentValueCents,
     purchaseDate: parseOptionalDate(values.purchaseDate),
     warrantyExpiration: parseOptionalDate(values.warrantyExpiration),
     condition: isEquipmentConditionKey(values.condition ?? '')
@@ -185,8 +180,9 @@ function toCreateBody(
 function toPatchBody(
   values: EquipmentFormValues,
   networkOwned: boolean,
+  money: { purchaseCostCents: string | null; currentValueCents: string | null },
 ): PatchEquipmentRequest | null {
-  const create = toCreateBody(values, networkOwned)
+  const create = toCreateBody(values, networkOwned, money)
   if (create == null) return null
   return { ...create }
 }
@@ -323,10 +319,25 @@ export function EquipmentForm({
   }
 
   async function onSubmit(values: EquipmentFormValues) {
+    const purchase = parseOptionalDollarsToCents(values.purchaseCost)
+    if (!purchase.ok) {
+      form.setError('purchaseCost', { type: 'manual', message: purchase.message })
+      return
+    }
+    const current = parseOptionalDollarsToCents(values.currentValue)
+    if (!current.ok) {
+      form.setError('currentValue', { type: 'manual', message: current.message })
+      return
+    }
+    const money = {
+      purchaseCostCents: purchase.cents,
+      currentValueCents: current.cents,
+    }
+
     try {
       const assignedToUserSlug = await resolveAssignedUserSlug(values.assignedToUserSlug)
       if (equipment == null) {
-        const body = toCreateBody(values, networkOwned)
+        const body = toCreateBody(values, networkOwned, money)
         if (body == null) {
           toast.error('Category and type are required.')
           return
@@ -351,7 +362,7 @@ export function EquipmentForm({
           toast.success('Equipment created.')
         }
       } else {
-        const body = toPatchBody(values, networkOwned)
+        const body = toPatchBody(values, networkOwned, money)
         if (body == null) {
           toast.error('Category and type are required.')
           return
@@ -502,11 +513,13 @@ export function EquipmentForm({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Purchase cost</FieldLabel>
-                <FieldInput type="number" step="0.01" min="0" {...form.register('purchaseCost')} />
+                <FieldInput type="number" step="0.01" {...form.register('purchaseCost')} />
+                <FieldError errors={[form.formState.errors.purchaseCost]} />
               </Field>
               <Field>
                 <FieldLabel>Current value</FieldLabel>
-                <FieldInput type="number" step="0.01" min="0" {...form.register('currentValue')} />
+                <FieldInput type="number" step="0.01" {...form.register('currentValue')} />
+                <FieldError errors={[form.formState.errors.currentValue]} />
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">

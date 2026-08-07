@@ -4,7 +4,7 @@ import { isContractStatusKey } from '../contractStatuses.js'
 import { isContractTypeKey } from '../contractTypes.js'
 import { isInsuranceTypeKey } from '../insuranceTypes.js'
 import { isOpsScopeKey } from '../opsScopes.js'
-import { slugField } from './_fields.js'
+import { optionalDollarFormField, optionalNullableMoneyCents, slugField } from './_fields.js'
 
 const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 
@@ -28,16 +28,9 @@ const contractStatusField = z.string().refine((v) => isContractStatusKey(v), {
   message: 'status is not a valid contract status',
 })
 
-const moneyField = z
-  .number()
-  .finite('must be a finite number')
-  .min(0, 'must be >= 0')
-  .max(999_999_999.99, 'must be <= 999999999.99')
-
 const optionalNullableString = z.union([z.string().max(255), z.null()]).optional()
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
 const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
-const optionalNullableMoney = z.union([moneyField, z.null()]).optional()
 const optionalNullablePortalUrl = z.union([z.string().max(2048), z.null()]).optional()
 const optionalNullableSlug = z.union([slugField, z.null()]).optional()
 const optionalNullableInsurance = z.union([insuranceTypeField, z.null()]).optional()
@@ -152,7 +145,7 @@ const createVendorContractShape = {
   contractType: contractTypeField,
   insuranceType: optionalNullableInsurance.default(null),
   description: optionalNullableNotes.default(null),
-  amount: optionalNullableMoney.default(null),
+  amountCents: optionalNullableMoneyCents.default(null),
   billingFrequency: optionalNullableBilling.default(null),
   startDate: optionalNullableDate.default(null),
   endDate: optionalNullableDate.default(null),
@@ -186,7 +179,7 @@ const patchVendorContractShape = {
   contractType: contractTypeField.optional(),
   insuranceType: optionalNullableInsurance,
   description: optionalNullableNotes,
-  amount: optionalNullableMoney,
+  amountCents: optionalNullableMoneyCents,
   billingFrequency: optionalNullableBilling,
   startDate: optionalNullableDate,
   endDate: optionalNullableDate,
@@ -226,7 +219,7 @@ export const vendorContractFormSchema = z
     contractType: z.string().min(1, 'Contract type is required'),
     insuranceType: z.string().optional(),
     description: z.string().optional(),
-    amount: z.string().optional(),
+    amount: optionalDollarFormField,
     billingFrequency: z.string().optional(),
     startDate: z.string().optional(),
     endDate: z.string().optional(),

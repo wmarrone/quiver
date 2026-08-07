@@ -5,7 +5,7 @@ import {
   locationMatchesOpsContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
-import { formatDate, formatUsdCompact } from '@/lib/format'
+import { formatDate } from '@/lib/format'
 import type {
   BillingFrequencyKey,
   EquipmentResponse,
@@ -46,9 +46,12 @@ export type OpsSignals = {
     licenses: number
     equipment: number
   }
-  annualSpend: number
-  oneTimeSpend: number
-  assetValue: number
+  /** Signed integer USD cents (annualized recurring contract spend). */
+  annualSpendCents: number
+  /** Signed integer USD cents (one-time contract spend). */
+  oneTimeSpendCents: number
+  /** Signed integer USD cents (sum of equipment currentValueCents). */
+  assetValueCents: number
   expiring: {
     licenses90: number
     contracts90: number
@@ -105,21 +108,27 @@ export function formatDueLabel(days: number | null, dueDate: string | null = nul
 }
 
 /**
- * Annualize a contract amount by billing frequency.
+ * Annualize a contract amount (integer cents) by billing frequency.
  * `one_time` returns 0 (tracked separately as one-time spend).
  */
-export function annualizedAmount(
-  amount: number | null | undefined,
+export function annualizedAmountCents(
+  amountCents: string | number | null | undefined,
   billingFrequency: BillingFrequencyKey | string | null | undefined,
 ): number {
-  if (amount == null || !Number.isFinite(amount)) return 0
+  const cents =
+    typeof amountCents === 'number'
+      ? amountCents
+      : amountCents == null || amountCents === ''
+        ? NaN
+        : Number.parseInt(String(amountCents), 10)
+  if (!Number.isFinite(cents)) return 0
   switch (billingFrequency) {
     case 'monthly':
-      return amount * 12
+      return cents * 12
     case 'quarterly':
-      return amount * 4
+      return cents * 4
     case 'annual':
-      return amount
+      return cents
     case 'one_time':
       return 0
     default:
@@ -141,8 +150,10 @@ export function noticeDeadline(contract: {
   return end.toISOString().slice(0, 10)
 }
 
-export function formatCurrencyCompact(n: number): string {
-  return formatUsdCompact(n)
+function parseCents(value: string | null | undefined): number | null {
+  if (value == null || value === '') return null
+  const n = Number.parseInt(value, 10)
+  return Number.isFinite(n) ? n : null
 }
 
 export function worstSeverity(items: AttentionItem[]): Severity | null {
@@ -166,15 +177,15 @@ export function buildOpsSignals(
   const equipment = input.equipment.filter((r) => equipmentMatchesOpsContext(r, ctx))
 
   const attention: AttentionItem[] = []
-  let annualSpend = 0
-  let oneTimeSpend = 0
+  let annualSpendCents = 0
+  let oneTimeSpendCents = 0
   let licenses90 = 0
   let contracts90 = 0
   let noticeWindows30 = 0
   let calibrationOverdue = 0
   let calibrationDue30 = 0
   let warranty90 = 0
-  let assetValue = 0
+  let assetValueCents = 0
 
   for (const lic of licenses) {
     if (lic.deactivatedAt != null) continue
@@ -200,11 +211,14 @@ export function buildOpsSignals(
     if (c.deactivatedAt != null) continue
     if (c.status === 'expired') {
       // Still count toward spend? No — expired contracts don't contribute to run-rate.
-    } else if (c.amount != null) {
-      if (c.billingFrequency === 'one_time') {
-        oneTimeSpend += c.amount
-      } else {
-        annualSpend += annualizedAmount(c.amount, c.billingFrequency)
+    } else {
+      const cents = parseCents(c.amountCents)
+      if (cents != null) {
+        if (c.billingFrequency === 'one_time') {
+          oneTimeSpendCents += cents
+        } else {
+          annualSpendCents += annualizedAmountCents(cents, c.billingFrequency)
+        }
       }
     }
 
@@ -258,8 +272,9 @@ export function buildOpsSignals(
 
   for (const eq of equipment) {
     if (eq.deactivatedAt != null) continue
-    if (eq.currentValue != null && Number.isFinite(eq.currentValue)) {
-      assetValue += eq.currentValue
+    const valueCents = parseCents(eq.currentValueCents)
+    if (valueCents != null) {
+      assetValueCents += valueCents
     }
 
     const calDays = daysUntil(eq.calibrationDueDate, now)
@@ -380,9 +395,9 @@ export function buildOpsSignals(
       licenses: licenses.filter((l) => l.deactivatedAt == null).length,
       equipment: equipment.filter((e) => e.deactivatedAt == null).length,
     },
-    annualSpend,
-    oneTimeSpend,
-    assetValue,
+    annualSpendCents,
+    oneTimeSpendCents,
+    assetValueCents,
     expiring: { licenses90, contracts90, noticeWindows30 },
     equipmentReadiness: { calibrationOverdue, calibrationDue30, warranty90 },
     attention,

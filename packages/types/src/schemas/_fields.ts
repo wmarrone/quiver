@@ -81,6 +81,74 @@ export const countryField = z
   .transform((s) => s.toUpperCase())
 
 /**
+ * Signed integer USD cents. Accepts a JS number or a digit string (optional leading
+ * `-`); output is always a decimal string suitable for TypeORM `bigint` columns
+ * (same shape as CDR `*Cents` fields). Absolute ceiling matches the former
+ * `decimal(12,2)` dollar max (999,999,999.99 → 99,999,999,999 cents).
+ *
+ * Convention: all Quiver money is USD. Negatives are allowed (credits, refunds,
+ * write-downs). CDR invoices carry an explicit `currency` code only because the
+ * source EHR supplies it; operational tables do not.
+ */
+export const MONEY_CENTS_MAX = 99_999_999_999
+
+const MONEY_CENTS_MAX_BI = BigInt(MONEY_CENTS_MAX)
+
+export const moneyCentsField = z
+  .union([
+    z
+      .number({ error: 'must be an integer (cents)' })
+      .int('must be an integer (cents)')
+      .min(-MONEY_CENTS_MAX, `must be >= ${-MONEY_CENTS_MAX}`)
+      .max(MONEY_CENTS_MAX, `must be <= ${MONEY_CENTS_MAX}`),
+    z
+      .string()
+      .regex(/^-?\d+$/, 'must be an integer cents string')
+      .refine((s) => {
+        try {
+          const n = BigInt(s)
+          return n >= -MONEY_CENTS_MAX_BI && n <= MONEY_CENTS_MAX_BI
+        } catch {
+          return false
+        }
+      }, { message: `absolute value must be <= ${MONEY_CENTS_MAX}` }),
+  ])
+  .transform((v) => (typeof v === 'number' ? String(v) : String(BigInt(v))))
+
+export const optionalNullableMoneyCents = z.union([moneyCentsField, z.null()]).optional()
+
+/** Signed dollar string for UI forms: optional/empty, or ≤2 decimal places within ceiling. */
+const DOLLAR_FORM_RE = /^-?(?:\d+)(?:\.\d{1,2})?$/
+
+function dollarFormWithinCeiling(trimmed: string): boolean {
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed)
+  if (m == null) return false
+  const whole = m[2]!
+  const frac = (m[3] ?? '').padEnd(2, '0')
+  try {
+    const absCents = BigInt(whole) * 100n + BigInt(frac)
+    return absCents <= MONEY_CENTS_MAX_BI
+  } catch {
+    return false
+  }
+}
+
+export const optionalDollarFormField = z
+  .string()
+  .optional()
+  .refine(
+    (s) => {
+      if (s == null) return true
+      const t = s.trim()
+      if (t.length === 0) return true
+      return DOLLAR_FORM_RE.test(t) && dollarFormWithinCeiling(t)
+    },
+    {
+      message:
+        'must be a dollar amount with at most 2 decimal places (optional leading minus)',
+    },
+  )
+/**
  * Optional nullable address/phone part: key omitted in JSON => undefined in output; include `null` to clear.
  * Raw strings are kept (no trim) to match previous hand-rolled parsers.
  */

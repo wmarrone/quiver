@@ -8,10 +8,10 @@ import { OpsSection, type OpsSectionHandle } from '@/components/operational/OpsS
 import { VendorContractList } from '@/components/operational/VendorContractList'
 import {
   buildOpsSignals,
-  formatCurrencyCompact,
   type AttentionItem,
   type AttentionSection,
 } from '@/components/operational/opsSignals'
+import { formatUsdCompactFromCents } from '@/lib/format'
 import { useDocumentsForHost } from '@/hooks/useDocuments'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationGet, useLocationsList } from '@/hooks/useLocations'
@@ -257,7 +257,7 @@ export default function OperationalLocationDetailRoute() {
             <span>
               Run-rate{' '}
               <span className="text-foreground font-medium tabular-nums">
-                {formatCurrencyCompact(signals.annualSpend)}
+                {formatUsdCompactFromCents(signals.annualSpendCents)}
               </span>
               /yr
             </span>
@@ -301,7 +301,7 @@ export default function OperationalLocationDetailRoute() {
             <span>
               Value{' '}
               <span className="text-foreground font-medium tabular-nums">
-                {formatCurrencyCompact(signals.assetValue)}
+                {formatUsdCompactFromCents(signals.assetValueCents)}
               </span>
             </span>
             <span>{signals.equipmentReadiness.calibrationOverdue} cal overdue</span>

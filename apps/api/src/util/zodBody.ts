@@ -53,11 +53,15 @@ export const orgProfilePatchBodyLegacyKeys: Record<string, string> = {
 export const equipmentCreateBodyLegacyKeys: Record<string, string> = {
   orgId: 'orgId is set by the server from organization context',
   org_id: 'orgId is set by the server from organization context',
+  purchaseCost: 'use purchaseCostCents (integer USD cents string)',
+  currentValue: 'use currentValueCents (integer USD cents string)',
 }
 
 export const equipmentPatchBodyLegacyKeys: Record<string, string> = {
   orgId: 'orgId cannot be changed via this API',
   org_id: 'orgId cannot be changed via this API',
+  purchaseCost: 'use purchaseCostCents (integer USD cents string)',
+  currentValue: 'use currentValueCents (integer USD cents string)',
 }
 
 export const documentCreateBodyLegacyKeys: Record<string, string> = {
@@ -73,11 +77,13 @@ export const documentPatchBodyLegacyKeys: Record<string, string> = {
 export const vendorContractCreateBodyLegacyKeys: Record<string, string> = {
   orgId: 'orgId is set by the server from organization context',
   org_id: 'orgId is set by the server from organization context',
+  amount: 'use amountCents (integer USD cents string)',
 }
 
 export const vendorContractPatchBodyLegacyKeys: Record<string, string> = {
   orgId: 'orgId cannot be changed via this API',
   org_id: 'orgId cannot be changed via this API',
+  amount: 'use amountCents (integer USD cents string)',
 }
 
 export const opsLicenseCreateBodyLegacyKeys: Record<string, string> = {

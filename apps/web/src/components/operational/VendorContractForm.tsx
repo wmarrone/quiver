@@ -8,6 +8,7 @@ import { VendorSelect } from '@/components/operational/VendorSelect'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { centsToDollarsInput, parseOptionalDollarsToCents } from '@/lib/money'
 import { useLocationsList } from '@/hooks/useLocations'
 import {
   useCreateVendorContractMutation,
@@ -121,7 +122,7 @@ function fromContract(c: VendorContractResponse): FormValues {
     contractType: c.contractType,
     insuranceType: c.insuranceType ?? '',
     description: c.description ?? '',
-    amount: c.amount != null ? String(c.amount) : '',
+    amount: centsToDollarsInput(c.amountCents),
     billingFrequency: c.billingFrequency ?? '',
     startDate: c.startDate ?? '',
     endDate: c.endDate ?? '',
@@ -144,13 +145,6 @@ function parseOptionalString(raw: string | undefined): string | null {
   return t.length > 0 ? t : null
 }
 
-function parseOptionalMoney(raw: string | undefined): number | null {
-  const t = raw?.trim() ?? ''
-  if (t.length === 0) return null
-  const n = Number(t)
-  return Number.isFinite(n) ? n : null
-}
-
 function parseOptionalInt(raw: string | undefined): number | null {
   const t = raw?.trim() ?? ''
   if (t.length === 0) return null
@@ -158,7 +152,10 @@ function parseOptionalInt(raw: string | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function toCreateBody(values: FormValues): CreateVendorContractRequest | null {
+function toCreateBody(
+  values: FormValues,
+  amountCents: string | null,
+): CreateVendorContractRequest | null {
   if (!isOpsScopeKey(values.scope) || !isContractTypeKey(values.contractType)) return null
   if (values.vendorSlug.trim().length === 0) return null
 
@@ -169,7 +166,7 @@ function toCreateBody(values: FormValues): CreateVendorContractRequest | null {
     vendorSlug: values.vendorSlug,
     contractType: values.contractType as ContractTypeKey,
     description: parseOptionalString(values.description),
-    amount: parseOptionalMoney(values.amount),
+    amountCents,
     billingFrequency: isBillingFrequencyKey(values.billingFrequency ?? '')
       ? (values.billingFrequency as BillingFrequencyKey)
       : null,
@@ -212,8 +209,11 @@ function toCreateBody(values: FormValues): CreateVendorContractRequest | null {
   return body
 }
 
-function toPatchBody(values: FormValues): PatchVendorContractRequest | null {
-  const create = toCreateBody(values)
+function toPatchBody(
+  values: FormValues,
+  amountCents: string | null,
+): PatchVendorContractRequest | null {
+  const create = toCreateBody(values, amountCents)
   if (create == null) return null
   return { ...create }
 }
@@ -282,9 +282,15 @@ export function VendorContractForm({
   }, [open, contract, form, initialOwnerPracticeSlug, initialLocationSlug])
 
   async function onSubmit(values: FormValues) {
+    const amount = parseOptionalDollarsToCents(values.amount)
+    if (!amount.ok) {
+      form.setError('amount', { type: 'manual', message: amount.message })
+      return
+    }
+
     try {
       if (contract == null) {
-        const body = toCreateBody(values)
+        const body = toCreateBody(values, amount.cents)
         if (body == null) {
           toast.error('Scope, vendor, and contract type are required.')
           return
@@ -308,7 +314,7 @@ export function VendorContractForm({
           toast.success('Contract created.')
         }
       } else {
-        const body = toPatchBody(values)
+        const body = toPatchBody(values, amount.cents)
         if (body == null) {
           toast.error('Scope, vendor, and contract type are required.')
           return
@@ -556,7 +562,8 @@ export function VendorContractForm({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Amount</FieldLabel>
-                <FieldInput type="number" step="0.01" min="0" {...form.register('amount')} />
+                <FieldInput type="number" step="0.01" {...form.register('amount')} />
+                <FieldError errors={[form.formState.errors.amount]} />
               </Field>
               <Field>
                 <FieldLabel>Billing frequency</FieldLabel>

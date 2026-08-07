@@ -115,7 +115,7 @@ export type FormatUsdOptions = {
   minimumFractionDigits?: number
 }
 
-/** Currency USD (full). */
+/** Currency USD (full). Amount is whole/fractional dollars. */
 export function formatUsd(amount: number, options?: FormatUsdOptions): string {
   if (!Number.isFinite(amount)) return invalid()
   return new Intl.NumberFormat(options?.locale ?? 'en-US', {
@@ -128,6 +128,7 @@ export function formatUsd(amount: number, options?: FormatUsdOptions): string {
 
 /**
  * Compact USD for charts / KPI strips: `$1.2M` / `$45k` / `$850`.
+ * Amount is whole/fractional dollars.
  */
 export function formatUsdCompact(amount: number): string {
   if (!Number.isFinite(amount)) return invalid()
@@ -136,6 +137,31 @@ export function formatUsdCompact(amount: number): string {
   if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`
   if (abs >= 10_000) return `${sign}$${Math.round(abs / 1000)}k`
   return `${sign}$${Math.round(abs).toLocaleString('en-US')}`
+}
+
+/**
+ * Format integer USD cents (string or number) as currency.
+ * Canonical helper for CDR and operational money columns.
+ * Negatives keep their sign (credits / refunds / write-downs).
+ */
+export function formatUsdFromCents(
+  cents: string | number | null | undefined,
+  options?: FormatUsdOptions,
+): string {
+  if (cents == null || cents === '') return invalid()
+  const value = typeof cents === 'number' ? cents : Number.parseInt(cents, 10)
+  if (!Number.isFinite(value)) return invalid()
+  return formatUsd(value / 100, options)
+}
+
+/**
+ * Compact USD from integer cents for KPI strips / charts.
+ */
+export function formatUsdCompactFromCents(cents: string | number | null | undefined): string {
+  if (cents == null || cents === '') return invalid()
+  const value = typeof cents === 'number' ? cents : Number.parseInt(cents, 10)
+  if (!Number.isFinite(value)) return invalid()
+  return formatUsdCompact(value / 100)
 }
 
 export type FormatPercentOptions = {

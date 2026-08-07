@@ -43,4 +43,30 @@ describe('equipment schemas', () => {
     })
     expect(r.success).toBe(false)
   })
+
+  it('coerces money cents numbers to digit strings on create', () => {
+    const r = createEquipmentRequestSchema.safeParse({
+      category: 'business',
+      equipmentType: 'laptop',
+      purchaseCostCents: 15050,
+      currentValueCents: -200,
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.purchaseCostCents).toBe('15050')
+      expect(r.data.currentValueCents).toBe('-200')
+    }
+  })
+
+  it('accepts negative money on patch', () => {
+    const r = patchEquipmentRequestSchema.safeParse({
+      purchaseCostCents: '-100',
+      currentValueCents: '-50',
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.purchaseCostCents).toBe('-100')
+      expect(r.data.currentValueCents).toBe('-50')
+    }
+  })
 })

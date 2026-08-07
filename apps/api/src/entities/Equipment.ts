@@ -46,12 +46,12 @@ export class Equipment {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'serial_number' })
   serialNumber!: string | null
 
-  /** Decimal stored as string (MySQL/TypeORM convention). */
-  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, name: 'purchase_cost' })
-  purchaseCost!: string | null
+  /** Signed integer USD cents as string (MySQL/TypeORM bigint convention; matches CDR). */
+  @Column({ type: 'bigint', nullable: true, name: 'purchase_cost_cents' })
+  purchaseCostCents!: string | null
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, name: 'current_value' })
-  currentValue!: string | null
+  @Column({ type: 'bigint', nullable: true, name: 'current_value_cents' })
+  currentValueCents!: string | null
 
   @Column({ type: 'date', nullable: true, name: 'purchase_date' })
   purchaseDate!: string | null
