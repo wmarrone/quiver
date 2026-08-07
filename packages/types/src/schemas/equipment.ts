@@ -44,7 +44,8 @@ function equipmentTypeMatchesCategory(category: string, equipmentType: string): 
   return false
 }
 
-function refineCategoryTypeAndCalibration<
+/** Shared create/import refinement for category↔type pairing and audiology-only calibration. */
+export function refineCategoryTypeAndCalibration<
   T extends {
     category?: string
     equipmentType?: string

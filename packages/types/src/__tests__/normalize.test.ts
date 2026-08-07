@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatEin,
   formatUsPhone,
+  normalizeDollarsToCents,
   normalizeEin,
   normalizeText,
   normalizeTrimmed,
@@ -139,5 +140,25 @@ describe('normalizeText / normalizeTrimmed', () => {
   it('trim-only preserves interior spaces for identifiers', () => {
     const r = normalizeTrimmed('  AB  CD  ')
     expect(r.value).toBe('AB  CD')
+  })
+})
+
+describe('normalizeDollarsToCents', () => {
+  it('parses plain and formatted dollars', () => {
+    expect(normalizeDollarsToCents('150.50').value).toBe('15050')
+    expect(normalizeDollarsToCents('$1,234.56').value).toBe('123456')
+    expect(normalizeDollarsToCents('(12.5)').value).toBe('-1250')
+    expect(normalizeDollarsToCents('10').value).toBe('1000')
+  })
+
+  it('treats empty as null and rejects bad input', () => {
+    expect(normalizeDollarsToCents('  ')).toEqual({ ok: true, value: null, changed: false })
+    expect(normalizeDollarsToCents('1.005').ok).toBe(false)
+    expect(normalizeDollarsToCents('abc').ok).toBe(false)
+  })
+
+  it('marks changed when formatting is stripped', () => {
+    expect(normalizeDollarsToCents('$10.00').changed).toBe(true)
+    expect(normalizeDollarsToCents('1000').changed).toBe(true) // dollars → cents string differs
   })
 })

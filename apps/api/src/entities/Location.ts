@@ -14,6 +14,7 @@ import { Org } from './Org'
 
 @Entity('location')
 @Index('IX_location_org_deactivated', ['orgId', 'deactivatedAt'])
+@Index('UQ_location_org_internal_code', ['orgId', 'internalCode'], { unique: true })
 export class Location {
   @PrimaryGeneratedColumn()
   id!: number

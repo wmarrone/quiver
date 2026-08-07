@@ -17,6 +17,7 @@ import {
   EQUIPMENT_CONDITION_BY_CODE,
   EQUIPMENT_CONDITION_BY_KEY,
   createEquipmentRequestSchema,
+  equipmentImportRequestSchema,
   isAudiologyEquipmentTypeKey,
   isBusinessEquipmentTypeKey,
   patchEquipmentRequestSchema,
@@ -26,6 +27,7 @@ import { EquipmentLocation } from '../entities/EquipmentLocation'
 import { Location } from '../entities/Location'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { runEquipmentImport } from '../services/operational/equipmentImportService'
 import {
   loadOrgOwnerLabels,
   resolveLocationIdsForOwner,
@@ -192,6 +194,7 @@ export function createEquipmentController(dataSource: DataSource): {
   create: RequestHandler
   update: RequestHandler
   remove: RequestHandler
+  importBulk: RequestHandler
 } {
   return {
     list: async (req: Request, res: Response) => {
@@ -276,6 +279,24 @@ export function createEquipmentController(dataSource: DataSource): {
           owner?.name ?? '',
         ),
       )
+    },
+
+    importBulk: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const parsed = parseBody(req.body, equipmentImportRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      const result = await runEquipmentImport(dataSource, p, res, parsed.value, audit)
+      if (result == null) return
+      res.status(200).json(result)
     },
 
     create: async (req: Request, res: Response) => {

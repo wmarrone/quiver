@@ -35,6 +35,7 @@ import { createEquipmentRouter } from './routes/equipment'
 import { createVendorContractsRouter } from './routes/vendorContracts'
 import { createOpsLicensesRouter } from './routes/opsLicenses'
 import { createOpsScopeRouter } from './routes/opsScope'
+import { createOperationalImportRouter } from './routes/operationalImport'
 import { createDocumentsRouter } from './routes/documents'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
@@ -261,6 +262,7 @@ export async function createApp(
   app.use('/api/vendor-contracts', createVendorContractsRouter(dataSource))
   app.use('/api/ops-licenses', createOpsLicensesRouter(dataSource))
   app.use('/api/ops-scope', createOpsScopeRouter(dataSource))
+  app.use('/api/operational/import', createOperationalImportRouter(dataSource))
   const documentStorage =
     opts.documentStorage ?? createDocumentStorageService(new S3Client({ region: getAwsRegion() }))
   app.use('/api/documents', createDocumentsRouter(dataSource, documentStorage))

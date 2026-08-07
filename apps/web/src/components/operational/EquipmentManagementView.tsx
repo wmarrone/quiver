@@ -38,6 +38,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 const ALL = 'all'
 
@@ -176,15 +177,30 @@ export function EquipmentManagementView({
             </Label>
           </div>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditEquipment(null)
-            setFormOpen(true)
-          }}
-        >
-          Add equipment
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {!hideChrome ? (
+            <Button type="button" variant="outline" asChild>
+              <Link
+                to={
+                  lockedCategory
+                    ? `/operational/equipment/import?category=${category}`
+                    : '/operational/equipment/import'
+                }
+              >
+                Import
+              </Link>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            onClick={() => {
+              setEditEquipment(null)
+              setFormOpen(true)
+            }}
+          >
+            Add equipment
+          </Button>
+        </div>
       </div>
 
       {rows.length === 0 ? (

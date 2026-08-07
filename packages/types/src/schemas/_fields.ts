@@ -11,6 +11,9 @@ import {
   normalizeUsPostalCode,
   normalizeUsState,
 } from '../normalize/index.js'
+import { MONEY_CENTS_MAX } from '../normalize/money.js'
+
+export { MONEY_CENTS_MAX }
 
 /** 1–24 alphanumeric (case-insensitive). */
 export const SLUG_MAX = 24
@@ -117,8 +120,6 @@ export const countryField = z
  * write-downs). CDR invoices carry an explicit `currency` code only because the
  * source EHR supplies it; operational tables do not.
  */
-export const MONEY_CENTS_MAX = 99_999_999_999
-
 const MONEY_CENTS_MAX_BI = BigInt(MONEY_CENTS_MAX)
 
 export const moneyCentsField = z

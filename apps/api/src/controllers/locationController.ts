@@ -9,6 +9,7 @@ import {
   isLocationType,
   LOCATION_TENURE_BY_CODE,
   LOCATION_TENURE_BY_KEY,
+  locationImportRequestSchema,
   OPERATING_SCHEDULE_BY_CODE,
   OPERATING_SCHEDULE_BY_KEY,
   OPERATIONAL_STATUS_BY_CODE,
@@ -23,6 +24,8 @@ import {
   type PhoneTypeKey,
   type UsTimeZoneId,
 } from '@quiver/types'
+import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import { runLocationImport } from '../services/operational/locationImportService'
 import { Location } from '../entities/Location'
 import { LocationHours } from '../entities/LocationHours'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -221,6 +224,7 @@ export function createLocationController(dataSource: DataSource): {
   list: RequestHandler
   get: RequestHandler
   create: RequestHandler
+  importBulk: RequestHandler
   update: RequestHandler
   remove: RequestHandler
 } {
@@ -425,6 +429,24 @@ export function createLocationController(dataSource: DataSource): {
             target.ownerName,
           ),
         )
+    },
+
+    importBulk: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const parsed = parseBody(req.body, locationImportRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const audit = (req as Request & { audit?: AuditLogWriter }).audit
+      const result = await runLocationImport(dataSource, p, res, parsed.value, audit)
+      if (result == null) {
+        return
+      }
+      res.status(200).json(result)
     },
 
     update: async (req: Request, res: Response) => {

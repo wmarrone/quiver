@@ -4,7 +4,7 @@
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
-> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention).
+> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention), [IWMS bulk import skill docs](skills/iwms-bulk-import/).
 
 This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio users author and view operational data.
 
@@ -199,7 +199,42 @@ Also exposed on Location (previously harvest-only): `email`, `phoneType` (keys f
 
 ---
 
-## 9. Operator / support checklist
+## 9. Bulk paste import (Locations & Equipment)
+
+Portfolio and practice users can paste spreadsheet rows into a review grid, then commit creates/updates in batches (≤ 500 rows).
+
+### Endpoints
+
+| Method | Path | Gate |
+| ------ | ---- | ---- |
+| `POST` | `/api/locations/import` | `org-admin.locations.manage` **or** `operational.facilities.manage` |
+| `POST` | `/api/equipment/import` | `operational.equipment.manage` |
+| `GET` | `/api/operational/import/template/:entity` | Any of the three features above (`locations` \| `equipment` TSV) |
+| `GET` | `/api/operational/import/cowork-skill` | Same — downloads `quiver-import-prep.skill` (zip) |
+
+Import body: `{ dryRun, ownerPracticeSlug?, rows, actions? }`. When `dryRun` is `false`, `actions` is required (`create` \| `skip` \| `update` + `targetSlug` for updates). Response is per-row (`status`, `normalized`, `changedFields`, `issues`, `duplicateCandidates`) plus `importBatchId` and summary counts.
+
+### Dry-run → commit
+
+1. Paste TSV (or map columns in the UI) → `dryRun: true`.
+2. Review validation errors, normalization badges (cells show normalized values; badge shows original), and duplicate candidates.
+3. Commit with explicit per-row actions (`dryRun: false`). Each row is its own transaction; the batch continues after row failures.
+
+**Update semantics:** commit `update` applies **provided columns only** (empty / unmapped cell = leave unchanged). Equipment cannot clear location links via an empty `locations` cell. Create still defaults omitted location `country` to `US` and omitted `isSpare` to `false`.
+
+### Dedup & hours
+
+- **Locations:** `internalCode` is the upsert key when present; otherwise dry-run flags name and/or address+ZIP soft candidates. Within-batch duplicate `internalCode` values are also flagged.
+- **Equipment:** matching `serialNumber` is a soft duplicate warning (`reason: serialNumber`), including within-batch collisions.
+- **Hours:** weekly `hours[]` are **not** imported — edit after import under Admin → Locations & scheduling.
+
+### Agent / Cowork assets
+
+Column contract, templates, and generated JSON Schema: [`docs/skills/iwms-bulk-import/`](skills/iwms-bulk-import/). Cowork skill source: [`.claude/skills/quiver-import-prep/`](../.claude/skills/quiver-import-prep/) (template **copies** under `reference/`, not symlinks — Docker has no `.claude/` tree). `pnpm import-schemas:sync` regenerates JSON Schema and refreshes `apps/api/content/iwms-import/` for authenticated downloads.
+
+---
+
+## 10. Operator / support checklist
 
 1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active.
 2. Confirm the network user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
@@ -209,7 +244,7 @@ Also exposed on Location (previously harvest-only): `email`, `phoneType` (keys f
 
 ---
 
-## 10. Source map
+## 11. Source map
 
 | Concern                        | Path                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -223,6 +258,10 @@ Also exposed on Location (previously harvest-only): `email`, `phoneType` (keys f
 | Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                            |
 | Money (USD cents)              | [`moneyCentsField`](../packages/types/src/schemas/_fields.ts), `equipment.*_cents`, `vendor_contract.amount_cents`              |
 | String normalizers             | [`packages/types/src/normalize/`](../packages/types/src/normalize/), `phoneField` / `withUsAddressNormalization` in `_fields.ts` |
+| Bulk import row Zod            | [`packages/types/src/schemas/import.ts`](../packages/types/src/schemas/import.ts)                                               |
+| Import services                | `locationImportService.ts`, `equipmentImportService.ts` under `apps/api/src/services/operational/`                              |
+| Agent column docs / templates  | [`docs/skills/iwms-bulk-import/`](skills/iwms-bulk-import/)                                                                      |
+| Cowork skill download          | `GET /api/operational/import/cowork-skill` → content from `apps/api/content/iwms-import/`                                        |
 
 ---
 

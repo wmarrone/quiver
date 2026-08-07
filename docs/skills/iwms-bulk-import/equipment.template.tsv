@@ -1,0 +1,2 @@
+category	equipmentType	make	model	serialNumber	purchaseCost	currentValue	purchaseDate	warrantyExpiration	condition	isSpare	notes	calibrationDate	calibrationDueDate	assignedToUserSlug	locations	practice
+audiology	audiometer	Example Audio Co	EA-2000	SN-DEMO-1001	$12,450.00	9800	2022-03-15	2025-03-15	good	false	Booth room A	2025-01-10	2026-01-10		L-MAIN

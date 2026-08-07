@@ -505,6 +505,21 @@ Findings are ordered by severity, then by category.
 
 ---
 
+## IWMS bulk import audit events
+
+Paste-import commits (Locations / Equipment) reuse the existing create/update actions and add one summary action per batch:
+
+| Action | When | `details` highlights |
+| ------ | ---- | -------------------- |
+| `LOCATION_CREATED` / `LOCATION_UPDATED` | Per successful location row on commit | `source: 'import'`, `importBatchId`, plus slug/name (create) or `changed` fields (update) |
+| `EQUIPMENT_CREATED` / `EQUIPMENT_UPDATED` | Per successful equipment row on commit | `source: 'import'`, `importBatchId`, plus identifying fields / `changed` |
+| `LOCATION_IMPORT_COMMITTED` | Once after a location commit batch | `source: 'import'`, `importBatchId`, summary counts (`total`, `ok`, `error`, `duplicate`, `created`, `updated`, `skipped`) |
+| `EQUIPMENT_IMPORT_COMMITTED` | Once after an equipment commit batch | Same shape as location summary |
+
+Dry-run requests do not write audit rows. `importBatchId` is a hex id shared across all events for that POST so operators can reconstruct a paste session. Harvested locations continue to use `source: 'harvest'` on the same create/update vocabulary (see CDR ops docs).
+
+---
+
 ## What looked healthy
 
 - Staff `/api` always runs principal + impersonation + org-context middleware.

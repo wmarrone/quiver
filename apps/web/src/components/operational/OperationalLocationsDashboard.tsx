@@ -11,6 +11,7 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 type OperationalLocationsDashboardProps = {
   /** Hide owner practice links on cards (single-practice / practice shell). */
@@ -93,7 +94,10 @@ export function OperationalLocationsDashboard({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" asChild>
+          <Link to="/operational/locations/import">Import</Link>
+        </Button>
         <Button type="button" onClick={() => setFormOpen(true)}>
           Add location
         </Button>

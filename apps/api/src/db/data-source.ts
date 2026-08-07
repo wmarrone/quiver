@@ -102,6 +102,9 @@ import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
 import { LocationsManagePortfolioDefaults1745645100058 } from '../migrations/1745645100058-LocationsManagePortfolioDefaults'
 import { RevertLocationsManagePortfolioDefaults1745645100059 } from '../migrations/1745645100059-RevertLocationsManagePortfolioDefaults'
 import { RateLimitHit1745645100060 } from '../migrations/1745645100060-RateLimitHit'
+import { OperationalMoneyToCents1745645100061 } from '../migrations/1745645100061-OperationalMoneyToCents'
+import { PhoneExtColumns1745645100062 } from '../migrations/1745645100062-PhoneExtColumns'
+import { LocationInternalCodeUnique1745645100063 } from '../migrations/1745645100063-LocationInternalCodeUnique'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -289,6 +292,9 @@ export const AppDataSource = new DataSource({
     LocationsManagePortfolioDefaults1745645100058,
     RevertLocationsManagePortfolioDefaults1745645100059,
     RateLimitHit1745645100060,
+    OperationalMoneyToCents1745645100061,
+    PhoneExtColumns1745645100062,
+    LocationInternalCodeUnique1745645100063,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

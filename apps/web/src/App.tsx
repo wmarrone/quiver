@@ -78,6 +78,7 @@ import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
 import OperationalLocationsRoute from '@/routes/operational/locations'
+import OperationalLocationsImportRoute from '@/routes/operational/locations/import'
 import OperationalLocationDetailRoute from '@/routes/operational/locations/[slug]'
 import OperationalPracticesRoute from '@/routes/operational/practices'
 import OperationalPracticeDetailRoute from '@/routes/operational/practices/[slug]'
@@ -86,6 +87,7 @@ import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import OperationalDocumentsRoute from '@/routes/operational/documents'
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
+import OperationalEquipmentImportRoute from '@/routes/operational/equipment/import'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
@@ -197,6 +199,10 @@ export default function App() {
                   />
                   <Route path="/operational/locations" element={<OperationalLocationsRoute />} />
                   <Route
+                    path="/operational/locations/import"
+                    element={<OperationalLocationsImportRoute />}
+                  />
+                  <Route
                     path="/operational/locations/:slug"
                     element={<OperationalLocationDetailRoute />}
                   />
@@ -223,6 +229,10 @@ export default function App() {
                   <Route
                     path="/operational/equipment"
                     element={<Navigate to="/operational/equipment/audiology" replace />}
+                  />
+                  <Route
+                    path="/operational/equipment/import"
+                    element={<OperationalEquipmentImportRoute />}
                   />
                   <Route
                     path="/operational/equipment/audiology"
