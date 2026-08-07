@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isoDateField } from './_fields.js'
 
 /** Launch question types (FEAT-26). */
 export const QUESTION_TYPES = [
@@ -23,8 +24,6 @@ const sectionIdField = z
   .min(1)
   .max(64)
   .regex(/^[a-z][a-z0-9_]*$/, 'section id must be snake_case starting with a letter')
-
-const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 
 export const selectOptionSchema = z.object({
   code: z.string().min(1).max(32),

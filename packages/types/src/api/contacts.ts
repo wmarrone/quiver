@@ -11,6 +11,7 @@ export type ContactResponse = {
   displayName: string
   email: string | null
   phone: string | null
+  phoneExt: string | null
   title: string | null
   notes: string | null
   deactivatedAt: string | null
@@ -25,6 +26,7 @@ export type CreateContactRequest = {
   suffix?: string | null
   email?: string | null
   phone?: string | null
+  phoneExt?: string | null
   title?: string | null
   notes?: string | null
   orgId?: never
@@ -37,6 +39,7 @@ export type PatchContactRequest = {
   suffix?: string | null
   email?: string | null
   phone?: string | null
+  phoneExt?: string | null
   title?: string | null
   notes?: string | null
   orgId?: never

@@ -121,6 +121,9 @@ async function makeLocation(
   l.postalCode = null
   l.country = 'US'
   l.phone = null
+  l.phoneExt = null
+  l.phoneType = null
+  l.email = null
   l.deactivatedAt = null
   return AppDataSource.getRepository(Location).save(l)
 }

@@ -180,7 +180,26 @@ Operational money matches the CDR convention: **signed integer USD cents** store
 
 ---
 
-## 8. Operator / support checklist
+## 8. String data standards
+
+IWMS (and related staff-entered) string fields share normalizers in [`packages/types/src/normalize/`](../packages/types/src/normalize/) and Zod helpers in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts). Formats are enforced on write (API schemas, harvest projection, sample seed, workflow recipient contact). CDR patient/EHR phone and address stay raw — see [Guest Workflow Platform](guest-workflow-platform.md) for knowledge-factor vs `recipientPhone`.
+
+| Kind | Storage | Input accepted | Notes |
+| ---- | ------- | -------------- | ----- |
+| Phone | E.164 (`+16145551234`) | National / `+1` / punctuation; extensions `x` / `ext` / `#` | Extension stored in `phone_ext` (`varchar(10)`) on `location`, `contact`, `vendor`. Inline extensions in `phone` are promoted into `phoneExt` when that field is omitted/empty (`withPhoneExtPromotion`); an explicit `phoneExt` (including `null` clear) wins. No `fax_ext`. Display: `formatUsPhone`. |
+| US state | 2-letter code | Code or full name (case-insensitive) | Enforced only when `country` / `hqCountry` is `US`; otherwise trimmed free text. Vocabulary: [`US_STATES`](../packages/types/src/usStates.ts) (50 + DC + territories). |
+| Postal code | ZIP5 or ZIP+4 | `43215`, `43215-1234`, `432151234` | US-only enforcement (same country gate as state). |
+| Email | lowercase trimmed | RFC-practical regex (`emailField`) | Includes `Location.email`, `Contact.email`, `WorkflowAssignment.recipientEmail`. |
+| URL | Absolute `http(s)` | Scheme default `https://`; host lowercased; bare-origin trailing slash stripped | Caps: location/vendor website 512; contract/license `portalUrl` 2048. |
+| Tax ID (EIN) | 9 digits | Digits or `XX-XXXXXXX` | Display: `formatEin`. |
+| Dates | `YYYY-MM-DD` | Shared `isoDateField` | Used across IWMS schemas and VCP plan start/end. |
+| Names / addresses | Trim + collapse internal whitespace | — | Identifiers (`internalCode`, `serialNumber`, `accountNumber`, `licenseNumber`) are trim-only. |
+
+Also exposed on Location (previously harvest-only): `email`, `phoneType` (keys from [`PHONE_TYPES`](../packages/types/src/phoneTypes.ts)).
+
+---
+
+## 9. Operator / support checklist
 
 1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active.
 2. Confirm the network user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
@@ -190,7 +209,7 @@ Operational money matches the CDR convention: **signed integer USD cents** store
 
 ---
 
-## 9. Source map
+## 10. Source map
 
 | Concern                        | Path                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -203,6 +222,7 @@ Operational money matches the CDR convention: **signed integer USD cents** store
 | Owner picker UI                | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
 | Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                            |
 | Money (USD cents)              | [`moneyCentsField`](../packages/types/src/schemas/_fields.ts), `equipment.*_cents`, `vendor_contract.amount_cents`              |
+| String normalizers             | [`packages/types/src/normalize/`](../packages/types/src/normalize/), `phoneField` / `withUsAddressNormalization` in `_fields.ts` |
 
 ---
 

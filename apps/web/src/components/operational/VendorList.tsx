@@ -8,6 +8,7 @@ import { useContactsList } from '@/hooks/useContacts'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorResponse } from '@quiver/types'
+import { formatUsPhone } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -130,7 +131,9 @@ export function VendorList() {
                     <TableCell>
                       {v.website ?? '—'}
                       {v.phone != null ? (
-                        <span className="text-muted-foreground block text-xs">{v.phone}</span>
+                        <span className="text-muted-foreground block text-xs">
+                          {formatUsPhone(v.phone, v.phoneExt)}
+                        </span>
                       ) : null}
                     </TableCell>
                     <TableCell>{locationLabel(v)}</TableCell>

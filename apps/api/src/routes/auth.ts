@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Request, RequestHandler, Router } from 'express'
 import { Router as createRouter } from 'express'
 import type { DataSource } from 'typeorm'
+import { emailField } from '@quiver/types'
 import { quiverOtpEmailClientMetadata } from '@quiver/email-branding'
 import { AuthOtpAttempt } from '../entities/AuthOtpAttempt'
 import { Org } from '../entities/Org'
@@ -111,7 +112,7 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
     authInitiateRateLimitByIp,
     authInitiateRateLimitByEmail,
     (async (req, res) => {
-      const email =
+      const emailRaw =
         req.body != null && typeof (req.body as { email?: unknown }).email === 'string'
           ? (req.body as { email: string }).email
           : ''
@@ -119,10 +120,14 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
         req.body != null && typeof (req.body as { next?: unknown }).next === 'string'
           ? (req.body as { next: string }).next
           : undefined
-      if (email.length === 0) {
+      // Same privacy-preserving 200 + null redirect as "unknown domain"; normalize
+      // like OTP paths (trim/lowercase) and reject malformed addresses as no-hit.
+      const emailParsed = emailField.safeParse(emailRaw)
+      if (!emailParsed.success) {
         res.status(200).json({ redirectUrl: null as string | null })
         return
       }
+      const email = emailParsed.data
       const safeNext = getSafeNextUrl(nextRaw, { spaBaseUrl: deps.spaBaseUrl, defaultPath })
       const state = createSignedOAuthState(safeNext, deps.stateSigningSecret)
       const hit = await resolver.resolveByEmail(email, { state })

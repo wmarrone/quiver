@@ -64,7 +64,11 @@ describe('patchOrgProfileRequestSchema', () => {
   })
 
   it('rejects unknown keys (strict)', () => {
-    const r = patchOrgProfileRequestSchema.safeParse({ taxId: '1', orgId: 9 })
+    const r = patchOrgProfileRequestSchema.safeParse({ taxId: '123456789', orgId: 9 })
     expect(r.success).toBe(false)
+  })
+
+  it('rejects invalid EIN taxId', () => {
+    expect(patchOrgProfileRequestSchema.safeParse({ taxId: '1' }).success).toBe(false)
   })
 })

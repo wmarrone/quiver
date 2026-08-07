@@ -59,6 +59,14 @@ import {
   type SeededRng,
 } from './rng'
 
+/** NANP-safe E.164 for IWMS sample phones (platform stores E.164). */
+function sampleUsE164(rng: SeededRng): string {
+  const area = String(rng.int(200, 999))
+  const exchange = String(rng.int(200, 999))
+  const subscriber = String(rng.int(0, 9999)).padStart(4, '0')
+  return `+1${area}${exchange}${subscriber}`
+}
+
 const SUNO = EHR_SYSTEM_BY_KEY.get('suno')!.code
 const HAID = PRODUCT_TYPE_BY_KEY.get('hearing_aid')!.code
 const FEE = PRODUCT_TYPE_BY_KEY.get('fee')!.code
@@ -305,7 +313,8 @@ async function seedPractice(
       lastName: rng.faker.person.lastName(),
       suffix: null,
       email: `owner@${orgSlug}.${config.authDomainSuffix}`,
-      phone: rng.faker.phone.number({ style: 'national' }).slice(0, 40),
+      phone: sampleUsE164(rng),
+      phoneExt: null,
       title: 'Owner',
       notes: null,
       deactivatedAt: null,
@@ -362,7 +371,8 @@ async function seedPractice(
         state: locMetro.state,
         postalCode: rng.pick(locMetro.postalCodes),
         country: 'US',
-        phone: rng.faker.phone.number({ style: 'national' }).slice(0, 20),
+        phone: sampleUsE164(rng),
+        phoneExt: null,
         phoneType: null,
         email: null,
         clinicType: null,
@@ -1179,7 +1189,8 @@ async function seedOperational(
             lastName: rng.faker.person.lastName(),
             suffix: null,
             email: rng.faker.internet.email().toLowerCase(),
-            phone: rng.faker.phone.number({ style: 'national' }).slice(0, 40),
+            phone: sampleUsE164(rng),
+            phoneExt: null,
             title: rng.pick(['Office Manager', 'Billing', 'Clinical Coordinator']),
             notes: null,
             deactivatedAt: null,
@@ -1198,7 +1209,8 @@ async function seedOperational(
           orgId: org.id,
           name: rng.faker.company.name(),
           website: rng.faker.internet.url(),
-          phone: rng.faker.phone.number({ style: 'national' }).slice(0, 40),
+          phone: sampleUsE164(rng),
+          phoneExt: null,
           addressLine1: rng.faker.location.streetAddress(),
           addressLine2: null,
           city: metro.city,

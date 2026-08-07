@@ -51,6 +51,9 @@ export class Location {
   @Column({ type: 'varchar', length: 20, nullable: true })
   phone!: string | null
 
+  @Column({ type: 'varchar', length: 10, nullable: true, name: 'phone_ext' })
+  phoneExt!: string | null
+
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'phone_type' })
   phoneType!: number | null
 

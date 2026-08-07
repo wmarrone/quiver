@@ -42,6 +42,9 @@ export class Contact {
   @Column({ type: 'varchar', length: 40, nullable: true })
   phone!: string | null
 
+  @Column({ type: 'varchar', length: 10, nullable: true, name: 'phone_ext' })
+  phoneExt!: string | null
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   title!: string | null
 

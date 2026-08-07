@@ -6,8 +6,9 @@ export interface PhoneTypeDefinition {
 }
 
 /**
- * Quiver-normalized phone-type vocabulary for `cdr_patient.phone_type` and
- * `cdr_patient.secondary_phone_type`. DB stores `code`; API/UI use `key`.
+ * Quiver-normalized phone-type vocabulary for `cdr_patient.phone_type`,
+ * `cdr_patient.secondary_phone_type`, and operational `location.phone_type`.
+ * DB stores `code`; API/UI use `key`.
  *
  * Vendor-specific codes (e.g. Suno's `phone_type`) are mapped to these keys
  * inside the EHR adapter — never persisted directly. The Suno mapping lives in

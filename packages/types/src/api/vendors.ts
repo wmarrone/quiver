@@ -6,6 +6,7 @@ export type VendorResponse = {
   name: string
   website: string | null
   phone: string | null
+  phoneExt: string | null
   addressLine1: string | null
   addressLine2: string | null
   city: string | null
@@ -23,6 +24,7 @@ export type CreateVendorRequest = {
   name: string
   website?: string | null
   phone?: string | null
+  phoneExt?: string | null
   addressLine1?: string | null
   addressLine2?: string | null
   city?: string | null
@@ -38,6 +40,7 @@ export type PatchVendorRequest = {
   name?: string
   website?: string | null
   phone?: string | null
+  phoneExt?: string | null
   addressLine1?: string | null
   addressLine2?: string | null
   city?: string | null

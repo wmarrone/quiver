@@ -140,7 +140,7 @@ function fromContract(c: VendorContractResponse): FormValues {
   }
 }
 
-function parseOptionalString(raw: string | undefined): string | null {
+function parseOptionalString(raw: string | null | undefined): string | null {
   const t = raw?.trim() ?? ''
   return t.length > 0 ? t : null
 }

@@ -198,6 +198,7 @@ describeOrSkip('org-profile API (set QUIVER_INTEGRATION_DB=1)', () => {
     groupContact.suffix = null
     groupContact.email = null
     groupContact.phone = null
+    groupContact.phoneExt = null
     groupContact.title = null
     groupContact.notes = null
     groupContact.deactivatedAt = null
@@ -212,6 +213,7 @@ describeOrSkip('org-profile API (set QUIVER_INTEGRATION_DB=1)', () => {
     ownContact.suffix = null
     ownContact.email = null
     ownContact.phone = null
+    ownContact.phoneExt = null
     ownContact.title = null
     ownContact.notes = null
     ownContact.deactivatedAt = null
@@ -243,6 +245,7 @@ describeOrSkip('org-profile API (set QUIVER_INTEGRATION_DB=1)', () => {
     otherContact.suffix = null
     otherContact.email = null
     otherContact.phone = null
+    otherContact.phoneExt = null
     otherContact.title = null
     otherContact.notes = null
     otherContact.deactivatedAt = null
@@ -275,6 +278,7 @@ describeOrSkip('org-profile API (set QUIVER_INTEGRATION_DB=1)', () => {
     contact.suffix = null
     contact.email = null
     contact.phone = null
+    contact.phoneExt = null
     contact.title = null
     contact.notes = null
     contact.deactivatedAt = null
@@ -311,6 +315,7 @@ describeOrSkip('org-profile API (set QUIVER_INTEGRATION_DB=1)', () => {
     otherDeactivated.suffix = null
     otherDeactivated.email = null
     otherDeactivated.phone = null
+    otherDeactivated.phoneExt = null
     otherDeactivated.title = null
     otherDeactivated.notes = null
     otherDeactivated.deactivatedAt = new Date()

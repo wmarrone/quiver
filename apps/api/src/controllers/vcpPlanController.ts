@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { z } from 'zod'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
+  isoDateField,
   isVcpPlanStatus,
   type ArchimedesLeverKey,
   type VcpPlanStatus,
@@ -74,8 +75,8 @@ const createPlanSchema = z
   .object({
     name: z.string().min(1),
     kind: z.enum(['calculator', 'planner']).optional(),
-    startDate: z.string().nullable().optional(),
-    endDate: z.string().nullable().optional(),
+    startDate: z.union([isoDateField, z.null()]).optional(),
+    endDate: z.union([isoDateField, z.null()]).optional(),
     projectionMonths: projectionMonthsSchema.optional(),
     defaultModel: unitModelSchema.nullable().optional(),
     notes: z.string().nullable().optional(),
@@ -92,8 +93,8 @@ const createPlanSchema = z
 const patchPlanSchema = z
   .object({
     name: z.string().min(1).optional(),
-    startDate: z.string().nullable().optional(),
-    endDate: z.string().nullable().optional(),
+    startDate: z.union([isoDateField, z.null()]).optional(),
+    endDate: z.union([isoDateField, z.null()]).optional(),
     projectionMonths: projectionMonthsSchema.optional(),
     defaultModel: unitModelSchema.nullable().optional(),
     notes: z.string().nullable().optional(),

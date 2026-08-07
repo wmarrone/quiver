@@ -1,11 +1,37 @@
 import type { DataSource } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type { Principal } from '../../types/principal'
-import type {
-  WorkflowDeliveryApp,
-  WorkflowDeliveryMethod,
-  WorkflowVerificationPolicy,
+import {
+  emailField,
+  normalizeUsPhone,
+  type WorkflowDeliveryApp,
+  type WorkflowDeliveryMethod,
+  type WorkflowVerificationPolicy,
 } from '@quiver/types'
+
+/**
+ * TODO: introduce a full create/patch WorkflowAssignment Zod schema (items[],
+ * delivery enums, etc.) and move recipient contact validation onto it. Until
+ * then this service is the chokepoint for recipientEmail / recipientPhone.
+ */
+
+function normalizeRecipientEmail(raw: string | null | undefined): string | null {
+  if (raw == null) return null
+  const parsed = emailField.safeParse(raw)
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? 'email is not a valid address')
+  }
+  return parsed.data
+}
+
+function normalizeRecipientPhone(raw: string | null | undefined): string | null {
+  if (raw == null) return null
+  const r = normalizeUsPhone(raw)
+  if (!r.ok) {
+    throw new Error(r.message ?? 'phone is not a valid US number')
+  }
+  return r.value?.e164 ?? null
+}
 import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -49,8 +75,8 @@ export async function createAssignment(
     createdByUserId: principal.userId,
     createdInOrgId: principal.orgId,
     recipientName: input.recipientName,
-    recipientEmail: input.recipientEmail ?? null,
-    recipientPhone: input.recipientPhone ?? null,
+    recipientEmail: normalizeRecipientEmail(input.recipientEmail ?? null),
+    recipientPhone: normalizeRecipientPhone(input.recipientPhone ?? null),
     subjectPatientId: input.subjectPatientId ?? null,
     deliveryApp: input.deliveryApp ?? 'apex',
     deliveryMethod: input.deliveryMethod ?? 'email',
@@ -163,8 +189,12 @@ export async function patchAssignment(
   },
 ): Promise<WorkflowAssignment> {
   if (patch.recipientName != null) assignment.recipientName = patch.recipientName
-  if (patch.recipientEmail !== undefined) assignment.recipientEmail = patch.recipientEmail
-  if (patch.recipientPhone !== undefined) assignment.recipientPhone = patch.recipientPhone
+  if (patch.recipientEmail !== undefined) {
+    assignment.recipientEmail = normalizeRecipientEmail(patch.recipientEmail)
+  }
+  if (patch.recipientPhone !== undefined) {
+    assignment.recipientPhone = normalizeRecipientPhone(patch.recipientPhone)
+  }
   if (patch.expiresAt != null) assignment.expiresAt = patch.expiresAt
   return dataSource.getRepository(WorkflowAssignment).save(assignment)
 }

@@ -3,9 +3,14 @@ import { isAudiologyEquipmentTypeKey } from '../audiologyEquipmentTypes.js'
 import { isBusinessEquipmentTypeKey } from '../businessEquipmentTypes.js'
 import { isEquipmentCategoryKey } from '../equipmentCategories.js'
 import { isEquipmentConditionKey } from '../equipmentConditions.js'
-import { optionalDollarFormField, optionalNullableMoneyCents, slugField } from './_fields.js'
-
-const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+import {
+  isoDateField,
+  optionalDollarFormField,
+  optionalNullableMoneyCents,
+  slugField,
+  trimmedIdentifierFieldNullable,
+  trimmedTextFieldNullable,
+} from './_fields.js'
 
 const categoryField = z.string().refine((v) => isEquipmentCategoryKey(v), {
   message: 'category is not a valid equipment category',
@@ -21,7 +26,8 @@ const conditionField = z.string().refine((v) => isEquipmentConditionKey(v), {
   message: 'condition is not a valid equipment condition',
 })
 
-const optionalNullableString = z.union([z.string().max(255), z.null()]).optional()
+const optionalNullableMakeModel = trimmedTextFieldNullable(255)
+const optionalNullableSerial = trimmedIdentifierFieldNullable(255)
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
 const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
 const optionalNullableCondition = z.union([conditionField, z.null()]).optional()
@@ -82,9 +88,9 @@ const createEquipmentShape = {
   category: categoryField,
   equipmentType: equipmentTypeField,
   ownerPracticeSlug: optionalNullableUserSlug.default(null),
-  make: optionalNullableString.default(null),
-  model: optionalNullableString.default(null),
-  serialNumber: optionalNullableString.default(null),
+  make: optionalNullableMakeModel.default(null),
+  model: optionalNullableMakeModel.default(null),
+  serialNumber: optionalNullableSerial.default(null),
   purchaseCostCents: optionalNullableMoneyCents.default(null),
   currentValueCents: optionalNullableMoneyCents.default(null),
   purchaseDate: optionalNullableDate.default(null),
@@ -112,9 +118,9 @@ const patchEquipmentShape = {
   category: categoryField.optional(),
   equipmentType: equipmentTypeField.optional(),
   ownerPracticeSlug: optionalNullableUserSlug,
-  make: optionalNullableString,
-  model: optionalNullableString,
-  serialNumber: optionalNullableString,
+  make: optionalNullableMakeModel,
+  model: optionalNullableMakeModel,
+  serialNumber: optionalNullableSerial,
   purchaseCostCents: optionalNullableMoneyCents,
   currentValueCents: optionalNullableMoneyCents,
   purchaseDate: optionalNullableDate,

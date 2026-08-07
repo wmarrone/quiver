@@ -6,7 +6,7 @@ import type {
   OrgOperationalProfileResponse,
   PatchOrgOperationalProfileRequest,
 } from '@quiver/types'
-import { ENTITY_STRUCTURES, isEntityStructureKey, orgProfileFormSchema } from '@quiver/types'
+import { ENTITY_STRUCTURES, US_STATES, formatEin, isEntityStructureKey, orgProfileFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -31,14 +31,19 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
-import { Controller, useFieldArray, useForm } from 'react-hook-form'
+import { Controller, useFieldArray, useForm, useWatch, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect } from 'react'
 import type { z } from 'zod'
 
-type OrgProfileFormValues = z.infer<typeof orgProfileFormSchema>
+type OrgProfileFormInput = z.input<typeof orgProfileFormSchema>
+type OrgProfileFormOutput = z.output<typeof orgProfileFormSchema>
 
 const UNSET = '__unset__'
+
+function isUsCountry(country: string | undefined): boolean {
+  return (country ?? 'US').trim().toUpperCase() === 'US'
+}
 
 function namesToRows(names: string[]): { value: string }[] {
   if (names.length === 0) {
@@ -51,16 +56,21 @@ function rowsToNames(rows: { value: string }[]): string[] {
   return rows.map((r) => r.value.trim()).filter((v) => v.length > 0)
 }
 
-function trimOrNull(s: string | undefined): string | null {
+function trimOrNull(s: string | null | undefined): string | null {
   const t = (s ?? '').trim()
   return t.length === 0 ? null : t
 }
 
-function fromProfile(profile: OrgOperationalProfileResponse): OrgProfileFormValues {
+function asInputValue(value: unknown): string {
+  if (value == null) return ''
+  return typeof value === 'string' ? value : String(value)
+}
+
+function fromProfile(profile: OrgOperationalProfileResponse): OrgProfileFormInput {
   return {
     legalNames: namesToRows(profile.legalNames),
     dbaNames: namesToRows(profile.dbaNames),
-    taxId: profile.taxId ?? '',
+    taxId: formatEin(profile.taxId),
     entityStructure: profile.entityStructure ?? '',
     yearFounded: profile.yearFounded != null ? String(profile.yearFounded) : '',
     hqAddressLine1: profile.hqAddressLine1 ?? '',
@@ -76,7 +86,7 @@ function fromProfile(profile: OrgOperationalProfileResponse): OrgProfileFormValu
   }
 }
 
-function emptyDefaults(): OrgProfileFormValues {
+function emptyDefaults(): OrgProfileFormInput {
   return {
     legalNames: [{ value: '' }],
     dbaNames: [{ value: '' }],
@@ -105,13 +115,19 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
   const profileQuery = useOrgProfile(ownerPracticeSlug)
   const updateMut = useUpdateOrgProfileMutation(ownerPracticeSlug)
 
-  const form = useForm<OrgProfileFormValues>({
-    resolver: zodResolver(orgProfileFormSchema),
+  const form = useForm<OrgProfileFormInput, unknown, OrgProfileFormOutput>({
+    resolver: zodResolver(orgProfileFormSchema) as Resolver<
+      OrgProfileFormInput,
+      unknown,
+      OrgProfileFormOutput
+    >,
     defaultValues: emptyDefaults(),
   })
 
   const legalNamesArray = useFieldArray({ control: form.control, name: 'legalNames' })
   const dbaNamesArray = useFieldArray({ control: form.control, name: 'dbaNames' })
+  const hqCountry = useWatch({ control: form.control, name: 'hqCountry' })
+  const isUs = isUsCountry(hqCountry)
 
   useEffect(() => {
     if (profileQuery.data != null) {
@@ -119,8 +135,8 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
     }
   }, [profileQuery.data, form])
 
-  async function onSubmit(values: OrgProfileFormValues) {
-    const yearRaw = (values.yearFounded ?? '').trim()
+  async function onSubmit(values: OrgProfileFormOutput) {
+    const yearRaw = values.yearFounded == null ? '' : String(values.yearFounded).trim()
     let yearFounded: number | null = null
     if (yearRaw.length > 0) {
       const n = Number.parseInt(yearRaw, 10)
@@ -140,17 +156,17 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
     const body: PatchOrgOperationalProfileRequest = {
       legalNames: rowsToNames(values.legalNames),
       dbaNames: rowsToNames(values.dbaNames),
-      taxId: trimOrNull(values.taxId),
+      taxId: values.taxId ?? null,
       entityStructure,
       yearFounded,
-      hqAddressLine1: trimOrNull(values.hqAddressLine1),
-      hqAddressLine2: trimOrNull(values.hqAddressLine2),
-      hqCity: trimOrNull(values.hqCity),
-      hqState: trimOrNull(values.hqState),
-      hqPostalCode: trimOrNull(values.hqPostalCode),
-      hqCountry: (values.hqCountry ?? 'US').trim().toUpperCase() || 'US',
+      hqAddressLine1: values.hqAddressLine1 ?? null,
+      hqAddressLine2: values.hqAddressLine2 ?? null,
+      hqCity: values.hqCity ?? null,
+      hqState: values.hqState ?? null,
+      hqPostalCode: values.hqPostalCode ?? null,
+      hqCountry: values.hqCountry,
       acquisitionDate: trimOrNull(values.acquisitionDate),
-      notes: trimOrNull(values.notes),
+      notes: values.notes ?? null,
       ownerContactSlug: trimOrNull(values.ownerContactSlug),
       primaryContactSlug: trimOrNull(values.primaryContactSlug),
     }
@@ -269,7 +285,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>Tax ID (EIN)</FieldLabel>
-                  <FieldInput {...field} />
+                  <FieldInput {...field} value={asInputValue(field.value)} />
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
@@ -307,7 +323,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>Year founded</FieldLabel>
-                  <FieldInput {...field} inputMode="numeric" placeholder="e.g. 2012" />
+                  <FieldInput {...field} value={asInputValue(field.value)} inputMode="numeric" placeholder="e.g. 2012" />
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
@@ -319,7 +335,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Acquisition date</FieldLabel>
-                  <FieldInput {...field} type="date" />
+                  <FieldInput {...field} value={asInputValue(field.value)} type="date" />
                 </Field>
               )}
             />
@@ -338,7 +354,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field className="sm:col-span-2">
                   <FieldLabel>Address line 1</FieldLabel>
-                  <FieldInput {...field} autoComplete="address-line1" />
+                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-line1" />
                 </Field>
               )}
             />
@@ -348,7 +364,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field className="sm:col-span-2">
                   <FieldLabel>Address line 2</FieldLabel>
-                  <FieldInput {...field} autoComplete="address-line2" />
+                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-line2" />
                 </Field>
               )}
             />
@@ -358,17 +374,37 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>City</FieldLabel>
-                  <FieldInput {...field} autoComplete="address-level2" />
+                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level2" />
                 </Field>
               )}
             />
             <Controller
               name="hqState"
               control={form.control}
-              render={({ field }) => (
-                <Field>
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>State / region</FieldLabel>
-                  <FieldInput {...field} autoComplete="address-level1" />
+                  {isUs ? (
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                    >
+                      <FieldSelectTrigger>
+                        <SelectValue placeholder="Select state" />
+                      </FieldSelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>None</SelectItem>
+                        {US_STATES.map((s) => (
+                          <SelectItem key={s.code} value={s.code}>
+                            {s.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level1" />
+                  )}
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
             />
@@ -378,7 +414,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Postal code</FieldLabel>
-                  <FieldInput {...field} autoComplete="postal-code" />
+                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="postal-code" />
                 </Field>
               )}
             />
@@ -388,7 +424,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>Country</FieldLabel>
-                  <FieldInput {...field} maxLength={2} autoComplete="country" />
+                  <FieldInput {...field} value={asInputValue(field.value)} maxLength={2} autoComplete="country" />
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
@@ -456,7 +492,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
             render={({ field }) => (
               <Field>
                 <FieldLabel>Operational notes</FieldLabel>
-                <FieldTextarea {...field} rows={4} />
+                <FieldTextarea {...field} value={asInputValue(field.value)} rows={4} />
               </Field>
             )}
           />

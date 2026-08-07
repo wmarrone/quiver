@@ -25,6 +25,8 @@
 
 **Knowledge factors (PHI slice):** date of birth + last 4 digits of primary phone, matched against `cdr_patient` for the assignment's `subject_patient_id`. Source-agnostic (Suno or NOAH via CDR).
 
+**`WorkflowAssignment.recipientPhone`:** stored as E.164 when set (normalized in `workflowAssignmentService`). It is **not** used for delivery today (email / kiosk / link only) and is **not** the knowledge-factor source — verification always reads `cdr_patient.phone`. `recipientEmail` is normalized via `emailField` (trim + lowercase) on the same create/patch path.
+
 **Lockout:** 5 failed verification attempts per grant per hour → uniform generic failure.
 
 ## Item & session policy

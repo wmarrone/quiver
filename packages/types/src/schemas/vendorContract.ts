@@ -4,9 +4,15 @@ import { isContractStatusKey } from '../contractStatuses.js'
 import { isContractTypeKey } from '../contractTypes.js'
 import { isInsuranceTypeKey } from '../insuranceTypes.js'
 import { isOpsScopeKey } from '../opsScopes.js'
-import { optionalDollarFormField, optionalNullableMoneyCents, slugField } from './_fields.js'
-
-const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+import {
+  isoDateField,
+  optionalDollarFormField,
+  optionalNullableMoneyCents,
+  slugField,
+  trimmedIdentifierFieldNullable,
+  trimmedTextFieldNullable,
+  urlFieldNullable,
+} from './_fields.js'
 
 const scopeField = z.string().refine((v) => isOpsScopeKey(v), {
   message: 'scope is not a valid ops scope',
@@ -28,10 +34,11 @@ const contractStatusField = z.string().refine((v) => isContractStatusKey(v), {
   message: 'status is not a valid contract status',
 })
 
-const optionalNullableString = z.union([z.string().max(255), z.null()]).optional()
+const optionalNullableAccountNumber = trimmedIdentifierFieldNullable(255)
+const optionalNullableDescription = trimmedTextFieldNullable(10000)
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
 const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
-const optionalNullablePortalUrl = z.union([z.string().max(2048), z.null()]).optional()
+const optionalNullablePortalUrl = urlFieldNullable(2048)
 const optionalNullableSlug = z.union([slugField, z.null()]).optional()
 const optionalNullableInsurance = z.union([insuranceTypeField, z.null()]).optional()
 const optionalNullableBilling = z.union([billingFrequencyField, z.null()]).optional()
@@ -144,7 +151,7 @@ const createVendorContractShape = {
   vendorSlug: slugField,
   contractType: contractTypeField,
   insuranceType: optionalNullableInsurance.default(null),
-  description: optionalNullableNotes.default(null),
+  description: optionalNullableDescription.default(null),
   amountCents: optionalNullableMoneyCents.default(null),
   billingFrequency: optionalNullableBilling.default(null),
   startDate: optionalNullableDate.default(null),
@@ -152,7 +159,7 @@ const createVendorContractShape = {
   renewalDate: optionalNullableDate.default(null),
   autoRenew: z.boolean().default(false),
   cancellationNoticeDays: optionalNullableNoticeDays.default(null),
-  accountNumber: optionalNullableString.default(null),
+  accountNumber: optionalNullableAccountNumber.default(null),
   contactSlug: optionalNullableSlug.default(null),
   portalUrl: optionalNullablePortalUrl.default(null),
   status: optionalNullableStatus.default(null),
@@ -178,7 +185,7 @@ const patchVendorContractShape = {
   vendorSlug: slugField.optional(),
   contractType: contractTypeField.optional(),
   insuranceType: optionalNullableInsurance,
-  description: optionalNullableNotes,
+  description: optionalNullableDescription,
   amountCents: optionalNullableMoneyCents,
   billingFrequency: optionalNullableBilling,
   startDate: optionalNullableDate,
@@ -186,7 +193,7 @@ const patchVendorContractShape = {
   renewalDate: optionalNullableDate,
   autoRenew: z.boolean().optional(),
   cancellationNoticeDays: optionalNullableNoticeDays,
-  accountNumber: optionalNullableString,
+  accountNumber: optionalNullableAccountNumber,
   contactSlug: optionalNullableSlug,
   portalUrl: optionalNullablePortalUrl,
   status: optionalNullableStatus,
@@ -228,7 +235,7 @@ export const vendorContractFormSchema = z
     cancellationNoticeDays: z.string().optional(),
     accountNumber: z.string().optional(),
     contactSlug: z.string().optional(),
-    portalUrl: z.string().optional(),
+    portalUrl: urlFieldNullable(2048),
     status: z.string().optional(),
     notes: z.string().optional(),
     appliesToLocationSlugs: z.array(z.string()),

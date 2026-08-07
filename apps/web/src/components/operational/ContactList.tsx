@@ -7,6 +7,7 @@ import { useClientPagination } from '@/hooks/useClientPagination'
 import { useContactsList } from '@/hooks/useContacts'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { ContactResponse } from '@quiver/types'
+import { formatUsPhone } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -116,7 +117,9 @@ export function ContactList() {
                     </TableCell>
                     <TableCell>{c.title ?? '—'}</TableCell>
                     <TableCell>{c.email ?? '—'}</TableCell>
-                    <TableCell>{c.phone ?? '—'}</TableCell>
+                    <TableCell>
+                      {c.phone != null ? formatUsPhone(c.phone, c.phoneExt) : '—'}
+                    </TableCell>
                     <TableCell>
                       {c.deactivatedAt != null ? (
                         <Badge variant="outline">Deactivated</Badge>

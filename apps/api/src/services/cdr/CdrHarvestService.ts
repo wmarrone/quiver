@@ -1743,6 +1743,7 @@ export class CdrHarvestService {
       country: partial.country,
       postalCode: partial.postalCode,
       phone: partial.phone,
+      phoneExt: partial.phoneExt,
       phoneType: partial.phoneType,
       email: partial.email,
       deactivatedAt: null,
