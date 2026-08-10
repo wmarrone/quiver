@@ -22,6 +22,7 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
 
 type WizardStep = 'paste' | 'map' | 'review' | 'results'
 
@@ -92,6 +93,32 @@ function rowsHavePracticeColumn(rows: Record<string, string>[]): boolean {
     const p = r.practice?.trim()
     return p != null && p.length > 0
   })
+}
+
+/** Keep only error rows; remap to contiguous indices for ReviewGrid. */
+function slimToErrorRows(
+  result: ImportBatchResponse,
+  draftRows: Record<string, string>[],
+  actions: Record<number, RowActionChoice>,
+): {
+  result: ImportBatchResponse
+  draftRows: Record<string, string>[]
+  actions: Record<number, RowActionChoice>
+} {
+  const errorRows = result.rows.filter((r) => r.status === 'error')
+  const nextDraft: Record<string, string>[] = []
+  const nextActions: Record<number, RowActionChoice> = {}
+  const remapped = errorRows.map((r, i) => {
+    nextDraft.push({ ...(draftRows[r.rowIndex] ?? {}) })
+    const choice = actions[r.rowIndex]
+    if (choice != null) nextActions[i] = choice
+    return { ...r, rowIndex: i }
+  })
+  return {
+    result: { ...result, rows: remapped },
+    draftRows: nextDraft,
+    actions: nextActions,
+  }
 }
 
 export function PasteImportPage({
@@ -191,19 +218,57 @@ export function PasteImportPage({
       if (dryRun) {
         applyDryRunResult(result, draftRows)
       } else {
-        setCommitResult(result)
+        const created = result.summary.created ?? 0
+        const updated = result.summary.updated ?? 0
+        const skipped = result.summary.skipped ?? 0
+        const errors = result.summary.error
+        const counts = `created ${created} · updated ${updated} · skipped ${skipped}`
+        if (errors === 0) {
+          toast.success(`Import succeeded — ${counts}`)
+        } else {
+          toast.warning(`Import finished with ${errors} error${errors === 1 ? '' : 's'} — ${counts}`)
+        }
+        const slimmed = slimToErrorRows(result, draftRows, actions)
+        setDraftRows(slimmed.draftRows)
+        setActions(slimmed.actions)
+        setCommitResult(slimmed.result)
+        setDryRunResult(null)
         setStep('results')
         void qc.invalidateQueries({ queryKey: [kind === 'locations' ? 'locations' : 'equipment'] })
       }
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.detail ?? e.title ?? 'Import request failed')
-      } else {
-        setError('Import request failed')
-      }
+      const message =
+        e instanceof ApiError
+          ? (e.detail ?? e.title ?? 'Import request failed')
+          : 'Import request failed'
+      setError(message)
+      toast.error(message)
     } finally {
       setBusy(false)
     }
+  }
+
+  const clearWizard = () => {
+    setStep('paste')
+    setPasteText('')
+    setParsed(null)
+    setMapping([])
+    setDraftRows([])
+    setDryRunResult(null)
+    setCommitResult(null)
+    setActions({})
+    setError(null)
+    setStepError(null)
+    setReviewDirty(false)
+  }
+
+  const fixAndRecheck = () => {
+    if (commitResult == null) return
+    setDryRunResult(commitResult)
+    setCommitResult(null)
+    setReviewDirty(false)
+    setError(null)
+    setStep('review')
   }
 
   const onPasteNext = () => {
@@ -447,46 +512,70 @@ export function PasteImportPage({
 
       {step === 'results' && commitResult != null ? (
         <div className="flex flex-col gap-4">
-          <div className="rounded-md border p-4 text-sm">
-            <p className="font-medium">Import complete</p>
+          <div
+            className={
+              commitResult.summary.error > 0
+                ? 'rounded-md border border-amber-500/40 bg-amber-500/5 p-4 text-sm'
+                : 'rounded-md border border-forest/30 bg-forest/5 p-4 text-sm'
+            }
+          >
+            <p className="font-medium">
+              {commitResult.summary.error > 0
+                ? 'Import finished with errors'
+                : 'Import succeeded'}
+            </p>
             <p className="text-muted-foreground mt-1">
               Batch {commitResult.importBatchId.slice(0, 8)}… · created{' '}
               {commitResult.summary.created ?? 0} · updated {commitResult.summary.updated ?? 0} ·
               skipped {commitResult.summary.skipped ?? 0} · errors {commitResult.summary.error}
             </p>
+            {commitResult.summary.error > 0 ? (
+              <p className="mt-2 text-sm text-amber-900 dark:text-amber-100">
+                Successful rows were removed. Fix the {commitResult.rows.length} remaining row
+                {commitResult.rows.length === 1 ? '' : 's'} below, then re-check and import again.
+              </p>
+            ) : null}
           </div>
-          <ReviewGrid
-            fields={fields}
-            rows={draftRows}
-            dryRunResult={commitResult}
-            actions={actions}
-            hiddenFieldKeys={hiddenFieldKeys}
-            readOnly
-            onCellChange={() => {}}
-            onActionChange={() => {}}
-          />
-          <div className="flex justify-end gap-2">
+
+          {commitResult.summary.error === 0 ? (
+            <div className="rounded-md border p-6 text-center text-sm">
+              <p className="font-medium">
+                All {commitResult.summary.total} row
+                {commitResult.summary.total === 1 ? '' : 's'} imported
+              </p>
+              <p className="text-muted-foreground mt-1">
+                Nothing left to review. Return to {backLabel.toLowerCase()} or import more.
+              </p>
+            </div>
+          ) : (
+            <ReviewGrid
+              fields={fields}
+              rows={draftRows}
+              dryRunResult={commitResult}
+              actions={actions}
+              hiddenFieldKeys={hiddenFieldKeys}
+              readOnly
+              onCellChange={() => {}}
+              onActionChange={() => {}}
+            />
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" asChild>
               <Link to={backHref}>{backLabel}</Link>
             </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                setStep('paste')
-                setPasteText('')
-                setParsed(null)
-                setMapping([])
-                setDraftRows([])
-                setDryRunResult(null)
-                setCommitResult(null)
-                setActions({})
-                setError(null)
-                setStepError(null)
-                setReviewDirty(false)
-              }}
-            >
+            <Button type="button" variant="outline" onClick={clearWizard}>
               Import more
             </Button>
+            {commitResult.summary.error > 0 ? (
+              <Button type="button" onClick={fixAndRecheck}>
+                Fix and re-check
+              </Button>
+            ) : (
+              <Button type="button" asChild>
+                <Link to={backHref}>Back to {backLabel}</Link>
+              </Button>
+            )}
           </div>
         </div>
       ) : null}

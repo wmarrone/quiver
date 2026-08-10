@@ -58,9 +58,12 @@ export function equipmentMatchesOpsContext(
 }
 
 export function locationMatchesOpsContext(
-  row: { ownerOrgSlug: string },
+  row: { ownerOrgSlug: string; slug: string },
   ctx: OpsListContext,
 ): boolean {
+  if (ctx.locationSlug != null && ctx.locationSlug.length > 0) {
+    return row.slug === ctx.locationSlug
+  }
   if (ctx.practiceSlug != null && ctx.practiceSlug.length > 0) {
     return row.ownerOrgSlug === ctx.practiceSlug
   }

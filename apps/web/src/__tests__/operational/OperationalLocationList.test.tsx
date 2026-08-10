@@ -20,10 +20,10 @@ const hubSite: LocationResponse = {
   state: 'TX',
   postalCode: '78701',
   country: 'US',
-  phone: null,
-  phoneExt: null,
-  phoneType: null,
-  email: null,
+  phone: '+15125551212',
+  phoneExt: '10',
+  phoneType: 'work',
+  email: 'front@hub.example',
   clinicType: 'primary',
   fax: null,
   website: null,
@@ -191,12 +191,21 @@ describe('OperationalLocationList', () => {
 
     await waitFor(() => expect(screen.getByText('Hub Main')).toBeInTheDocument())
     expect(screen.getByText('Hub')).toBeInTheDocument()
-    expect(screen.getByText('Austin, TX')).toBeInTheDocument()
+    expect(screen.getByText('1 Main')).toBeInTheDocument()
+    expect(screen.getByText('Austin')).toBeInTheDocument()
+    expect(screen.getByText('TX')).toBeInTheDocument()
+    expect(screen.getByText('+15125551212 x10')).toBeInTheDocument()
+    expect(screen.getByText('front@hub.example')).toBeInTheDocument()
     expect(screen.getByText('2,400')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Hub Main' })).toHaveAttribute(
       'href',
       '/operational/locations/hub-main',
     )
+    expect(screen.getByRole('button', { name: 'Sort Address ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort City ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort State ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort Phone ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort Email ascending' })).toBeInTheDocument()
 
     await waitFor(() => {
       const row = screen.getByText('Hub Main').closest('tr')

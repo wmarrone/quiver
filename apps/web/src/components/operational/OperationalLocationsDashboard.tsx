@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { LocationSummaryCard } from '@/components/operational/LocationSummaryCard'
+import { OperationalLocationList } from '@/components/operational/OperationalLocationList'
 import { OpsMetricStrip } from '@/components/operational/OpsMetricStrip'
 import { buildOpsSignals } from '@/components/operational/opsSignals'
 import { useEquipmentList } from '@/hooks/useEquipment'
@@ -9,9 +10,16 @@ import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
-import { MapPin } from 'lucide-react'
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@quiver/core-ui/components/ui/toggle-group'
+import { cn } from '@quiver/core-ui/lib/utils'
+import { LayoutGrid, List, MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+
+type ViewMode = 'cards' | 'list'
 
 type OperationalLocationsDashboardProps = {
   /** Hide owner practice links on cards (single-practice / practice shell). */
@@ -21,14 +29,14 @@ type OperationalLocationsDashboardProps = {
 }
 
 /**
- * Locations list as a KPI strip + card grid (portfolio and practice shells).
- * The table lens ({@link OperationalLocationList}) remains for embedded detail sections.
+ * Locations index: KPI strip + Cards|List toggle (portfolio and practice shells).
  */
 export function OperationalLocationsDashboard({
   hideOwnerLink = false,
   initialOwnerPracticeSlug,
 }: OperationalLocationsDashboardProps = {}) {
   const [formOpen, setFormOpen] = useState(false)
+  const [viewMode, setViewMode] = useState<ViewMode>('cards')
   const locationsQuery = useLocationsList({ includeDeactivated: false })
   const contractsQuery = useVendorContractsList({})
   const licensesQuery = useOpsLicensesList({})
@@ -93,8 +101,32 @@ export function OperationalLocationsDashboard({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex justify-end gap-2">
+    <div
+      className={cn(
+        'flex h-full min-h-0 flex-col',
+        viewMode === 'list' ? 'gap-4' : 'gap-6 overflow-y-auto',
+      )}
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <ToggleGroup
+          type="single"
+          value={viewMode}
+          onValueChange={(v) => {
+            if (v === 'cards' || v === 'list') setViewMode(v)
+          }}
+          variant="outline"
+          size="sm"
+          aria-label="View mode"
+        >
+          <ToggleGroupItem value="cards" aria-label="Cards view">
+            <LayoutGrid className="size-4" />
+            Cards
+          </ToggleGroupItem>
+          <ToggleGroupItem value="list" aria-label="List view">
+            <List className="size-4" />
+            List
+          </ToggleGroupItem>
+        </ToggleGroup>
         <Button type="button" variant="outline" asChild>
           <Link to="/operational/locations/import">Import</Link>
         </Button>
@@ -113,7 +145,7 @@ export function OperationalLocationsDashboard({
           }
           icon={MapPin}
         />
-      ) : (
+      ) : viewMode === 'cards' ? (
         <>
           <OpsMetricStrip
             signals={portfolioSignals}
@@ -137,6 +169,18 @@ export function OperationalLocationsDashboard({
             ))}
           </div>
         </>
+      ) : (
+        <div className="min-h-0 flex-1">
+          <OperationalLocationList
+            hideAddButton
+            fillHeight
+            context={
+              initialOwnerPracticeSlug != null && initialOwnerPracticeSlug.length > 0
+                ? { practiceSlug: initialOwnerPracticeSlug }
+                : undefined
+            }
+          />
+        </div>
       )}
 
       <LocationForm

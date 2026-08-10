@@ -15,10 +15,13 @@ import type { LocationResponse } from '@quiver/types'
 import {
   CLINIC_TYPE_BY_KEY,
   LOCATION_TENURE_BY_KEY,
-  LOCATION_TENURES,
   OPERATIONAL_STATUS_BY_KEY,
-  OPERATIONAL_STATUSES,
 } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -31,14 +34,6 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -60,9 +55,19 @@ function tenureLabel(key: string | null): string {
   return LOCATION_TENURE_BY_KEY.get(key)?.name ?? key
 }
 
-function cityState(loc: LocationResponse): string {
-  const parts = [loc.city, loc.state].filter((p) => p != null && p.trim().length > 0)
-  return parts.length > 0 ? parts.join(', ') : '—'
+function formatStreet(loc: LocationResponse): string {
+  const street = [loc.addressLine1, loc.addressLine2]
+    .filter((p) => p != null && p.trim().length > 0)
+    .join(', ')
+  return street.length > 0 ? street : '—'
+}
+
+function formatPhone(loc: LocationResponse): string {
+  if (loc.phone == null || loc.phone.trim().length === 0) return '—'
+  if (loc.phoneExt != null && loc.phoneExt.trim().length > 0) {
+    return `${loc.phone} x${loc.phoneExt}`
+  }
+  return loc.phone
 }
 
 type LocationRollups = {
@@ -71,15 +76,27 @@ type LocationRollups = {
   equipment: number
 }
 
-type OperationalLocationListProps = {
-  context?: OpsListContext
+type LocationRow = LocationResponse & {
+  streetDisplay: string
+  phoneDisplay: string
+  rollup: LocationRollups
 }
 
-export function OperationalLocationList({ context }: OperationalLocationListProps = {}) {
+type OperationalLocationListProps = {
+  context?: OpsListContext
+  /** When true, hide the Add location button (parent toolbar owns create). */
+  hideAddButton?: boolean
+  /** Scroll rows inside the table card within the parent height (dashboard list mode). */
+  fillHeight?: boolean
+}
+
+export function OperationalLocationList({
+  context,
+  hideAddButton = false,
+  fillHeight = false,
+}: OperationalLocationListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [practiceFilter, setPracticeFilter] = useState<string>(ALL)
-  const [statusFilter, setStatusFilter] = useState<string>(ALL)
-  const [tenureFilter, setTenureFilter] = useState<string>(ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
@@ -133,25 +150,267 @@ export function OperationalLocationList({ context }: OperationalLocationListProp
     return map
   }, [contractsQuery.data, licensesQuery.data, equipmentQuery.data])
 
-  const rows = useMemo(() => {
-    const raw = listQuery.data ?? []
-    const filtered = raw.filter((l) => {
-      if (context != null && !locationMatchesOpsContext(l, context)) return false
-      if (!hidePractice && practiceFilter !== ALL && l.ownerOrgSlug !== practiceFilter) return false
-      if (statusFilter !== ALL && l.operationalStatus !== statusFilter) return false
-      if (tenureFilter !== ALL && l.tenure !== tenureFilter) return false
-      return true
-    })
-    return [...filtered].sort((a, b) => {
-      const byOwner = (a.ownerName || a.ownerOrgSlug).localeCompare(b.ownerName || b.ownerOrgSlug)
-      if (byOwner !== 0) return byOwner
-      return a.name.localeCompare(b.name)
-    })
-  }, [listQuery.data, practiceFilter, statusFilter, tenureFilter, context, hidePractice])
-
-  const practices = practicesQuery.data?.practices ?? []
   const rollupsLoading =
     contractsQuery.isLoading || licensesQuery.isLoading || equipmentQuery.isLoading
+
+  const rows = useMemo((): LocationRow[] => {
+    const raw = listQuery.data ?? []
+    return raw
+      .filter((l) => {
+        if (context != null && !locationMatchesOpsContext(l, context)) return false
+        if (!hidePractice && practiceFilter !== ALL && l.ownerOrgSlug !== practiceFilter) {
+          return false
+        }
+        return true
+      })
+      .map((loc) => ({
+        ...loc,
+        streetDisplay: formatStreet(loc),
+        phoneDisplay: formatPhone(loc),
+        rollup: rollupsBySlug.get(loc.slug) ?? { contracts: 0, licenses: 0, equipment: 0 },
+      }))
+  }, [listQuery.data, practiceFilter, context, hidePractice, rollupsBySlug])
+
+  const columns = useMemo((): ColumnDef<LocationRow>[] => {
+    const cols: ColumnDef<LocationRow>[] = []
+
+    if (!hidePractice) {
+      cols.push({
+        id: 'practice',
+        accessorFn: (r) => r.ownerName?.trim() || r.ownerOrgSlug,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Practice" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm" data-slug={row.original.ownerOrgSlug}>
+            {row.original.ownerName?.trim() || '—'}
+          </span>
+        ),
+        meta: { label: 'Practice', sticky: 'left' },
+      })
+    }
+
+    cols.push(
+      {
+        id: 'name',
+        accessorKey: 'name',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Site" />,
+        cell: ({ row }) => (
+          <Link
+            to={`/operational/locations/${encodeURIComponent(row.original.slug)}`}
+            className="text-primary font-medium hover:underline"
+          >
+            {row.original.name}
+          </Link>
+        ),
+        meta: {
+          label: 'Site',
+          // Freeze the leading identity column (Practice when shown, otherwise Site).
+          sticky: hidePractice ? 'left' : undefined,
+          enableColumnFilter: true,
+        },
+      },
+      {
+        id: 'address',
+        accessorKey: 'streetDisplay',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Address" />,
+        cell: ({ row }) => (
+          <span
+            className="text-muted-foreground block max-w-56 truncate text-sm"
+            title={row.original.streetDisplay}
+          >
+            {row.original.streetDisplay}
+          </span>
+        ),
+        meta: { label: 'Address', enableColumnFilter: true },
+      },
+      {
+        id: 'city',
+        accessorFn: (r) => r.city?.trim() || '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="City" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm whitespace-nowrap">
+            {row.original.city?.trim() || '—'}
+          </span>
+        ),
+        meta: { label: 'City', enableColumnFilter: true },
+      },
+      {
+        id: 'state',
+        accessorFn: (r) => r.state?.trim() || '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="State" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm whitespace-nowrap">
+            {row.original.state?.trim() || '—'}
+          </span>
+        ),
+        meta: { label: 'State', enableColumnFilter: true },
+      },
+      {
+        id: 'phone',
+        accessorKey: 'phoneDisplay',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Phone" />,
+        cell: ({ row }) => (
+          <span
+            className="text-muted-foreground max-w-36 truncate text-sm tabular-nums"
+            title={row.original.phoneDisplay}
+          >
+            {row.original.phoneDisplay}
+          </span>
+        ),
+        meta: { label: 'Phone', enableColumnFilter: true },
+      },
+      {
+        id: 'email',
+        accessorFn: (r) => r.email?.trim() || '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Email" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm">
+            {row.original.email?.trim() || '—'}
+          </span>
+        ),
+        meta: { label: 'Email', enableColumnFilter: true },
+      },
+      {
+        id: 'clinicType',
+        accessorFn: (r) => clinicTypeLabel(r.clinicType),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Clinic type" />,
+        cell: ({ getValue }) => (
+          <span className="text-muted-foreground text-sm">{String(getValue())}</span>
+        ),
+        meta: { label: 'Clinic type' },
+      },
+      {
+        id: 'operationalStatus',
+        accessorFn: (r) => operationalStatusLabel(r.operationalStatus),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Ops status" />,
+        cell: ({ getValue }) => (
+          <span className="text-muted-foreground text-sm">{String(getValue())}</span>
+        ),
+        meta: { label: 'Ops status' },
+      },
+      {
+        id: 'tenure',
+        accessorFn: (r) => tenureLabel(r.tenure),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Tenure" />,
+        cell: ({ getValue }) => (
+          <span className="text-muted-foreground text-sm">{String(getValue())}</span>
+        ),
+        meta: { label: 'Tenure' },
+      },
+      {
+        id: 'squareFootage',
+        accessorFn: (r) => r.squareFootage ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Sq ft" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm">
+            {row.original.squareFootage != null
+              ? row.original.squareFootage.toLocaleString()
+              : '—'}
+          </span>
+        ),
+        meta: { label: 'Sq ft' },
+      },
+      {
+        id: 'rooms',
+        accessorFn: (r) => r.treatmentRoomCount ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Rooms" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm">
+            {row.original.treatmentRoomCount != null ? row.original.treatmentRoomCount : '—'}
+          </span>
+        ),
+        meta: { label: 'Rooms' },
+      },
+      {
+        id: 'contracts',
+        accessorFn: (r) => r.rollup.contracts,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Contracts" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {rollupsLoading ? '…' : row.original.rollup.contracts}
+          </span>
+        ),
+        meta: { label: 'Contracts' },
+      },
+      {
+        id: 'licenses',
+        accessorFn: (r) => r.rollup.licenses,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Licenses" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {rollupsLoading ? '…' : row.original.rollup.licenses}
+          </span>
+        ),
+        meta: { label: 'Licenses' },
+      },
+      {
+        id: 'equipment',
+        accessorFn: (r) => r.rollup.equipment,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Equipment" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {rollupsLoading ? '…' : row.original.rollup.equipment}
+          </span>
+        ),
+        meta: { label: 'Equipment' },
+      },
+      {
+        id: 'docs',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => 'Docs',
+        cell: ({ row }) => (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={row.original.deactivatedAt != null}
+            onClick={() => setDocsHost(row.original)}
+          >
+            Docs
+          </Button>
+        ),
+      },
+      {
+        id: 'actions',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => <div className="text-right">Actions</div>,
+        cell: ({ row }) => {
+          const loc = row.original
+          return (
+            <div className="flex justify-end gap-2">
+              {loc.deactivatedAt != null ? <Badge variant="outline">Deactivated</Badge> : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loc.deactivatedAt != null}
+                onClick={() => {
+                  setEditLocation(loc)
+                  setFormOpen(true)
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loc.deactivatedAt != null}
+                onClick={() => setDeactivateLoc(loc)}
+              >
+                Deactivate
+              </Button>
+            </div>
+          )
+        },
+      },
+    )
+
+    return cols
+  }, [hidePractice, rollupsLoading])
+
+  const practices = practicesQuery.data?.practices ?? []
 
   if (listQuery.isLoading) {
     return (
@@ -170,74 +429,40 @@ export function OperationalLocationList({ context }: OperationalLocationListProp
     )
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          {!hidePractice ? (
-            <div className="space-y-2">
-              <Label>Practice</Label>
-              <Select value={practiceFilter} onValueChange={setPracticeFilter}>
-                <SelectTrigger className="w-full sm:w-48">
-                  <SelectValue placeholder="Practice" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All practices</SelectItem>
-                  {practices.map((p) => (
-                    <SelectItem key={p.orgSlug} value={p.orgSlug}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          <div className="space-y-2">
-            <Label>Ops status</Label>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full sm:w-44">
-                <SelectValue placeholder="Ops status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All</SelectItem>
-                {OPERATIONAL_STATUSES.map((s) => (
-                  <SelectItem key={s.key} value={s.key}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Tenure</Label>
-            <Select value={tenureFilter} onValueChange={setTenureFilter}>
-              <SelectTrigger className="w-full sm:w-40">
-                <SelectValue placeholder="Tenure" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All</SelectItem>
-                {LOCATION_TENURES.map((t) => (
-                  <SelectItem key={t.key} value={t.key}>
-                    {t.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center gap-2 pb-2">
-            <Switch
-              id="show-deactivated-ops-locations"
-              checked={showDeactivated}
-              onCheckedChange={setShowDeactivated}
-            />
-            <Label
-              htmlFor="show-deactivated-ops-locations"
-              className="cursor-pointer text-sm font-normal"
-            >
-              Load deactivated
-            </Label>
-          </div>
+  const toolbar = (
+    <>
+      {!hidePractice ? (
+        <div className="space-y-2">
+          <Label>Practice</Label>
+          <Select value={practiceFilter} onValueChange={setPracticeFilter}>
+            <SelectTrigger className="w-full sm:w-48">
+              <SelectValue placeholder="Practice" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All practices</SelectItem>
+              {practices.map((p) => (
+                <SelectItem key={p.orgSlug} value={p.orgSlug}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
+      ) : null}
+      <div className="flex items-center gap-2 pb-2">
+        <Switch
+          id="show-deactivated-ops-locations"
+          checked={showDeactivated}
+          onCheckedChange={setShowDeactivated}
+        />
+        <Label
+          htmlFor="show-deactivated-ops-locations"
+          className="cursor-pointer text-sm font-normal"
+        >
+          Load deactivated
+        </Label>
+      </div>
+      {!hideAddButton ? (
         <Button
           type="button"
           onClick={() => {
@@ -247,129 +472,29 @@ export function OperationalLocationList({ context }: OperationalLocationListProp
         >
           Add location
         </Button>
-      </div>
+      ) : null}
+    </>
+  )
 
-      {rows.length === 0 ? (
-        <EmptyState
-          title="No locations match"
-          description="Try changing filters or add a location for a practice in your portfolio."
-          icon={MapPin}
-        />
-      ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {!hidePractice ? <TableHead>Practice</TableHead> : null}
-                <TableHead>Site</TableHead>
-                <TableHead>City/State</TableHead>
-                <TableHead>Clinic type</TableHead>
-                <TableHead>Ops status</TableHead>
-                <TableHead>Tenure</TableHead>
-                <TableHead>Sq ft</TableHead>
-                <TableHead>Rooms</TableHead>
-                <TableHead>Contracts</TableHead>
-                <TableHead>Licenses</TableHead>
-                <TableHead>Equipment</TableHead>
-                <TableHead>Docs</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((loc) => {
-                const rollup = rollupsBySlug.get(loc.slug) ?? {
-                  contracts: 0,
-                  licenses: 0,
-                  equipment: 0,
-                }
-                return (
-                  <TableRow key={loc.id}>
-                    {!hidePractice ? (
-                      <TableCell className="text-muted-foreground text-sm">
-                        <span data-slug={loc.ownerOrgSlug}>{loc.ownerName?.trim() || '—'}</span>
-                      </TableCell>
-                    ) : null}
-                    <TableCell className="font-medium">
-                      <Link
-                        to={`/operational/locations/${encodeURIComponent(loc.slug)}`}
-                        className="text-primary hover:underline"
-                      >
-                        {loc.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {cityState(loc)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {clinicTypeLabel(loc.clinicType)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {operationalStatusLabel(loc.operationalStatus)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {tenureLabel(loc.tenure)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {loc.squareFootage != null ? loc.squareFootage.toLocaleString() : '—'}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {loc.treatmentRoomCount != null ? loc.treatmentRoomCount : '—'}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm tabular-nums">
-                      {rollupsLoading ? '…' : rollup.contracts}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm tabular-nums">
-                      {rollupsLoading ? '…' : rollup.licenses}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm tabular-nums">
-                      {rollupsLoading ? '…' : rollup.equipment}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={loc.deactivatedAt != null}
-                        onClick={() => setDocsHost(loc)}
-                      >
-                        Docs
-                      </Button>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        {loc.deactivatedAt != null ? (
-                          <Badge variant="outline">Deactivated</Badge>
-                        ) : null}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={loc.deactivatedAt != null}
-                          onClick={() => {
-                            setEditLocation(loc)
-                            setFormOpen(true)
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={loc.deactivatedAt != null}
-                          onClick={() => setDeactivateLoc(loc)}
-                        >
-                          Deactivate
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+  return (
+    <div className={fillHeight ? 'flex h-full min-h-0 flex-col' : 'flex flex-col gap-4'}>
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => String(r.id)}
+        accessibleName="Locations"
+        toolbar={toolbar}
+        searchPlaceholder="Search locations…"
+        initialSorting={[{ id: 'name', desc: false }]}
+        fillHeight={fillHeight}
+        emptyState={
+          <EmptyState
+            title="No locations match"
+            description="Try changing filters or add a location for a practice in your portfolio."
+            icon={MapPin}
+          />
+        }
+      />
 
       <LocationForm
         open={formOpen}

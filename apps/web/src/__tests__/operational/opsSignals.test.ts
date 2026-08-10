@@ -377,4 +377,24 @@ describe('buildOpsSignals', () => {
     expect(signals.assetValueCents).toBe(100_000)
     expect(signals.counts.equipment).toBe(1)
   })
+
+  it('scopes coverage gaps to the location context (not every practice site)', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [
+          loc({ slug: 'hub-main', name: 'Hub Main', tenure: 'leased' }),
+          loc({ slug: 'hub-east', name: 'Hub East', tenure: 'leased' }),
+        ],
+        contracts: [],
+        licenses: [license({ slug: 'lic-1', licenseNumber: 'X', expirationDate: '2027-01-01' })],
+        equipment: [],
+      },
+      { practiceSlug: 'hub', locationSlug: 'hub-main' },
+      NOW,
+    )
+    expect(signals.attention.some((a) => a.id === 'gap:rent:hub-main')).toBe(true)
+    expect(signals.attention.some((a) => a.id === 'gap:rent:hub-east')).toBe(false)
+    expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-main')).toBe(true)
+    expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-east')).toBe(false)
+  })
 })
