@@ -22,6 +22,7 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.use(requireFeatureOrOperator(dataSource, 'org-admin.users.manage'))
   r.get('/', c.list)
   r.get('/invite-eligible-orgs', c.inviteEligibleOrgs)
+  r.get('/invite-domains', c.inviteDomains)
   r.post('/', c.create)
   r.get('/:slug/memberships', m.list)
   r.post('/:slug/memberships', m.create)

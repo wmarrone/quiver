@@ -33,3 +33,11 @@ export type AuthDomainEligibleOrgResponse = {
 export type AuthDomainEligibleOrgsResponse = {
   orgs: AuthDomainEligibleOrgResponse[]
 }
+
+export type InviteAuthDomainResponse = {
+  domain: string
+}
+
+export type InviteAuthDomainsResponse = {
+  domains: InviteAuthDomainResponse[]
+}

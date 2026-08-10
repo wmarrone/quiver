@@ -479,6 +479,8 @@ export type {
   AuthDomainMembershipListResponse,
   AuthDomainMembershipResponse,
   CreateAuthDomainMembershipRequest,
+  InviteAuthDomainResponse,
+  InviteAuthDomainsResponse,
   PatchAuthDomainMembershipRequest,
 } from './api/authDomainMemberships.js'
 export type {
@@ -779,6 +781,7 @@ export {
 } from './schemas/userOrgMemberships.js'
 export {
   addUserFormSchema,
+  composeAddUserEmail,
   createUserRequestSchema,
   editUserFormSchema,
   ensureUserFromEhrUserRequestSchema,

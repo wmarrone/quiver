@@ -1,6 +1,10 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
-import type { AuthDomainEligibleOrgsResponse, UserResponse } from '@quiver/types'
+import type {
+  AuthDomainEligibleOrgsResponse,
+  InviteAuthDomainsResponse,
+  UserResponse,
+} from '@quiver/types'
 import {
   createUserRequestSchema,
   ensureUserFromEhrUserRequestSchema,
@@ -34,7 +38,10 @@ import { parseBoolQuery } from '../util/requestQuery'
 import { applyPatchFields } from '../util/patch'
 import { problems } from '../middleware/problemFactories'
 import type { Principal } from '../types/principal'
-import { listEligibleOrgsForInviteEmail } from '../services/authDomains/AuthDomainMembershipService'
+import {
+  listEligibleOrgsForInviteEmail,
+  listInviteDomainsForOrg,
+} from '../services/authDomains/AuthDomainMembershipService'
 
 function parseOptionalBool(v: unknown): boolean | null | 'invalid' {
   if (v == null || v === '') {
@@ -171,6 +178,7 @@ async function findExistingPlatformUserForEhrUser(
 export function createUserController(dataSource: DataSource): {
   list: RequestHandler
   inviteEligibleOrgs: RequestHandler
+  inviteDomains: RequestHandler
   get: RequestHandler
   create: RequestHandler
   update: RequestHandler
@@ -196,6 +204,16 @@ export function createUserController(dataSource: DataSource): {
       }
       const orgs = await listEligibleOrgsForInviteEmail(dataSource, emailRaw, p)
       const body: AuthDomainEligibleOrgsResponse = { orgs }
+      res.json(body)
+    },
+
+    inviteDomains: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const domains = await listInviteDomainsForOrg(dataSource, p.effectiveOrgId)
+      const body: InviteAuthDomainsResponse = { domains }
       res.json(body)
     },
 

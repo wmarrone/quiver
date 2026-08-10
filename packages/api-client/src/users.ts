@@ -3,6 +3,7 @@ import type {
   CreateUserOrgMembershipRequest,
   CreateUserRequest,
   EnsureUserFromEhrUserRequest,
+  InviteAuthDomainsResponse,
   PatchUserOrgMembershipRequest,
   PatchUserRequest,
   UserOrgMembershipListResponse,
@@ -33,6 +34,7 @@ export type UsersApi = {
   remove(slug: string, xOrgContext?: string): Promise<void>
   ensureFromEhrUser(body: EnsureUserFromEhrUserRequest, xOrgContext?: string): Promise<UserResponse>
   inviteEligibleOrgs(email: string, xOrgContext?: string): Promise<AuthDomainEligibleOrgsResponse>
+  inviteDomains(xOrgContext?: string): Promise<InviteAuthDomainsResponse>
   listMemberships(userSlug: string, xOrgContext?: string): Promise<UserOrgMembershipListResponse>
   createMembership(
     userSlug: string,
@@ -59,6 +61,12 @@ export function createUsersApi(client: ApiRequester): UsersApi {
           query: { email },
         },
       )
+    },
+
+    inviteDomains(xOrgContext) {
+      return client.request<InviteAuthDomainsResponse>('GET', '/api/users/invite-domains', {
+        ...ctx(xOrgContext),
+      })
     },
 
     list(query, xOrgContext) {
