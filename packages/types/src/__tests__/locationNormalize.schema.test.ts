@@ -178,6 +178,25 @@ describe('contactFormSchema', () => {
     expect(r.data.phone).toBe('+16145550000')
     expect(r.data.phoneExt).toBe('7')
   })
+
+  it('treats empty email/phone as null so inline create forms can submit', () => {
+    const r = contactFormSchema.safeParse({
+      prefix: '',
+      firstName: 'Carol',
+      lastName: 'New',
+      suffix: '',
+      email: '',
+      phone: '',
+      phoneExt: '',
+      title: '',
+      notes: '',
+    })
+    expect(r.success).toBe(true)
+    if (!r.success) return
+    expect(r.data.email).toBeNull()
+    expect(r.data.phone).toBeNull()
+    expect(r.data.phoneExt).toBeNull()
+  })
 })
 
 describe('createVendorRequestSchema', () => {

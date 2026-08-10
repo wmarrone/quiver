@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
-  emailField,
   nameField,
+  optionalNullableEmail,
   phoneExtFieldNullable,
   phoneExtFieldWithDefaultNull,
   phoneFieldNullable,
@@ -11,7 +11,6 @@ import {
   withPhoneExtPromotion,
 } from './_fields.js'
 
-const optionalNullableEmail = z.union([emailField, z.null()]).optional()
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
 const optionalNullablePrefix = trimmedTextFieldNullable(50)
 const optionalNullableSuffix = trimmedTextFieldNullable(50)
