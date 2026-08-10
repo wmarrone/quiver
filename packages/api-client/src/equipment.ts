@@ -1,6 +1,8 @@
 import type {
   CreateEquipmentRequest,
+  EquipmentImportRequest,
   EquipmentResponse,
+  ImportBatchResponse,
   PatchEquipmentRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
@@ -28,6 +30,7 @@ export type EquipmentApi = {
     xOrgContext?: string,
   ): Promise<EquipmentResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
+  importBulk(body: EquipmentImportRequest, xOrgContext?: string): Promise<ImportBatchResponse>
 }
 
 export function createEquipmentApi(client: ApiRequester): EquipmentApi {
@@ -79,6 +82,13 @@ export function createEquipmentApi(client: ApiRequester): EquipmentApi {
         `/api/equipment/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
+    },
+
+    importBulk(body, xOrgContext) {
+      return client.request<ImportBatchResponse>('POST', '/api/equipment/import', {
+        ...ctx(xOrgContext),
+        body,
+      })
     },
   }
 }

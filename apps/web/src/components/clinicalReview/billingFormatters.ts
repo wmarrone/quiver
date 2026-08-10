@@ -1,15 +1,18 @@
-import { formatDate, formatUsd } from '@/lib/format'
+import { formatDate, formatUsdFromCents } from '@/lib/format'
 
 export function formatBillingDate(iso: string | null): string {
   if (iso == null) return '—'
   return formatDate(iso)
 }
 
+/** @deprecated Prefer {@link formatUsdFromCents} from `@/lib/format`. */
 export function formatBillingCents(cents: string | null): string {
-  if (cents == null) return '—'
-  const value = Number.parseInt(cents, 10)
-  if (!Number.isFinite(value)) return '—'
-  return formatUsd(value / 100)
+  return formatUsdFromCents(cents)
+}
+
+/** @deprecated Prefer {@link formatUsdFromCents} from `@/lib/format` (sign is always preserved). */
+export function formatSignedBillingCents(cents: string | null): string {
+  return formatUsdFromCents(cents)
 }
 
 const INVOICE_STATUS_LABELS: Record<string, string> = {
@@ -43,12 +46,4 @@ const TRANSACTION_TYPE_LABELS: Record<string, string> = {
 export function formatTransactionType(type: string | null): string {
   if (type == null) return '—'
   return TRANSACTION_TYPE_LABELS[type] ?? type.replace(/_/g, ' ')
-}
-
-export function formatSignedBillingCents(cents: string | null): string {
-  if (cents == null) return '—'
-  const value = Number.parseInt(cents, 10)
-  if (!Number.isFinite(value)) return '—'
-  const formatted = formatUsd(Math.abs(value) / 100)
-  return value < 0 ? `-${formatted}` : formatted
 }

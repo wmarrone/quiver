@@ -52,9 +52,9 @@ export class VendorContract {
   @Column({ type: 'text', nullable: true })
   description!: string | null
 
-  /** Decimal stored as string (MySQL/TypeORM convention). */
-  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
-  amount!: string | null
+  /** Signed integer USD cents as string (MySQL/TypeORM bigint convention; matches CDR). */
+  @Column({ type: 'bigint', nullable: true, name: 'amount_cents' })
+  amountCents!: string | null
 
   /** Code from `BILLING_FREQUENCIES` in `@quiver/types`. */
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'billing_frequency' })

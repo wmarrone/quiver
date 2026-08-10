@@ -18,8 +18,8 @@ export default function OperationalLocationsRoute() {
   const singlePractice = (principal.operationalScopeOrgCount ?? 1) === 1
 
   return (
-    <div className="w-full space-y-6">
-      <div className="space-y-1">
+    <div className="flex h-[calc(100svh-var(--header-height)-3rem)] min-h-0 w-full flex-col gap-4">
+      <div className="shrink-0 space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Locations</h1>
         <p className="text-muted-foreground text-sm">
           {singlePractice
@@ -27,10 +27,12 @@ export default function OperationalLocationsRoute() {
             : 'Practice sites across your portfolio for facilities, leases, licenses, and equipment.'}
         </p>
       </div>
-      <OperationalLocationsDashboard
-        hideOwnerLink={singlePractice}
-        initialOwnerPracticeSlug={singlePractice ? principal.orgSlug : undefined}
-      />
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <OperationalLocationsDashboard
+          hideOwnerLink={singlePractice}
+          initialOwnerPracticeSlug={singlePractice ? principal.orgSlug : undefined}
+        />
+      </div>
     </div>
   )
 }

@@ -59,6 +59,14 @@ import {
   type SeededRng,
 } from './rng'
 
+/** NANP-safe E.164 for IWMS sample phones (platform stores E.164). */
+function sampleUsE164(rng: SeededRng): string {
+  const area = String(rng.int(200, 999))
+  const exchange = String(rng.int(200, 999))
+  const subscriber = String(rng.int(0, 9999)).padStart(4, '0')
+  return `+1${area}${exchange}${subscriber}`
+}
+
 const SUNO = EHR_SYSTEM_BY_KEY.get('suno')!.code
 const HAID = PRODUCT_TYPE_BY_KEY.get('hearing_aid')!.code
 const FEE = PRODUCT_TYPE_BY_KEY.get('fee')!.code
@@ -305,7 +313,8 @@ async function seedPractice(
       lastName: rng.faker.person.lastName(),
       suffix: null,
       email: `owner@${orgSlug}.${config.authDomainSuffix}`,
-      phone: rng.faker.phone.number({ style: 'national' }).slice(0, 40),
+      phone: sampleUsE164(rng),
+      phoneExt: null,
       title: 'Owner',
       notes: null,
       deactivatedAt: null,
@@ -362,7 +371,8 @@ async function seedPractice(
         state: locMetro.state,
         postalCode: rng.pick(locMetro.postalCodes),
         country: 'US',
-        phone: rng.faker.phone.number({ style: 'national' }).slice(0, 20),
+        phone: sampleUsE164(rng),
+        phoneExt: null,
         phoneType: null,
         email: null,
         clinicType: null,
@@ -1179,7 +1189,8 @@ async function seedOperational(
             lastName: rng.faker.person.lastName(),
             suffix: null,
             email: rng.faker.internet.email().toLowerCase(),
-            phone: rng.faker.phone.number({ style: 'national' }).slice(0, 40),
+            phone: sampleUsE164(rng),
+            phoneExt: null,
             title: rng.pick(['Office Manager', 'Billing', 'Clinical Coordinator']),
             notes: null,
             deactivatedAt: null,
@@ -1198,7 +1209,8 @@ async function seedOperational(
           orgId: org.id,
           name: rng.faker.company.name(),
           website: rng.faker.internet.url(),
-          phone: rng.faker.phone.number({ style: 'national' }).slice(0, 40),
+          phone: sampleUsE164(rng),
+          phoneExt: null,
           addressLine1: rng.faker.location.streetAddress(),
           addressLine2: null,
           city: metro.city,
@@ -1227,7 +1239,7 @@ async function seedOperational(
           ]),
           insuranceType: null,
           description: 'Sample vendor contract',
-          amount: rng.int(200, 5000).toFixed(2),
+          amountCents: dollarsToCents(rng.int(200, 5000)),
           billingFrequency: BILLING_FREQUENCY_BY_KEY.get('monthly')!.code,
           startDate: isoDateUtc(addUtcMonths(new Date(), -18)),
           endDate: isoDateUtc(addUtcMonths(new Date(), 18)),
@@ -1300,8 +1312,8 @@ async function seedOperational(
             make: rng.faker.company.name().slice(0, 80),
             model: rng.faker.commerce.productName().slice(0, 80),
             serialNumber: rng.faker.string.alphanumeric(10).toUpperCase(),
-            purchaseCost: rng.int(500, 25000).toFixed(2),
-            currentValue: rng.int(200, 15000).toFixed(2),
+            purchaseCostCents: dollarsToCents(rng.int(500, 25000)),
+            currentValueCents: dollarsToCents(rng.int(200, 15000)),
             purchaseDate: isoDateUtc(addUtcMonths(new Date(), -rng.int(6, 60))),
             warrantyExpiration: isoDateUtc(addUtcMonths(new Date(), rng.int(1, 24))),
             condition: EQUIPMENT_CONDITION_BY_KEY.get('good')!.code,
@@ -1466,13 +1478,39 @@ export async function generateSampleData(
             contractType: CONTRACT_TYPE_BY_KEY.get('equipment_maintenance')!.code,
             insuranceType: null,
             description: 'Network-wide equipment maintenance',
-            amount: '12000.00',
+            amountCents: dollarsToCents(12_000),
             billingFrequency: BILLING_FREQUENCY_BY_KEY.get('annual')!.code,
             startDate: isoDateUtc(addUtcMonths(asOf, -12)),
             endDate: isoDateUtc(addUtcMonths(asOf, 12)),
             renewalDate: isoDateUtc(addUtcMonths(asOf, 11)),
             autoRenew: true,
             cancellationNoticeDays: 60,
+            accountNumber: null,
+            contactId: null,
+            portalUrl: null,
+            status: CONTRACT_STATUS_BY_KEY.get('active')!.code,
+            notes: null,
+            deactivatedAt: null,
+          }),
+        )
+        // Vendor credit — exercises signed operational cents in KPI strips.
+        await em.getRepository(VendorContract).save(
+          em.getRepository(VendorContract).create({
+            slug: nextSampleSlug(rng, 'vc', practiceSeq * 10 + 1),
+            orgId: portOrg.id,
+            scope: OPS_SCOPE_BY_KEY.get('network')!.code,
+            locationId: null,
+            vendorId: vendor.id,
+            contractType: CONTRACT_TYPE_BY_KEY.get('other')!.code,
+            insuranceType: null,
+            description: 'Network vendor credit / rebate',
+            amountCents: dollarsToCents(-500),
+            billingFrequency: BILLING_FREQUENCY_BY_KEY.get('annual')!.code,
+            startDate: isoDateUtc(addUtcMonths(asOf, -6)),
+            endDate: isoDateUtc(addUtcMonths(asOf, 6)),
+            renewalDate: null,
+            autoRenew: false,
+            cancellationNoticeDays: null,
             accountNumber: null,
             contactId: null,
             portalUrl: null,

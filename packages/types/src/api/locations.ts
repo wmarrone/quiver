@@ -3,6 +3,7 @@ import type { LocationTenureKey } from '../locationTenures.js'
 import type { LocationType } from '../locationType.js'
 import type { OperatingScheduleKey } from '../operatingSchedules.js'
 import type { OperationalStatusKey } from '../operationalStatuses.js'
+import type { PhoneTypeKey } from '../phoneTypes.js'
 import type { UsTimeZoneId } from '../timeZones.js'
 
 /** One open/closed window for a day of week (times as `HH:MM`). */
@@ -31,6 +32,9 @@ export type LocationResponse = {
   postalCode: string | null
   country: string
   phone: string | null
+  phoneExt: string | null
+  phoneType: PhoneTypeKey | null
+  email: string | null
   clinicType: ClinicTypeKey | null
   fax: string | null
   website: string | null
@@ -62,6 +66,9 @@ export type CreateLocationRequest = {
   postalCode?: string | null
   country?: string
   phone?: string | null
+  phoneExt?: string | null
+  phoneType?: PhoneTypeKey | null
+  email?: string | null
   clinicType?: ClinicTypeKey | null
   fax?: string | null
   website?: string | null
@@ -93,6 +100,9 @@ export type PatchLocationRequest = {
   postalCode?: string | null
   country?: string
   phone?: string | null
+  phoneExt?: string | null
+  phoneType?: PhoneTypeKey | null
+  email?: string | null
   clinicType?: ClinicTypeKey | null
   fax?: string | null
   website?: string | null

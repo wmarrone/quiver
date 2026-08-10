@@ -736,7 +736,7 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
 - Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
 - Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`).
-- Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`.
+- Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`. Bulk paste import also emits `LOCATION_IMPORT_COMMITTED` (batch summary) and stamps `details.source = 'import'` plus `importBatchId` on per-row create/update events (equipment: `EQUIPMENT_*` + `EQUIPMENT_IMPORT_COMMITTED`).
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.

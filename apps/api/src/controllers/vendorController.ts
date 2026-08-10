@@ -21,6 +21,7 @@ function vendorToResponse(v: Vendor, defaultContactSlug: string | null): VendorR
     name: v.name,
     website: v.website,
     phone: v.phone,
+    phoneExt: v.phoneExt,
     addressLine1: v.addressLine1,
     addressLine2: v.addressLine2,
     city: v.city,
@@ -188,6 +189,7 @@ export function createVendorController(dataSource: DataSource): {
         name: parsed.value.name,
         website: parsed.value.website,
         phone: parsed.value.phone,
+        phoneExt: parsed.value.phoneExt ?? null,
         addressLine1: parsed.value.addressLine1,
         addressLine2: parsed.value.addressLine2,
         city: parsed.value.city,
@@ -263,6 +265,7 @@ export function createVendorController(dataSource: DataSource): {
         [
           'website',
           'phone',
+          'phoneExt',
           'addressLine1',
           'addressLine2',
           'city',

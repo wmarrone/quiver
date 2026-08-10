@@ -1,5 +1,5 @@
 import {
-  annualizedAmount,
+  annualizedAmountCents,
   buildOpsSignals,
   daysUntil,
   formatDueLabel,
@@ -32,6 +32,9 @@ function loc(
     postalCode: null,
     country: 'US',
     phone: null,
+    phoneExt: null,
+    phoneType: null,
+    email: null,
     clinicType: null,
     fax: null,
     website: null,
@@ -69,7 +72,7 @@ function contract(
     contractType: 'rent',
     insuranceType: null,
     description: null,
-    amount: null,
+    amountCents: null,
     billingFrequency: null,
     startDate: null,
     endDate: null,
@@ -131,8 +134,8 @@ function equipment(
     make: 'Interacoustics',
     model: 'AD629',
     serialNumber: null,
-    purchaseCost: null,
-    currentValue: null,
+    purchaseCostCents: null,
+    currentValueCents: null,
     purchaseDate: null,
     warrantyExpiration: null,
     condition: null,
@@ -150,12 +153,13 @@ function equipment(
 }
 
 describe('opsSignals helpers', () => {
-  it('annualizes by billing frequency', () => {
-    expect(annualizedAmount(100, 'monthly')).toBe(1200)
-    expect(annualizedAmount(100, 'quarterly')).toBe(400)
-    expect(annualizedAmount(100, 'annual')).toBe(100)
-    expect(annualizedAmount(100, 'one_time')).toBe(0)
-    expect(annualizedAmount(null, 'monthly')).toBe(0)
+  it('annualizes by billing frequency (integer cents)', () => {
+    expect(annualizedAmountCents(100_00, 'monthly')).toBe(1_200_00)
+    expect(annualizedAmountCents(100_00, 'quarterly')).toBe(400_00)
+    expect(annualizedAmountCents(100_00, 'annual')).toBe(100_00)
+    expect(annualizedAmountCents(100_00, 'one_time')).toBe(0)
+    expect(annualizedAmountCents(null, 'monthly')).toBe(0)
+    expect(annualizedAmountCents('2500', 'monthly')).toBe(30_000)
   })
 
   it('computes notice deadline as endDate minus cancellationNoticeDays', () => {
@@ -187,12 +191,12 @@ describe('buildOpsSignals', () => {
         contracts: [
           contract({
             slug: 'c-monthly',
-            amount: 1000,
+            amountCents: '100000',
             billingFrequency: 'monthly',
           }),
           contract({
             slug: 'c-once',
-            amount: 5000,
+            amountCents: '500000',
             billingFrequency: 'one_time',
             contractType: 'other',
           }),
@@ -203,8 +207,51 @@ describe('buildOpsSignals', () => {
       {},
       NOW,
     )
-    expect(signals.annualSpend).toBe(12_000)
-    expect(signals.oneTimeSpend).toBe(5000)
+    expect(signals.annualSpendCents).toBe(1_200_000)
+    expect(signals.oneTimeSpendCents).toBe(500_000)
+  })
+
+  it('reduces annual spend for monthly credit (negative amountCents)', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [],
+        contracts: [
+          contract({
+            slug: 'c-spend',
+            amountCents: '100000',
+            billingFrequency: 'monthly',
+          }),
+          contract({
+            slug: 'c-credit',
+            amountCents: '-10000',
+            billingFrequency: 'monthly',
+            contractType: 'other',
+          }),
+        ],
+        licenses: [],
+        equipment: [],
+      },
+      {},
+      NOW,
+    )
+    expect(signals.annualSpendCents).toBe(1_200_000 - 120_000)
+  })
+
+  it('reduces asset value for negative currentValueCents', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [],
+        contracts: [],
+        licenses: [],
+        equipment: [
+          equipment({ slug: 'eq-a', currentValueCents: '100000' }),
+          equipment({ slug: 'eq-b', currentValueCents: '-25000' }),
+        ],
+      },
+      {},
+      NOW,
+    )
+    expect(signals.assetValueCents).toBe(75_000)
   })
 
   it('flags license and notice-window attention with severity sort', () => {
@@ -220,7 +267,7 @@ describe('buildOpsSignals', () => {
             endDate: '2026-12-01',
             cancellationNoticeDays: 90,
             autoRenew: true,
-            amount: 2000,
+            amountCents: '200000',
             billingFrequency: 'monthly',
           }),
         ],
@@ -277,7 +324,7 @@ describe('buildOpsSignals', () => {
         equipment: [
           equipment({
             slug: 'eq-1',
-            currentValue: 12_000,
+            currentValueCents: '1200000',
             calibrationDueDate: '2026-05-01',
             warrantyExpiration: '2026-07-01',
           }),
@@ -286,7 +333,7 @@ describe('buildOpsSignals', () => {
       { practiceSlug: 'hub' },
       NOW,
     )
-    expect(signals.assetValue).toBe(12_000)
+    expect(signals.assetValueCents).toBe(1_200_000)
     expect(signals.equipmentReadiness.calibrationOverdue).toBe(1)
     expect(signals.equipmentReadiness.warranty90).toBe(1)
     expect(signals.attention.some((a) => a.kind === 'calibration')).toBe(true)
@@ -304,30 +351,50 @@ describe('buildOpsSignals', () => {
             slug: 'c-main',
             locationSlug: 'hub-main',
             scope: 'location',
-            amount: 100,
+            amountCents: '10000',
             billingFrequency: 'annual',
           }),
           contract({
             slug: 'c-east',
             locationSlug: 'hub-east',
             scope: 'location',
-            amount: 500,
+            amountCents: '50000',
             billingFrequency: 'annual',
             contractType: 'utilities',
           }),
         ],
         licenses: [],
         equipment: [
-          equipment({ slug: 'eq-main', locationSlugs: ['hub-main'], currentValue: 1000 }),
-          equipment({ slug: 'eq-east', locationSlugs: ['hub-east'], currentValue: 9000 }),
+          equipment({ slug: 'eq-main', locationSlugs: ['hub-main'], currentValueCents: '100000' }),
+          equipment({ slug: 'eq-east', locationSlugs: ['hub-east'], currentValueCents: '900000' }),
         ],
       },
       { practiceSlug: 'hub', locationSlug: 'hub-main' },
       NOW,
     )
     expect(signals.counts.contracts).toBe(1)
-    expect(signals.annualSpend).toBe(100)
-    expect(signals.assetValue).toBe(1000)
+    expect(signals.annualSpendCents).toBe(10_000)
+    expect(signals.assetValueCents).toBe(100_000)
     expect(signals.counts.equipment).toBe(1)
+  })
+
+  it('scopes coverage gaps to the location context (not every practice site)', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [
+          loc({ slug: 'hub-main', name: 'Hub Main', tenure: 'leased' }),
+          loc({ slug: 'hub-east', name: 'Hub East', tenure: 'leased' }),
+        ],
+        contracts: [],
+        licenses: [license({ slug: 'lic-1', licenseNumber: 'X', expirationDate: '2027-01-01' })],
+        equipment: [],
+      },
+      { practiceSlug: 'hub', locationSlug: 'hub-main' },
+      NOW,
+    )
+    expect(signals.attention.some((a) => a.id === 'gap:rent:hub-main')).toBe(true)
+    expect(signals.attention.some((a) => a.id === 'gap:rent:hub-east')).toBe(false)
+    expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-main')).toBe(true)
+    expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-east')).toBe(false)
   })
 })

@@ -60,6 +60,18 @@ describe('users', () => {
     expect(u.email).toBe('n@example.com')
   })
 
+  it('inviteDomains', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/users/invite-domains`, ({ request }) => {
+        expect(request.headers.get('X-Org-Context')).toBe('acme')
+        return HttpResponse.json({ domains: [{ domain: 'acme.example.com' }] })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const res = await client.users.inviteDomains('acme')
+    expect(res.domains).toEqual([{ domain: 'acme.example.com' }])
+  })
+
   it('get', async () => {
     server.use(http.get(`${baseUrl}/api/users/usr`, () => HttpResponse.json(user)))
     const client = new ApiClient({ baseUrl })

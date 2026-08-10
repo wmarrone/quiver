@@ -1,8 +1,5 @@
-import {
-  formatCurrencyCompact,
-  type OpsSignals,
-  type Severity,
-} from '@/components/operational/opsSignals'
+import { type OpsSignals, type Severity } from '@/components/operational/opsSignals'
+import { formatUsdCompactFromCents } from '@/lib/format'
 import {
   MetricCardDelta,
   MetricCardLabel,
@@ -55,11 +52,11 @@ export function OpsMetricStrip({ signals, leading = null, loading = false }: Ops
       <SignatureCard variant="gold" contentClassName="pb-3.5">
         <MetricCardLabel>Annual run-rate</MetricCardLabel>
         <MetricCardValue>
-          {loading ? '…' : formatCurrencyCompact(signals.annualSpend)}
+          {loading ? '…' : formatUsdCompactFromCents(signals.annualSpendCents)}
         </MetricCardValue>
         <MetricCardDelta tone="flat">
-          {signals.oneTimeSpend > 0
-            ? `${formatCurrencyCompact(signals.oneTimeSpend)} one-time`
+          {signals.oneTimeSpendCents !== 0
+            ? `${formatUsdCompactFromCents(signals.oneTimeSpendCents)} one-time`
             : `${signals.counts.contracts} active contracts`}
         </MetricCardDelta>
       </SignatureCard>
@@ -67,7 +64,7 @@ export function OpsMetricStrip({ signals, leading = null, loading = false }: Ops
       <SignatureCard variant="forest" contentClassName="pb-3.5">
         <MetricCardLabel>Equipment value</MetricCardLabel>
         <MetricCardValue>
-          {loading ? '…' : formatCurrencyCompact(signals.assetValue)}
+          {loading ? '…' : formatUsdCompactFromCents(signals.assetValueCents)}
         </MetricCardValue>
         <MetricCardDelta tone="flat">
           {signals.counts.equipment} assets

@@ -1,5 +1,5 @@
 import { useCdrFeeMappingsQuery, usePutCdrFeeMappingMutation } from '@/hooks/useCdrFeeMappings'
-import { formatUsd } from '@/lib/format'
+import { formatUsdFromCents } from '@/lib/format'
 import type { CdrFeeMappingRow, TpaFeeRoleKey } from '@quiver/types'
 import { TPA_FEE_ROLES } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -44,10 +44,6 @@ function feeRoleLabel(key: TpaFeeRoleKey | null): string {
     return 'Unmapped'
   }
   return TPA_FEE_ROLES.find((r) => r.key === key)?.name ?? key
-}
-
-function formatUsdFromCents(cents: number): string {
-  return formatUsd(cents / 100, { maximumFractionDigits: 0 })
 }
 
 function compareRows(a: CdrFeeMappingRow, b: CdrFeeMappingRow, key: SortKey, dir: SortDir): number {
@@ -300,7 +296,7 @@ export function FeeMappingAdmin() {
                     {row.lineCount.toLocaleString()}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-right tabular-nums">
-                    {formatUsdFromCents(row.avgAmountCents)}
+                    {formatUsdFromCents(row.avgAmountCents, { maximumFractionDigits: 0 })}
                   </TableCell>
                   <TableCell>
                     <Select

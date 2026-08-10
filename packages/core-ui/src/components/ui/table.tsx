@@ -23,15 +23,35 @@ function alignClass(align?: TableAlign): string {
   return ''
 }
 
-function stickyClass(sticky?: TableSticky): string {
-  if (sticky === 'left') return 'bg-background sticky left-0 z-30 border-r'
-  if (sticky === 'right') return 'bg-background sticky right-0 z-30 border-l'
-  return ''
+/**
+ * Sticky columns match normal cell chrome; a thicker edge border (Excel-style)
+ * marks the freeze line. Body cells use card + row hover so they don't look like
+ * a separate "row header" block.
+ */
+function stickyClass(sticky: TableSticky | undefined, variant: 'head' | 'cell'): string {
+  if (sticky !== 'left' && sticky !== 'right') return ''
+  const edge =
+    sticky === 'left'
+      ? 'sticky left-0 border-r-2 border-border'
+      : 'sticky right-0 border-l-2 border-border'
+  if (variant === 'head') {
+    // Above sticky body cells when both horizontal + header stickiness apply.
+    return cn(edge, 'bg-background z-40')
+  }
+  return cn(
+    edge,
+    'bg-card z-30 group-hover/row:bg-muted/50 group-data-[state=selected]/row:bg-muted',
+  )
 }
 
 type TableProps = React.ComponentProps<'table'> & {
   /** When set, the inner scroller uses overflow-auto with this max-height (CSS length). */
   maxHeight?: string
+  /**
+   * Fill the parent height and scroll the table body inside (parent must be a sized
+   * flex/grid child with min-h-0). Prefer this over page scroll for dense DataTables.
+   */
+  fillHeight?: boolean
   /** Extra classes on the outer card container. */
   containerClassName?: string
   /**
@@ -44,6 +64,7 @@ type TableProps = React.ComponentProps<'table'> & {
 function Table({
   className,
   maxHeight,
+  fillHeight = false,
   containerClassName,
   accessibleName,
   children,
@@ -73,18 +94,27 @@ function Table({
       ? `${accessibleName} (scrollable)`
       : 'Scrollable table'
 
+  const scrollY = fillHeight || maxHeight != null
+
   return (
     <div
       data-slot="table-container"
       className={cn(
         'bg-card border-border relative w-full rounded-lg border shadow-sm',
+        fillHeight && 'flex h-full min-h-0 flex-col',
         containerClassName,
       )}
     >
       <div
         ref={scrollRef}
-        className={cn('rounded-lg', maxHeight != null ? 'overflow-auto' : 'overflow-x-auto')}
-        style={maxHeight != null ? { maxHeight } : undefined}
+        className={cn(
+          'rounded-lg',
+          /* Thin, always-styled bars so wide tables are discoverable (macOS overlay scrollbars stay subtle). */
+          '[scrollbar-width:thin] [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border',
+          fillHeight && 'min-h-0 flex-1',
+          scrollY ? 'overflow-auto' : 'overflow-x-auto',
+        )}
+        style={!fillHeight && maxHeight != null ? { maxHeight } : undefined}
         {...(overflows
           ? {
               role: 'region' as const,
@@ -148,7 +178,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
     <tr
       data-slot="table-row"
       className={cn(
-        'hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors',
+        'group/row hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors',
         className,
       )}
       {...props}
@@ -181,7 +211,7 @@ function TableHead({
         size === 'compact' ? 'h-8 px-1.5 text-xs' : 'h-10 px-2 text-left',
         alignClass(align),
         edgeClass(edge),
-        stickyClass(sticky),
+        stickyClass(sticky, 'head'),
         className,
       )}
       {...props}
@@ -220,7 +250,7 @@ function TableCell({ className, size = 'default', align, edge, sticky, ...props 
         size === 'compact' ? 'p-1.5 text-xs' : 'p-2',
         alignClass(align),
         edgeClass(edge),
-        stickyClass(sticky),
+        stickyClass(sticky, 'cell'),
         className,
       )}
       {...props}

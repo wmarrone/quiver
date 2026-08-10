@@ -183,6 +183,7 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
     groupContact.suffix = null
     groupContact.email = null
     groupContact.phone = null
+    groupContact.phoneExt = null
     groupContact.title = null
     groupContact.notes = null
     groupContact.deactivatedAt = null
@@ -194,6 +195,7 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
     groupVendor.name = 'Group HVAC'
     groupVendor.website = null
     groupVendor.phone = null
+    groupVendor.phoneExt = null
     groupVendor.addressLine1 = null
     groupVendor.addressLine2 = null
     groupVendor.city = null
@@ -259,6 +261,7 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
     contactB.suffix = null
     contactB.email = null
     contactB.phone = null
+    contactB.phoneExt = null
     contactB.title = null
     contactB.notes = null
     contactB.deactivatedAt = null

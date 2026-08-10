@@ -9,17 +9,23 @@ import {
   isLocationType,
   LOCATION_TENURE_BY_CODE,
   LOCATION_TENURE_BY_KEY,
+  locationImportRequestSchema,
   OPERATING_SCHEDULE_BY_CODE,
   OPERATING_SCHEDULE_BY_KEY,
   OPERATIONAL_STATUS_BY_CODE,
   OPERATIONAL_STATUS_BY_KEY,
   patchLocationRequestSchema,
+  PHONE_TYPE_BY_CODE,
+  PHONE_TYPE_BY_KEY,
   type ClinicTypeKey,
   type LocationTenureKey,
   type OperatingScheduleKey,
   type OperationalStatusKey,
+  type PhoneTypeKey,
   type UsTimeZoneId,
 } from '@quiver/types'
+import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import { runLocationImport } from '../services/operational/locationImportService'
 import { Location } from '../entities/Location'
 import { LocationHours } from '../entities/LocationHours'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -84,6 +90,12 @@ function locationToResponse(
     postalCode: l.postalCode,
     country: l.country ?? 'US',
     phone: l.phone,
+    phoneExt: l.phoneExt,
+    phoneType:
+      l.phoneType != null
+        ? ((PHONE_TYPE_BY_CODE.get(l.phoneType)?.key as PhoneTypeKey | undefined) ?? null)
+        : null,
+    email: l.email,
     clinicType:
       l.clinicType != null
         ? ((CLINIC_TYPE_BY_CODE.get(l.clinicType)?.key as ClinicTypeKey | undefined) ?? null)
@@ -199,6 +211,8 @@ const STRING_PATCH_FIELDS = [
   'postalCode',
   'country',
   'phone',
+  'phoneExt',
+  'email',
   'fax',
   'website',
   'taxId',
@@ -210,6 +224,7 @@ export function createLocationController(dataSource: DataSource): {
   list: RequestHandler
   get: RequestHandler
   create: RequestHandler
+  importBulk: RequestHandler
   update: RequestHandler
   remove: RequestHandler
 } {
@@ -342,6 +357,9 @@ export function createLocationController(dataSource: DataSource): {
             postalCode: v.postalCode,
             country: v.country,
             phone: v.phone,
+            phoneExt: v.phoneExt ?? null,
+            phoneType: enumKeyToCode(v.phoneType, PHONE_TYPE_BY_KEY) ?? null,
+            email: v.email ?? null,
             clinicType: enumKeyToCode(v.clinicType, CLINIC_TYPE_BY_KEY) ?? null,
             fax: v.fax ?? null,
             website: v.website ?? null,
@@ -413,6 +431,24 @@ export function createLocationController(dataSource: DataSource): {
         )
     },
 
+    importBulk: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const parsed = parseBody(req.body, locationImportRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const audit = (req as Request & { audit?: AuditLogWriter }).audit
+      const result = await runLocationImport(dataSource, p, res, parsed.value, audit)
+      if (result == null) {
+        return
+      }
+      res.status(200).json(result)
+    },
+
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
@@ -481,6 +517,10 @@ export function createLocationController(dataSource: DataSource): {
           if ('clinicType' in v) {
             l.clinicType = enumKeyToCode(v.clinicType, CLINIC_TYPE_BY_KEY) ?? null
             ch.push('clinicType')
+          }
+          if ('phoneType' in v) {
+            l.phoneType = enumKeyToCode(v.phoneType, PHONE_TYPE_BY_KEY) ?? null
+            ch.push('phoneType')
           }
           if ('squareFootage' in v) {
             l.squareFootage = v.squareFootage ?? null

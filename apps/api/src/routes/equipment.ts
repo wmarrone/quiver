@@ -9,6 +9,7 @@ export function createEquipmentRouter(dataSource: DataSource): ReturnType<typeof
   r.use(requireFeatureOrOperator(dataSource, 'operational.equipment.manage'))
   r.get('/', c.list)
   r.post('/', c.create)
+  r.post('/import', c.importBulk)
   r.get('/:slug', c.get)
   r.patch('/:slug', c.update)
   r.delete('/:slug', c.remove)

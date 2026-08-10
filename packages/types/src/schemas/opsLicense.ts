@@ -2,9 +2,13 @@ import { z } from 'zod'
 import { isLicenseStatusKey } from '../licenseStatuses.js'
 import { isLicenseTypeKey } from '../licenseTypes.js'
 import { isOpsScopeKey } from '../opsScopes.js'
-import { slugField } from './_fields.js'
-
-const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+import {
+  isoDateField,
+  slugField,
+  trimmedIdentifierFieldNullable,
+  trimmedTextFieldNullable,
+  urlFieldNullable,
+} from './_fields.js'
 
 const scopeField = z.string().refine((v) => isOpsScopeKey(v), {
   message: 'scope is not a valid ops scope',
@@ -18,10 +22,11 @@ const licenseStatusField = z.string().refine((v) => isLicenseStatusKey(v), {
   message: 'status is not a valid license status',
 })
 
-const optionalNullableString = z.union([z.string().max(255), z.null()]).optional()
+const optionalNullableIssuingAuthority = trimmedTextFieldNullable(255)
+const optionalNullableLicenseNumber = trimmedIdentifierFieldNullable(255)
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
 const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
-const optionalNullablePortalUrl = z.union([z.string().max(2048), z.null()]).optional()
+const optionalNullablePortalUrl = urlFieldNullable(2048)
 const optionalNullableSlug = z.union([slugField, z.null()]).optional()
 const optionalNullableStatus = z.union([licenseStatusField, z.null()]).optional()
 const appliesToLocationSlugsField = z.array(slugField).max(100)
@@ -108,8 +113,21 @@ const createOpsLicenseShape = {
   ownerPracticeSlug: optionalNullableSlug.default(null),
   locationSlug: optionalNullableSlug.default(null),
   licenseType: licenseTypeField,
-  issuingAuthority: optionalNullableString.default(null),
-  licenseNumber: z.string().trim().min(1, 'licenseNumber is required').max(255),
+  issuingAuthority: optionalNullableIssuingAuthority.default(null),
+  licenseNumber: z
+    .string()
+    .transform((raw, ctx) => {
+      const t = raw.trim()
+      if (t.length === 0) {
+        ctx.addIssue({ code: 'custom', message: 'licenseNumber is required' })
+        return z.NEVER
+      }
+      if (t.length > 255) {
+        ctx.addIssue({ code: 'custom', message: 'must be at most 255 characters' })
+        return z.NEVER
+      }
+      return t
+    }),
   issuedDate: optionalNullableDate.default(null),
   expirationDate: optionalNullableDate.default(null),
   renewalDate: optionalNullableDate.default(null),
@@ -136,8 +154,8 @@ const patchOpsLicenseShape = {
   ownerPracticeSlug: optionalNullableSlug,
   locationSlug: optionalNullableSlug,
   licenseType: licenseTypeField.optional(),
-  issuingAuthority: optionalNullableString,
-  licenseNumber: z.string().trim().min(1).max(255).optional(),
+  issuingAuthority: optionalNullableIssuingAuthority,
+  licenseNumber: optionalNullableLicenseNumber,
   issuedDate: optionalNullableDate,
   expirationDate: optionalNullableDate,
   renewalDate: optionalNullableDate,
@@ -177,7 +195,7 @@ export const opsLicenseFormSchema = z
     renewalDate: z.string().optional(),
     status: z.string().optional(),
     contactSlug: z.string().optional(),
-    portalUrl: z.string().optional(),
+    portalUrl: urlFieldNullable(2048),
     notes: z.string().optional(),
     appliesToLocationSlugs: z.array(z.string()),
     appliesToPracticeSlugs: z.array(z.string()),

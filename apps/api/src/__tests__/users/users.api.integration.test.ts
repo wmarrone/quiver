@@ -5,6 +5,7 @@ import { generateSlug, roleKeysForUser } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { AuthDomain } from '../../entities/AuthDomain'
+import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
@@ -102,7 +103,15 @@ async function makeActiveAuthDomain(orgId: number, domain: string): Promise<Auth
   ad.verifiedAt = new Date()
   ad.syncStatus = 'active'
   ad.deactivatedAt = null
-  return AppDataSource.getRepository(AuthDomain).save(ad)
+  const saved = await AppDataSource.getRepository(AuthDomain).save(ad)
+  const m = new AuthDomainOrgMembership()
+  m.authDomainId = saved.id
+  m.orgId = orgId
+  m.isOwner = true
+  m.jitEnabled = false
+  m.isPrimaryForJit = false
+  await AppDataSource.getRepository(AuthDomainOrgMembership).save(m)
+  return saved
 }
 
 async function makeLocation(
@@ -121,6 +130,9 @@ async function makeLocation(
   l.postalCode = null
   l.country = 'US'
   l.phone = null
+  l.phoneExt = null
+  l.phoneType = null
+  l.email = null
   l.deactivatedAt = null
   return AppDataSource.getRepository(Location).save(l)
 }
@@ -351,5 +363,61 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
     })
     expect(audit).not.toBeNull()
     expect(audit?.resourceType).toBe('location')
+  })
+
+  it('GET /api/users/invite-domains returns active owned domains', async () => {
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app).get('/api/users/invite-domains')
+    expect(res.status).toBe(200)
+    expect(res.body.domains).toEqual(expect.arrayContaining([{ domain: allowedDomain }]))
+  })
+
+  it('GET /api/users/invite-domains includes co-tenant domains and excludes inactive', async () => {
+    const owner = await makeOrg(`Owner ${generateSlug()}`, 2)
+    const coDomain = `co-${generateSlug()}.test`
+    const ad = await makeActiveAuthDomain(owner.id, coDomain)
+    await AppDataSource.getRepository(AuthDomainOrgMembership).save(
+      Object.assign(new AuthDomainOrgMembership(), {
+        authDomainId: ad.id,
+        orgId: practiceOrg.id,
+        isOwner: false,
+        jitEnabled: false,
+        isPrimaryForJit: false,
+      }),
+    )
+    const inactive = new AuthDomain()
+    inactive.orgId = practiceOrg.id
+    inactive.domain = `inactive-${generateSlug()}.test`
+    inactive.providerType = 'oidc_generic'
+    inactive.cognitoIdpName = null
+    inactive.providerConfig = {}
+    inactive.verificationToken = null
+    inactive.verifiedAt = null
+    inactive.syncStatus = 'unverified'
+    inactive.deactivatedAt = null
+    const inactiveSaved = await AppDataSource.getRepository(AuthDomain).save(inactive)
+    await AppDataSource.getRepository(AuthDomainOrgMembership).save(
+      Object.assign(new AuthDomainOrgMembership(), {
+        authDomainId: inactiveSaved.id,
+        orgId: practiceOrg.id,
+        isOwner: true,
+        jitEnabled: false,
+        isPrimaryForJit: false,
+      }),
+    )
+
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app).get('/api/users/invite-domains')
+    expect(res.status).toBe(200)
+    const domains = (res.body.domains as { domain: string }[]).map((d) => d.domain)
+    expect(domains).toEqual(expect.arrayContaining([allowedDomain, coDomain]))
+    expect(domains).not.toContain(inactive.domain)
+  })
+
+  it('GET /api/users/invite-domains is empty for platform org', async () => {
+    const app = makeTestApp(() => platformPrincipal)
+    const res = await request(app).get('/api/users/invite-domains')
+    expect(res.status).toBe(200)
+    expect(res.body.domains).toEqual([])
   })
 })

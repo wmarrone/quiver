@@ -3,9 +3,14 @@ import { isAudiologyEquipmentTypeKey } from '../audiologyEquipmentTypes.js'
 import { isBusinessEquipmentTypeKey } from '../businessEquipmentTypes.js'
 import { isEquipmentCategoryKey } from '../equipmentCategories.js'
 import { isEquipmentConditionKey } from '../equipmentConditions.js'
-import { slugField } from './_fields.js'
-
-const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+import {
+  isoDateField,
+  optionalDollarFormField,
+  optionalNullableMoneyCents,
+  slugField,
+  trimmedIdentifierFieldNullable,
+  trimmedTextFieldNullable,
+} from './_fields.js'
 
 const categoryField = z.string().refine((v) => isEquipmentCategoryKey(v), {
   message: 'category is not a valid equipment category',
@@ -21,16 +26,10 @@ const conditionField = z.string().refine((v) => isEquipmentConditionKey(v), {
   message: 'condition is not a valid equipment condition',
 })
 
-const moneyField = z
-  .number()
-  .finite('must be a finite number')
-  .min(0, 'must be >= 0')
-  .max(999_999_999.99, 'must be <= 999999999.99')
-
-const optionalNullableString = z.union([z.string().max(255), z.null()]).optional()
+const optionalNullableMakeModel = trimmedTextFieldNullable(255)
+const optionalNullableSerial = trimmedIdentifierFieldNullable(255)
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
 const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
-const optionalNullableMoney = z.union([moneyField, z.null()]).optional()
 const optionalNullableCondition = z.union([conditionField, z.null()]).optional()
 const optionalNullableUserSlug = z.union([slugField, z.null()]).optional()
 const locationSlugsField = z.array(slugField).max(100)
@@ -45,7 +44,8 @@ function equipmentTypeMatchesCategory(category: string, equipmentType: string): 
   return false
 }
 
-function refineCategoryTypeAndCalibration<
+/** Shared create/import refinement for category↔type pairing and audiology-only calibration. */
+export function refineCategoryTypeAndCalibration<
   T extends {
     category?: string
     equipmentType?: string
@@ -89,11 +89,11 @@ const createEquipmentShape = {
   category: categoryField,
   equipmentType: equipmentTypeField,
   ownerPracticeSlug: optionalNullableUserSlug.default(null),
-  make: optionalNullableString.default(null),
-  model: optionalNullableString.default(null),
-  serialNumber: optionalNullableString.default(null),
-  purchaseCost: optionalNullableMoney.default(null),
-  currentValue: optionalNullableMoney.default(null),
+  make: optionalNullableMakeModel.default(null),
+  model: optionalNullableMakeModel.default(null),
+  serialNumber: optionalNullableSerial.default(null),
+  purchaseCostCents: optionalNullableMoneyCents.default(null),
+  currentValueCents: optionalNullableMoneyCents.default(null),
   purchaseDate: optionalNullableDate.default(null),
   warrantyExpiration: optionalNullableDate.default(null),
   condition: optionalNullableCondition.default(null),
@@ -119,11 +119,11 @@ const patchEquipmentShape = {
   category: categoryField.optional(),
   equipmentType: equipmentTypeField.optional(),
   ownerPracticeSlug: optionalNullableUserSlug,
-  make: optionalNullableString,
-  model: optionalNullableString,
-  serialNumber: optionalNullableString,
-  purchaseCost: optionalNullableMoney,
-  currentValue: optionalNullableMoney,
+  make: optionalNullableMakeModel,
+  model: optionalNullableMakeModel,
+  serialNumber: optionalNullableSerial,
+  purchaseCostCents: optionalNullableMoneyCents,
+  currentValueCents: optionalNullableMoneyCents,
   purchaseDate: optionalNullableDate,
   warrantyExpiration: optionalNullableDate,
   condition: optionalNullableCondition,
@@ -161,8 +161,8 @@ export const equipmentFormSchema = z.object({
   make: z.string().optional(),
   model: z.string().optional(),
   serialNumber: z.string().optional(),
-  purchaseCost: z.string().optional(),
-  currentValue: z.string().optional(),
+  purchaseCost: optionalDollarFormField,
+  currentValue: optionalDollarFormField,
   purchaseDate: z.string().optional(),
   warrantyExpiration: z.string().optional(),
   condition: z.string().optional(),

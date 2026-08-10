@@ -223,6 +223,98 @@ export async function resolveLocationIdsForOwner(
 }
 
 /**
+ * Lookup location refs without writing HTTP errors (for per-row import).
+ * Match order per ref: slug exact → internalCode exact → case-insensitive exact name.
+ */
+export async function lookupLocationIdsByReference(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  refs: string[],
+): Promise<
+  | { ok: true; ids: number[]; slugs: string[] }
+  | { ok: false; message: string; status: 400 | 404 }
+> {
+  if (refs.length === 0) return { ok: true, ids: [], slugs: [] }
+
+  const found = await dataSource.getRepository(Location).find({
+    where: { orgId: ownerOrgId, deactivatedAt: IsNull() },
+    select: ['id', 'slug', 'name', 'internalCode'],
+  })
+
+  const bySlug = new Map<string, { id: number; slug: string }>()
+  const byInternalCode = new Map<string, { id: number; slug: string }>()
+  const byNameLower = new Map<string, Array<{ id: number; slug: string; name: string }>>()
+
+  for (const l of found) {
+    bySlug.set(l.slug, { id: l.id, slug: l.slug })
+    if (l.internalCode != null && l.internalCode !== '') {
+      byInternalCode.set(l.internalCode, { id: l.id, slug: l.slug })
+    }
+    const key = l.name.trim().toLowerCase()
+    const list = byNameLower.get(key)
+    const entry = { id: l.id, slug: l.slug, name: l.name }
+    if (list != null) list.push(entry)
+    else byNameLower.set(key, [entry])
+  }
+
+  const ids: number[] = []
+  const slugs: string[] = []
+
+  for (const ref of refs) {
+    const slugHit = bySlug.get(ref)
+    if (slugHit != null) {
+      ids.push(slugHit.id)
+      slugs.push(slugHit.slug)
+      continue
+    }
+    const codeHit = byInternalCode.get(ref)
+    if (codeHit != null) {
+      ids.push(codeHit.id)
+      slugs.push(codeHit.slug)
+      continue
+    }
+    const nameHits = byNameLower.get(ref.trim().toLowerCase()) ?? []
+    if (nameHits.length > 1) {
+      return {
+        ok: false,
+        status: 400,
+        message: `Multiple locations match name: ${ref}`,
+      }
+    }
+    if (nameHits.length === 1) {
+      ids.push(nameHits[0]!.id)
+      slugs.push(nameHits[0]!.slug)
+      continue
+    }
+    return { ok: false, status: 404, message: `Location not found: ${ref}` }
+  }
+
+  return { ok: true, ids, slugs }
+}
+
+/**
+ * Resolve location refs owned by a practice: slug (exact), internalCode (exact),
+ * or case-insensitive exact name. Ambiguous name matches → 400. Preserves ref order.
+ */
+export async function resolveLocationIdsByReference(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  refs: string[],
+  res: Response,
+): Promise<{ ok: true; ids: number[]; slugs: string[] } | { ok: false }> {
+  const result = await lookupLocationIdsByReference(dataSource, ownerOrgId, refs)
+  if (!result.ok) {
+    if (result.status === 400) {
+      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Ambiguous location reference', result.message)
+    } else {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, result.message)
+    }
+    return { ok: false }
+  }
+  return result
+}
+
+/**
  * Resolve location slugs that may belong to any org in `allowedOrgIds`
  * (network-owned equipment allocating across portfolio practices).
  */

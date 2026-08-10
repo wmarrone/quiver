@@ -186,18 +186,30 @@ export function createWorkflowsController(dataSource: DataSource) {
     }
     const body = req.body as Record<string, unknown>
     const prevExpires = assignment.expiresAt.getTime()
-    const updated = await patchAssignment(dataSource, assignment, {
-      recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
-      recipientEmail:
-        body.recipientEmail === null || typeof body.recipientEmail === 'string'
-          ? (body.recipientEmail as string | null)
-          : undefined,
-      recipientPhone:
-        body.recipientPhone === null || typeof body.recipientPhone === 'string'
-          ? (body.recipientPhone as string | null)
-          : undefined,
-      expiresAt: typeof body.expiresAt === 'string' ? new Date(body.expiresAt) : undefined,
-    })
+    let updated: WorkflowAssignment
+    try {
+      updated = await patchAssignment(dataSource, assignment, {
+        recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
+        recipientEmail:
+          body.recipientEmail === null || typeof body.recipientEmail === 'string'
+            ? (body.recipientEmail as string | null)
+            : undefined,
+        recipientPhone:
+          body.recipientPhone === null || typeof body.recipientPhone === 'string'
+            ? (body.recipientPhone as string | null)
+            : undefined,
+        expiresAt: typeof body.expiresAt === 'string' ? new Date(body.expiresAt) : undefined,
+      })
+    } catch (e) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid assignment',
+        e instanceof Error ? e.message : undefined,
+      )
+      return
+    }
     if (typeof body.expiresAt === 'string' && updated.expiresAt.getTime() !== prevExpires) {
       await req.audit!.log({
         action: WORKFLOW_AUDIT_ACTIONS.DEADLINE_EXTENDED,

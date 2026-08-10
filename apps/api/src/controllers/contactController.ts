@@ -28,6 +28,7 @@ function contactToResponse(c: Contact): ContactResponse {
     displayName: formatContactName(c),
     email: c.email,
     phone: c.phone,
+    phoneExt: c.phoneExt,
     title: c.title,
     notes: c.notes,
     deactivatedAt: c.deactivatedAt != null ? c.deactivatedAt.toISOString() : null,
@@ -111,6 +112,7 @@ export function createContactController(dataSource: DataSource): {
         suffix: parsed.value.suffix ?? null,
         email: parsed.value.email ?? null,
         phone: parsed.value.phone,
+        phoneExt: parsed.value.phoneExt ?? null,
         title: parsed.value.title,
         notes: parsed.value.notes ?? null,
         deactivatedAt: null,
@@ -186,7 +188,7 @@ export function createContactController(dataSource: DataSource): {
       applyPatchFields(
         c,
         parsed.value,
-        ['prefix', 'suffix', 'email', 'phone', 'title', 'notes'],
+        ['prefix', 'suffix', 'email', 'phone', 'phoneExt', 'title', 'notes'],
         'ifKeyInSource',
         changed,
       )

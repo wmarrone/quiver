@@ -1,5 +1,7 @@
 import type {
   CreateLocationRequest,
+  ImportBatchResponse,
+  LocationImportRequest,
   LocationResponse,
   LocationType,
   PatchLocationRequest,
@@ -25,6 +27,7 @@ export type LocationsApi = {
   get(slug: string, query?: LocationGetQuery, xOrgContext?: string): Promise<LocationResponse>
   update(slug: string, body: PatchLocationRequest, xOrgContext?: string): Promise<LocationResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
+  importBulk(body: LocationImportRequest, xOrgContext?: string): Promise<ImportBatchResponse>
 }
 
 export function createLocationsApi(client: ApiRequester): LocationsApi {
@@ -72,6 +75,13 @@ export function createLocationsApi(client: ApiRequester): LocationsApi {
         `/api/locations/${encodeURIComponent(slug)}`,
         ctx(xOrgContext),
       )
+    },
+
+    importBulk(body, xOrgContext) {
+      return client.request<ImportBatchResponse>('POST', '/api/locations/import', {
+        ...ctx(xOrgContext),
+        body,
+      })
     },
   }
 }

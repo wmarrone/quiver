@@ -2,12 +2,14 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
+import { EquipmentSummaryCard } from '@/components/operational/EquipmentSummaryCard'
 import {
   equipmentMatchesOpsContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useEquipmentList } from '@/hooks/useEquipment'
+import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { EquipmentCategoryKey, EquipmentResponse } from '@quiver/types'
 import {
@@ -16,6 +18,11 @@ import {
   EQUIPMENT_CATEGORIES,
   EQUIPMENT_CATEGORY_BY_KEY,
 } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -29,15 +36,14 @@ import {
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
-import { Wrench } from 'lucide-react'
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@quiver/core-ui/components/ui/toggle-group'
+import { LayoutGrid, List, Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+
+type ViewMode = 'cards' | 'list'
 
 const ALL = 'all'
 
@@ -77,6 +83,7 @@ export function EquipmentManagementView({
 
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL)
+  const [viewMode, setViewMode] = useState<ViewMode>('cards')
   const [formOpen, setFormOpen] = useState(false)
   const [editEquipment, setEditEquipment] = useState<EquipmentResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<EquipmentResponse | null>(null)
@@ -92,17 +99,149 @@ export function EquipmentManagementView({
     includeDeactivated: showDeactivated,
     ...(effectiveCategory != null ? { category: effectiveCategory } : {}),
   })
+  const locationsQuery = useLocationsList({ includeDeactivated: true })
+
+  const locationNamesBySlug = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const loc of locationsQuery.data ?? []) {
+      map.set(loc.slug, loc.name)
+    }
+    return map
+  }, [locationsQuery.data])
 
   const rows = useMemo(() => {
-    const data = (listQuery.data ?? []).filter((e) =>
+    return (listQuery.data ?? []).filter((e) =>
       context != null ? equipmentMatchesOpsContext(e, context) : true,
     )
-    return [...data].sort((a, b) => {
-      const byOwner = a.ownerName.localeCompare(b.ownerName)
-      if (byOwner !== 0) return byOwner
-      return a.slug.localeCompare(b.slug)
-    })
   }, [listQuery.data, context])
+
+  const columns = useMemo((): ColumnDef<EquipmentResponse>[] => {
+    const cols: ColumnDef<EquipmentResponse>[] = [
+      {
+        id: 'item',
+        accessorFn: (e) =>
+          `${displayName(e)} ${e.serialNumber ?? ''}`.trim(),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Item" />,
+        cell: ({ row }) => {
+          const e = row.original
+          return (
+            <div>
+              <div className="font-medium">{displayName(e)}</div>
+              {e.serialNumber != null && e.serialNumber.length > 0 ? (
+                <div className="text-muted-foreground font-mono text-xs">{e.serialNumber}</div>
+              ) : null}
+            </div>
+          )
+        },
+        meta: { label: 'Item', enableColumnFilter: true },
+      },
+    ]
+
+    if (!lockedCategory) {
+      cols.push({
+        id: 'category',
+        accessorFn: (e) => EQUIPMENT_CATEGORY_BY_KEY.get(e.category)?.name ?? e.category,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Category" />,
+        cell: ({ row }) => (
+          <Badge variant="secondary">
+            {EQUIPMENT_CATEGORY_BY_KEY.get(row.original.category)?.name ?? row.original.category}
+          </Badge>
+        ),
+        meta: { label: 'Category' },
+      })
+    }
+
+    cols.push({
+      id: 'type',
+      accessorFn: (e) => typeLabel(e),
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+      cell: ({ getValue }) => (
+        <span className="text-muted-foreground text-sm">{String(getValue())}</span>
+      ),
+      meta: { label: 'Type' },
+    })
+
+    if (!hideOwner) {
+      cols.push({
+        id: 'owner',
+        accessorKey: 'ownerName',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
+        cell: ({ row }) => row.original.ownerName,
+        meta: { label: 'Owner' },
+      })
+    }
+
+    cols.push(
+      {
+        id: 'locations',
+        accessorFn: (e) => e.locationSlugs.length,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Locations" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-sm">
+            {row.original.locationSlugs.length === 0 ? '—' : `${row.original.locationSlugs.length}`}
+          </span>
+        ),
+        meta: { label: 'Locations' },
+      },
+      {
+        id: 'status',
+        accessorFn: (e) => (e.deactivatedAt != null ? 'Deactivated' : 'Active'),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+        cell: ({ row }) =>
+          row.original.deactivatedAt != null ? (
+            <Badge variant="outline">Deactivated</Badge>
+          ) : (
+            <Badge variant="default">Active</Badge>
+          ),
+        meta: { label: 'Status' },
+      },
+      {
+        id: 'actions',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => <div className="text-right">Actions</div>,
+        cell: ({ row }) => {
+          const e = row.original
+          return (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={e.deactivatedAt != null}
+                onClick={() => setDocsHost(e)}
+              >
+                Docs
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={e.deactivatedAt != null}
+                onClick={() => {
+                  setEditEquipment(e)
+                  setFormOpen(true)
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={e.deactivatedAt != null}
+                onClick={() => setDeactivateItem(e)}
+              >
+                Deactivate
+              </Button>
+            </div>
+          )
+        },
+      },
+    )
+
+    return cols
+  }, [lockedCategory, hideOwner])
 
   const pageTitle = lockedCategory
     ? category === 'audiology'
@@ -176,102 +315,80 @@ export function EquipmentManagementView({
             </Label>
           </div>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditEquipment(null)
-            setFormOpen(true)
-          }}
-        >
-          Add equipment
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ToggleGroup
+            type="single"
+            value={viewMode}
+            onValueChange={(v) => {
+              if (v === 'cards' || v === 'list') setViewMode(v)
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="View mode"
+          >
+            <ToggleGroupItem value="cards" aria-label="Cards view">
+              <LayoutGrid className="size-4" />
+              Cards
+            </ToggleGroupItem>
+            <ToggleGroupItem value="list" aria-label="List view">
+              <List className="size-4" />
+              List
+            </ToggleGroupItem>
+          </ToggleGroup>
+          {!hideChrome ? (
+            <Button type="button" variant="outline" asChild>
+              <Link
+                to={
+                  lockedCategory
+                    ? `/operational/equipment/import?category=${category}`
+                    : '/operational/equipment/import'
+                }
+              >
+                Import
+              </Link>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            onClick={() => {
+              setEditEquipment(null)
+              setFormOpen(true)
+            }}
+          >
+            Add equipment
+          </Button>
+        </div>
       </div>
 
       {rows.length === 0 ? (
         <EmptyState title="No equipment yet" description={emptyDescription} icon={Wrench} />
-      ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Item</TableHead>
-                {!lockedCategory ? <TableHead>Category</TableHead> : null}
-                <TableHead>Type</TableHead>
-                {!hideOwner ? <TableHead>Owner</TableHead> : null}
-                <TableHead>Locations</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((e) => (
-                <TableRow key={e.id}>
-                  <TableCell className="font-medium">
-                    <div>{displayName(e)}</div>
-                    {e.serialNumber != null && e.serialNumber.length > 0 ? (
-                      <div className="text-muted-foreground font-mono text-xs">
-                        {e.serialNumber}
-                      </div>
-                    ) : null}
-                  </TableCell>
-                  {!lockedCategory ? (
-                    <TableCell>
-                      <Badge variant="secondary">
-                        {EQUIPMENT_CATEGORY_BY_KEY.get(e.category)?.name ?? e.category}
-                      </Badge>
-                    </TableCell>
-                  ) : null}
-                  <TableCell className="text-muted-foreground text-sm">{typeLabel(e)}</TableCell>
-                  {!hideOwner ? <TableCell>{e.ownerName}</TableCell> : null}
-                  <TableCell className="text-muted-foreground text-sm">
-                    {e.locationSlugs.length === 0 ? '—' : `${e.locationSlugs.length}`}
-                  </TableCell>
-                  <TableCell>
-                    {e.deactivatedAt != null ? (
-                      <Badge variant="outline">Deactivated</Badge>
-                    ) : (
-                      <Badge variant="default">Active</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={e.deactivatedAt != null}
-                        onClick={() => setDocsHost(e)}
-                      >
-                        Docs
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={e.deactivatedAt != null}
-                        onClick={() => {
-                          setEditEquipment(e)
-                          setFormOpen(true)
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={e.deactivatedAt != null}
-                        onClick={() => setDeactivateItem(e)}
-                      >
-                        Deactivate
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+      ) : viewMode === 'cards' ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {rows.map((e) => (
+            <EquipmentSummaryCard
+              key={e.id}
+              equipment={e}
+              locationNamesBySlug={locationNamesBySlug}
+              hideOwner={hideOwner}
+              onEdit={(item) => {
+                setEditEquipment(item)
+                setFormOpen(true)
+              }}
+            />
+          ))}
         </div>
+      ) : (
+        <DataTable
+          data={rows}
+          columns={columns}
+          getRowId={(r) => String(r.id)}
+          accessibleName={pageTitle}
+          searchPlaceholder="Search equipment…"
+          initialSorting={[{ id: 'item', desc: false }]}
+          emptyState={
+            <EmptyState title="No equipment match" description={emptyDescription} icon={Wrench} />
+          }
+        />
       )}
 
       <EquipmentForm

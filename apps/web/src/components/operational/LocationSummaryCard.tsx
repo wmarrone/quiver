@@ -1,10 +1,10 @@
 import { OpsAttentionPanel } from '@/components/operational/OpsAttentionPanel'
 import {
-  formatCurrencyCompact,
   formatDueLabel,
   type OpsSignals,
   type Severity,
 } from '@/components/operational/opsSignals'
+import { formatUsdCompactFromCents } from '@/lib/format'
 import type { LocationResponse, VendorContractResponse } from '@quiver/types'
 import { LOCATION_TENURE_BY_KEY, OPERATIONAL_STATUS_BY_KEY } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -140,7 +140,7 @@ export function LocationSummaryCard({
           <span>
             Spend{' '}
             <span className="text-foreground font-medium tabular-nums">
-              {loading ? '…' : formatCurrencyCompact(signals.annualSpend)}
+              {loading ? '…' : formatUsdCompactFromCents(signals.annualSpendCents)}
             </span>
             /yr
           </span>

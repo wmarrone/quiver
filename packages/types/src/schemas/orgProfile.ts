@@ -1,8 +1,13 @@
 import { z } from 'zod'
 import { isEntityStructureKey } from '../entityStructures.js'
-import { addressPartField, countryField, slugField } from './_fields.js'
-
-const isoDateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+import {
+  countryField,
+  isoDateField,
+  slugField,
+  taxIdFieldNullable,
+  trimmedTextFieldNullable,
+  withUsAddressNormalization,
+} from './_fields.js'
 
 const entityStructureField = z
   .string()
@@ -20,7 +25,6 @@ const yearFoundedField = z
 
 const optionalNullableContactSlug = z.union([slugField, z.null()]).optional()
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
-const optionalNullableTaxId = z.union([z.string().max(32), z.null()]).optional()
 const optionalNullableNameList = z.union([nameListField, z.null()]).optional()
 const optionalNullableEntityStructure = z.union([entityStructureField, z.null()]).optional()
 const optionalNullableYearFounded = z.union([yearFoundedField, z.null()]).optional()
@@ -29,14 +33,14 @@ const optionalNullableDate = z.union([isoDateField, z.null()]).optional()
 const patchOrgProfileShape = {
   legalNames: optionalNullableNameList,
   dbaNames: optionalNullableNameList,
-  taxId: optionalNullableTaxId,
+  taxId: taxIdFieldNullable,
   entityStructure: optionalNullableEntityStructure,
   yearFounded: optionalNullableYearFounded,
-  hqAddressLine1: addressPartField,
-  hqAddressLine2: addressPartField,
-  hqCity: addressPartField,
-  hqState: addressPartField,
-  hqPostalCode: addressPartField,
+  hqAddressLine1: trimmedTextFieldNullable(255),
+  hqAddressLine2: trimmedTextFieldNullable(255),
+  hqCity: trimmedTextFieldNullable(100),
+  hqState: trimmedTextFieldNullable(100),
+  hqPostalCode: trimmedTextFieldNullable(20),
   hqCountry: countryField.optional(),
   acquisitionDate: optionalNullableDate,
   notes: optionalNullableNotes,
@@ -50,27 +54,33 @@ const patchOrgProfileShape = {
  * PATCH /api/org-profile — at least one profile field; strict.
  * `ownerPracticeSlug` is write targeting only and does not count toward the required field.
  */
-export const patchOrgProfileRequestSchema = z
-  .object(patchOrgProfileShape)
-  .strict()
-  .refine((v) => Object.keys(v).some((k) => k !== 'ownerPracticeSlug'), {
-    message: 'At least one field is required',
-  })
+export const patchOrgProfileRequestSchema = withUsAddressNormalization(
+  z
+    .object(patchOrgProfileShape)
+    .strict()
+    .refine((v) => Object.keys(v).some((k) => k !== 'ownerPracticeSlug'), {
+      message: 'At least one field is required',
+    }),
+  { countryKey: 'hqCountry', stateKey: 'hqState', postalKey: 'hqPostalCode' },
+)
 
-export const orgProfileFormSchema = z.object({
-  legalNames: z.array(z.object({ value: z.string() })),
-  dbaNames: z.array(z.object({ value: z.string() })),
-  taxId: z.string().optional(),
-  entityStructure: z.string().optional(),
-  yearFounded: z.string().optional(),
-  hqAddressLine1: z.string().optional(),
-  hqAddressLine2: z.string().optional(),
-  hqCity: z.string().optional(),
-  hqState: z.string().optional(),
-  hqPostalCode: z.string().optional(),
-  hqCountry: z.string().min(2, 'Country code'),
-  acquisitionDate: z.string().optional(),
-  notes: z.string().optional(),
-  ownerContactSlug: z.string().optional(),
-  primaryContactSlug: z.string().optional(),
-})
+export const orgProfileFormSchema = withUsAddressNormalization(
+  z.object({
+    legalNames: z.array(z.object({ value: z.string() })),
+    dbaNames: z.array(z.object({ value: z.string() })),
+    taxId: taxIdFieldNullable,
+    entityStructure: z.string().optional(),
+    yearFounded: z.string().optional(),
+    hqAddressLine1: trimmedTextFieldNullable(255),
+    hqAddressLine2: trimmedTextFieldNullable(255),
+    hqCity: trimmedTextFieldNullable(100),
+    hqState: z.string().optional(),
+    hqPostalCode: z.string().optional(),
+    hqCountry: z.string().min(2, 'Country code').transform((s) => s.toUpperCase()),
+    acquisitionDate: z.string().optional(),
+    notes: z.string().optional(),
+    ownerContactSlug: z.string().optional(),
+    primaryContactSlug: z.string().optional(),
+  }),
+  { countryKey: 'hqCountry', stateKey: 'hqState', postalKey: 'hqPostalCode' },
+)

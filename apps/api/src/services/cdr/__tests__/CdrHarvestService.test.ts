@@ -74,6 +74,7 @@ function baseClinicPartial(overrides: Partial<SunoClinicProjection> = {}): SunoC
     country: 'US',
     postalCode: null,
     phone: null,
+    phoneExt: null,
     phoneType: null,
     email: null,
     ...overrides,
@@ -218,6 +219,7 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
         type: 'physical',
         name: 'Main',
         country: 'US',
+        phoneExt: null,
         deactivatedAt: null,
       }),
     )

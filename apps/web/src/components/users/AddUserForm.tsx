@@ -1,9 +1,10 @@
+import { QueryError } from '@/components/common/QueryError'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { AuthDomainEligibleOrgResponse, LocationResponse } from '@quiver/types'
-import { addUserFormSchema } from '@quiver/types'
+import { addUserFormSchema, composeAddUserEmail } from '@quiver/types'
 import { ApiError } from '@quiver/api-client'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -28,8 +29,15 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from '@quiver/core-ui/components/ui/input-group'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -56,6 +64,16 @@ function isDomainNotAllowed(err: unknown): boolean {
   )
 }
 
+const emptyDefaults: AddUserFormValues = {
+  splitEmail: false,
+  localPart: '',
+  emailDomain: '',
+  email: '',
+  isAdmin: false,
+  isProvider: false,
+  locationIds: [],
+}
+
 export function AddUserForm({
   open,
   onOpenChange,
@@ -73,14 +91,39 @@ export function AddUserForm({
 
   const form = useForm<AddUserFormValues>({
     resolver: zodResolver(addUserFormSchema),
-    defaultValues: { email: '', isAdmin: false, isProvider: false, locationIds: [] },
+    defaultValues: emptyDefaults,
   })
+  const localPart = form.watch('localPart')
+  const emailDomain = form.watch('emailDomain')
   const emailValue = form.watch('email')
+  const splitEmail = form.watch('splitEmail')
+
+  const inviteDomainsQuery = useQuery({
+    queryKey: ['invite-domains', xOrgContext ?? null],
+    enabled: open,
+    queryFn: () => client.users.inviteDomains(xOrgContext),
+  })
+  const inviteDomains = inviteDomainsQuery.data?.domains ?? []
+  const domainsFailed = inviteDomainsQuery.isError
+  const domainsReady = inviteDomainsQuery.isSuccess || domainsFailed
+  const domainKey = domainsFailed ? '__error__' : inviteDomains.map((d) => d.domain).join('|')
+
+  const composedEmail = useMemo(() => {
+    if (splitEmail) {
+      const local = localPart.trim()
+      const domain = emailDomain.trim()
+      if (local.length === 0 || domain.length === 0) {
+        return ''
+      }
+      return `${local}@${domain}`.toLowerCase()
+    }
+    return emailValue.trim().toLowerCase()
+  }, [splitEmail, localPart, emailDomain, emailValue])
 
   const eligibleOrgsQuery = useQuery({
-    queryKey: ['invite-eligible-orgs', emailValue.trim().toLowerCase(), xOrgContext ?? null],
-    enabled: open && emailValue.includes('@') && emailValue.trim().length > 3,
-    queryFn: () => client.users.inviteEligibleOrgs(emailValue.trim().toLowerCase(), xOrgContext),
+    queryKey: ['invite-eligible-orgs', composedEmail, xOrgContext ?? null],
+    enabled: open && composedEmail.includes('@') && composedEmail.length > 3,
+    queryFn: () => client.users.inviteEligibleOrgs(composedEmail, xOrgContext),
   })
   const eligibleOrgs: AuthDomainEligibleOrgResponse[] = useMemo(
     () => eligibleOrgsQuery.data?.orgs ?? [],
@@ -89,11 +132,22 @@ export function AddUserForm({
   const showOrgPicker = eligibleOrgs.length > 1
 
   useEffect(() => {
-    if (open) {
-      form.reset({ email: '', isAdmin: false, isProvider: false, locationIds: [] })
-      setInviteOrgSlug(undefined)
+    if (!open) {
+      return
     }
-  }, [open, form])
+    setInviteOrgSlug(undefined)
+    if (!domainsReady) {
+      form.reset(emptyDefaults)
+      return
+    }
+    const useSplit = !domainsFailed && inviteDomains.length > 0
+    form.reset({
+      ...emptyDefaults,
+      splitEmail: useSplit,
+      emailDomain: useSplit ? (inviteDomains[0]?.domain ?? '') : '',
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when dialog opens / domains resolve
+  }, [open, domainsReady, domainsFailed, domainKey])
 
   useEffect(() => {
     if (eligibleOrgs.length === 1) {
@@ -109,7 +163,7 @@ export function AddUserForm({
     try {
       await createMut.mutateAsync({
         body: {
-          email: values.email.trim().toLowerCase(),
+          email: composeAddUserEmail(values),
           isAdmin: values.isAdmin,
           isProvider: showPracticeProvider ? values.isProvider : false,
           locationIds: values.locationIds,
@@ -122,7 +176,7 @@ export function AddUserForm({
       onOpenChange(false)
     } catch (e) {
       if (isDomainNotAllowed(e)) {
-        form.setError('email', {
+        form.setError(values.splitEmail ? 'localPart' : 'email', {
           message: "This email's domain is not configured for this organization.",
         })
         return
@@ -146,25 +200,108 @@ export function AddUserForm({
           }}
         >
           <FieldGroup className="px-2 py-3">
-            <Controller
-              name="email"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="add-user-email">Email</FieldLabel>
-                  <Input
-                    {...field}
-                    id="add-user-email"
-                    type="email"
-                    autoComplete="email"
-                    onBlur={() => {
-                      void field.onBlur()
-                    }}
+            {domainsFailed ? (
+              <QueryError
+                message="Could not load email domains. Enter a full email, or retry."
+                onRetry={() => void inviteDomainsQuery.refetch()}
+              />
+            ) : null}
+            {!domainsReady ? (
+              <Field>
+                <FieldLabel>Email</FieldLabel>
+                <p className="text-muted-foreground text-sm">Loading email domains…</p>
+              </Field>
+            ) : splitEmail ? (
+              <Field
+                data-invalid={
+                  form.formState.errors.localPart != null ||
+                  form.formState.errors.emailDomain != null
+                }
+              >
+                <FieldLabel htmlFor="add-user-local-part">Email</FieldLabel>
+                <div className="flex min-w-0 items-center gap-2">
+                  <Controller
+                    name="localPart"
+                    control={form.control}
+                    render={({ field, fieldState }) => (
+                      <InputGroup
+                        className="min-w-0 flex-1"
+                        data-invalid={fieldState.invalid || undefined}
+                      >
+                        <InputGroupInput
+                          {...field}
+                          id="add-user-local-part"
+                          autoComplete="username"
+                          placeholder="username"
+                          aria-invalid={fieldState.invalid || undefined}
+                          onBlur={() => {
+                            void field.onBlur()
+                          }}
+                        />
+                        {inviteDomains.length === 1 ? (
+                          <InputGroupAddon align="inline-end">
+                            <InputGroupText>@{inviteDomains[0]!.domain}</InputGroupText>
+                          </InputGroupAddon>
+                        ) : (
+                          <InputGroupAddon align="inline-end">
+                            <InputGroupText>@</InputGroupText>
+                          </InputGroupAddon>
+                        )}
+                      </InputGroup>
+                    )}
                   />
-                  {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
-                </Field>
-              )}
-            />
+                  {inviteDomains.length > 1 ? (
+                    <Controller
+                      name="emailDomain"
+                      control={form.control}
+                      render={({ field }) => (
+                        <Select value={field.value} onValueChange={(v) => field.onChange(v)}>
+                          <SelectTrigger
+                            id="add-user-email-domain"
+                            className="w-[min(100%,14rem)] shrink-0"
+                            aria-label="Email domain"
+                          >
+                            <SelectValue placeholder="Domain" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {inviteDomains.map((d) => (
+                              <SelectItem key={d.domain} value={d.domain}>
+                                {d.domain}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                  ) : null}
+                </div>
+                {form.formState.errors.localPart ? (
+                  <FieldError>{form.formState.errors.localPart.message}</FieldError>
+                ) : form.formState.errors.emailDomain ? (
+                  <FieldError>{form.formState.errors.emailDomain.message}</FieldError>
+                ) : null}
+              </Field>
+            ) : (
+              <Controller
+                name="email"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="add-user-email">Email</FieldLabel>
+                    <Input
+                      {...field}
+                      id="add-user-email"
+                      type="email"
+                      autoComplete="email"
+                      onBlur={() => {
+                        void field.onBlur()
+                      }}
+                    />
+                    {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
+                  </Field>
+                )}
+              />
+            )}
             {showOrgPicker ? (
               <Field>
                 <FieldLabel>Organization</FieldLabel>
@@ -279,7 +416,7 @@ export function AddUserForm({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createMut.isPending}>
+            <Button type="submit" disabled={createMut.isPending || !domainsReady}>
               {createMut.isPending ? PENDING_ACTION.add : 'Add user'}
             </Button>
           </DialogFooter>

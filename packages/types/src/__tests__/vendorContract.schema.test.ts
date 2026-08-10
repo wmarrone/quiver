@@ -11,9 +11,26 @@ describe('vendorContract schemas', () => {
       locationSlug: 'abc123',
       vendorSlug: 'vend01',
       contractType: 'hvac',
-      amount: 150.5,
+      amountCents: 15050,
     })
     expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.amountCents).toBe('15050')
+    }
+  })
+
+  it('accepts negative amountCents (vendor credit)', () => {
+    const r = createVendorContractRequestSchema.safeParse({
+      scope: 'location',
+      locationSlug: 'abc123',
+      vendorSlug: 'vend01',
+      contractType: 'other',
+      amountCents: '-10000',
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.amountCents).toBe('-10000')
+    }
   })
 
   it('accepts practice-scoped create with applies-to and insurance', () => {

@@ -173,3 +173,23 @@ export async function orgHasAuthDomainMembership(
     .getOne()
   return row != null
 }
+
+/**
+ * Active auth domains the org may invite users onto (owner or co-tenant membership).
+ */
+export async function listInviteDomainsForOrg(
+  dataSource: DataSource,
+  orgId: number,
+): Promise<{ domain: string }[]> {
+  const rows = await dataSource
+    .getRepository(AuthDomainOrgMembership)
+    .createQueryBuilder('m')
+    .innerJoin(AuthDomain, 'ad', 'ad.id = m.authDomainId')
+    .select('ad.domain', 'domain')
+    .where('m.orgId = :orgId', { orgId })
+    .andWhere('ad.syncStatus = :syncStatus', { syncStatus: 'active' })
+    .andWhere('ad.deactivatedAt IS NULL')
+    .orderBy('ad.domain', 'ASC')
+    .getRawMany<{ domain: string }>()
+  return rows.map((r) => ({ domain: r.domain }))
+}

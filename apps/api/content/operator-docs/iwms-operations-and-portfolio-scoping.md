@@ -1,10 +1,10 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-07-21
+> Last reviewed against code: 2026-08-07
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
-> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md).
+> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention), [IWMS bulk import skill docs](skills/iwms-bulk-import/).
 
 This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio users author and view operational data.
 
@@ -163,7 +163,78 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 ---
 
-## 7. Operator / support checklist
+## 7. Money convention (USD cents)
+
+Operational money matches the CDR convention: **signed integer USD cents** stored as MySQL `bigint`, exposed on the API as digit **strings** (optional leading `-`; TypeORM bigint mapping), never as floating-point dollars. Negatives are allowed for credits, rebates, refunds, and write-downs (same idea as CDR payment refunds).
+
+| Column | Table | API field |
+| ------ | ----- | --------- |
+| `purchase_cost_cents` | `equipment` | `purchaseCostCents` |
+| `current_value_cents` | `equipment` | `currentValueCents` |
+| `amount_cents` | `vendor_contract` | `amountCents` |
+
+- Zod: `moneyCentsField` / `optionalNullableMoneyCents` in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts) (signed integer; absolute max `99_999_999_999` cents — former `decimal(12,2)` ceiling).
+- Display: `formatUsdFromCents` / `formatUsdCompactFromCents` in [`apps/web/src/lib/format.ts`](../apps/web/src/lib/format.ts) (both preserve sign for negatives).
+- Forms: dollar strings (optional leading minus, at most two decimal places) validated by `optionalDollarFormField`; convert once via [`apps/web/src/lib/money.ts`](../apps/web/src/lib/money.ts) integer arithmetic (no float multiply) before the API.
+- **Currency:** all Quiver money is USD. CDR invoices carry an explicit `currency` code only because the source EHR supplies it; IWMS tables do not. See [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) §2.3.
+
+---
+
+## 8. String data standards
+
+IWMS (and related staff-entered) string fields share normalizers in [`packages/types/src/normalize/`](../packages/types/src/normalize/) and Zod helpers in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts). Formats are enforced on write (API schemas, harvest projection, sample seed, workflow recipient contact). CDR patient/EHR phone and address stay raw — see [Guest Workflow Platform](guest-workflow-platform.md) for knowledge-factor vs `recipientPhone`.
+
+| Kind | Storage | Input accepted | Notes |
+| ---- | ------- | -------------- | ----- |
+| Phone | E.164 (`+16145551234`) | National / `+1` / punctuation; extensions `x` / `ext` / `#` | Extension stored in `phone_ext` (`varchar(10)`) on `location`, `contact`, `vendor`. Inline extensions in `phone` are promoted into `phoneExt` when that field is omitted/empty (`withPhoneExtPromotion`); an explicit `phoneExt` (including `null` clear) wins. No `fax_ext`. Display: `formatUsPhone`. |
+| US state | 2-letter code | Code or full name (case-insensitive) | Enforced only when `country` / `hqCountry` is `US`; otherwise trimmed free text. Vocabulary: [`US_STATES`](../packages/types/src/usStates.ts) (50 + DC + territories). |
+| Postal code | ZIP5 or ZIP+4 | `43215`, `43215-1234`, `432151234` | US-only enforcement (same country gate as state). |
+| Email | lowercase trimmed | RFC-practical regex (`emailField`) | Includes `Location.email`, `Contact.email`, `WorkflowAssignment.recipientEmail`. |
+| URL | Absolute `http(s)` | Scheme default `https://`; host lowercased; bare-origin trailing slash stripped | Caps: location/vendor website 512; contract/license `portalUrl` 2048. |
+| Tax ID (EIN) | 9 digits | Digits or `XX-XXXXXXX` | Display: `formatEin`. |
+| Dates | `YYYY-MM-DD` | Shared `isoDateField` | Used across IWMS schemas and VCP plan start/end. |
+| Names / addresses | Trim + collapse internal whitespace | — | Identifiers (`internalCode`, `serialNumber`, `accountNumber`, `licenseNumber`) are trim-only. |
+
+Also exposed on Location (previously harvest-only): `email`, `phoneType` (keys from [`PHONE_TYPES`](../packages/types/src/phoneTypes.ts)).
+
+---
+
+## 9. Bulk paste import (Locations & Equipment)
+
+Portfolio and practice users can paste spreadsheet rows into a review grid, then commit creates/updates in batches (≤ 500 rows).
+
+### Endpoints
+
+| Method | Path | Gate |
+| ------ | ---- | ---- |
+| `POST` | `/api/locations/import` | `org-admin.locations.manage` **or** `operational.facilities.manage` |
+| `POST` | `/api/equipment/import` | `operational.equipment.manage` |
+| `GET` | `/api/operational/import/template/:entity` | Any of the three features above (`locations` \| `equipment` TSV) |
+| `GET` | `/api/operational/import/cowork-skill` | Same — downloads `quiver-import-prep.skill` (zip) |
+
+Import body: `{ dryRun, ownerPracticeSlug?, rows, actions? }`. When `dryRun` is `false`, `actions` is required (`create` \| `skip` \| `update` + `targetSlug` for updates). Response is per-row (`status`, `normalized`, `changedFields`, `issues`, `duplicateCandidates`) plus `importBatchId` and summary counts.
+
+### Dry-run → commit
+
+1. Paste TSV (or map columns in the UI) → `dryRun: true`.
+2. Review validation errors, normalization badges (cells show normalized values; badge shows original), and duplicate candidates.
+3. Commit with explicit per-row actions (`dryRun: false`). Each row is its own transaction; the batch continues after row failures.
+
+**Update semantics:** commit `update` applies **provided columns only** (empty / unmapped cell = leave unchanged). Equipment cannot clear location links via an empty `locations` cell. Create still defaults omitted location `country` to `US` and omitted `isSpare` to `false`.
+
+### Dedup & hours
+
+- **Locations:** `internalCode` is the upsert key when present; otherwise dry-run flags name and/or address+ZIP soft candidates. Within-batch duplicate `internalCode` values are also flagged.
+- **Equipment:** matching `serialNumber` is a soft duplicate warning (`reason: serialNumber`), including within-batch collisions.
+- **Hours:** weekly `hours[]` are **not** imported — edit after import under Admin → Locations & scheduling.
+
+### Agent / Cowork assets
+
+Column contract, templates, and generated JSON Schema: [`docs/skills/iwms-bulk-import/`](skills/iwms-bulk-import/). Cowork skill source: [`.claude/skills/quiver-import-prep/`](../.claude/skills/quiver-import-prep/) (template **copies** under `reference/`, not symlinks — Docker has no `.claude/` tree). `pnpm import-schemas:sync` regenerates JSON Schema and refreshes `apps/api/content/iwms-import/` for authenticated downloads.
+
+---
+
+## 10. Operator / support checklist
 
 1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active.
 2. Confirm the network user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
@@ -173,7 +244,7 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 ---
 
-## 8. Source map
+## 11. Source map
 
 | Concern                        | Path                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -185,6 +256,12 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 | Nav gating                     | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                               |
 | Owner picker UI                | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
 | Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                            |
+| Money (USD cents)              | [`moneyCentsField`](../packages/types/src/schemas/_fields.ts), `equipment.*_cents`, `vendor_contract.amount_cents`              |
+| String normalizers             | [`packages/types/src/normalize/`](../packages/types/src/normalize/), `phoneField` / `withUsAddressNormalization` in `_fields.ts` |
+| Bulk import row Zod            | [`packages/types/src/schemas/import.ts`](../packages/types/src/schemas/import.ts)                                               |
+| Import services                | `locationImportService.ts`, `equipmentImportService.ts` under `apps/api/src/services/operational/`                              |
+| Agent column docs / templates  | [`docs/skills/iwms-bulk-import/`](skills/iwms-bulk-import/)                                                                      |
+| Cowork skill download          | `GET /api/operational/import/cowork-skill` → content from `apps/api/content/iwms-import/`                                        |
 
 ---
 

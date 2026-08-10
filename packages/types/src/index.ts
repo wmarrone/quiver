@@ -81,6 +81,33 @@ export {
   type UsTimeZoneId,
 } from './timeZones.js'
 export {
+  US_STATES,
+  US_STATE_BY_CODE,
+  US_STATE_BY_NAME,
+  isUsStateCode,
+  type UsStateCode,
+  type UsStateDefinition,
+} from './usStates.js'
+export {
+  emptyToNull,
+  failResult,
+  formatEin,
+  formatUsPhone,
+  normalizeDollarsToCents,
+  normalizeEin,
+  normalizeText,
+  normalizeTrimmed,
+  normalizeTextOrFail,
+  normalizeUrl,
+  normalizeUsFax,
+  normalizeUsPhone,
+  normalizeUsPostalCode,
+  normalizeUsState,
+  okResult,
+  type NormalizeResult,
+  type NormalizedUsPhone,
+} from './normalize/index.js'
+export {
   ENTITY_STRUCTURES,
   ENTITY_STRUCTURE_BY_CODE,
   ENTITY_STRUCTURE_BY_KEY,
@@ -452,6 +479,8 @@ export type {
   AuthDomainMembershipListResponse,
   AuthDomainMembershipResponse,
   CreateAuthDomainMembershipRequest,
+  InviteAuthDomainResponse,
+  InviteAuthDomainsResponse,
   PatchAuthDomainMembershipRequest,
 } from './api/authDomainMemberships.js'
 export type {
@@ -752,6 +781,7 @@ export {
 } from './schemas/userOrgMemberships.js'
 export {
   addUserFormSchema,
+  composeAddUserEmail,
   createUserRequestSchema,
   editUserFormSchema,
   ensureUserFromEhrUserRequestSchema,
@@ -763,6 +793,30 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
+export {
+  IMPORT_ROW_MAX,
+  equipmentImportRequestSchema,
+  equipmentImportRowSchema,
+  locationImportRequestSchema,
+  locationImportRowSchema,
+  splitLocationRefs,
+  type EquipmentImportRequest,
+  type EquipmentImportRow,
+  type EquipmentImportRowInput,
+  type LocationImportRequest,
+  type LocationImportRow,
+  type LocationImportRowInput,
+} from './schemas/import.js'
+export type {
+  ImportBatchResponse,
+  ImportBatchSummary,
+  ImportChangedField,
+  ImportDuplicateCandidate,
+  ImportFieldIssue,
+  ImportRowAction,
+  ImportRowResult,
+  ImportRowStatus,
+} from './api/import.js'
 export {
   contactFormSchema,
   createContactRequestSchema,
@@ -778,6 +832,7 @@ export {
   createEquipmentRequestSchema,
   equipmentFormSchema,
   patchEquipmentRequestSchema,
+  refineCategoryTypeAndCalibration,
 } from './schemas/equipment.js'
 export {
   confirmDocumentRequestSchema,
@@ -949,19 +1004,53 @@ export {
 } from './valuation/index.js'
 export {
   EMAIL_RE,
+  MONEY_CENTS_MAX,
   SLUG_MAX,
   addressPartField,
   addressPartFieldWithDefaultNull,
   countryField,
   emailDomainField,
   emailField,
+  faxFieldNullable,
+  faxFieldWithDefaultNull,
+  isoDateField,
+  moneyCentsField,
   nameField,
+  optionalDollarFormField,
+  optionalNullableEmail,
+  optionalNullableMoneyCents,
   orgTypeField,
+  phoneExtField,
+  phoneExtFieldNullable,
+  phoneExtFieldWithDefaultNull,
+  phoneField,
+  phoneFieldNullable,
+  phoneFieldWithDefaultNull,
+  postalCodeField,
+  postalCodeFieldNullable,
+  postalCodeFieldWithDefaultNull,
   queryPositiveIntFor,
   queryRelationshipContext,
   recordUnknown,
   relationshipContextField,
   slugField,
+  taxIdField,
+  taxIdFieldNullable,
+  taxIdFieldWithDefaultNull,
+  trimmedIdentifierField,
+  trimmedIdentifierFieldNullable,
+  trimmedIdentifierFieldWithDefaultNull,
+  trimmedTextField,
+  trimmedTextFieldNullable,
+  trimmedTextFieldWithDefaultNull,
+  urlField,
+  urlFieldNullable,
+  urlFieldWithDefaultNull,
+  usStateField,
+  usStateFieldNullable,
+  usStateFieldWithDefaultNull,
+  withPhoneExtPromotion,
+  withUsAddressNormalization,
 } from './schemas/_fields.js'
 export {
   WORKFLOW_DEFINITION_STATUSES,

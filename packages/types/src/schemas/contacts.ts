@@ -1,11 +1,20 @@
 import { z } from 'zod'
-import { addressPartFieldWithDefaultNull, emailField, nameField } from './_fields.js'
+import {
+  emailField,
+  nameField,
+  phoneExtFieldNullable,
+  phoneExtFieldWithDefaultNull,
+  phoneFieldNullable,
+  phoneFieldWithDefaultNull,
+  trimmedTextFieldNullable,
+  trimmedTextFieldWithDefaultNull,
+  withPhoneExtPromotion,
+} from './_fields.js'
 
-const optionalNullableString = z.union([z.string(), z.null()]).optional()
 const optionalNullableEmail = z.union([emailField, z.null()]).optional()
 const optionalNullableNotes = z.union([z.string().max(10000), z.null()]).optional()
-const optionalNullablePrefix = z.union([z.string().max(50), z.null()]).optional()
-const optionalNullableSuffix = z.union([z.string().max(50), z.null()]).optional()
+const optionalNullablePrefix = trimmedTextFieldNullable(50)
+const optionalNullableSuffix = trimmedTextFieldNullable(50)
 
 const createContactShape = {
   prefix: optionalNullablePrefix.default(null),
@@ -13,15 +22,18 @@ const createContactShape = {
   lastName: nameField(120, 'last name is required'),
   suffix: optionalNullableSuffix.default(null),
   email: optionalNullableEmail.default(null),
-  phone: addressPartFieldWithDefaultNull,
-  title: addressPartFieldWithDefaultNull,
+  phone: phoneFieldWithDefaultNull,
+  phoneExt: phoneExtFieldWithDefaultNull,
+  title: trimmedTextFieldWithDefaultNull(255),
   notes: optionalNullableNotes.default(null),
 }
 
 /**
  * POST /api/contacts — strict; orgId is set from organization context.
  */
-export const createContactRequestSchema = z.object(createContactShape).strict()
+export const createContactRequestSchema = withPhoneExtPromotion(
+  z.object(createContactShape).strict(),
+)
 
 const patchContactShape = {
   prefix: optionalNullablePrefix,
@@ -29,26 +41,32 @@ const patchContactShape = {
   lastName: nameField(120).optional(),
   suffix: optionalNullableSuffix,
   email: optionalNullableEmail,
-  phone: optionalNullableString,
-  title: optionalNullableString,
+  phone: phoneFieldNullable,
+  phoneExt: phoneExtFieldNullable,
+  title: trimmedTextFieldNullable(255),
   notes: optionalNullableNotes,
 }
 
 /**
  * PATCH /api/contacts — at least one field; strict.
  */
-export const patchContactRequestSchema = z
-  .object(patchContactShape)
-  .strict()
-  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
+export const patchContactRequestSchema = withPhoneExtPromotion(
+  z
+    .object(patchContactShape)
+    .strict()
+    .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' }),
+)
 
-export const contactFormSchema = z.object({
-  prefix: z.string().optional(),
-  firstName: z.string().min(1, 'First name is required'),
-  lastName: z.string().min(1, 'Last name is required'),
-  suffix: z.string().optional(),
-  email: z.string().optional(),
-  phone: z.string().optional(),
-  title: z.string().optional(),
-  notes: z.string().optional(),
-})
+export const contactFormSchema = withPhoneExtPromotion(
+  z.object({
+    prefix: trimmedTextFieldNullable(50),
+    firstName: nameField(120, 'First name is required'),
+    lastName: nameField(120, 'Last name is required'),
+    suffix: trimmedTextFieldNullable(50),
+    email: optionalNullableEmail,
+    phone: phoneFieldNullable,
+    phoneExt: phoneExtFieldNullable,
+    title: trimmedTextFieldNullable(255),
+    notes: z.string().optional(),
+  }),
+)

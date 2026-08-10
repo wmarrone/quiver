@@ -52,14 +52,67 @@ export const ensureUserFromEhrUserRequestSchema = z
   .strict()
 
 /**
- * org-admin "add user" form (convenience: `.email()` for UX, server uses stricter `emailField`).
+ * org-admin "add user" form.
+ * When the org has invite domains, use local-part + domain select (`splitEmail`);
+ * otherwise fall back to a full email field (platform / no domains).
  */
-export const addUserFormSchema = z.object({
-  email: z.string().min(1, 'Email is required').email('Enter a valid email'),
-  isAdmin: z.boolean(),
-  isProvider: z.boolean(),
-  locationIds: z.array(z.number()),
-})
+export const addUserFormSchema = z
+  .object({
+    splitEmail: z.boolean(),
+    localPart: z.string(),
+    emailDomain: z.string(),
+    email: z.string(),
+    isAdmin: z.boolean(),
+    isProvider: z.boolean(),
+    locationIds: z.array(z.number()),
+  })
+  .superRefine((v, ctx) => {
+    if (v.splitEmail) {
+      const local = v.localPart.trim()
+      if (local.length === 0) {
+        ctx.addIssue({ code: 'custom', message: 'Username is required', path: ['localPart'] })
+        return
+      }
+      if (local.includes('@')) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Enter only the part before @',
+          path: ['localPart'],
+        })
+        return
+      }
+      const domain = v.emailDomain.trim()
+      if (domain.length === 0) {
+        ctx.addIssue({ code: 'custom', message: 'Domain is required', path: ['emailDomain'] })
+        return
+      }
+      const composed = `${local}@${domain}`.toLowerCase()
+      if (!z.string().email().safeParse(composed).success) {
+        ctx.addIssue({ code: 'custom', message: 'Enter a valid username', path: ['localPart'] })
+      }
+      return
+    }
+    const email = v.email.trim()
+    if (email.length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'Email is required', path: ['email'] })
+      return
+    }
+    if (!z.string().email().safeParse(email).success) {
+      ctx.addIssue({ code: 'custom', message: 'Enter a valid email', path: ['email'] })
+    }
+  })
+
+export function composeAddUserEmail(values: {
+  splitEmail: boolean
+  localPart: string
+  emailDomain: string
+  email: string
+}): string {
+  if (values.splitEmail) {
+    return `${values.localPart.trim()}@${values.emailDomain.trim()}`.toLowerCase()
+  }
+  return values.email.trim().toLowerCase()
+}
 
 /**
  * org-admin "edit user" form — role + locations only in this release.

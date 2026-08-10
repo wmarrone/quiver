@@ -11,6 +11,7 @@ import type {
   LocationType,
   OperatingScheduleKey,
   OperationalStatusKey,
+  PhoneTypeKey,
   UsTimeZoneId,
 } from '@quiver/types'
 import {
@@ -19,11 +20,16 @@ import {
   LOCATION_TENURES,
   OPERATING_SCHEDULES,
   OPERATIONAL_STATUSES,
+  PHONE_TYPES,
+  US_STATES,
   US_TIME_ZONES,
+  formatEin,
+  formatUsPhone,
   isClinicTypeKey,
   isLocationTenureKey,
   isOperatingScheduleKey,
   isOperationalStatusKey,
+  isPhoneTypeKey,
   isUsTimeZoneId,
   locationFormSchema,
 } from '@quiver/types'
@@ -55,17 +61,23 @@ import {
   SelectItem,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
+import { Controller, useFieldArray, useForm, useWatch, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 import { PENDING_ACTION } from '@/lib/actionVerbs'
 
-type LocationFormValues = z.infer<typeof locationFormSchema>
+/** RHF field state (strings); schema output is normalized (nulls / E.164 / etc.). */
+type LocationFormInput = z.input<typeof locationFormSchema>
+type LocationFormOutput = z.output<typeof locationFormSchema>
 
 const UNSET = '__unset__'
 
-function emptyHours(): NonNullable<LocationFormValues['hours']> {
+function isUsCountry(country: string | undefined): boolean {
+  return (country ?? 'US').trim().toUpperCase() === 'US'
+}
+
+function emptyHours(): NonNullable<LocationFormInput['hours']> {
   return DAYS_OF_WEEK.map((d) => ({
     dayOfWeek: d.code,
     opensAt: '09:00',
@@ -74,7 +86,7 @@ function emptyHours(): NonNullable<LocationFormValues['hours']> {
   }))
 }
 
-function emptyDefaults(ownerPracticeSlug = ''): LocationFormValues {
+function emptyDefaults(ownerPracticeSlug = ''): LocationFormInput {
   return {
     name: '',
     type: 'physical',
@@ -85,6 +97,9 @@ function emptyDefaults(ownerPracticeSlug = ''): LocationFormValues {
     postalCode: '',
     country: 'US',
     phone: '',
+    phoneExt: '',
+    phoneType: '',
+    email: '',
     openedOn: '',
     clinicType: '',
     fax: '',
@@ -105,14 +120,14 @@ function emptyDefaults(ownerPracticeSlug = ''): LocationFormValues {
   }
 }
 
-function hoursFromLocation(loc: LocationResponse): NonNullable<LocationFormValues['hours']> {
+function hoursFromLocation(loc: LocationResponse): NonNullable<LocationFormInput['hours']> {
   const byDay = new Map<number, LocationHoursEntry[]>()
   for (const h of loc.hours) {
     const list = byDay.get(h.dayOfWeek) ?? []
     list.push(h)
     byDay.set(h.dayOfWeek, list)
   }
-  const rows: NonNullable<LocationFormValues['hours']> = []
+  const rows: NonNullable<LocationFormInput['hours']> = []
   for (const d of DAYS_OF_WEEK) {
     const existing = byDay.get(d.code)
     if (existing == null || existing.length === 0) {
@@ -136,7 +151,7 @@ function hoursFromLocation(loc: LocationResponse): NonNullable<LocationFormValue
   return rows
 }
 
-function fromLocation(loc: LocationResponse): LocationFormValues {
+function fromLocation(loc: LocationResponse): LocationFormInput {
   return {
     name: loc.name,
     type: loc.type,
@@ -146,12 +161,15 @@ function fromLocation(loc: LocationResponse): LocationFormValues {
     state: loc.state ?? '',
     postalCode: loc.postalCode ?? '',
     country: loc.country,
-    phone: loc.phone ?? '',
+    phone: formatUsPhone(loc.phone),
+    phoneExt: loc.phoneExt ?? '',
+    phoneType: loc.phoneType ?? '',
+    email: loc.email ?? '',
     openedOn: loc.openedOn ?? '',
     clinicType: loc.clinicType ?? '',
-    fax: loc.fax ?? '',
+    fax: formatUsPhone(loc.fax),
     website: loc.website ?? '',
-    taxId: loc.taxId ?? '',
+    taxId: formatEin(loc.taxId),
     squareFootage: loc.squareFootage != null ? String(loc.squareFootage) : '',
     treatmentRoomCount: loc.treatmentRoomCount != null ? String(loc.treatmentRoomCount) : '',
     internalCode: loc.internalCode ?? '',
@@ -183,12 +201,20 @@ type LocationFormProps = {
   initialOwnerPracticeSlug?: string
 }
 
-function trimOrNull(s: string | undefined): string | null | undefined {
+function trimOrNull(s: string | null | undefined): string | null | undefined {
   if (s === undefined) {
     return undefined
   }
+  if (s === null) {
+    return null
+  }
   const t = s.trim()
   return t.length === 0 ? null : t
+}
+
+function asInputValue(value: unknown): string {
+  if (value == null) return ''
+  return typeof value === 'string' ? value : String(value)
 }
 
 function optionalEnumOrNull<T extends string>(
@@ -221,8 +247,12 @@ export function LocationForm({
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
 
-  const form = useForm<LocationFormValues>({
-    resolver: zodResolver(locationFormSchema),
+  const form = useForm<LocationFormInput, unknown, LocationFormOutput>({
+    resolver: zodResolver(locationFormSchema) as Resolver<
+      LocationFormInput,
+      unknown,
+      LocationFormOutput
+    >,
     defaultValues: emptyDefaults(),
   })
 
@@ -300,6 +330,8 @@ export function LocationForm({
 
   const tenureValue = useWatch({ control: form.control, name: 'tenure' })
   const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' })
+  const country = useWatch({ control: form.control, name: 'country' })
+  const isUs = isUsCountry(country)
   const isOwned = tenureValue === 'owned'
 
   useEffect(() => {
@@ -317,7 +349,7 @@ export function LocationForm({
     }
   }, [isOwned, form])
 
-  async function onSubmit(values: LocationFormValues) {
+  async function onSubmit(values: LocationFormOutput) {
     const hoursPayload: LocationHoursEntry[] = (values.hours ?? emptyHours()).map((h) => ({
       dayOfWeek: h.dayOfWeek,
       opensAt: h.isClosed ? null : h.opensAt || null,
@@ -326,22 +358,28 @@ export function LocationForm({
     }))
 
     const bodyBase = {
-      name: values.name.trim(),
+      name: values.name,
       type: values.type as LocationType,
-      addressLine1: trimOrNull(values.addressLine1),
-      addressLine2: trimOrNull(values.addressLine2),
-      city: trimOrNull(values.city),
-      state: trimOrNull(values.state),
-      postalCode: trimOrNull(values.postalCode),
-      country: values.country.trim().toUpperCase(),
-      phone: trimOrNull(values.phone),
+      addressLine1: values.addressLine1 ?? null,
+      addressLine2: values.addressLine2 ?? null,
+      city: values.city ?? null,
+      state: values.state ?? null,
+      postalCode: values.postalCode ?? null,
+      country: values.country,
+      phone: values.phone ?? null,
+      phoneExt: values.phoneExt ?? null,
+      phoneType:
+        values.phoneType != null && values.phoneType !== '' && isPhoneTypeKey(values.phoneType)
+          ? (values.phoneType as PhoneTypeKey)
+          : null,
+      email: values.email ?? null,
       clinicType: optionalEnumOrNull(values.clinicType, isClinicTypeKey) as ClinicTypeKey | null,
-      fax: trimOrNull(values.fax),
-      website: trimOrNull(values.website),
-      taxId: trimOrNull(values.taxId),
+      fax: values.fax ?? null,
+      website: values.website ?? null,
+      taxId: values.taxId ?? null,
       squareFootage: optionalNonNegInt(values.squareFootage),
       treatmentRoomCount: optionalNonNegInt(values.treatmentRoomCount),
-      internalCode: trimOrNull(values.internalCode),
+      internalCode: values.internalCode ?? null,
       tenure: optionalEnumOrNull(values.tenure, isLocationTenureKey) as LocationTenureKey | null,
       hasMortgage: values.tenure === 'owned' ? values.hasMortgage === true : null,
       occupiedSince: trimOrNull(values.occupiedSince),
@@ -439,7 +477,7 @@ export function LocationForm({
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>Name</FieldLabel>
-                  <FieldInput {...field} autoComplete="organization" />
+                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="organization" />
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
@@ -452,7 +490,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel>Address line 1</FieldLabel>
-                    <FieldInput {...field} placeholder="123 Main St" autoComplete="address-line1" />
+                    <FieldInput {...field} value={asInputValue(field.value)} placeholder="123 Main St" autoComplete="address-line1" />
                   </Field>
                 )}
               />
@@ -462,7 +500,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel>Address line 2</FieldLabel>
-                    <FieldInput {...field} placeholder="Suite 100" autoComplete="address-line2" />
+                    <FieldInput {...field} value={asInputValue(field.value)} placeholder="Suite 100" autoComplete="address-line2" />
                   </Field>
                 )}
               />
@@ -473,17 +511,37 @@ export function LocationForm({
                   render={({ field }) => (
                     <Field>
                       <FieldLabel>City</FieldLabel>
-                      <FieldInput {...field} autoComplete="address-level2" />
+                      <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level2" />
                     </Field>
                   )}
                 />
                 <Controller
                   name="state"
                   control={form.control}
-                  render={({ field }) => (
-                    <Field>
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
                       <FieldLabel>State / region</FieldLabel>
-                      <FieldInput {...field} autoComplete="address-level1" />
+                      {isUs ? (
+                        <Select
+                          value={field.value && field.value.length > 0 ? field.value : UNSET}
+                          onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                        >
+                          <FieldSelectTrigger className="w-full">
+                            <SelectValue placeholder="Select state" />
+                          </FieldSelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={UNSET}>None</SelectItem>
+                            {US_STATES.map((s) => (
+                              <SelectItem key={s.code} value={s.code}>
+                                {s.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level1" />
+                      )}
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                     </Field>
                   )}
                 />
@@ -495,7 +553,7 @@ export function LocationForm({
                   render={({ field }) => (
                     <Field>
                       <FieldLabel>Postal code</FieldLabel>
-                      <FieldInput {...field} autoComplete="postal-code" />
+                      <FieldInput {...field} value={asInputValue(field.value)} autoComplete="postal-code" />
                     </Field>
                   )}
                 />
@@ -506,7 +564,7 @@ export function LocationForm({
                     <Field>
                       <FieldLabel>Country</FieldLabel>
                       <FieldInput
-                        {...field}
+                        {...field} value={asInputValue(field.value)}
                         placeholder="US"
                         maxLength={2}
                         autoComplete="country"
@@ -515,28 +573,86 @@ export function LocationForm({
                   )}
                 />
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <Controller
                   name="phone"
                   control={form.control}
-                  render={({ field }) => (
-                    <Field>
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
                       <FieldLabel>Phone</FieldLabel>
-                      <FieldInput {...field} type="tel" autoComplete="tel" />
+                      <FieldInput {...field} value={asInputValue(field.value)} type="tel" autoComplete="tel" />
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                     </Field>
                   )}
                 />
                 <Controller
-                  name="fax"
+                  name="phoneExt"
                   control={form.control}
-                  render={({ field }) => (
-                    <Field>
-                      <FieldLabel>Fax</FieldLabel>
-                      <FieldInput {...field} type="tel" autoComplete="tel" />
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel>Ext</FieldLabel>
+                      <FieldInput
+                        {...field} value={asInputValue(field.value)}
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="Optional"
+                        autoComplete="tel-extension"
+                      />
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                     </Field>
                   )}
                 />
               </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Controller
+                  name="phoneType"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel>Phone type</FieldLabel>
+                      <Select
+                        value={field.value && field.value.length > 0 ? field.value : UNSET}
+                        onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                      >
+                        <FieldSelectTrigger className="w-full">
+                          <SelectValue placeholder="None" />
+                        </FieldSelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={UNSET}>None</SelectItem>
+                          {PHONE_TYPES.map((t) => (
+                            <SelectItem key={t.key} value={t.key}>
+                              {t.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                    </Field>
+                  )}
+                />
+                <Controller
+                  name="email"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel>Email</FieldLabel>
+                      <FieldInput {...field} value={asInputValue(field.value)} type="email" autoComplete="email" />
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                    </Field>
+                  )}
+                />
+              </div>
+              <Controller
+                name="fax"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel>Fax</FieldLabel>
+                    <FieldInput {...field} value={asInputValue(field.value)} type="tel" autoComplete="tel" />
+                    <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                  </Field>
+                )}
+              />
             </div>
 
             {!isFacilities ? (
@@ -546,7 +662,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-opened-on">Opened on</FieldLabel>
-                    <Input {...field} id="loc-opened-on" type="date" />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-opened-on" type="date" />
                     <FieldDescription>
                       Optional. Used for provider-hours history. When unset, the first scheduled
                       appointment month is used.
@@ -737,7 +853,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-occupied-since">Occupied since</FieldLabel>
-                    <Input {...field} id="loc-occupied-since" type="date" />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-occupied-since" type="date" />
                   </Field>
                 )}
               />
@@ -747,7 +863,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-acquired-date">Acquired on</FieldLabel>
-                    <Input {...field} id="loc-acquired-date" type="date" />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-acquired-date" type="date" />
                   </Field>
                 )}
               />
@@ -757,7 +873,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-sqft">Square footage</FieldLabel>
-                    <Input {...field} id="loc-sqft" type="number" min={0} step={1} />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-sqft" type="number" min={0} step={1} />
                   </Field>
                 )}
               />
@@ -767,7 +883,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-rooms">Treatment rooms</FieldLabel>
-                    <Input {...field} id="loc-rooms" type="number" min={0} step={1} />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-rooms" type="number" min={0} step={1} />
                   </Field>
                 )}
               />
@@ -777,7 +893,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-internal-code">Internal code</FieldLabel>
-                    <Input {...field} id="loc-internal-code" />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-internal-code" />
                   </Field>
                 )}
               />
@@ -787,7 +903,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-tax-id">Location tax ID</FieldLabel>
-                    <Input {...field} id="loc-tax-id" />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-tax-id" />
                   </Field>
                 )}
               />
@@ -797,7 +913,7 @@ export function LocationForm({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="loc-website">Website</FieldLabel>
-                    <Input {...field} id="loc-website" type="url" placeholder="https://" />
+                    <Input {...field} value={asInputValue(field.value)} id="loc-website" type="url" placeholder="https://" />
                   </Field>
                 )}
               />

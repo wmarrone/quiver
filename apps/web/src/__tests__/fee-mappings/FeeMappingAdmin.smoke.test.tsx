@@ -5,6 +5,7 @@ import { testApiBase } from '@/__tests__/test-utils'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 const feeMocks = vi.hoisted(() => ({
@@ -61,11 +62,13 @@ function renderAdmin() {
   })
 
   return render(
-    <ApiClientProvider baseUrl={testApiBase}>
-      <QueryClientProvider client={qc}>
-        <FeeMappingAdmin />
-      </QueryClientProvider>
-    </ApiClientProvider>,
+    <MemoryRouter>
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <FeeMappingAdmin />
+        </QueryClientProvider>
+      </ApiClientProvider>
+    </MemoryRouter>,
   )
 }
 

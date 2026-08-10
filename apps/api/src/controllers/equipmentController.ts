@@ -17,6 +17,7 @@ import {
   EQUIPMENT_CONDITION_BY_CODE,
   EQUIPMENT_CONDITION_BY_KEY,
   createEquipmentRequestSchema,
+  equipmentImportRequestSchema,
   isAudiologyEquipmentTypeKey,
   isBusinessEquipmentTypeKey,
   patchEquipmentRequestSchema,
@@ -26,6 +27,7 @@ import { EquipmentLocation } from '../entities/EquipmentLocation'
 import { Location } from '../entities/Location'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { runEquipmentImport } from '../services/operational/equipmentImportService'
 import {
   loadOrgOwnerLabels,
   resolveLocationIdsForOwner,
@@ -42,18 +44,6 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
-
-function moneyToNumber(value: string | null): number | null {
-  if (value == null) return null
-  const n = parseFloat(value)
-  return Number.isFinite(n) ? n : null
-}
-
-function moneyToString(value: number | null | undefined): string | null | undefined {
-  if (value === undefined) return undefined
-  if (value === null) return null
-  return value.toFixed(2)
-}
 
 function categoryKey(code: number): EquipmentCategoryKey {
   const def = EQUIPMENT_CATEGORY_BY_CODE.get(code)
@@ -108,8 +98,8 @@ function equipmentToResponse(
     make: e.make,
     model: e.model,
     serialNumber: e.serialNumber,
-    purchaseCost: moneyToNumber(e.purchaseCost),
-    currentValue: moneyToNumber(e.currentValue),
+    purchaseCostCents: e.purchaseCostCents,
+    currentValueCents: e.currentValueCents,
     purchaseDate: e.purchaseDate,
     warrantyExpiration: e.warrantyExpiration,
     condition: conditionKey(e.condition),
@@ -204,6 +194,7 @@ export function createEquipmentController(dataSource: DataSource): {
   create: RequestHandler
   update: RequestHandler
   remove: RequestHandler
+  importBulk: RequestHandler
 } {
   return {
     list: async (req: Request, res: Response) => {
@@ -290,6 +281,24 @@ export function createEquipmentController(dataSource: DataSource): {
       )
     },
 
+    importBulk: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const parsed = parseBody(req.body, equipmentImportRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      const result = await runEquipmentImport(dataSource, p, res, parsed.value, audit)
+      if (result == null) return
+      res.status(200).json(result)
+    },
+
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
@@ -352,8 +361,8 @@ export function createEquipmentController(dataSource: DataSource): {
             make: v.make ?? null,
             model: v.model ?? null,
             serialNumber: v.serialNumber ?? null,
-            purchaseCost: moneyToString(v.purchaseCost ?? null) ?? null,
-            currentValue: moneyToString(v.currentValue ?? null) ?? null,
+            purchaseCostCents: v.purchaseCostCents ?? null,
+            currentValueCents: v.currentValueCents ?? null,
             purchaseDate: v.purchaseDate ?? null,
             warrantyExpiration: v.warrantyExpiration ?? null,
             condition: conditionCode,
@@ -557,13 +566,13 @@ export function createEquipmentController(dataSource: DataSource): {
             e.serialNumber = v.serialNumber ?? null
             changed.push('serialNumber')
           }
-          if ('purchaseCost' in v) {
-            e.purchaseCost = moneyToString(v.purchaseCost ?? null) ?? null
-            changed.push('purchaseCost')
+          if ('purchaseCostCents' in v) {
+            e.purchaseCostCents = v.purchaseCostCents ?? null
+            changed.push('purchaseCostCents')
           }
-          if ('currentValue' in v) {
-            e.currentValue = moneyToString(v.currentValue ?? null) ?? null
-            changed.push('currentValue')
+          if ('currentValueCents' in v) {
+            e.currentValueCents = v.currentValueCents ?? null
+            changed.push('currentValueCents')
           }
           if ('purchaseDate' in v) {
             e.purchaseDate = v.purchaseDate ?? null

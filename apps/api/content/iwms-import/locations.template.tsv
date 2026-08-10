@@ -1,0 +1,2 @@
+name	type	addressLine1	addressLine2	city	state	postalCode	country	phone	phoneExt	phoneType	email	fax	website	taxId	openedOn	clinicType	squareFootage	treatmentRoomCount	internalCode	timeZone	tenure	hasMortgage	occupiedSince	operatingSchedule	operationalStatus	acquiredDate	practice
+Main Street Hearing	physical	100 Main St		Columbus	Ohio	432151234	US	(614) 555-1234	203	work	desk@example-clinic.test		example-clinic.test	12-3456789	2020-06-15	primary	2200	4	L-MAIN	America/New_York	leased	false	2020-06-01	full_time	active	2020-05-01	
