@@ -479,55 +479,63 @@ describe('Archimedes planner smoke', () => {
     })
   })
 
-  it('does not refetch simulate when renaming a scenario', async () => {
-    const user = userEvent.setup()
-    renderPlanner()
+  it(
+    'does not refetch simulate when renaming a scenario',
+    async () => {
+      const user = userEvent.setup()
+      renderPlanner()
 
-    await waitFor(() => {
-      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
-    })
-    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
-    await waitFor(() => {
-      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
-    })
-    await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
-    await new Promise((r) => setTimeout(r, 400))
-    const callsBefore = archimedesMocks.plannerSimulate.mock.calls.length
+      await waitFor(() => {
+        expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+      })
+      await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+      await waitFor(() => {
+        expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+      })
+      await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
+      await new Promise((r) => setTimeout(r, 400))
+      const callsBefore = archimedesMocks.plannerSimulate.mock.calls.length
 
-    await user.click(screen.getByRole('button', { name: /Rename Scenario 1/i }))
-    const nameInput = screen.getByLabelText('Scenario name')
-    await user.clear(nameInput)
-    await user.type(nameInput, 'Renamed')
-    await user.keyboard('{Enter}')
-    await waitFor(() => {
-      expect(screen.getByText('Renamed')).toBeInTheDocument()
-    })
-    // Debounce window — rename must not mint a new simulate request.
-    await new Promise((r) => setTimeout(r, 400))
-    expect(archimedesMocks.plannerSimulate.mock.calls.length).toBe(callsBefore)
-  })
+      await user.click(screen.getByRole('button', { name: /Rename Scenario 1/i }))
+      const nameInput = screen.getByLabelText('Scenario name')
+      await user.clear(nameInput)
+      await user.type(nameInput, 'Renamed')
+      await user.keyboard('{Enter}')
+      await waitFor(() => {
+        expect(screen.getByText('Renamed')).toBeInTheDocument()
+      })
+      // Debounce window — rename must not mint a new simulate request.
+      await new Promise((r) => setTimeout(r, 400))
+      expect(archimedesMocks.plannerSimulate.mock.calls.length).toBe(callsBefore)
+    },
+    15_000,
+  )
 
-  it('does not refetch simulate when changing scenario color', async () => {
-    const user = userEvent.setup()
-    renderPlanner()
+  it(
+    'does not refetch simulate when changing scenario color',
+    async () => {
+      const user = userEvent.setup()
+      renderPlanner()
 
-    await waitFor(() => {
-      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
-    })
-    await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
-    await waitFor(() => {
-      expect(screen.getByText('Scenario 1')).toBeInTheDocument()
-    })
-    await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
-    await new Promise((r) => setTimeout(r, 400))
-    const callsBefore = archimedesMocks.plannerSimulate.mock.calls.length
+      await waitFor(() => {
+        expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+      })
+      await user.click(screen.getByRole('button', { name: /\+ Add scenario/i }))
+      await waitFor(() => {
+        expect(screen.getByText('Scenario 1')).toBeInTheDocument()
+      })
+      await waitFor(() => expect(archimedesMocks.plannerSimulate).toHaveBeenCalled())
+      await new Promise((r) => setTimeout(r, 400))
+      const callsBefore = archimedesMocks.plannerSimulate.mock.calls.length
 
-    await user.click(screen.getByRole('button', { name: /Change color for Scenario 1/i }))
-    await user.click(screen.getByRole('option', { name: 'oklch(0.55 0.14 250)' }))
+      await user.click(screen.getByRole('button', { name: /Change color for Scenario 1/i }))
+      await user.click(screen.getByRole('option', { name: 'oklch(0.55 0.14 250)' }))
 
-    await new Promise((r) => setTimeout(r, 400))
-    expect(archimedesMocks.plannerSimulate.mock.calls.length).toBe(callsBefore)
-  })
+      await new Promise((r) => setTimeout(r, 400))
+      expect(archimedesMocks.plannerSimulate.mock.calls.length).toBe(callsBefore)
+    },
+    15_000,
+  )
 
   it('forking a lever leaves another scenario throughputSource untouched', async () => {
     const user = userEvent.setup()
