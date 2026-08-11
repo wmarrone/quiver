@@ -130,6 +130,7 @@ describe('buildFeatureNavGroups', () => {
         'Licenses',
         'Contacts',
         'Vendors',
+        'External credentials',
       ]),
     )
     expect(practiceTitles).not.toContain('Practice profile')
@@ -166,6 +167,7 @@ describe('buildFeatureNavGroups', () => {
     const equipmentTitles = equipmentOnly.flatMap((g) => g.items).map((i) => i.title)
     expect(equipmentTitles).toContain('Contacts')
     expect(equipmentTitles).toContain('Vendors')
+    expect(equipmentTitles).toContain('External credentials')
     expect(equipmentTitles).toContain('Audiology equipment')
     expect(equipmentTitles).not.toContain('Contracts')
     expect(equipmentTitles).not.toContain('Practice')
@@ -192,6 +194,7 @@ describe('buildFeatureNavGroups', () => {
     expect(titles).not.toContain('Business equipment')
     expect(titles).not.toContain('Contacts')
     expect(titles).not.toContain('Vendors')
+    expect(titles).not.toContain('External credentials')
     expect(titles).not.toContain('Practice profile')
   })
 })

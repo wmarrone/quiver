@@ -152,6 +152,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'external-credentials',
+    title: 'External credentials (IWMS)',
+    sourceFile: 'external-credentials.md',
+    group: 'operations',
+  },
+  {
     slug: 'vcp-planner-data-and-attribution',
     title: 'VCP Planner — data sources and attribution',
     sourceFile: 'vcp-planner-data-and-attribution.md',

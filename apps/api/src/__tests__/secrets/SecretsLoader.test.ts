@@ -52,5 +52,8 @@ describe('SecretsLoader', () => {
     expect(SecretsLoader.secretNameAuthDomainClientSecret('staging', 'abc12')).toBe(
       'quiver/staging/auth-domain/abc12/client_secret',
     )
+    expect(
+      SecretsLoader.secretNameOrgExternalCredential('prod', 'orgslug123456789012345', 'credslug'),
+    ).toBe('quiver/prod/org/orgslug123456789012345/external-credential/credslug')
   })
 })

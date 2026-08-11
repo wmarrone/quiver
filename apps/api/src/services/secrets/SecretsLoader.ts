@@ -43,6 +43,15 @@ export class SecretsLoader {
     return `quiver/${env}/org/${orgSlug}/ehr/${ehrKey}/bearer_token`
   }
 
+  /** Per-org IWMS external credential (username/password JSON). */
+  static secretNameOrgExternalCredential(
+    env: string,
+    orgSlug: string,
+    credentialSlug: string,
+  ): string {
+    return `quiver/${env}/org/${orgSlug}/external-credential/${credentialSlug}`
+  }
+
   async getSecretString(
     secretId: string,
     options?: { forceRefresh?: boolean; ttlMs?: number },

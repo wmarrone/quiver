@@ -16,8 +16,8 @@ IWMS is the **operations** half of acquisition → integration → operations. I
 
 | Feature key                     | Surfaces                                                                                                                |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `operational.facilities.manage` | Portfolio Practices + Locations (list/detail), contracts, licenses, documents, contacts, vendors, practice self-profile |
-| `operational.equipment.manage`  | Audiology / business equipment                                                                                          |
+| `operational.facilities.manage` | Portfolio Practices + Locations (list/detail), contracts, licenses, documents, external credentials, contacts, vendors, practice self-profile |
+| `operational.equipment.manage`  | Audiology / business equipment (and equipment-hosted external credentials)                                                                              |
 | `org-admin.locations.manage`    | Practice-shell Admin → Locations (scheduling / provider hours); also authorizes `/api/locations`                        |
 
 `/api/locations` accepts **either** `org-admin.locations.manage` or `operational.facilities.manage` so practice admins and portfolio IWMS users share the same practice-owned Location rows.
@@ -33,6 +33,7 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **VendorContract**        | Practice or network   | Scope: location / practice / **network**                                                        |
 | **OpsLicense**            | Practice or network   | Same scope pattern as contracts                                                                 |
 | **Document**              | Polymorphic host      | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
+| **ExternalCredential**    | Polymorphic host      | Portal username/password; secret in Secrets Manager; see [external-credentials.md](external-credentials.md) |
 
 ---
 

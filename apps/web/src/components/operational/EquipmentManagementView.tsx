@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
 import { EquipmentSummaryCard } from '@/components/operational/EquipmentSummaryCard'
 import {
@@ -88,6 +89,7 @@ export function EquipmentManagementView({
   const [editEquipment, setEditEquipment] = useState<EquipmentResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<EquipmentResponse | null>(null)
   const [docsHost, setDocsHost] = useState<EquipmentResponse | null>(null)
+  const [credsHost, setCredsHost] = useState<EquipmentResponse | null>(null)
 
   const effectiveCategory = lockedCategory
     ? category
@@ -212,6 +214,15 @@ export function EquipmentManagementView({
                 onClick={() => setDocsHost(e)}
               >
                 Docs
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={e.deactivatedAt != null}
+                onClick={() => setCredsHost(e)}
+              >
+                Credentials
               </Button>
               <Button
                 type="button"
@@ -423,6 +434,17 @@ export function EquipmentManagementView({
           open={docsHost != null}
           onOpenChange={(open) => {
             if (!open) setDocsHost(null)
+          }}
+        />
+      ) : null}
+      {credsHost != null ? (
+        <ExternalCredentialsPanel
+          hostType="equipment"
+          hostSlug={credsHost.slug}
+          hostLabel={displayName(credsHost)}
+          open={credsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setCredsHost(null)
           }}
         />
       ) : null}

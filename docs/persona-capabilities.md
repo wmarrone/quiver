@@ -293,6 +293,7 @@ Manages clinic facilities — real estate/leases, utilities, equipment & assets.
 | Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification |
 | Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                           |
 | Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                    |
+| External credentials          | Shipped | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host) |
 
 ---
 

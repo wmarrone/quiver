@@ -46,6 +46,14 @@ terraform apply
 | ----------------------- | ------------------------------------------------- |
 | `documents_bucket_name` | Set as `DOCUMENTS_BUCKET_NAME` in `apps/api/.env` |
 
+Also set in `apps/api/.env` (from `local.central_cmk_arn` in `main.tf`):
+
+```bash
+SECRETS_MANAGER_KMS_KEY_ARN=arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b
+```
+
+Required for IWMS external credential `CreateSecret` calls.
+
 ```bash
 terraform output -raw documents_bucket_name
 # → quiver-dev-documents-419022575367

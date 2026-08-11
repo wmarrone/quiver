@@ -6,6 +6,18 @@ export function getAwsRegion(): string {
   return process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-2'
 }
 
+/**
+ * Central CMK for Secrets Manager CreateSecret (HIPAA workloads).
+ * Required — inject via SECRETS_MANAGER_KMS_KEY_ARN on the API task (see ecs_service.tf).
+ */
+export function getSecretsManagerKmsKeyArn(): string {
+  const arn = process.env.SECRETS_MANAGER_KMS_KEY_ARN
+  if (arn == null || arn.length === 0) {
+    throw new Error('SECRETS_MANAGER_KMS_KEY_ARN is required for external credential secrets')
+  }
+  return arn
+}
+
 export function getCognitoUserPoolId(): string {
   const id = process.env.COGNITO_USER_POOL_ID
   if (id == null || id.length === 0) {

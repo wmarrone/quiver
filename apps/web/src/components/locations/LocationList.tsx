@@ -4,9 +4,12 @@ import { QueryError } from '@/components/common/QueryError'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { useClientPagination } from '@/hooks/useClientPagination'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
+import { canAccessFeature } from '@/lib/featureAccess'
 import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
 import {
   CLINIC_TYPE_BY_KEY,
@@ -93,6 +96,11 @@ export function LocationList({
   appointmentTypesPath,
 }: LocationListProps) {
   const { data: session } = useSessionQuery()
+  const featureAccess = useFeatureAccessQuery({ scope: 'route' })
+  const canManageCredentials = canAccessFeature(
+    featureAccess.data,
+    'operational.facilities.manage',
+  )
   const showOwnerColumn = (session?.principal.operationalScopeOrgCount ?? 1) > 1
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [typeFilter, setTypeFilter] = useState<string>(ALL)
@@ -101,6 +109,7 @@ export function LocationList({
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
   const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
+  const [credsHost, setCredsHost] = useState<LocationResponse | null>(null)
 
   const listQuery = useLocationsList({
     includeDeactivated: showDeactivated,
@@ -300,6 +309,17 @@ export function LocationList({
                       >
                         Docs
                       </Button>
+                      {canManageCredentials ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={loc.deactivatedAt != null}
+                          onClick={() => setCredsHost(loc)}
+                        >
+                          Credentials
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         variant="outline"
@@ -360,6 +380,17 @@ export function LocationList({
           open={docsHost != null}
           onOpenChange={(open) => {
             if (!open) setDocsHost(null)
+          }}
+        />
+      ) : null}
+      {credsHost != null ? (
+        <ExternalCredentialsPanel
+          hostType="location"
+          hostSlug={credsHost.slug}
+          hostLabel={credsHost.name}
+          open={credsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setCredsHost(null)
           }}
         />
       ) : null}

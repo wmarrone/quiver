@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateOpsLicenseDialog } from '@/components/operational/DeactivateOpsLicenseDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import {
   licenseMatchesOpsContext,
   type OpsListContext,
@@ -35,6 +36,7 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
   const [editLicense, setEditLicense] = useState<OpsLicenseResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<OpsLicenseResponse | null>(null)
   const [docsHost, setDocsHost] = useState<OpsLicenseResponse | null>(null)
+  const [credsHost, setCredsHost] = useState<OpsLicenseResponse | null>(null)
   const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
@@ -154,6 +156,15 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
                       variant="outline"
                       size="sm"
                       disabled={l.deactivatedAt != null}
+                      onClick={() => setCredsHost(l)}
+                    >
+                      Credentials
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={l.deactivatedAt != null}
                       onClick={() => {
                         setEditLicense(l)
                         setFormOpen(true)
@@ -207,6 +218,18 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
           open={docsHost != null}
           onOpenChange={(open) => {
             if (!open) setDocsHost(null)
+          }}
+        />
+      ) : null}
+
+      {credsHost != null ? (
+        <ExternalCredentialsPanel
+          hostType="ops_license"
+          hostSlug={credsHost.slug}
+          hostLabel={credsHost.licenseNumber}
+          open={credsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setCredsHost(null)
           }}
         />
       ) : null}

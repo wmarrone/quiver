@@ -132,6 +132,14 @@ export {
   type DocumentHostTypeKey,
 } from './documentHostTypes.js'
 export {
+  EXTERNAL_CREDENTIAL_HOST_TYPES,
+  EXTERNAL_CREDENTIAL_HOST_TYPE_BY_CODE,
+  EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY,
+  isExternalCredentialHostTypeKey,
+  type ExternalCredentialHostTypeDefinition,
+  type ExternalCredentialHostTypeKey,
+} from './externalCredentialHostTypes.js'
+export {
   DOCUMENT_TYPES,
   DOCUMENT_TYPE_BY_CODE,
   DOCUMENT_TYPE_BY_KEY,
@@ -524,6 +532,14 @@ export type {
   PatchDocumentRequest,
 } from './api/document.js'
 export type {
+  CreateExternalCredentialRequest,
+  ExternalCredentialResponse,
+  ExternalCredentialRotationResponse,
+  PatchExternalCredentialRequest,
+  RevealExternalCredentialResponse,
+  RotateExternalCredentialSecretRequest,
+} from './api/externalCredential.js'
+export type {
   CreateVendorContractRequest,
   PatchVendorContractRequest,
   VendorContractResponse,
@@ -840,6 +856,14 @@ export {
   documentFormSchema,
   patchDocumentRequestSchema,
 } from './schemas/document.js'
+export {
+  createExternalCredentialRequestSchema,
+  externalCredentialFormSchema,
+  externalCredentialMetadataFormSchema,
+  externalCredentialPasswordField,
+  patchExternalCredentialRequestSchema,
+  rotateExternalCredentialSecretRequestSchema,
+} from './schemas/externalCredential.js'
 export {
   createVendorContractRequestSchema,
   patchVendorContractRequestSchema,
