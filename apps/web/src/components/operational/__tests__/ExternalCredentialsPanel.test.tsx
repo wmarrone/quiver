@@ -206,7 +206,7 @@ describe('ExternalCredentialsPanel', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Add external credential')).toBeInTheDocument()
 
-    await user.type(within(dialog).getByLabelText(/^Label$/i), 'Billing portal')
+    await user.type(within(dialog).getByLabelText(/^Description$/i), 'Billing portal')
     await user.type(within(dialog).getByLabelText(/^Username$/i), 'billing')
     await user.type(within(dialog).getByLabelText(/^Password$/i), 'password99')
     await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
@@ -294,7 +294,7 @@ describe('ExternalCredentialsPanel', () => {
 
     await user.click(screen.getByRole('button', { name: /add credential/i }))
     const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/^Label$/i), 'bad-url')
+    await user.type(within(dialog).getByLabelText(/^Description$/i), 'bad-url')
     await user.type(within(dialog).getByLabelText(/^Password$/i), 'password99')
     await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
 

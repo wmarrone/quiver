@@ -105,6 +105,7 @@ const server = setupServer(
   http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/documents`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/external-credentials`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', isSelf: false }],
@@ -232,7 +233,9 @@ describe('operational routes smoke', () => {
       expect(screen.getByRole('heading', { name: /Audiology equipment/i })).toBeInTheDocument(),
     )
     expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument(),
+    )
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
     expect(screen.queryByText(/^Category$/)).not.toBeInTheDocument()
   })
@@ -244,7 +247,9 @@ describe('operational routes smoke', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: /Business equipment/i })).toBeInTheDocument(),
     )
-    expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument(),
+    )
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
   })
 
@@ -278,7 +283,9 @@ describe('operational routes smoke', () => {
       'href',
       '/operational/practices',
     )
-    expect(screen.getByRole('heading', { name: /^Needs attention$/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Licenses, contracts, notice windows, and equipment readiness/i),
+    ).toBeInTheDocument()
     expect(document.getElementById('section-locations')).toBeTruthy()
     expect(document.getElementById('section-contracts')).toBeTruthy()
     expect(document.getElementById('section-licenses')).toBeTruthy()
