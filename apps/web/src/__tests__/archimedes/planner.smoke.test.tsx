@@ -19,7 +19,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
@@ -327,18 +327,8 @@ function renderPlanner() {
 }
 
 describe('Archimedes planner smoke', () => {
-  afterEach(() => {
-    vi.clearAllMocks()
-  })
-
-  async function waitForPlannerResults() {
-    await waitFor(() => {
-      expect(archimedesMocks.plannerHydrate).toHaveBeenCalled()
-    })
-    await waitFor(() => {
-      expect(archimedesMocks.plannerSimulate).toHaveBeenCalled()
-    })
-    // Results cards mount only after sim data lands; give CI headroom under turbo load.
+  /** Simulate is debounced 300ms after meta+hydrate; wait on painted Results, not mock call order. */
+  async function waitForResultsCards() {
     expect(
       await screen.findByText(/Cumulative revenue · 36 mo/i, undefined, { timeout: 5_000 }),
     ).toBeInTheDocument()
@@ -347,7 +337,9 @@ describe('Archimedes planner smoke', () => {
   it('renders compare matrix and system dock rows', async () => {
     renderPlanner()
 
-    await waitForPlannerResults()
+    await waitFor(() => {
+      expect(archimedesMocks.plannerHydrate).toHaveBeenCalled()
+    })
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /VCP Planner/i })).toBeInTheDocument()
@@ -361,6 +353,7 @@ describe('Archimedes planner smoke', () => {
     expect(screen.getAllByText('Max Utilization').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('Current Numbers')).not.toBeInTheDocument()
     expect(screen.getByText('Lever impact by scenario')).toBeInTheDocument()
+    await waitForResultsCards()
     expect(screen.getByLabelText('Projection horizon')).toBeInTheDocument()
     expect(screen.getByText('Planning metrics')).toBeInTheDocument()
     expect(screen.queryByText('Compare all tabs')).not.toBeInTheDocument()
@@ -394,7 +387,7 @@ describe('Archimedes planner smoke', () => {
     const user = userEvent.setup()
     renderPlanner()
 
-    await waitForPlannerResults()
+    await waitForResultsCards()
 
     // Revenue: Results cumulative card only. Hours / new patients / DB: Results + dock.
     expect(screen.getAllByRole('button', { name: 'View revenue trend' })).toHaveLength(1)
