@@ -231,6 +231,10 @@ function renderCalculator() {
 }
 
 describe('Archimedes calculator smoke', () => {
+  // Several tests chain multiple debounced (300ms) simulate round trips; under
+  // CI load that can exceed vitest's 5s default. Raise it for this whole file.
+  vi.setConfig({ testTimeout: 15_000 })
+
   beforeEach(() => {
     window.localStorage.removeItem('archimedes-scenario-dock-pinned')
   })
