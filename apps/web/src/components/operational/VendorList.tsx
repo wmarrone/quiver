@@ -1,28 +1,22 @@
-import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { DeactivateVendorDialog } from '@/components/operational/DeactivateVendorDialog'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { VendorForm } from '@/components/operational/VendorForm'
-import { useClientPagination } from '@/hooks/useClientPagination'
 import { useContactsList } from '@/hooks/useContacts'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorResponse } from '@quiver/types'
 import { formatUsPhone } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
-import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { Store } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -52,161 +46,196 @@ export function VendorList() {
   }, [contactsQuery.data])
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
-  const pagination = useClientPagination(rows, {
-    pageSize: 25,
-    resetKey: showDeactivated,
-  })
 
-  if (listQuery.isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-48 w-full" />
-      </div>
-    )
-  }
+  const columns = useMemo((): ColumnDef<VendorResponse>[] => {
+    return [
+      {
+        id: 'name',
+        accessorKey: 'name',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
+        cell: ({ row }) => {
+          const v = row.original
+          const owned = effectiveOrgId == null || v.orgId === effectiveOrgId
+          return (
+            <span className="inline-flex items-center gap-2 font-medium">
+              {v.name}
+              {!owned ? <Badge variant="outline">Shared</Badge> : null}
+            </span>
+          )
+        },
+        meta: { label: 'Name' },
+      },
+      {
+        id: 'websitePhone',
+        accessorFn: (v) =>
+          `${v.website ?? ''} ${v.phone != null ? formatUsPhone(v.phone, v.phoneExt) : ''}`.trim(),
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Website / Phone" />
+        ),
+        cell: ({ row }) => {
+          const v = row.original
+          return (
+            <div>
+              {v.website ?? '—'}
+              {v.phone != null ? (
+                <span className="text-muted-foreground block text-xs">
+                  {formatUsPhone(v.phone, v.phoneExt)}
+                </span>
+              ) : null}
+            </div>
+          )
+        },
+        meta: { label: 'Website / Phone' },
+      },
+      {
+        id: 'location',
+        accessorFn: (v) => locationLabel(v),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Location" />,
+        cell: ({ row }) => locationLabel(row.original),
+        meta: { label: 'Location' },
+      },
+      {
+        id: 'defaultContact',
+        accessorFn: (v) =>
+          v.defaultContactSlug != null
+            ? (contactNameBySlug.get(v.defaultContactSlug) ?? v.defaultContactSlug)
+            : '',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Default contact" />
+        ),
+        cell: ({ row }) => {
+          const v = row.original
+          if (v.defaultContactSlug == null) return '—'
+          return (
+            <span data-slug={v.defaultContactSlug}>
+              {contactNameBySlug.get(v.defaultContactSlug) ?? '—'}
+            </span>
+          )
+        },
+        meta: { label: 'Default contact' },
+      },
+      {
+        id: 'active',
+        accessorFn: (v) => (v.deactivatedAt != null ? 'Deactivated' : 'Active'),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Active" />,
+        cell: ({ row }) =>
+          row.original.deactivatedAt != null ? (
+            <Badge variant="outline">Deactivated</Badge>
+          ) : (
+            <Badge>Active</Badge>
+          ),
+        meta: { label: 'Active' },
+      },
+      {
+        id: 'actions',
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => {
+          const v = row.original
+          const owned = effectiveOrgId == null || v.orgId === effectiveOrgId
+          const writeDisabled = !owned || v.deactivatedAt != null
+          return (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={v.deactivatedAt != null}
+                onClick={() => setCredsHost(v)}
+              >
+                Credentials
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={writeDisabled}
+                title={
+                  !owned ? 'Shared vendors can only be edited in their owning org' : undefined
+                }
+                onClick={() => {
+                  setEditVendor(v)
+                  setFormOpen(true)
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={writeDisabled}
+                title={
+                  !owned
+                    ? 'Shared vendors can only be deactivated in their owning org'
+                    : undefined
+                }
+                onClick={() => setDeactivateItem(v)}
+              >
+                Deactivate
+              </Button>
+            </div>
+          )
+        },
+        meta: { label: 'Actions' },
+      },
+    ]
+  }, [contactNameBySlug, effectiveOrgId])
 
   if (listQuery.isError) {
     return <QueryError message="Failed to load vendors." onRetry={() => void listQuery.refetch()} />
   }
 
+  const toolbar = (
+    <div className="flex items-center gap-2">
+      <Switch
+        id="show-deactivated-vendors"
+        checked={showDeactivated}
+        onCheckedChange={setShowDeactivated}
+      />
+      <Label htmlFor="show-deactivated-vendors" className="cursor-pointer text-sm font-normal">
+        Load deactivated
+      </Label>
+    </div>
+  )
+
+  const toolbarEnd = (
+    <Button
+      type="button"
+      onClick={() => {
+        setEditVendor(null)
+        setFormOpen(true)
+      }}
+    >
+      Add vendor
+    </Button>
+  )
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="flex items-center gap-2 pb-2">
-          <Switch
-            id="show-deactivated-vendors"
-            checked={showDeactivated}
-            onCheckedChange={setShowDeactivated}
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => String(r.id)}
+        accessibleName="Vendors"
+        toolbar={toolbar}
+        toolbarEnd={toolbarEnd}
+        isLoading={listQuery.isLoading}
+        searchPlaceholder="Search vendors…"
+        initialSorting={[{ id: 'name', desc: false }]}
+        emptyState={
+          <EmptyState
+            icon={Store}
+            title={showDeactivated ? 'No vendors match' : 'No vendors yet'}
+            description={
+              showDeactivated
+                ? 'Try turning off “Load deactivated” or add a vendor.'
+                : 'Add vendors to assign on facility contracts and related operational records.'
+            }
+            noFilterMatches={showDeactivated}
           />
-          <Label htmlFor="show-deactivated-vendors" className="cursor-pointer text-sm font-normal">
-            Load deactivated
-          </Label>
-        </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditVendor(null)
-            setFormOpen(true)
-          }}
-        >
-          Add vendor
-        </Button>
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={Store}
-          title={showDeactivated ? 'No vendors match' : 'No vendors yet'}
-          description={
-            showDeactivated
-              ? 'Try turning off “Load deactivated” or add a vendor.'
-              : 'Add vendors to assign on facility contracts and related operational records.'
-          }
-          noFilterMatches={showDeactivated}
-        />
-      ) : (
-        <>
-          <Table accessibleName="Vendors">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Website / Phone</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Default contact</TableHead>
-                <TableHead>Active</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pagination.pageItems.map((v) => {
-                const owned = effectiveOrgId == null || v.orgId === effectiveOrgId
-                const writeDisabled = !owned || v.deactivatedAt != null
-                return (
-                  <TableRow key={v.slug}>
-                    <TableCell className="font-medium">
-                      <span className="inline-flex items-center gap-2">
-                        {v.name}
-                        {!owned ? <Badge variant="outline">Shared</Badge> : null}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {v.website ?? '—'}
-                      {v.phone != null ? (
-                        <span className="text-muted-foreground block text-xs">
-                          {formatUsPhone(v.phone, v.phoneExt)}
-                        </span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>{locationLabel(v)}</TableCell>
-                    <TableCell>
-                      {v.defaultContactSlug != null ? (
-                        <span data-slug={v.defaultContactSlug}>
-                          {contactNameBySlug.get(v.defaultContactSlug) ?? '—'}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {v.deactivatedAt != null ? (
-                        <Badge variant="outline">Deactivated</Badge>
-                      ) : (
-                        <Badge>Active</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={v.deactivatedAt != null}
-                          onClick={() => setCredsHost(v)}
-                        >
-                          Credentials
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={writeDisabled}
-                          title={
-                            !owned
-                              ? 'Shared vendors can only be edited in their owning org'
-                              : undefined
-                          }
-                          onClick={() => {
-                            setEditVendor(v)
-                            setFormOpen(true)
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={writeDisabled}
-                          title={
-                            !owned
-                              ? 'Shared vendors can only be deactivated in their owning org'
-                              : undefined
-                          }
-                          onClick={() => setDeactivateItem(v)}
-                        >
-                          Deactivate
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-          <ClientPagination pagination={pagination} />
-        </>
-      )}
+        }
+      />
 
       <VendorForm
         open={formOpen}

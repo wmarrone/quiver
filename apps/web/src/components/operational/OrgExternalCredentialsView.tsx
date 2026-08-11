@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/EmptyState'
+import { AddExternalCredentialDialog } from '@/components/operational/AddExternalCredentialDialog'
 import {
   ExternalCredentialRowActions,
   formatWhen,
@@ -12,6 +13,7 @@ import {
   type ColumnDef,
 } from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { KeyRound } from 'lucide-react'
@@ -19,6 +21,7 @@ import { useMemo, useState } from 'react'
 
 export function OrgExternalCredentialsView() {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
   const listQuery = useOrgExternalCredentials({
     includeDeactivated: showDeactivated,
   })
@@ -130,6 +133,12 @@ export function OrgExternalCredentialsView() {
     </div>
   )
 
+  const toolbarEnd = (
+    <Button type="button" onClick={() => setAddOpen(true)}>
+      Add credential
+    </Button>
+  )
+
   return (
     <div className="flex flex-col gap-4">
       <DataTable
@@ -138,6 +147,7 @@ export function OrgExternalCredentialsView() {
         getRowId={(r) => String(r.id)}
         accessibleName="External credentials"
         toolbar={toolbar}
+        toolbarEnd={toolbarEnd}
         isLoading={listQuery.isLoading}
         searchPlaceholder="Search credentials…"
         initialSorting={[{ id: 'label', desc: false }]}
@@ -150,11 +160,13 @@ export function OrgExternalCredentialsView() {
             <EmptyState
               icon={KeyRound}
               title="No external credentials yet"
-              description="Add portal logins from a vendor, location, equipment, contract, license, or practice profile."
+              description="Add portal logins here or from a vendor, location, equipment, contract, license, or practice profile."
             />
           )
         }
       />
+
+      <AddExternalCredentialDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
   )
 }

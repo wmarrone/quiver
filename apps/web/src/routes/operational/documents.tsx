@@ -22,8 +22,8 @@ export default function OperationalDocumentsRoute() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Documents</h1>
         <p className="text-muted-foreground text-sm">
-          All operational reference documents for {orgName}. Upload from a practice profile,
-          location, equipment, contract, or license.
+          All operational reference documents for {orgName}. Add a document here or from a
+          practice, location, equipment, contract, or license.
         </p>
       </div>
       <OrgDocumentsView />

@@ -26,9 +26,15 @@ export function DataTableViewOptions<TData>({ table }: DataTableViewOptionsProps
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="ml-auto">
-          <Columns3Icon className="size-4" data-icon="inline-start" />
-          Columns
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          className="ml-auto"
+          aria-label="Columns"
+          title="Columns"
+        >
+          <Columns3Icon className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">

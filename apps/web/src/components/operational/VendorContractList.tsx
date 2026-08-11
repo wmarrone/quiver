@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { DeactivateVendorContractDialog } from '@/components/operational/DeactivateVendorContractDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
@@ -11,24 +12,24 @@ import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
 import { CONTRACT_STATUS_BY_KEY, CONTRACT_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
-import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { FileText } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 type VendorContractListProps = {
   context?: OpsListContext
+}
+
+function ownerLabel(c: VendorContractResponse): string {
+  return c.scope === 'network' ? 'Network-wide' : c.ownerName
 }
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
@@ -52,158 +53,205 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   }, [vendorsQuery.data])
 
   const rows = useMemo(() => {
-    const data = (listQuery.data ?? []).filter((c) =>
+    return (listQuery.data ?? []).filter((c) =>
       context != null ? contractMatchesOpsContext(c, context) : true,
     )
-    return [...data].sort((a, b) => {
-      const ownerA = a.scope === 'network' ? 'Network-wide' : a.ownerName
-      const ownerB = b.scope === 'network' ? 'Network-wide' : b.ownerName
-      const byOwner = ownerA.localeCompare(ownerB)
-      if (byOwner !== 0) return byOwner
-      return a.slug.localeCompare(b.slug)
-    })
   }, [listQuery.data, context])
 
-  if (listQuery.isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-48 w-full" />
-      </div>
+  const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
+    const cols: ColumnDef<VendorContractResponse>[] = [
+      {
+        id: 'type',
+        accessorFn: (c) => CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+        cell: ({ row }) => (
+          <span className="font-medium">
+            {CONTRACT_TYPE_BY_KEY.get(row.original.contractType)?.name ??
+              row.original.contractType}
+          </span>
+        ),
+        meta: { label: 'Type' },
+      },
+      {
+        id: 'vendor',
+        accessorFn: (c) => vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Vendor" />,
+        cell: ({ row }) => (
+          <span data-slug={row.original.vendorSlug}>
+            {vendorNameBySlug.get(row.original.vendorSlug) ?? '—'}
+          </span>
+        ),
+        meta: { label: 'Vendor' },
+      },
+    ]
+
+    if (!hideOwner) {
+      cols.push({
+        id: 'owner',
+        accessorFn: (c) => ownerLabel(c),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
+        cell: ({ row }) => ownerLabel(row.original),
+        meta: { label: 'Owner' },
+      })
+    }
+
+    cols.push(
+      {
+        id: 'scope',
+        accessorFn: (c) => OPS_SCOPE_BY_KEY.get(c.scope)?.name ?? c.scope,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Scope" />,
+        cell: ({ row }) => OPS_SCOPE_BY_KEY.get(row.original.scope)?.name ?? row.original.scope,
+        meta: { label: 'Scope' },
+      },
+      {
+        id: 'status',
+        accessorFn: (c) =>
+          c.status != null ? (CONTRACT_STATUS_BY_KEY.get(c.status)?.name ?? c.status) : '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+        cell: ({ row }) => {
+          const c = row.original
+          return c.status != null ? (
+            <Badge variant="secondary">
+              {CONTRACT_STATUS_BY_KEY.get(c.status)?.name ?? c.status}
+            </Badge>
+          ) : (
+            '—'
+          )
+        },
+        meta: { label: 'Status' },
+      },
+      {
+        id: 'active',
+        accessorFn: (c) => (c.deactivatedAt != null ? 'Deactivated' : 'Active'),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Active" />,
+        cell: ({ row }) =>
+          row.original.deactivatedAt != null ? (
+            <Badge variant="outline">Deactivated</Badge>
+          ) : (
+            <Badge>Active</Badge>
+          ),
+        meta: { label: 'Active' },
+      },
+      {
+        id: 'actions',
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => {
+          const c = row.original
+          return (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={c.deactivatedAt != null}
+                onClick={() => setDocsHost(c)}
+              >
+                Docs
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={c.deactivatedAt != null}
+                onClick={() => setCredsHost(c)}
+              >
+                Credentials
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={c.deactivatedAt != null}
+                onClick={() => {
+                  setEditContract(c)
+                  setFormOpen(true)
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={c.deactivatedAt != null}
+                onClick={() => setDeactivateItem(c)}
+              >
+                Deactivate
+              </Button>
+            </div>
+          )
+        },
+        meta: { label: 'Actions' },
+      },
     )
-  }
+
+    return cols
+  }, [hideOwner, vendorNameBySlug])
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load contracts.
-      </p>
+      <QueryError message="Failed to load contracts." onRetry={() => void listQuery.refetch()} />
     )
   }
 
+  const toolbar = (
+    <div className="flex items-center gap-2">
+      <Switch
+        id="show-deactivated-contracts"
+        checked={showDeactivated}
+        onCheckedChange={setShowDeactivated}
+      />
+      <Label htmlFor="show-deactivated-contracts" className="cursor-pointer text-sm font-normal">
+        Load deactivated
+      </Label>
+    </div>
+  )
+
+  const toolbarEnd = (
+    <Button
+      type="button"
+      onClick={() => {
+        setEditContract(null)
+        setFormOpen(true)
+      }}
+    >
+      Add contract
+    </Button>
+  )
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="flex items-center gap-2 pb-2">
-          <Switch
-            id="show-deactivated-contracts"
-            checked={showDeactivated}
-            onCheckedChange={setShowDeactivated}
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.slug}
+        accessibleName="Contracts"
+        toolbar={toolbar}
+        toolbarEnd={toolbarEnd}
+        isLoading={listQuery.isLoading}
+        searchPlaceholder="Search contracts…"
+        initialSorting={
+          hideOwner
+            ? [{ id: 'type', desc: false }]
+            : [
+                { id: 'owner', desc: false },
+                { id: 'type', desc: false },
+              ]
+        }
+        emptyState={
+          <EmptyState
+            icon={FileText}
+            title={showDeactivated ? 'No contracts match' : 'No contracts yet'}
+            description={
+              showDeactivated
+                ? 'Try turning off “Load deactivated” or add a contract.'
+                : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+            }
+            noFilterMatches={showDeactivated}
           />
-          <Label
-            htmlFor="show-deactivated-contracts"
-            className="cursor-pointer text-sm font-normal"
-          >
-            Load deactivated
-          </Label>
-        </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditContract(null)
-            setFormOpen(true)
-          }}
-        >
-          Add contract
-        </Button>
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={FileText}
-          title="No contracts yet"
-          description="Add vendor contracts for leases, insurance, utilities, and facility services."
-        />
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Type</TableHead>
-              <TableHead>Vendor</TableHead>
-              {!hideOwner ? <TableHead>Owner</TableHead> : null}
-              <TableHead>Scope</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Active</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((c) => (
-              <TableRow key={c.slug}>
-                <TableCell className="font-medium">
-                  {CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType}
-                </TableCell>
-                <TableCell data-slug={c.vendorSlug}>
-                  {vendorNameBySlug.get(c.vendorSlug) ?? '—'}
-                </TableCell>
-                {!hideOwner ? (
-                  <TableCell>{c.scope === 'network' ? 'Network-wide' : c.ownerName}</TableCell>
-                ) : null}
-                <TableCell>{OPS_SCOPE_BY_KEY.get(c.scope)?.name ?? c.scope}</TableCell>
-                <TableCell>
-                  {c.status != null ? (
-                    <Badge variant="secondary">
-                      {CONTRACT_STATUS_BY_KEY.get(c.status)?.name ?? c.status}
-                    </Badge>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell>
-                  {c.deactivatedAt != null ? (
-                    <Badge variant="outline">Deactivated</Badge>
-                  ) : (
-                    <Badge>Active</Badge>
-                  )}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={c.deactivatedAt != null}
-                      onClick={() => setDocsHost(c)}
-                    >
-                      Docs
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={c.deactivatedAt != null}
-                      onClick={() => setCredsHost(c)}
-                    >
-                      Credentials
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={c.deactivatedAt != null}
-                      onClick={() => {
-                        setEditContract(c)
-                        setFormOpen(true)
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={c.deactivatedAt != null}
-                      onClick={() => setDeactivateItem(c)}
-                    >
-                      Deactivate
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+        }
+      />
 
       <VendorContractForm
         open={formOpen}

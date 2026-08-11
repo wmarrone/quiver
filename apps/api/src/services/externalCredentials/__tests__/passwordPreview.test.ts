@@ -21,8 +21,13 @@ describe('previewPassword', () => {
     expect(previewPassword('abcdefghijk')).toBe(`ab${PASSWORD_PREVIEW_ELLIPSIS}jk`)
   })
 
-  it('uses first4…last4 for length >= 12 (boundary 12)', () => {
-    expect(previewPassword('abcdefghijkl')).toBe(`abcd${PASSWORD_PREVIEW_ELLIPSIS}ijkl`)
+  it('uses first3…last3 for length 12–15 (boundaries 12 and 15)', () => {
+    expect(previewPassword('abcdefghijkl')).toBe(`abc${PASSWORD_PREVIEW_ELLIPSIS}jkl`)
+    expect(previewPassword('abcdefghijklmno')).toBe(`abc${PASSWORD_PREVIEW_ELLIPSIS}mno`)
+  })
+
+  it('uses first4…last4 for length >= 16 (boundary 16)', () => {
     expect(previewPassword('abcdefghijklmnop')).toBe(`abcd${PASSWORD_PREVIEW_ELLIPSIS}mnop`)
+    expect(previewPassword('abcdefghijklmnopqrst')).toBe(`abcd${PASSWORD_PREVIEW_ELLIPSIS}qrst`)
   })
 })

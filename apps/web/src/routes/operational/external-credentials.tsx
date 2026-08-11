@@ -22,8 +22,8 @@ export default function ExternalCredentialsRoute() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">External credentials</h1>
         <p className="text-muted-foreground text-sm">
-          Portal usernames and passwords across vendors, locations, equipment, and other records.
-          Organization: {orgName}
+          Portal usernames and passwords for {orgName}. Add a credential here or from a vendor,
+          location, equipment, contract, license, or practice profile.
         </p>
       </div>
       <OrgExternalCredentialsView />

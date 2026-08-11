@@ -3,8 +3,11 @@ import {
   buildOpsSignals,
   daysUntil,
   formatDueLabel,
+  formatGroupedDetail,
+  groupAttentionItems,
   noticeDeadline,
   severityForDays,
+  type AttentionItem,
 } from '@/components/operational/opsSignals'
 import type {
   EquipmentResponse,
@@ -396,5 +399,68 @@ describe('buildOpsSignals', () => {
     expect(signals.attention.some((a) => a.id === 'gap:rent:hub-east')).toBe(false)
     expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-main')).toBe(true)
     expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-east')).toBe(false)
+  })
+})
+
+describe('groupAttentionItems', () => {
+  function gap(title: string, detail: string, severity: AttentionItem['severity'] = 'info'): AttentionItem {
+    return {
+      id: `gap:${title}:${detail}`,
+      kind: 'gap',
+      severity,
+      title,
+      detail,
+      dueDate: null,
+      daysUntil: null,
+      section: 'contracts',
+    }
+  }
+
+  it('collapses same-type coverage gaps into one counted row', () => {
+    const groups = groupAttentionItems([
+      gap('No insurance contract', 'Site A'),
+      gap('No insurance contract', 'Site B'),
+      gap('No insurance contract', 'Site C'),
+      gap('Missing lease contract', 'Site A', 'warning'),
+      gap('Missing lease contract', 'Site B', 'warning'),
+    ])
+
+    expect(groups).toHaveLength(2)
+    const insurance = groups.find((g) => g.title.includes('insurance'))
+    const lease = groups.find((g) => g.title.includes('lease'))
+    expect(insurance).toMatchObject({
+      count: 3,
+      title: '3 locations need an insurance contract',
+      detail: 'Site A, Site B, Site C',
+      severity: 'info',
+    })
+    expect(lease).toMatchObject({
+      count: 2,
+      title: '2 locations need a lease contract',
+      detail: 'Site A, Site B',
+      severity: 'warning',
+    })
+  })
+
+  it('keeps a single item title unchanged', () => {
+    const groups = groupAttentionItems([gap('No insurance contract', 'Only Site')])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({
+      count: 1,
+      title: 'No insurance contract',
+      detail: 'Only Site',
+    })
+  })
+})
+
+describe('formatGroupedDetail', () => {
+  it('truncates with an ellipsis when over the character budget', () => {
+    const detail = formatGroupedDetail(
+      ['Alpha Clinic', 'Beta Hearing', 'Gamma Audiology', 'Delta Care'],
+      40,
+    )
+    expect(detail.endsWith('…')).toBe(true)
+    expect(detail.length).toBeLessThanOrEqual(41)
+    expect(detail).toContain('Alpha Clinic')
   })
 })
