@@ -2,6 +2,7 @@ import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { DeactivateVendorDialog } from '@/components/operational/DeactivateVendorDialog'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { VendorForm } from '@/components/operational/VendorForm'
 import { useClientPagination } from '@/hooks/useClientPagination'
 import { useContactsList } from '@/hooks/useContacts'
@@ -37,6 +38,7 @@ export function VendorList() {
   const [formOpen, setFormOpen] = useState(false)
   const [editVendor, setEditVendor] = useState<VendorResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorResponse | null>(null)
+  const [credsHost, setCredsHost] = useState<VendorResponse | null>(null)
 
   const listQuery = useVendorsList({ includeDeactivated: showDeactivated })
   const contactsQuery = useContactsList({ includeDeactivated: true })
@@ -159,6 +161,15 @@ export function VendorList() {
                           type="button"
                           variant="outline"
                           size="sm"
+                          disabled={v.deactivatedAt != null}
+                          onClick={() => setCredsHost(v)}
+                        >
+                          Credentials
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
                           disabled={writeDisabled}
                           title={
                             !owned
@@ -212,6 +223,18 @@ export function VendorList() {
           open={deactivateItem != null}
           onOpenChange={(open) => {
             if (!open) setDeactivateItem(null)
+          }}
+        />
+      ) : null}
+
+      {credsHost != null ? (
+        <ExternalCredentialsPanel
+          hostType="vendor"
+          hostSlug={credsHost.slug}
+          hostLabel={credsHost.name}
+          open={credsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setCredsHost(null)
           }}
         />
       ) : null}

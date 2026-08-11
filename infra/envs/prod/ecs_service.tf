@@ -104,6 +104,9 @@ module "ecs_service" {
     # Operational documents bucket (presigned PUT/GET). See
     # docs/operational-documents-storage.md.
     DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
+
+    # Central CMK for Secrets Manager CreateSecret (external credentials, etc.).
+    SECRETS_MANAGER_KMS_KEY_ARN = local.central_cmk_arn
   }
 
   # ECS injects each JSON key from the db-credentials secret as the named env

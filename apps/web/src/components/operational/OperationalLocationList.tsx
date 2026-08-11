@@ -2,6 +2,7 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import {
   locationMatchesOpsContext,
   type OpsListContext,
@@ -101,6 +102,7 @@ export function OperationalLocationList({
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
   const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
+  const [credsHost, setCredsHost] = useState<LocationResponse | null>(null)
   const hidePractice = context?.practiceSlug != null && context.practiceSlug.length > 0
 
   const practicesQuery = useOpsScopePracticesQuery()
@@ -371,6 +373,23 @@ export function OperationalLocationList({
         ),
       },
       {
+        id: 'credentials',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => 'Credentials',
+        cell: ({ row }) => (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={row.original.deactivatedAt != null}
+            onClick={() => setCredsHost(row.original)}
+          >
+            Credentials
+          </Button>
+        ),
+      },
+      {
         id: 'actions',
         enableSorting: false,
         enableHiding: false,
@@ -527,6 +546,17 @@ export function OperationalLocationList({
           open={docsHost != null}
           onOpenChange={(open) => {
             if (!open) setDocsHost(null)
+          }}
+        />
+      ) : null}
+      {credsHost != null ? (
+        <ExternalCredentialsPanel
+          hostType="location"
+          hostSlug={credsHost.slug}
+          hostLabel={credsHost.name}
+          open={credsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setCredsHost(null)
           }}
         />
       ) : null}

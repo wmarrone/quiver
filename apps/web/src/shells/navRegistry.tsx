@@ -14,6 +14,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   LayoutGrid,
@@ -100,6 +101,12 @@ export const VENDORS_NAV_LINK: NavLinkDefinition = {
   title: 'Vendors',
   url: '/operational/facilities/vendors',
   icon: <Store className="size-4" />,
+}
+
+export const EXTERNAL_CREDENTIALS_NAV_LINK: NavLinkDefinition = {
+  title: 'External credentials',
+  url: '/operational/facilities/external-credentials',
+  icon: <KeyRound className="size-4" />,
 }
 
 export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {

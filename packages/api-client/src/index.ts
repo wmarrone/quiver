@@ -44,6 +44,10 @@ export type {
   BinaryDownload,
 } from './operationalImport.js'
 export type { DocumentsApi, DocumentGetQuery, DocumentListQuery } from './documents.js'
+export type {
+  ExternalCredentialsApi,
+  ExternalCredentialListQuery,
+} from './externalCredentials.js'
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
 export type {
   CdrApi,

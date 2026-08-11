@@ -18,6 +18,10 @@ import { createVendorContractsApi, type VendorContractsApi } from './vendorContr
 import { createOpsLicensesApi, type OpsLicensesApi } from './opsLicenses.js'
 import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
 import { createDocumentsApi, type DocumentsApi } from './documents.js'
+import {
+  createExternalCredentialsApi,
+  type ExternalCredentialsApi,
+} from './externalCredentials.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
@@ -162,6 +166,7 @@ export class ApiClient implements ApiRequester {
   readonly opsLicenses: OpsLicensesApi
   readonly opsScope: OpsScopeApi
   readonly documents: DocumentsApi
+  readonly externalCredentials: ExternalCredentialsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
@@ -196,6 +201,7 @@ export class ApiClient implements ApiRequester {
     this.opsLicenses = createOpsLicensesApi(this)
     this.opsScope = createOpsScopeApi(this)
     this.documents = createDocumentsApi(this)
+    this.externalCredentials = createExternalCredentialsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)

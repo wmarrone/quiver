@@ -114,6 +114,7 @@ describe('buildShellNav', () => {
     expect(practiceTitles).toContain('Licenses')
     expect(practiceTitles).toContain('Contacts')
     expect(practiceTitles).toContain('Vendors')
+    expect(practiceTitles).toContain('External credentials')
     expect(practiceTitles).toContain('Audiology equipment')
     expect(practiceTitles).toContain('Business equipment')
     expect(practiceTitles).not.toContain('Facilities management')
@@ -169,6 +170,7 @@ describe('buildShellNav', () => {
     expect(portfolioTitles).toContain('Documents')
     expect(portfolioTitles).toContain('Contacts')
     expect(portfolioTitles).toContain('Vendors')
+    expect(portfolioTitles).toContain('External credentials')
     expect(portfolioTitles).toContain('Audiology equipment')
     expect(portfolioTitles).toContain('Business equipment')
     expect(portfolioTitles).not.toContain('Practice profiles')
@@ -197,7 +199,7 @@ describe('buildShellNav', () => {
     expect(practiceGroupTitles).toContain('Locations')
   })
 
-  it('shows Contacts and Vendors for equipment-only grant without Contracts/Licenses', () => {
+  it('shows Contacts, Vendors, and External credentials for equipment-only grant without Contracts/Licenses', () => {
     const titles = flattenNavTitles(
       buildShellNav({
         shell: 'practice',
@@ -207,6 +209,7 @@ describe('buildShellNav', () => {
     )
     expect(titles).toContain('Contacts')
     expect(titles).toContain('Vendors')
+    expect(titles).toContain('External credentials')
     expect(titles).toContain('Audiology equipment')
     expect(titles).toContain('Business equipment')
     expect(titles).not.toContain('Contracts')

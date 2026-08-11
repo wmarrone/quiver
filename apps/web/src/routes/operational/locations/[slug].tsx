@@ -1,5 +1,6 @@
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { OpsAttentionPanel } from '@/components/operational/OpsAttentionPanel'
 import { OpsMetricStrip } from '@/components/operational/OpsMetricStrip'
@@ -62,6 +63,7 @@ export default function OperationalLocationDetailRoute() {
   const equipmentQuery = useEquipmentList({})
   const [editOpen, setEditOpen] = useState(false)
   const [docsOpen, setDocsOpen] = useState(false)
+  const [credsOpen, setCredsOpen] = useState(false)
 
   const loc = locationQuery.data
 
@@ -178,6 +180,9 @@ export default function OperationalLocationDetailRoute() {
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={() => setDocsOpen(true)}>
             Docs{docsQuery.data != null ? ` (${docsQuery.data.length})` : ''}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => setCredsOpen(true)}>
+            Credentials
           </Button>
           <Button type="button" onClick={() => setEditOpen(true)}>
             Edit
@@ -369,6 +374,13 @@ export default function OperationalLocationDetailRoute() {
         hostLabel={loc.name}
         open={docsOpen}
         onOpenChange={setDocsOpen}
+      />
+      <ExternalCredentialsPanel
+        hostType="location"
+        hostSlug={loc.slug}
+        hostLabel={loc.name}
+        open={credsOpen}
+        onOpenChange={setCredsOpen}
       />
     </div>
   )

@@ -322,12 +322,12 @@ export function DocumentsPanel({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
+      <SheetContent className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pt-6 pr-14">
           <SheetTitle>Documents</SheetTitle>
           <SheetDescription>Reference files for {hostLabel}.</SheetDescription>
         </SheetHeader>
-        <div className="mt-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           {open ? <DocumentsListBody hostType={hostType} hostSlug={hostSlug} /> : null}
         </div>
       </SheetContent>

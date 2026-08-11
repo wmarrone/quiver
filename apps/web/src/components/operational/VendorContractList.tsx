@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateVendorContractDialog } from '@/components/operational/DeactivateVendorContractDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import {
   contractMatchesOpsContext,
   type OpsListContext,
@@ -36,6 +37,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
   const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
+  const [credsHost, setCredsHost] = useState<VendorContractResponse | null>(null)
   const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
 
   const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
@@ -170,6 +172,15 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
                       variant="outline"
                       size="sm"
                       disabled={c.deactivatedAt != null}
+                      onClick={() => setCredsHost(c)}
+                    >
+                      Credentials
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={c.deactivatedAt != null}
                       onClick={() => {
                         setEditContract(c)
                         setFormOpen(true)
@@ -227,6 +238,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
           open={docsHost != null}
           onOpenChange={(open) => {
             if (!open) setDocsHost(null)
+          }}
+        />
+      ) : null}
+
+      {credsHost != null ? (
+        <ExternalCredentialsPanel
+          hostType="vendor_contract"
+          hostSlug={credsHost.slug}
+          hostLabel={
+            credsHost.description != null && credsHost.description.trim().length > 0
+              ? credsHost.description.trim().slice(0, 80)
+              : credsHost.slug
+          }
+          open={credsHost != null}
+          onOpenChange={(open) => {
+            if (!open) setCredsHost(null)
           }}
         />
       ) : null}

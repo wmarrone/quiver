@@ -1,6 +1,7 @@
 import { OrgProfileForm } from '@/components/operational/OrgProfileForm'
 import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
+import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { pickShell } from '@/shells/pickShell'
@@ -55,12 +56,20 @@ export default function PracticeProfileRoute() {
         <>
           <OrgProfileForm ownerPracticeSlug={ownerPracticeSlug} />
           {!needsPracticePicker ? (
-            <DocumentsPanel
-              inline
-              hostType="org"
-              hostSlug={principal.orgSlug}
-              hostLabel={orgName}
-            />
+            <>
+              <DocumentsPanel
+                inline
+                hostType="org"
+                hostSlug={principal.orgSlug}
+                hostLabel={orgName}
+              />
+              <ExternalCredentialsPanel
+                inline
+                hostType="org"
+                hostSlug={principal.orgSlug}
+                hostLabel={orgName}
+              />
+            </>
           ) : null}
         </>
       )}

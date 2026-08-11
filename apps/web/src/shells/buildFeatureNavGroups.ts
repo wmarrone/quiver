@@ -17,6 +17,7 @@ import {
   OPERATIONAL_PRACTICES_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
   CONTACTS_NAV_LINK,
+  EXTERNAL_CREDENTIALS_NAV_LINK,
   VENDORS_NAV_LINK,
   VCP_PLANS_NAV_LINK,
   isOperatorNavSection,
@@ -164,6 +165,7 @@ function buildSectionLinks(
     // Operator shell legacy flat path. Practice/portfolio use buildOperationalGroups.
     links.push(CONTACTS_NAV_LINK)
     links.push(VENDORS_NAV_LINK)
+    links.push(EXTERNAL_CREDENTIALS_NAV_LINK)
   }
   if (
     sectionKey === 'vcp' &&
@@ -238,7 +240,9 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
   if (hasFacilities || hasEquipment) {
     groups.push({
       label: 'Directory',
-      items: [CONTACTS_NAV_LINK, VENDORS_NAV_LINK].map(linkToNavItem),
+      items: [CONTACTS_NAV_LINK, VENDORS_NAV_LINK, EXTERNAL_CREDENTIALS_NAV_LINK].map(
+        linkToNavItem,
+      ),
     })
   }
 
