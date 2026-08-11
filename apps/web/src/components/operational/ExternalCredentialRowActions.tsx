@@ -1,3 +1,4 @@
+import { CopyableField } from '@/components/common/CopyableField'
 import { ExternalCredentialForm } from '@/components/operational/ExternalCredentialForm'
 import {
   useDeactivateExternalCredentialMutation,
@@ -103,16 +104,6 @@ export function ExternalCredentialRowActions({ credential }: ExternalCredentialR
       setRevealedUsername(secret.username)
     } catch (e) {
       toast.error(apiErrorMessage(e, 'Could not reveal password.'))
-    }
-  }
-
-  async function onCopyPassword() {
-    if (revealedPassword == null) return
-    try {
-      await navigator.clipboard.writeText(revealedPassword)
-      toast.success('Password copied.')
-    } catch {
-      toast.error('Could not copy password.')
     }
   }
 
@@ -287,18 +278,17 @@ export function ExternalCredentialRowActions({ credential }: ExternalCredentialR
             </DialogFooter>
           ) : (
             <div className="grid gap-4 py-2">
-              <div className="grid gap-2">
-                <Label>Username</Label>
-                <Input readOnly value={revealedUsername ?? '—'} />
-              </div>
-              <div className="grid gap-2">
-                <Label>Password</Label>
-                <Input readOnly value={revealedPassword} className="font-mono" />
-              </div>
+              <CopyableField
+                id={`ec-reveal-user-${credential.slug}`}
+                label="Username"
+                value={revealedUsername ?? '—'}
+              />
+              <CopyableField
+                id={`ec-reveal-pass-${credential.slug}`}
+                label="Password"
+                value={revealedPassword}
+              />
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => void onCopyPassword()}>
-                  Copy password
-                </Button>
                 <Button
                   type="button"
                   onClick={() => {

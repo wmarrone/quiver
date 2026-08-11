@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { DeactivateOpsLicenseDialog } from '@/components/operational/DeactivateOpsLicenseDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
@@ -10,24 +11,24 @@ import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
 import { LICENSE_STATUS_BY_KEY, LICENSE_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
-import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { BadgeCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 type OpsLicenseListProps = {
   context?: OpsListContext
+}
+
+function ownerLabel(l: OpsLicenseResponse): string {
+  return l.scope === 'network' ? 'Network-wide' : l.ownerName
 }
 
 export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
@@ -41,153 +42,200 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
   const rows = useMemo(() => {
-    const data = (listQuery.data ?? []).filter((l) =>
+    return (listQuery.data ?? []).filter((l) =>
       context != null ? licenseMatchesOpsContext(l, context) : true,
     )
-    return [...data].sort((a, b) => {
-      const ownerA = a.scope === 'network' ? 'Network-wide' : a.ownerName
-      const ownerB = b.scope === 'network' ? 'Network-wide' : b.ownerName
-      const byOwner = ownerA.localeCompare(ownerB)
-      if (byOwner !== 0) return byOwner
-      return a.slug.localeCompare(b.slug)
-    })
   }, [listQuery.data, context])
 
-  if (listQuery.isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-48 w-full" />
-      </div>
+  const columns = useMemo((): ColumnDef<OpsLicenseResponse>[] => {
+    const cols: ColumnDef<OpsLicenseResponse>[] = [
+      {
+        id: 'type',
+        accessorFn: (l) => LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+        cell: ({ row }) => (
+          <span className="font-medium">
+            {LICENSE_TYPE_BY_KEY.get(row.original.licenseType)?.name ?? row.original.licenseType}
+          </span>
+        ),
+        meta: { label: 'Type' },
+      },
+      {
+        id: 'number',
+        accessorKey: 'licenseNumber',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Number" />,
+        cell: ({ row }) => row.original.licenseNumber,
+        meta: { label: 'Number' },
+      },
+    ]
+
+    if (!hideOwner) {
+      cols.push({
+        id: 'owner',
+        accessorFn: (l) => ownerLabel(l),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
+        cell: ({ row }) => ownerLabel(row.original),
+        meta: { label: 'Owner' },
+      })
+    }
+
+    cols.push(
+      {
+        id: 'scope',
+        accessorFn: (l) => OPS_SCOPE_BY_KEY.get(l.scope)?.name ?? l.scope,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Scope" />,
+        cell: ({ row }) => OPS_SCOPE_BY_KEY.get(row.original.scope)?.name ?? row.original.scope,
+        meta: { label: 'Scope' },
+      },
+      {
+        id: 'status',
+        accessorFn: (l) =>
+          l.status != null ? (LICENSE_STATUS_BY_KEY.get(l.status)?.name ?? l.status) : '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+        cell: ({ row }) => {
+          const l = row.original
+          return l.status != null ? (
+            <Badge variant="secondary">
+              {LICENSE_STATUS_BY_KEY.get(l.status)?.name ?? l.status}
+            </Badge>
+          ) : (
+            '—'
+          )
+        },
+        meta: { label: 'Status' },
+      },
+      {
+        id: 'active',
+        accessorFn: (l) => (l.deactivatedAt != null ? 'Deactivated' : 'Active'),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Active" />,
+        cell: ({ row }) =>
+          row.original.deactivatedAt != null ? (
+            <Badge variant="outline">Deactivated</Badge>
+          ) : (
+            <Badge>Active</Badge>
+          ),
+        meta: { label: 'Active' },
+      },
+      {
+        id: 'actions',
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => {
+          const l = row.original
+          return (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={l.deactivatedAt != null}
+                onClick={() => setDocsHost(l)}
+              >
+                Docs
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={l.deactivatedAt != null}
+                onClick={() => setCredsHost(l)}
+              >
+                Credentials
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={l.deactivatedAt != null}
+                onClick={() => {
+                  setEditLicense(l)
+                  setFormOpen(true)
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={l.deactivatedAt != null}
+                onClick={() => setDeactivateItem(l)}
+              >
+                Deactivate
+              </Button>
+            </div>
+          )
+        },
+        meta: { label: 'Actions' },
+      },
     )
-  }
+
+    return cols
+  }, [hideOwner])
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load licenses.
-      </p>
+      <QueryError message="Failed to load licenses." onRetry={() => void listQuery.refetch()} />
     )
   }
 
+  const toolbar = (
+    <div className="flex items-center gap-2">
+      <Switch
+        id="show-deactivated-licenses"
+        checked={showDeactivated}
+        onCheckedChange={setShowDeactivated}
+      />
+      <Label htmlFor="show-deactivated-licenses" className="cursor-pointer text-sm font-normal">
+        Load deactivated
+      </Label>
+    </div>
+  )
+
+  const toolbarEnd = (
+    <Button
+      type="button"
+      onClick={() => {
+        setEditLicense(null)
+        setFormOpen(true)
+      }}
+    >
+      Add license
+    </Button>
+  )
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="flex items-center gap-2 pb-2">
-          <Switch
-            id="show-deactivated-licenses"
-            checked={showDeactivated}
-            onCheckedChange={setShowDeactivated}
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.slug}
+        accessibleName="Licenses"
+        toolbar={toolbar}
+        toolbarEnd={toolbarEnd}
+        isLoading={listQuery.isLoading}
+        searchPlaceholder="Search licenses…"
+        initialSorting={
+          hideOwner
+            ? [{ id: 'type', desc: false }]
+            : [
+                { id: 'owner', desc: false },
+                { id: 'type', desc: false },
+              ]
+        }
+        emptyState={
+          <EmptyState
+            icon={BadgeCheck}
+            title={showDeactivated ? 'No licenses match' : 'No licenses yet'}
+            description={
+              showDeactivated
+                ? 'Try turning off “Load deactivated” or add a license.'
+                : 'Add business operating permits, sales-tax registrations, occupancy certificates, and related licenses.'
+            }
+            noFilterMatches={showDeactivated}
           />
-          <Label htmlFor="show-deactivated-licenses" className="cursor-pointer text-sm font-normal">
-            Load deactivated
-          </Label>
-        </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditLicense(null)
-            setFormOpen(true)
-          }}
-        >
-          Add license
-        </Button>
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={BadgeCheck}
-          title="No licenses yet"
-          description="Add business operating permits, sales-tax registrations, occupancy certificates, and related licenses."
-        />
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Type</TableHead>
-              <TableHead>Number</TableHead>
-              {!hideOwner ? <TableHead>Owner</TableHead> : null}
-              <TableHead>Scope</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Active</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((l) => (
-              <TableRow key={l.slug}>
-                <TableCell className="font-medium">
-                  {LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType}
-                </TableCell>
-                <TableCell>{l.licenseNumber}</TableCell>
-                {!hideOwner ? (
-                  <TableCell>{l.scope === 'network' ? 'Network-wide' : l.ownerName}</TableCell>
-                ) : null}
-                <TableCell>{OPS_SCOPE_BY_KEY.get(l.scope)?.name ?? l.scope}</TableCell>
-                <TableCell>
-                  {l.status != null ? (
-                    <Badge variant="secondary">
-                      {LICENSE_STATUS_BY_KEY.get(l.status)?.name ?? l.status}
-                    </Badge>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell>
-                  {l.deactivatedAt != null ? (
-                    <Badge variant="outline">Deactivated</Badge>
-                  ) : (
-                    <Badge>Active</Badge>
-                  )}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={l.deactivatedAt != null}
-                      onClick={() => setDocsHost(l)}
-                    >
-                      Docs
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={l.deactivatedAt != null}
-                      onClick={() => setCredsHost(l)}
-                    >
-                      Credentials
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={l.deactivatedAt != null}
-                      onClick={() => {
-                        setEditLicense(l)
-                        setFormOpen(true)
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={l.deactivatedAt != null}
-                      onClick={() => setDeactivateItem(l)}
-                    >
-                      Deactivate
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+        }
+      />
 
       <OpsLicenseForm
         open={formOpen}

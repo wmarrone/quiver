@@ -39,6 +39,24 @@ export type AttentionItem = {
   section: AttentionSection
 }
 
+/** One display row after collapsing same-type attention items. */
+export type AttentionGroup = {
+  key: string
+  kind: AttentionKind
+  severity: Severity
+  section: AttentionSection
+  title: string
+  detail: string
+  dueDate: string | null
+  daysUntil: number | null
+  count: number
+  /** First item — used for section navigation. */
+  primary: AttentionItem
+}
+
+/** Default character budget for joined entity names in a grouped detail line. */
+export const ATTENTION_DETAIL_MAX_CHARS = 120
+
 export type OpsSignals = {
   counts: {
     locations: number
@@ -164,6 +182,120 @@ export function worstSeverity(items: AttentionItem[]): Severity | null {
     }
   }
   return worst
+}
+
+function groupKey(item: AttentionItem): string {
+  return `${item.severity}|${item.kind}|${item.title}|${item.section}`
+}
+
+/**
+ * Join entity labels with commas; stop before exceeding `maxChars` and append an ellipsis.
+ */
+export function formatGroupedDetail(
+  details: string[],
+  maxChars: number = ATTENTION_DETAIL_MAX_CHARS,
+): string {
+  const labels = details.map((d) => d.trim()).filter((d) => d.length > 0 && d !== '—')
+  if (labels.length === 0) return '—'
+
+  let out = ''
+  for (const label of labels) {
+    const next = out.length === 0 ? label : `${out}, ${label}`
+    if (next.length <= maxChars) {
+      out = next
+      continue
+    }
+    if (out.length === 0) {
+      const room = Math.max(1, maxChars - 1)
+      return `${label.slice(0, room)}…`
+    }
+    return `${out}…`
+  }
+  return out
+}
+
+function formatGroupedTitle(item: AttentionItem, count: number): string {
+  if (count <= 1) return item.title
+
+  switch (item.title) {
+    case 'No insurance contract':
+      return `${count} locations need an insurance contract`
+    case 'Missing lease contract':
+      return `${count} locations need a lease contract`
+    case 'No licenses on file':
+      return item.title
+    case 'Calibration due':
+      return `${count} calibrations due`
+    case 'Warranty expiring':
+      return `${count} warranties expiring`
+    default:
+      break
+  }
+
+  if (item.kind === 'notice' && item.title.endsWith(' notice window')) {
+    const stem = item.title.slice(0, -' notice window'.length)
+    return `${count} ${stem} notice windows`
+  }
+  if (item.kind === 'contract' && item.title.endsWith(' contract')) {
+    const stem = item.title.slice(0, -' contract'.length)
+    return `${count} ${stem} contracts`
+  }
+  if (item.kind === 'license' && item.title.endsWith(' license')) {
+    const stem = item.title.slice(0, -' license'.length)
+    return `${count} ${stem} licenses`
+  }
+  return `${count}× ${item.title}`
+}
+
+/**
+ * Collapse same-type attention rows (same severity, kind, title, section) into one display
+ * group with a count and a truncated list of entity names.
+ */
+export function groupAttentionItems(items: AttentionItem[]): AttentionGroup[] {
+  const buckets = new Map<string, AttentionItem[]>()
+  for (const item of items) {
+    const key = groupKey(item)
+    const bucket = buckets.get(key)
+    if (bucket != null) bucket.push(item)
+    else buckets.set(key, [item])
+  }
+
+  const groups: AttentionGroup[] = []
+  for (const [key, bucket] of buckets) {
+    const primary = bucket[0]!
+    let daysUntil: number | null = null
+    let dueDate: string | null = null
+    for (const item of bucket) {
+      if (item.daysUntil == null) continue
+      if (daysUntil == null || item.daysUntil < daysUntil) {
+        daysUntil = item.daysUntil
+        dueDate = item.dueDate
+      }
+    }
+    groups.push({
+      key,
+      kind: primary.kind,
+      severity: primary.severity,
+      section: primary.section,
+      title: formatGroupedTitle(primary, bucket.length),
+      detail: formatGroupedDetail(bucket.map((i) => i.detail)),
+      dueDate,
+      daysUntil,
+      count: bucket.length,
+      primary,
+    })
+  }
+
+  groups.sort((a, b) => {
+    const sr = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+    if (sr !== 0) return sr
+    const ad = a.daysUntil ?? Number.POSITIVE_INFINITY
+    const bd = b.daysUntil ?? Number.POSITIVE_INFINITY
+    if (ad !== bd) return ad - bd
+    return a.title.localeCompare(b.title)
+  })
+
+  return groups
 }
 
 export function buildOpsSignals(

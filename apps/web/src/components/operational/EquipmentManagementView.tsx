@@ -1,16 +1,15 @@
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
-import { EquipmentSummaryCard } from '@/components/operational/EquipmentSummaryCard'
 import {
   equipmentMatchesOpsContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useEquipmentList } from '@/hooks/useEquipment'
-import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { EquipmentCategoryKey, EquipmentResponse } from '@quiver/types'
 import {
@@ -36,15 +35,9 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from '@quiver/core-ui/components/ui/toggle-group'
-import { LayoutGrid, List, Wrench } from 'lucide-react'
+import { Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-
-type ViewMode = 'cards' | 'list'
 
 const ALL = 'all'
 
@@ -84,7 +77,6 @@ export function EquipmentManagementView({
 
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL)
-  const [viewMode, setViewMode] = useState<ViewMode>('cards')
   const [formOpen, setFormOpen] = useState(false)
   const [editEquipment, setEditEquipment] = useState<EquipmentResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<EquipmentResponse | null>(null)
@@ -101,15 +93,6 @@ export function EquipmentManagementView({
     includeDeactivated: showDeactivated,
     ...(effectiveCategory != null ? { category: effectiveCategory } : {}),
   })
-  const locationsQuery = useLocationsList({ includeDeactivated: true })
-
-  const locationNamesBySlug = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const loc of locationsQuery.data ?? []) {
-      map.set(loc.slug, loc.name)
-    }
-    return map
-  }, [locationsQuery.data])
 
   const rows = useMemo(() => {
     return (listQuery.data ?? []).filter((e) =>
@@ -121,8 +104,7 @@ export function EquipmentManagementView({
     const cols: ColumnDef<EquipmentResponse>[] = [
       {
         id: 'item',
-        accessorFn: (e) =>
-          `${displayName(e)} ${e.serialNumber ?? ''}`.trim(),
+        accessorFn: (e) => `${displayName(e)} ${e.serialNumber ?? ''}`.trim(),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Item" />,
         cell: ({ row }) => {
           const e = row.original
@@ -201,7 +183,7 @@ export function EquipmentManagementView({
         id: 'actions',
         enableSorting: false,
         enableHiding: false,
-        header: () => <div className="text-right">Actions</div>,
+        header: () => <span className="sr-only">Actions</span>,
         cell: ({ row }) => {
           const e = row.original
           return (
@@ -248,6 +230,7 @@ export function EquipmentManagementView({
             </div>
           )
         },
+        meta: { label: 'Actions' },
       },
     )
 
@@ -266,7 +249,7 @@ export function EquipmentManagementView({
       : 'Add business equipment for this practice.'
     : 'Add audiology or business equipment for this practice.'
 
-  if (sessionLoading || principal == null || listQuery.isLoading) {
+  if (sessionLoading || principal == null) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-10 w-64" />
@@ -277,11 +260,69 @@ export function EquipmentManagementView({
 
   if (listQuery.isError) {
     return (
-      <p className="text-destructive text-sm" role="alert">
-        Failed to load equipment.
-      </p>
+      <QueryError message="Failed to load equipment." onRetry={() => void listQuery.refetch()} />
     )
   }
+
+  const toolbar = (
+    <>
+      {!lockedCategory ? (
+        <div className="space-y-2">
+          <Label>Category</Label>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger className="w-full sm:w-44">
+              <SelectValue placeholder="Category" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All categories</SelectItem>
+              {EQUIPMENT_CATEGORIES.map((c) => (
+                <SelectItem key={c.key} value={c.key}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <Switch
+          id="show-deactivated-equipment"
+          checked={showDeactivated}
+          onCheckedChange={setShowDeactivated}
+        />
+        <Label htmlFor="show-deactivated-equipment" className="cursor-pointer text-sm font-normal">
+          Load deactivated
+        </Label>
+      </div>
+    </>
+  )
+
+  const toolbarEnd = (
+    <>
+      {!hideChrome ? (
+        <Button type="button" variant="outline" asChild>
+          <Link
+            to={
+              lockedCategory
+                ? `/operational/equipment/import?category=${category}`
+                : '/operational/equipment/import'
+            }
+          >
+            Import
+          </Link>
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        onClick={() => {
+          setEditEquipment(null)
+          setFormOpen(true)
+        }}
+      >
+        Add equipment
+      </Button>
+    </>
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -292,115 +333,29 @@ export function EquipmentManagementView({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          {!lockedCategory ? (
-            <div className="space-y-2">
-              <Label>Category</Label>
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="w-full sm:w-44">
-                  <SelectValue placeholder="Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All categories</SelectItem>
-                  {EQUIPMENT_CATEGORIES.map((c) => (
-                    <SelectItem key={c.key} value={c.key}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          <div className="flex items-center gap-2 pb-2">
-            <Switch
-              id="show-deactivated-equipment"
-              checked={showDeactivated}
-              onCheckedChange={setShowDeactivated}
-            />
-            <Label
-              htmlFor="show-deactivated-equipment"
-              className="cursor-pointer text-sm font-normal"
-            >
-              Load deactivated
-            </Label>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ToggleGroup
-            type="single"
-            value={viewMode}
-            onValueChange={(v) => {
-              if (v === 'cards' || v === 'list') setViewMode(v)
-            }}
-            variant="outline"
-            size="sm"
-            aria-label="View mode"
-          >
-            <ToggleGroupItem value="cards" aria-label="Cards view">
-              <LayoutGrid className="size-4" />
-              Cards
-            </ToggleGroupItem>
-            <ToggleGroupItem value="list" aria-label="List view">
-              <List className="size-4" />
-              List
-            </ToggleGroupItem>
-          </ToggleGroup>
-          {!hideChrome ? (
-            <Button type="button" variant="outline" asChild>
-              <Link
-                to={
-                  lockedCategory
-                    ? `/operational/equipment/import?category=${category}`
-                    : '/operational/equipment/import'
-                }
-              >
-                Import
-              </Link>
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            onClick={() => {
-              setEditEquipment(null)
-              setFormOpen(true)
-            }}
-          >
-            Add equipment
-          </Button>
-        </div>
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState title="No equipment yet" description={emptyDescription} icon={Wrench} />
-      ) : viewMode === 'cards' ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {rows.map((e) => (
-            <EquipmentSummaryCard
-              key={e.id}
-              equipment={e}
-              locationNamesBySlug={locationNamesBySlug}
-              hideOwner={hideOwner}
-              onEdit={(item) => {
-                setEditEquipment(item)
-                setFormOpen(true)
-              }}
-            />
-          ))}
-        </div>
-      ) : (
-        <DataTable
-          data={rows}
-          columns={columns}
-          getRowId={(r) => String(r.id)}
-          accessibleName={pageTitle}
-          searchPlaceholder="Search equipment…"
-          initialSorting={[{ id: 'item', desc: false }]}
-          emptyState={
-            <EmptyState title="No equipment match" description={emptyDescription} icon={Wrench} />
-          }
-        />
-      )}
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => String(r.id)}
+        accessibleName={pageTitle}
+        toolbar={toolbar}
+        toolbarEnd={toolbarEnd}
+        isLoading={listQuery.isLoading}
+        searchPlaceholder="Search equipment…"
+        initialSorting={[{ id: 'item', desc: false }]}
+        emptyState={
+          <EmptyState
+            title={showDeactivated || categoryFilter !== ALL ? 'No equipment match' : 'No equipment yet'}
+            description={
+              showDeactivated || categoryFilter !== ALL
+                ? 'Try changing filters or add equipment.'
+                : emptyDescription
+            }
+            icon={Wrench}
+            noFilterMatches={showDeactivated || categoryFilter !== ALL}
+          />
+        }
+      />
 
       <EquipmentForm
         open={formOpen}

@@ -1,4 +1,8 @@
-import { type OpsSignals, type Severity } from '@/components/operational/opsSignals'
+import {
+  groupAttentionItems,
+  type OpsSignals,
+  type Severity,
+} from '@/components/operational/opsSignals'
 import { formatUsdCompactFromCents } from '@/lib/format'
 import {
   MetricCardDelta,
@@ -21,7 +25,7 @@ function attentionVariant(worst: Severity | null): 'danger' | 'gold' | 'forest' 
 }
 
 export function OpsMetricStrip({ signals, leading = null, loading = false }: OpsMetricStripProps) {
-  const attentionCount = signals.attention.length
+  const attentionCount = groupAttentionItems(signals.attention).length
   const attentionHint =
     attentionCount === 0
       ? 'Nothing due soon'

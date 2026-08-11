@@ -63,7 +63,10 @@ export type DataTableProps<TData> = {
   showSearch?: boolean
   searchPlaceholder?: string
 
+  /** Left-side filters and controls (after search). */
   toolbar?: React.ReactNode
+  /** Right-side actions (e.g. Add), before column visibility. */
+  toolbarEnd?: React.ReactNode
   emptyState?: React.ReactNode
   isLoading?: boolean
   loadingState?: React.ReactNode
@@ -102,6 +105,7 @@ export function DataTable<TData>({
   showSearch = true,
   searchPlaceholder = 'Search…',
   toolbar,
+  toolbarEnd,
   emptyState,
   isLoading = false,
   loadingState,
@@ -185,10 +189,12 @@ export function DataTable<TData>({
   }
 
   const chrome =
-    toolbar != null || (enableGlobalFilter && showSearch) || enableColumnVisibility ? (
+    toolbar != null ||
+    toolbarEnd != null ||
+    (enableGlobalFilter && showSearch) ||
+    enableColumnVisibility ? (
       <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          {toolbar}
           {enableGlobalFilter && showSearch ? (
             <Input
               value={globalFilter}
@@ -198,8 +204,14 @@ export function DataTable<TData>({
               aria-label={`Search ${accessibleName}`}
             />
           ) : null}
+          {toolbar}
         </div>
-        {enableColumnVisibility ? <DataTableViewOptions table={table} /> : null}
+        {toolbarEnd != null || enableColumnVisibility ? (
+          <div className="flex flex-wrap items-end gap-2">
+            {toolbarEnd}
+            {enableColumnVisibility ? <DataTableViewOptions table={table} /> : null}
+          </div>
+        ) : null}
       </div>
     ) : null
 

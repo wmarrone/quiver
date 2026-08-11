@@ -24,11 +24,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { FieldInput, FieldTextarea } from '@/components/forms/fieldControls'
+import { FieldControlBind, FieldInput, FieldTextarea } from '@/components/forms/fieldControls'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@quiver/core-ui/components/ui/input-group'
+import { Eye, EyeOff } from 'lucide-react'
 import { useForm, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { z } from 'zod'
 
 type CreateFormInput = z.input<typeof externalCredentialFormSchema>
@@ -107,6 +114,7 @@ function CreateCredentialForm({
   hostSlug: string
 }) {
   const createMut = useCreateExternalCredentialMutation()
+  const [showPassword, setShowPassword] = useState(false)
   const form = useForm<CreateFormInput, unknown, CreateFormOutput>({
     resolver: zodResolver(externalCredentialFormSchema) as Resolver<
       CreateFormInput,
@@ -119,6 +127,7 @@ function CreateCredentialForm({
   useEffect(() => {
     if (!open) return
     form.reset(emptyCreateDefaults())
+    setShowPassword(false)
   }, [open, form])
 
   async function onSubmit(values: CreateFormOutput) {
@@ -147,7 +156,7 @@ function CreateCredentialForm({
         >
           <FieldGroup>
             <Field data-invalid={form.formState.errors.label != null}>
-              <FieldLabel>Label</FieldLabel>
+              <FieldLabel>Description</FieldLabel>
               <FieldInput
                 placeholder="Warranty portal"
                 autoComplete="off"
@@ -171,11 +180,29 @@ function CreateCredentialForm({
             </Field>
             <Field data-invalid={form.formState.errors.password != null}>
               <FieldLabel>Password</FieldLabel>
-              <FieldInput
-                type="password"
-                autoComplete="new-password"
-                {...form.register('password')}
-              />
+              <FieldControlBind>
+                {(control) => (
+                  <InputGroup>
+                    <InputGroupInput
+                      {...control}
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      {...form.register('password')}
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton
+                        type="button"
+                        size="icon-xs"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((v) => !v)}
+                      >
+                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  </InputGroup>
+                )}
+              </FieldControlBind>
               <FieldError
                 errors={form.formState.errors.password ? [form.formState.errors.password] : []}
               />

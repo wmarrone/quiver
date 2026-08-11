@@ -481,19 +481,20 @@ export function OperationalLocationList({
           Load deactivated
         </Label>
       </div>
-      {!hideAddButton ? (
-        <Button
-          type="button"
-          onClick={() => {
-            setEditLocation(null)
-            setFormOpen(true)
-          }}
-        >
-          Add location
-        </Button>
-      ) : null}
     </>
   )
+
+  const toolbarEnd = !hideAddButton ? (
+    <Button
+      type="button"
+      onClick={() => {
+        setEditLocation(null)
+        setFormOpen(true)
+      }}
+    >
+      Add location
+    </Button>
+  ) : null
 
   return (
     <div className={fillHeight ? 'flex h-full min-h-0 flex-col' : 'flex flex-col gap-4'}>
@@ -503,6 +504,7 @@ export function OperationalLocationList({
         getRowId={(r) => String(r.id)}
         accessibleName="Locations"
         toolbar={toolbar}
+        toolbarEnd={toolbarEnd}
         searchPlaceholder="Search locations…"
         initialSorting={[{ id: 'name', desc: false }]}
         fillHeight={fillHeight}
