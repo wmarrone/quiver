@@ -24,14 +24,23 @@ describe('IWMS import JSON Schema drift', () => {
       ['equipment', generated.equipment],
     ] as const) {
       const filePath = path.join(repoDocsDir, `${label}.import.schema.json`)
-      expect(fs.existsSync(filePath), `missing ${label} schema — run pnpm import-schemas:sync`).toBe(
-        true,
-      )
-      const expected = formatImportSchemaJson(doc)
+      expect(
+        fs.existsSync(filePath),
+        `missing ${label} schema — run pnpm import-schemas:sync`,
+      ).toBe(true)
       const onDisk = fs.readFileSync(filePath, 'utf8')
-      expect(onDisk, `${label}.import.schema.json is out of sync — run pnpm import-schemas:sync`).toBe(
-        expected,
-      )
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(onDisk)
+      } catch {
+        expect.fail(`${label}.import.schema.json is not valid JSON — run pnpm import-schemas:sync`)
+      }
+      // Compare parsed documents, not pretty-print: lint-staged Prettier collapses
+      // short arrays, which is not a Zod contract change.
+      expect(
+        parsed,
+        `${label}.import.schema.json is out of sync — run pnpm import-schemas:sync`,
+      ).toEqual(JSON.parse(formatImportSchemaJson(doc)))
     }
   })
 
