@@ -1,3 +1,5 @@
+import type { NonclinicalScopeKind } from '../nonclinicalScopes.js'
+
 /** Effective signed-in user from `GET /auth/session` or `GET /api/me`. */
 export type SessionPrincipal = {
   id: number
@@ -45,6 +47,14 @@ export type SessionPrincipal = {
    * practice across multiple EHR practice orgs). Used to show a self practice profile.
    */
   isPracticeGroup?: boolean
+  /**
+   * Resolved non-clinical row-filter kind for the effective identity.
+   * `unrestricted` = operator, cross-org, non-practice home, or practice-wide grant.
+   * Omitted on older payloads; treat as unrestricted.
+   */
+  nonclinicalScopeKind?: NonclinicalScopeKind
+  /** Operating-unit slugs when `nonclinicalScopeKind` is `units`; otherwise empty. */
+  operatingUnitSlugs?: string[]
 }
 
 /** When the signed-in operator is impersonating a customer user; otherwise null on the response. */

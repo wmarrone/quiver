@@ -20,6 +20,8 @@ export const sessionPrincipalSchema = z.object({
   needsOrgSelection: z.boolean().optional(),
   operationalScopeOrgCount: z.number().int().optional(),
   isPracticeGroup: z.boolean().optional(),
+  nonclinicalScopeKind: z.enum(['unrestricted', 'none', 'units']).optional(),
+  operatingUnitSlugs: z.array(z.string()).optional(),
 })
 
 export const sessionImpersonationSchema = z.object({

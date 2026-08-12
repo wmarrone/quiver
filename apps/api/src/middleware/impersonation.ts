@@ -4,6 +4,7 @@ import { PLATFORM_ORG_TYPE_CODE, roleKeysForUser } from '@quiver/types'
 import { User } from '../entities/User'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { isOperator } from '../services/authz/operatorAccess'
+import { attachNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
 import {
   resolveHomeOrgForUser,
   sessionActiveOrgId,
@@ -126,6 +127,7 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
       // docs/identity-and-auth-architecture.md §4.2.
       p.canAccessPhi = true
       p.actingAsUserId = target.id
+      await attachNonclinicalScope(dataSource, p)
       next()
     } catch (err) {
       next(err as Error)

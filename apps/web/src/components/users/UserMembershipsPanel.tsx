@@ -1,10 +1,12 @@
 import { AddUserMembershipDialog } from '@/components/users/AddUserMembershipDialog'
+import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import {
   useCanAddUserMembership,
   useDeleteUserMembershipMutation,
   usePatchUserMembershipMutation,
   useUserMemberships,
 } from '@/hooks/useUserMemberships'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
 import type { OrgResponse, UserOrgMembershipResponse } from '@quiver/types'
@@ -54,8 +56,22 @@ function MembershipRoleFlags({
   membership: UserOrgMembershipResponse
 }) {
   const patchMut = usePatchUserMembershipMutation(userSlug)
+  const client = useApiClient()
+  const { data: session } = useSessionQuery()
   const practiceOrg = isPracticeOrgTypeCode(membership.orgType)
   const inactive = membership.deactivatedAt != null
+  const callerKind = session?.principal.nonclinicalScopeKind ?? 'unrestricted'
+  const grantsReadOnly =
+    inactive || (callerKind === 'units' && membership.nonclinicalScope === 'practice')
+
+  const unitsQuery = useQuery({
+    queryKey: ['operatingUnits', { xOrgContext: membership.orgSlug }],
+    queryFn: () => client.operatingUnits.list({}, membership.orgSlug),
+    enabled: practiceOrg && !inactive,
+  })
+  const units = (unitsQuery.data ?? [])
+    .filter((u) => u.deactivatedAt == null)
+    .map((u) => ({ slug: u.slug, name: u.name }))
 
   async function toggle(field: 'isAdmin' | 'isProvider', next: boolean) {
     try {
@@ -72,25 +88,56 @@ function MembershipRoleFlags({
     }
   }
 
+  async function saveGrant(next: {
+    nonclinicalScope: UserOrgMembershipResponse['nonclinicalScope']
+    operatingUnitSlugs: string[]
+  }) {
+    try {
+      await patchMut.mutateAsync({
+        orgSlug: membership.orgSlug,
+        body: {
+          nonclinicalScope: next.nonclinicalScope,
+          operatingUnitSlugs: next.operatingUnitSlugs,
+        },
+      })
+    } catch {
+      toast.error('Could not update non-clinical access.')
+    }
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-4">
-      <label className="flex items-center gap-2 text-sm">
-        <Checkbox
-          checked={membership.isAdmin}
-          disabled={inactive || patchMut.isPending}
-          onCheckedChange={(v) => void toggle('isAdmin', v === true)}
-        />
-        Admin
-      </label>
-      {practiceOrg ? (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm">
           <Checkbox
-            checked={membership.isProvider}
-            disabled={inactive || patchMut.isPending}
-            onCheckedChange={(v) => void toggle('isProvider', v === true)}
+            checked={membership.isAdmin}
+            disabled={inactive || grantsReadOnly || patchMut.isPending}
+            onCheckedChange={(v) => void toggle('isAdmin', v === true)}
           />
-          Provider
+          Admin
         </label>
+        {practiceOrg ? (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={membership.isProvider}
+              disabled={inactive || grantsReadOnly || patchMut.isPending}
+              onCheckedChange={(v) => void toggle('isProvider', v === true)}
+            />
+            Provider
+          </label>
+        ) : null}
+      </div>
+      {practiceOrg && !inactive ? (
+        <NonclinicalAccessFields
+          idPrefix={`membership-${membership.orgSlug}`}
+          disabled={grantsReadOnly || patchMut.isPending}
+          units={units}
+          value={{
+            nonclinicalScope: membership.nonclinicalScope,
+            operatingUnitSlugs: membership.operatingUnitSlugs,
+          }}
+          onChange={(next) => void saveGrant(next)}
+        />
       ) : null}
     </div>
   )

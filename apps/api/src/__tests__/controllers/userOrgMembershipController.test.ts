@@ -157,12 +157,18 @@ function makeStore(seed: { orgs: Org[]; users: User[]; memberships: UserOrgMembe
           update: async () => ({}) as never,
         }
       }
-      throw new Error(`unexpected entity ${String(entity)}`)
+      return {
+        find: async () => [],
+        findOne: async () => null,
+        delete: async () => ({}) as never,
+        insert: async () => ({}) as never,
+      }
     },
     transaction: async (
       fn: (m: {
         getRepository: DataSource['getRepository']
         save: (e: unknown) => Promise<unknown>
+        insert: (e: unknown, v: unknown) => Promise<unknown>
       }) => Promise<unknown>,
     ) =>
       fn({
@@ -173,6 +179,7 @@ function makeStore(seed: { orgs: Org[]; users: User[]; memberships: UserOrgMembe
           }
           return entity
         },
+        insert: async () => ({}) as never,
       }),
   } as unknown as DataSource
 
@@ -220,6 +227,7 @@ function makeMembership(
     orgId,
     isAdmin: false,
     isProvider: false,
+    nonclinicalScope: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     deactivatedAt: null,

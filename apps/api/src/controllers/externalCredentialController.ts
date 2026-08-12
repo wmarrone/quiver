@@ -32,6 +32,12 @@ import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessRe
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
+import {
   deleteExternalCredentialSecret,
   getExternalCredentialSecret,
   putExternalCredentialSecret,
@@ -374,6 +380,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const hostTypeRaw = typeof req.query.hostType === 'string' ? req.query.hostType : null
       const hostSlug = typeof req.query.hostSlug === 'string' ? req.query.hostSlug : null
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated) === true
@@ -403,6 +412,23 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         const host = await resolveHost(dataSource, hostType, hostSlug, p.effectiveOrgId)
         if (host == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
+          return
+        }
+        if (hostType === 'org') {
+          if (
+            !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+          ) {
+            return
+          }
+        } else if (
+          !(await hostVisibleInNonclinicalScope(
+            dataSource,
+            p.nonclinicalScope,
+            hostType,
+            host.hostId,
+          ))
+        ) {
+          sendOutOfUnitScopeNotFound(res, 'Host not found')
           return
         }
 
@@ -444,6 +470,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const out: ExternalCredentialResponse[] = []
       for (const row of rows) {
         const ht = hostTypeKey(row.hostType)
+        if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+          continue
+        }
         const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
         if (host == null) continue
         out.push(toResponse(row, host))
@@ -454,6 +483,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const parsed = parseBody(req.body, createExternalCredentialRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -466,6 +498,18 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const host = await resolveHost(dataSource, hostType, v.hostSlug, p.effectiveOrgId)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
+        return
+      }
+      if (hostType === 'org') {
+        if (
+          !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+        ) {
+          return
+        }
+      } else if (
+        !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))
+      ) {
+        sendOutOfUnitScopeNotFound(res, 'Host not found')
         return
       }
       // Vendor master-data: only owning org writes. Other hosts follow document ops-scope rules.
@@ -562,6 +606,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
       const parsed = parseBody(req.body, patchExternalCredentialRequestSchema)
@@ -578,6 +625,10 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const ht = hostTypeKey(row.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'External credential not found')
+        return
+      }
       if (ht === 'vendor' && !canWriteCredential(p, row.orgId)) {
         sendProblem(
           res,
@@ -676,6 +727,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     rotateSecret: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
       const parsed = parseBody(req.body, rotateExternalCredentialSecretRequestSchema)
@@ -692,6 +746,10 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const ht = hostTypeKey(row.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'External credential not found')
+        return
+      }
       if (ht === 'vendor' && !canWriteCredential(p, row.orgId)) {
         sendProblem(
           res,
@@ -760,6 +818,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     listRotations: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
@@ -770,6 +831,10 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const ht = hostTypeKey(row.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'External credential not found')
+        return
+      }
 
       const rotations = await dataSource.getRepository(ExternalCredentialRotation).find({
         where: { externalCredentialId: row.id },
@@ -801,6 +866,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     reveal: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
@@ -811,6 +879,10 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const ht = hostTypeKey(row.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'External credential not found')
+        return
+      }
 
       const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
       if (host == null) {
@@ -874,6 +946,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
@@ -884,6 +959,10 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const ht = hostTypeKey(row.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'External credential not found')
+        return
+      }
       if (ht === 'vendor' && !canWriteCredential(p, row.orgId)) {
         sendProblem(
           res,

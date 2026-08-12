@@ -246,6 +246,15 @@ export {
   type LicenseStatusKey,
 } from './licenseStatuses.js'
 export {
+  NONCLINICAL_SCOPES,
+  NONCLINICAL_SCOPE_BY_CODE,
+  NONCLINICAL_SCOPE_BY_KEY,
+  isNonclinicalScopeKey,
+  type NonclinicalScopeDefinition,
+  type NonclinicalScopeKey,
+  type NonclinicalScopeKind,
+} from './nonclinicalScopes.js'
+export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,

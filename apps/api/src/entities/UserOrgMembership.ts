@@ -27,6 +27,13 @@ export class UserOrgMembership {
   @Column({ type: 'boolean', default: false, name: 'is_provider' })
   isProvider!: boolean
 
+  /**
+   * Non-clinical access: 0 none, 1 practice-wide, 2 selected operating units.
+   * See `NONCLINICAL_SCOPES` in `@quiver/types`.
+   */
+  @Column({ type: 'tinyint', unsigned: true, default: 0, name: 'nonclinical_scope' })
+  nonclinicalScope!: number
+
   /** Optional link to harvested vendor staff row for this org. */
   @Column({ type: 'int', nullable: true, name: 'cdr_ehr_user_id' })
   cdrEhrUserId!: number | null

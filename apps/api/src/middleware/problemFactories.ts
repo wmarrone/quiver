@@ -71,4 +71,13 @@ export const problems = {
       'Adding this holding relationship would create a circular chain in the network hierarchy. A network cannot hold a network that already holds it (directly or indirectly).',
     )
   },
+  operatingUnitScopeRequired: (res: Response): void => {
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.operatingUnitScopeRequired,
+      'Operating unit access required',
+      'Non-clinical access requires an operating-unit or practice-wide grant.',
+    )
+  },
 } as const

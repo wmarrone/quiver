@@ -24,6 +24,8 @@ export type OrgResponse = {
 export type OrgListResponse = OrgResponse & {
   /** Users with an active membership in this org (excludes deactivated users). */
   userCount: number
+  /** Active locations in this org (excludes deactivated locations). */
+  locationCount: number
 }
 
 export type CreateOrgRequest = {

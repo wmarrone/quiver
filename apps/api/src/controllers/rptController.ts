@@ -17,6 +17,12 @@ import { Location } from '../entities/Location'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+  locationInNonclinicalScope,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import {
   createRptProviderHoursService,
   calendarMonthToIsoMonth,
   enumerateCalendarMonths,
@@ -80,6 +86,9 @@ export function createRptController(dataSource: DataSource): {
     listProviders: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const providers = await dataSource.getRepository(CdrEhrUser).find({
         where: { orgId: p.effectiveOrgId, isProvider: true, deactivatedAt: IsNull() },
@@ -99,6 +108,9 @@ export function createRptController(dataSource: DataSource): {
     listAssignments: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const assignments = await dataSource.getRepository(RptProviderLocationAssignment).find({
         where: { orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
@@ -107,15 +119,22 @@ export function createRptController(dataSource: DataSource): {
       })
 
       res.json(
-        assignments.map((assignment) =>
-          assignmentToResponse(assignment, assignment.location, assignment.cdrEhrUser),
-        ),
+        assignments
+          .filter((assignment) =>
+            locationInNonclinicalScope(p.nonclinicalScope, assignment.locationId),
+          )
+          .map((assignment) =>
+            assignmentToResponse(assignment, assignment.location, assignment.cdrEhrUser),
+          ),
       )
     },
 
     createAssignment: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const parsed = parseBody(req.body, createRptProviderAssignmentRequestSchema)
       if (!parsed.ok) {
@@ -132,6 +151,10 @@ export function createRptController(dataSource: DataSource): {
       })
       if (location == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found', 'Location not found')
+        return
+      }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, location.id)) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
         return
       }
 
@@ -198,6 +221,9 @@ export function createRptController(dataSource: DataSource): {
     patchAssignment: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const slug = requireSlugParam(req, res, 'Assignment')
       if (slug == null) return
@@ -223,6 +249,10 @@ export function createRptController(dataSource: DataSource): {
         )
         return
       }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, assignment.locationId)) {
+        sendOutOfUnitScopeNotFound(res, 'Assignment not found')
+        return
+      }
 
       if (parsed.value.weeklyHours != null) {
         assignment.weeklyHours = parsed.value.weeklyHours.toFixed(2)
@@ -243,6 +273,9 @@ export function createRptController(dataSource: DataSource): {
     removeAssignment: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const slug = requireSlugParam(req, res, 'Assignment')
       if (slug == null) return
@@ -261,6 +294,10 @@ export function createRptController(dataSource: DataSource): {
         )
         return
       }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, assignment.locationId)) {
+        sendOutOfUnitScopeNotFound(res, 'Assignment not found')
+        return
+      }
 
       assignment.deactivatedAt = new Date()
       await repo.save(assignment)
@@ -271,6 +308,9 @@ export function createRptController(dataSource: DataSource): {
     listLocationMonthlyHours: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const fromRaw = typeof req.query.from === 'string' ? req.query.from : ''
       const toRaw = typeof req.query.to === 'string' ? req.query.to : ''
@@ -288,10 +328,12 @@ export function createRptController(dataSource: DataSource): {
       }
 
       const snapshots = await hoursService.listMonthlySnapshotsForOrg(p.effectiveOrgId, from, to)
-      const locations = await dataSource.getRepository(Location).find({
-        where: { orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
-        order: { name: 'ASC', id: 'ASC' },
-      })
+      const locations = (
+        await dataSource.getRepository(Location).find({
+          where: { orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
+          order: { name: 'ASC', id: 'ASC' },
+        })
+      ).filter((location) => locationInNonclinicalScope(p.nonclinicalScope, location.id))
       const locationOpeningContext = await buildLocationOpeningContext(
         dataSource,
         p.effectiveOrgId,
@@ -299,8 +341,10 @@ export function createRptController(dataSource: DataSource): {
       )
       const locationById = new Map(locations.map((location) => [location.id, location]))
 
-      const cells: RptLocationMonthlyHoursCell[] = snapshots.map((snapshot) => {
-        const location = locationById.get(snapshot.locationId)
+      const cells: RptLocationMonthlyHoursCell[] = snapshots
+        .filter((snapshot) => locationById.has(snapshot.locationId))
+        .map((snapshot) => {
+        const location = locationById.get(snapshot.locationId)!
         return {
           locationId: snapshot.locationId,
           locationSlug: location?.slug ?? String(snapshot.locationId),
@@ -330,6 +374,9 @@ export function createRptController(dataSource: DataSource): {
     putLocationMonthlyHours: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const locationSlugParsed = parseResourceSlugParam(req.params.locationSlug)
       if (locationSlugParsed === 'invalid' || locationSlugParsed == null) {
@@ -364,6 +411,10 @@ export function createRptController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found', 'Location not found')
         return
       }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, location.id)) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
+        return
+      }
 
       const snapshot = await hoursService.setManualLocationMonthlyHours(
         p.effectiveOrgId,
@@ -390,6 +441,9 @@ export function createRptController(dataSource: DataSource): {
     recomputeLocationMonthlyHours: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const parsed = parseBody(req.body, recomputeRptLocationMonthlyHoursRequestSchema)
       if (!parsed.ok) {
@@ -426,9 +480,16 @@ export function createRptController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found', 'Location not found')
         return
       }
+      const scopedLocations = locations.filter((location) =>
+        locationInNonclinicalScope(p.nonclinicalScope, location.id),
+      )
+      if (parsed.value.locationSlug && scopedLocations.length === 0) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
+        return
+      }
 
       const months = enumerateCalendarMonths(from, to)
-      for (const location of locations) {
+      for (const location of scopedLocations) {
         for (const { year, month } of months) {
           await hoursService.recomputeLocationMonthlyHours(
             p.effectiveOrgId,
@@ -445,6 +506,11 @@ export function createRptController(dataSource: DataSource): {
     listPatientCohortStatus: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
 
       const fromRaw = typeof req.query.from === 'string' ? req.query.from : ''
       const toRaw = typeof req.query.to === 'string' ? req.query.to : ''
@@ -478,6 +544,11 @@ export function createRptController(dataSource: DataSource): {
     getPatientCohortRebuildRange: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
 
       const response = await cohortsService.resolveOrgCohortRebuildRange(p.effectiveOrgId)
       res.json(response)
@@ -486,6 +557,11 @@ export function createRptController(dataSource: DataSource): {
     recomputePatientCohorts: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
 
       const parsed = parseBody(req.body, recomputeRptPatientCohortsRequestSchema)
       if (!parsed.ok) {

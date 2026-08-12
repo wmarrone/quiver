@@ -1,4 +1,5 @@
 import type { RoleKey } from '@quiver/types'
+import type { NonclinicalScope } from '../services/authz/resolveNonclinicalScope'
 
 /**
  * Request principal. Populated after session auth + impersonation layer.
@@ -39,4 +40,9 @@ export type Principal = {
   homeRoleKeys: readonly RoleKey[]
   /** Non-null when the operator is viewing the product as another user. */
   actingAsUserId: number | null
+  /**
+   * Intra-org non-clinical row filter. Clinical/CDR routes must ignore this.
+   * Set by principal/impersonation middleware; overridden to unrestricted on cross-org.
+   */
+  nonclinicalScope: NonclinicalScope
 }

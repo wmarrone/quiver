@@ -6,6 +6,7 @@ import {
   requireAnyFeatureOrOperator,
   requireFeatureOrOperator,
 } from '../services/authz/featureGuards'
+import { requireOperator } from '../services/authz/operatorAccess'
 
 export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
@@ -19,6 +20,7 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
     ]),
     c.ensureFromEhrUser,
   )
+  r.post('/grant-practice-wide', requireOperator(), c.grantPracticeWide)
   r.use(requireFeatureOrOperator(dataSource, 'org-admin.users.manage'))
   r.get('/', c.list)
   r.get('/invite-eligible-orgs', c.inviteEligibleOrgs)

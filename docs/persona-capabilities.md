@@ -55,7 +55,7 @@
 | **Patient** (`p:Patient`)                               | Receives hearing care               | Guest intake & questionnaires (Arrow Care), verified access to their own forms               |
 | **Hearing Care Provider** (`p:HCP` → `p:AUD` / `p:HIS`) | Clinical staff at the point of care | Clinical Data Review, Bullseye REM fit scoring, Arrow Speech Index, unified patient chart    |
 | **Patient Care Coordinator** (`p:PCC`)                  | Front office                        | Clinical Data Review, patient/visit/invoice search, guest workflow packets                   |
-| **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management, practice financial dashboard |
+| **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management (can be unit-scoped) |
 | **Back-office Finance** (`p:Finance`)                   | Billing & reconciliation            | Billing/payments ingest & review, fee mappings, financial dashboards, Sage export            |
 | **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, acquisitions valuation, Value Creation Plans                           |
 | **Investor** (`p:Investor`)                             | View-only stakeholder               | Read-only portfolio & financial rollups — **no PHI/clinical access**                         |
@@ -130,6 +130,8 @@ guest-access platform.
 ## Hearing Care Provider — `p:HCP` (Audiologist `p:AUD` / Hearing Instrument Specialist `p:HIS`)
 
 Clinical staff who see patients, fit devices, and review outcomes. Works in the **Practice** shell.
+Charts stay practice-wide even when the user is unit-scoped on business surfaces (a unit-scoped
+provider with `cdr.clinical-review.read` can open another unit’s patients inside the same covered entity).
 
 **Feature keys:** `cdr.clinical-review.read`, `bullseye.viewer`, `financial.dashboard.practice`
 (default-on for practice provider role).
@@ -169,6 +171,7 @@ shipped clinical tooling today; feature access is where scope-of-practice limits
 ## Patient Care Coordinator — `p:PCC`
 
 Front office: scheduling, intake, follow-up. Works in the **Practice** shell.
+Same clinical residual as `p:HCP`: CDR stays practice-wide; unit grants only narrow non-clinical nav.
 
 **Feature keys (default-on):** `cdr.clinical-review.read`, `bullseye.viewer`,
 `financial.dashboard.practice`; guest workflows via `guest-workflow-access` (override/pilot).
@@ -187,7 +190,9 @@ Front office: scheduling, intake, follow-up. Works in the **Practice** shell.
 ## Regional Manager — `p:Manager`
 
 Oversees multiple clinic locations. **Organization admin** + optionally clinical provider. Practice
-shell (or Portfolio if managing a network org).
+shell (or Portfolio if managing a network org). **May be unit-scoped:** the same persona can hold
+`is_admin` for Waterloo only and never see AudHQ on IWMS, user admin, or planner actuals. Clinical
+review stays practice-wide (accepted residual — see [IWMS §2a](iwms-operations-and-portfolio-scoping.md)).
 
 **Feature keys (default-on for practice manager):** all provider/PCC clinical features **plus**
 `org-admin.users.manage`, `org-admin.locations.manage`, `financial.dashboard.practice`, and
@@ -326,7 +331,7 @@ are gated as platform-operator in the API (not feature-flagged).
 | Questionnaire catalog & QA                 | Shipped | Create/publish/deprecate versions; admin test runner; guest test assignments                   |
 | Bullseye Viewer & Simulator (tuning)       | Shipped | Simulator with tunable weights/breakpoints; Viewer operator overrides                          |
 | Acquisitions / VCP standalone tools        | Shipped | `platformStandalone` features appear under operator "Tools" nav                                |
-| Act as user (impersonation)                | Shipped | Session-backed; resolves target's full feature access; start/stop audited                      |
+| Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                      |
 | Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                   |
 | Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                             |
 

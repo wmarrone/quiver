@@ -33,6 +33,12 @@ import {
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
+  assertNonclinicalAccess,
+  rowVisibleByLocationAndCoverage,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import { loadAppliesToLocationIds } from '../services/authz/nonclinicalHostScope'
+import {
   opsLicenseCreateBodyLegacyKeys,
   opsLicensePatchBodyLegacyKeys,
   parseBody,
@@ -304,6 +310,9 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
@@ -316,24 +325,33 @@ export function createOpsLicenseController(dataSource: DataSource): {
       }
       const rows = await qb.getMany()
       const ids = rows.map((r) => r.id)
-      const appliesMap = await loadAppliesToSlugsByLicenseIds(dataSource, ids)
-      const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, ids)
+      const appliesIdMap = await loadAppliesToLocationIds(dataSource, 'license', ids)
+      const visible = rows.filter((row) =>
+        rowVisibleByLocationAndCoverage(
+          p.nonclinicalScope,
+          row.locationId,
+          appliesIdMap.get(row.id) ?? [],
+        ),
+      )
+      const visibleIds = visible.map((r) => r.id)
+      const appliesMap = await loadAppliesToSlugsByLicenseIds(dataSource, visibleIds)
+      const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, visibleIds)
       const ownerLabels = await loadOrgOwnerLabels(
         dataSource,
-        rows.map((r) => r.orgId),
+        visible.map((r) => r.orgId),
       )
       const contactMap = await loadSlugMap(
         dataSource,
         Contact,
-        rows.map((r) => r.contactId).filter((id): id is number => id != null),
+        visible.map((r) => r.contactId).filter((id): id is number => id != null),
       )
       const locationMap = await loadSlugMap(
         dataSource,
         Location,
-        rows.map((r) => r.locationId).filter((id): id is number => id != null),
+        visible.map((r) => r.locationId).filter((id): id is number => id != null),
       )
       res.json(
-        rows.map((row) => {
+        visible.map((row) => {
           const owner = ownerLabels.get(row.orgId)
           return opsLicenseToResponse(
             row,
@@ -353,6 +371,9 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Ops license', 'format-or-missing')
       if (slugParsed == null) {
         return
@@ -368,6 +389,17 @@ export function createOpsLicenseController(dataSource: DataSource): {
       }
       if (!includeDeactivated && row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
+        return
+      }
+      const appliesIds = await loadAppliesToLocationIds(dataSource, 'license', [row.id])
+      if (
+        !rowVisibleByLocationAndCoverage(
+          p.nonclinicalScope,
+          row.locationId,
+          appliesIds.get(row.id) ?? [],
+        )
+      ) {
+        sendOutOfUnitScopeNotFound(res, 'Ops license not found')
         return
       }
       const appliesMap = await loadAppliesToSlugsByLicenseIds(dataSource, [row.id])
@@ -400,6 +432,9 @@ export function createOpsLicenseController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, createOpsLicenseRequestSchema, {
@@ -586,6 +621,9 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Ops license', 'format-only')
       if (slugParsed == null) {
         return
@@ -606,6 +644,19 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
         return
+      }
+      {
+        const appliesIds = await loadAppliesToLocationIds(dataSource, 'license', [existing.id])
+        if (
+          !rowVisibleByLocationAndCoverage(
+            p.nonclinicalScope,
+            existing.locationId,
+            appliesIds.get(existing.id) ?? [],
+          )
+        ) {
+          sendOutOfUnitScopeNotFound(res, 'Ops license not found')
+          return
+        }
       }
 
       const existingOwnerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])
@@ -879,6 +930,9 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Ops license', 'format-or-missing')
       if (slugParsed == null) {
         return
@@ -891,6 +945,19 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
         return
+      }
+      {
+        const appliesIds = await loadAppliesToLocationIds(dataSource, 'license', [existing.id])
+        if (
+          !rowVisibleByLocationAndCoverage(
+            p.nonclinicalScope,
+            existing.locationId,
+            appliesIds.get(existing.id) ?? [],
+          )
+        ) {
+          sendOutOfUnitScopeNotFound(res, 'Ops license not found')
+          return
+        }
       }
 
       const ownerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])

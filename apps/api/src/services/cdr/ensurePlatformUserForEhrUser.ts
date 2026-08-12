@@ -1,5 +1,5 @@
 import { IsNull, type EntityManager } from 'typeorm'
-import type { UserResponse } from '@quiver/types'
+import type { UserResponse, NonclinicalScopeKey } from '@quiver/types'
 import {
   USER_PROVISIONING_STATUS_BY_CODE,
   USER_PROVISIONING_STATUS_BY_KEY,
@@ -121,6 +121,7 @@ export function userToResponseWithMeta(
   u: User,
   locationIds: number[],
   ehrUserSlug: string | null,
+  grant?: { nonclinicalScope: NonclinicalScopeKey; operatingUnitSlugs: string[] },
 ): UserResponse {
   return {
     id: u.id,
@@ -138,5 +139,7 @@ export function userToResponseWithMeta(
     createdAt: u.createdAt.toISOString(),
     updatedAt: u.updatedAt.toISOString(),
     locationIds,
+    nonclinicalScope: grant?.nonclinicalScope ?? 'none',
+    operatingUnitSlugs: grant?.operatingUnitSlugs ?? [],
   }
 }

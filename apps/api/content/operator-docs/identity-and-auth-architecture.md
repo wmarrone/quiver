@@ -124,17 +124,20 @@ Users may belong to more than one org. Each row is one membership; role flags ar
 | ---------------- | ------------------ | -------------------------------------------- |
 | `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
 | `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
-| `is_admin`       | bool               | Org admin in this membership                 |
-| `is_provider`    | bool               | Clinical provider in this membership         |
-| `deactivated_at` | datetime nullable  | Soft-remove membership without deleting user |
+| `is_admin`           | bool               | Org admin in this membership                 |
+| `is_provider`        | bool               | Clinical provider in this membership         |
+| `nonclinical_scope`  | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
+| `deactivated_at`     | datetime nullable  | Soft-remove membership without deleting user |
 
-Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org.
+Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org. New memberships stay `nonclinical_scope = none` until an admin grants practice-wide or selected units.
 
-**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts).
+When scope is `units`, rows in `user_operating_unit_grant` `(user_id, org_id, operating_unit_id)` name the units. The grant hangs off the **hat**, not the user row — the same person can be Waterloo-only in practice A and practice-wide in practice B. `user_location` remains “where they work” (scheduling / future staff roster) and is **not** an access boundary.
+
+**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts), [apps/api/src/entities/UserOperatingUnitGrant.ts](../apps/api/src/entities/UserOperatingUnitGrant.ts).
 
 ### 2.3 `location` and `user_location`
 
-Locations are operational sites (clinics, virtual hubs) owned by an org. Users are assigned to zero or more locations through the `user_location` join table.
+Locations are operational sites (clinics, virtual hubs) owned by an org. Users are assigned to zero or more locations through the `user_location` join table. That join is **staff assignment**, not the non-clinical access grant (see §2.2.1).
 
 `location` columns include type (`physical` | `virtual`), full address parts, country (default `US`), phone, and `deactivated_at`. The join table `user_location` cascades on user/location delete.
 
@@ -359,6 +362,13 @@ type Principal = {
   homeRoleKeys: readonly string[]
   /** Target user id when impersonating; otherwise null. */
   actingAsUserId: number | null
+  /**
+   * Non-clinical row filter for IWMS / user admin / planner actuals / reporting hours.
+   * `unrestricted` | `none` | `{ kind: 'units', operatingUnitIds, locationIds, … }`.
+   * Loaded in principal middleware, reloaded on impersonation (target’s grants),
+   * overridden to `unrestricted` when org-context sets `isCrossOrg`.
+   */
+  nonclinicalScope: NonclinicalScope
 }
 ```
 
@@ -381,7 +391,7 @@ When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContex
 1. Looking up the target org by slug (must be active).
 2. If the target equals home, no-op.
 3. Otherwise, calling [CrossOrgAccessResolver.resolveAccess](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) — platform admins always pass; other principals must have a relationship-graph path. The winning grant supplies `canAccessPhi` (see §6.4).
-4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, and setting `principal.canAccessPhi` from the grant.
+4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, setting `principal.canAccessPhi` from the grant, and setting `principal.nonclinicalScope` to **unrestricted** (unit restriction is a practice-membership concern; Network / operator cross-org sessions are not unit-scoped).
 5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
 
 ### 4.4 Audit context middleware
@@ -549,11 +559,13 @@ The predicate is centralized in [isOperator](../apps/api/src/services/authz/oper
 
 Controllers use `principal.effectiveOrgId` for "list mine / get mine / create here" queries:
 
-- `GET /api/users` → `WHERE u.org_id = principal.effectiveOrgId`.
-- `GET /api/locations` → `WHERE l.org_id = principal.effectiveOrgId`.
+- `GET /api/users` → `WHERE u.org_id = principal.effectiveOrgId` (then a **non-clinical** visibility filter — see below).
+- `GET /api/locations` → `WHERE l.org_id = principal.effectiveOrgId`, then `location_id IN` the granted set when `nonclinicalScope.kind === 'units'`.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
 
-This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs".
+This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Cross-org sessions are **unrestricted** at the operating-unit layer.
+
+**Non-clinical row filter.** Practice memberships carry an explicit operating-unit grant (`resolveNonclinicalScope`). IWMS, user admin, VCP planner actuals, Archimedes hydrate, and reporting hours consult `principal.nonclinicalScope`. Empty grant → `403 /problems/operating-unit-scope-required`. Writes to a location outside the set → **404**, not 403 (do not confirm the other unit’s sites). **CDR / charts / Bullseye / guest workflows stay practice-wide** and ignore this capability. `user_location` is not used as an access boundary.
 
 ### 6.4 Cross-organization access resolution
 

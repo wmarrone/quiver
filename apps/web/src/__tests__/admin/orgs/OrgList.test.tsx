@@ -20,6 +20,7 @@ const orgs = [
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
     userCount: 3,
+    locationCount: 5,
   },
   {
     id: 2,
@@ -34,6 +35,7 @@ const orgs = [
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
     userCount: 0,
+    locationCount: 0,
   },
 ]
 
@@ -73,6 +75,14 @@ describe('OrgList', () => {
     expect(screen.getByRole('link', { name: 'View users for Beta Network (0)' })).toHaveAttribute(
       'href',
       '/admin/orgs/beta/users',
+    )
+    expect(screen.getByRole('link', { name: 'View locations for Alpha Clinic (5)' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/alpha/locations',
+    )
+    expect(screen.getByRole('link', { name: 'View locations for Beta Network (0)' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/beta/locations',
     )
   })
 

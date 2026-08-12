@@ -1,4 +1,5 @@
 /** HTTP API DTOs for `/api/users`. */
+import type { NonclinicalScopeKey } from '../nonclinicalScopes.js'
 import type { UserProvisioningStatusKey } from '../userProvisioningStatuses.js'
 
 export type UserResponse = {
@@ -19,6 +20,10 @@ export type UserResponse = {
   createdAt: string
   updatedAt: string
   locationIds: number[]
+  /** Non-clinical access grant on the membership in the effective org. */
+  nonclinicalScope: NonclinicalScopeKey
+  /** Granted operating-unit slugs when `nonclinicalScope` is `units`; otherwise empty. */
+  operatingUnitSlugs: string[]
 }
 
 export type CreateUserRequest = {
@@ -27,6 +32,10 @@ export type CreateUserRequest = {
   /** Only meaningful for practice orgs; ignored or rejected elsewhere. */
   isProvider?: boolean
   locationIds: number[]
+  /** Defaults to `none` (fail-closed). Ignored for non-practice orgs. */
+  nonclinicalScope?: NonclinicalScopeKey
+  /** Required when `nonclinicalScope` is `units`. */
+  operatingUnitSlugs?: string[]
   /** Rejected with 400 if present and not equal to effective org (use header context instead). */
   orgId?: number
 }
@@ -38,6 +47,8 @@ export type PatchUserRequest = {
   isAdmin?: boolean
   isProvider?: boolean
   locationIds?: number[]
+  nonclinicalScope?: NonclinicalScopeKey
+  operatingUnitSlugs?: string[]
   cognitoSub?: never
   orgId?: never
 }

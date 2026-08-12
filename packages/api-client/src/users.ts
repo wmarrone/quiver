@@ -48,6 +48,7 @@ export type UsersApi = {
     xOrgContext?: string,
   ): Promise<UserOrgMembershipResponse>
   removeMembership(userSlug: string, orgSlug: string, xOrgContext?: string): Promise<void>
+  grantPracticeWide(xOrgContext?: string): Promise<{ updated: number }>
 }
 
 export function createUsersApi(client: ApiRequester): UsersApi {
@@ -148,6 +149,12 @@ export function createUsersApi(client: ApiRequester): UsersApi {
         `/api/users/${encodeURIComponent(userSlug)}/memberships/${encodeURIComponent(orgSlug)}`,
         ctx(xOrgContext),
       )
+    },
+
+    grantPracticeWide(xOrgContext) {
+      return client.request<{ updated: number }>('POST', '/api/users/grant-practice-wide', {
+        ...ctx(xOrgContext),
+      })
     },
   }
 }

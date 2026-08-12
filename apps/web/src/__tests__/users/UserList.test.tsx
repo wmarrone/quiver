@@ -69,6 +69,8 @@ const activeUser: UserResponse = {
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
   locationIds: [10],
+  nonclinicalScope: 'practice',
+  operatingUnitSlugs: [],
 }
 
 const memberUser: UserResponse = {

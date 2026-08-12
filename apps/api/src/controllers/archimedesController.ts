@@ -4,6 +4,10 @@ import { z } from 'zod'
 import { ARCHIMEDES_LEVER_DEFINITIONS, type ArchimedesLeverKey } from '@quiver/types'
 
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import {
+  assertNonclinicalAccess,
+  inScopeLocationIds,
+} from '../services/authz/resolveNonclinicalScope'
 import { DEFAULT_INPUTS, getArchimedesMeta } from '../services/archimedes/defaults'
 import { hydrateArchimedesFromPlannerActuals } from '../services/archimedes/hydrateFromPlannerActuals'
 import { runSimulate } from '../services/archimedes/runSimulate'
@@ -120,6 +124,9 @@ export function createArchimedesController(dataSource: DataSource): {
     plannerHydrate: async (req, res) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const parsed = plannerHydrateQuerySchema.safeParse(req.query)
       if (!parsed.success) {
@@ -128,7 +135,12 @@ export function createArchimedesController(dataSource: DataSource): {
       }
 
       const { horizon } = parsed.data
-      const actuals = await actualsService.getActuals(p.effectiveOrgId, horizon)
+      const granted = inScopeLocationIds(p.nonclinicalScope)
+      const actuals = await actualsService.getActuals(
+        p.effectiveOrgId,
+        horizon,
+        granted != null ? { locationIds: granted, scopeKind: 'operating_unit' } : undefined,
+      )
       const {
         inputs: hydratedBase,
         pulledKeys,

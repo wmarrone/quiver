@@ -82,22 +82,22 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Act as user…</DialogTitle>
+          <DialogTitle>Impersonate user</DialogTitle>
           <DialogDescription>
             Choose an organization, search for a user, and experience Quiver as that account.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           <div className="space-y-2">
-            <Label htmlFor="act-as-org">Organization</Label>
+            <Label htmlFor="impersonate-org">Organization</Label>
             <Select
               value={slug.length > 0 ? slug : undefined}
               onValueChange={setOrgSlug}
               disabled={orgsQuery.isLoading}
             >
-              <SelectTrigger id="act-as-org" className="w-full">
+              <SelectTrigger id="impersonate-org" className="w-full">
                 <SelectValue
                   placeholder={orgsQuery.isLoading ? 'Loading…' : 'Select organization'}
                 />
@@ -112,9 +112,9 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="act-as-q">Filter by email</Label>
+            <Label htmlFor="impersonate-q">Filter by email</Label>
             <Input
-              id="act-as-q"
+              id="impersonate-q"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="name@"
@@ -122,7 +122,7 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
               disabled={slug.length === 0}
             />
           </div>
-          <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border p-2">
+          <div className="max-h-[min(50vh,28rem)] space-y-1 overflow-y-auto rounded-md border p-2">
             {slug.length === 0 ? (
               <p className="text-muted-foreground p-2 text-sm">
                 Select an organization to load users.
@@ -152,7 +152,7 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
                     disabled={pendingId != null}
                     onClick={() => void start(u.id)}
                   >
-                    {pendingId === u.id ? 'Starting…' : 'Act as'}
+                    {pendingId === u.id ? 'Starting…' : 'Impersonate'}
                   </Button>
                 </div>
               ))

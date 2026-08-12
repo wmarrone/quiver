@@ -315,7 +315,7 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 | `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
 | `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
 | `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
-| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false)                                                           |
+| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false, **non-clinical access `none`**) |
 | `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
 
 ### 6.3 Enabling JIT for an auth domain
@@ -330,7 +330,8 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 The user has a valid session and can access the application, but:
 
 - They have **no admin rights**. If they need org-admin access, a platform admin or org admin must flip `is_admin = true`.
-- They are **not assigned to any locations**. Use `PATCH /api/users/:slug` with `locationIds` to assign them.
+- They are **not assigned to any locations**. Use `PATCH /api/users/:slug` with `locationIds` to assign them. Location assignment is “where they work” and does **not** grant IWMS / planner access.
+- They have **no non-clinical grant** (`none`). Clinical features still work; Operational / user admin / VCP planner stay hidden until someone grants **Entire practice** or **Selected operating units**.
 - Their `first_name` may be an empty string if the IdP did not send a `given_name` claim. The admin can update it.
 
 ### 6.5 Audit trail for JIT provisioning
@@ -393,7 +394,7 @@ Every cross-organization action is audited with `effective_org_id` set to the ta
 
 **Org context** (`X-Org-Context`) switches which **organization** rows apply for a request, but the **user** is still the signed-in account.
 
-**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner (target email + **current org name**), an **Act as user…** dialog on the operator shell (org slug + email search via `GET /api/me/impersonate/candidates`), and a per-row Impersonate action on org user lists.
+**User impersonation** is for **platform operators** only: it swaps the **effective** user (and their home org / roles) for the rest of the session so the operator experiences Quiver **as that user**, including `GET /api/me/feature-access` and customer routes. It is driven by the server session (`actingAsUserId`), **not** a client header — start with `POST /api/me/impersonate` `{ "userId": <id> }`, stop with `DELETE /api/me/impersonate`. The SPA shows a banner (target email + **current org name**), an **Impersonate user…** dialog on the operator shell (org slug + email search via `GET /api/me/impersonate/candidates`), and a per-row Impersonate action on org user lists.
 
 Operational rules:
 
@@ -512,8 +513,16 @@ If Cognito returns an error during provisioning (including failure to attach the
 For each end user the customer needs:
 
 1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx).
-2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations.
+2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations. Set **Non-clinical access** separately: **None** (default), **Entire practice**, or **Selected operating units**. Location checklists are “where they work” and do not change access.
 3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list (unless the org is the Platform org). For shared domains, pick the correct org in the invite dialog when prompted. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+
+**Go-live grant checklist (before the first cohort signs in):**
+
+1. For each practice, grant **Entire practice** to finance, exec, and practice-wide managers.
+2. Grant **Selected operating units** to unit managers (e.g. AudHQ / Waterloo) — including Organization admins who should not see the other unit.
+3. Optional operator cutover: `POST /api/users/grant-practice-wide` grants practice-wide to all current members of the org (`requireOperator`). Use this once when turning the filter on for an already-populated practice; new invites still start at `none`.
+
+The migration does **not** backfill. Existing members without a grant lose IWMS / planner / user-admin until granted. Clinical nav is unchanged.
 
 For locations: [`/admin/orgs/:slug/locations`](../apps/web/src/routes/admin/orgs/[slug]/locations.tsx). Each location has a name, a type (`physical` or `virtual`), and optional address/phone fields.
 
@@ -542,7 +551,25 @@ To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.2 Deactivating a user
 
-`DELETE /api/users/:slug` sets `deactivated_at`. The user keeps their session cookie but the next API call rejects with `401` because principal reload sees the deactivation. Audit: `USER_DEACTIVATED`.
+`DELETE /api/users/:slug` sets `deactivated_at`. The user keeps their session cookie but the next API call rejects with `401` because principal reload sees the deactivation. Audit: `USER_DEACTIVATED`. Unit-scoped admins cannot deactivate a practice-wide user.
+
+### 9.2.1 Granting non-clinical (operating-unit) access
+
+On the user create/edit dialog and the memberships panel, **Non-clinical access** is separate from the Locations checklist:
+
+| Grant | Effect |
+| ----- | ------ |
+| **None** (default) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
+| **Entire practice** | Unrestricted within that practice, including future units and Unattributed / needs-assignment sites. |
+| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. Unassigned sites are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay practice-wide only. |
+
+Who may write grants on a practice membership:
+
+- Operators and practice-wide admins of that org: any value.
+- Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide user.
+- Non-admins: cannot write grants.
+
+A Waterloo manager can be Organization admin without seeing AudHQ. Network hats and `X-Org-Context` stay unrestricted while that Network (or other parent) is the active org.
 
 ### 9.3 Deactivating a location
 
@@ -699,7 +726,7 @@ In **dev** and **test**, email domains that are **subdomains of `example.com`** 
 
 In **production** (and other deployed envs), `*.example.com` auth domains are **rejected** at create.
 
-**Workflow:** Admin → org → Auth domains → domain `demo-practice.example.com` → add users → Act as user from the operator shell.
+**Workflow:** Admin → org → Auth domains → domain `demo-practice.example.com` → add users → Impersonate user from the operator shell.
 
 ### 12.2 Smoke testing a deployed API
 

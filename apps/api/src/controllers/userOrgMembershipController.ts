@@ -9,6 +9,7 @@ import {
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
+import { UserOperatingUnitGrant } from '../entities/UserOperatingUnitGrant'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { problems } from '../middleware/problemFactories'
 import { parseBody } from '../util/zodBody'
@@ -19,6 +20,17 @@ import {
   DomainNotAllowedError,
 } from '../services/users/DomainMatchValidator'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import { assertNonclinicalAccess } from '../services/authz/resolveNonclinicalScope'
+import {
+  forbidGrantWrite,
+  loadGrantDisplay,
+  prepareGrantWrite,
+  replaceMembershipGrants,
+  sendGrantPrepareFailure,
+  subjectIsReadOnlyForCaller,
+  type GrantWriteInput,
+  type MembershipGrantDisplay,
+} from '../services/authz/nonclinicalGrantService'
 
 class LastMembershipError extends Error {
   override readonly name = 'LastMembershipError'
@@ -28,7 +40,11 @@ function auditW(req: Request): AuditLogWriter {
   return (req as Request & { audit: AuditLogWriter }).audit
 }
 
-function toResponse(m: UserOrgMembership, org: Org): UserOrgMembershipResponse {
+function toResponse(
+  m: UserOrgMembership,
+  org: Org,
+  grant: MembershipGrantDisplay,
+): UserOrgMembershipResponse {
   return {
     orgId: m.orgId,
     orgSlug: org.slug,
@@ -36,6 +52,8 @@ function toResponse(m: UserOrgMembership, org: Org): UserOrgMembershipResponse {
     orgType: org.type,
     isAdmin: m.isAdmin,
     isProvider: m.isProvider,
+    nonclinicalScope: grant.nonclinicalScope,
+    operatingUnitSlugs: grant.operatingUnitSlugs,
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
     deactivatedAt: m.deactivatedAt != null ? m.deactivatedAt.toISOString() : null,
@@ -75,6 +93,9 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
   return {
     list: async (req, res) => {
       const p = requirePrincipal(req)
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const userSlug = requireSlugParam(req, res, 'User', 'format-only')
       if (userSlug == null) {
         return
@@ -93,18 +114,22 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           ? []
           : await dataSource.getRepository(Org).find({ where: orgIds.map((id) => ({ id })) })
       const orgById = new Map(orgs.map((o) => [o.id, o]))
-      const memberships = rows
-        .map((m) => {
-          const org = orgById.get(m.orgId)
-          return org != null ? toResponse(m, org) : null
-        })
-        .filter((r): r is UserOrgMembershipResponse => r != null)
+      const memberships: UserOrgMembershipResponse[] = []
+      for (const m of rows) {
+        const org = orgById.get(m.orgId)
+        if (org == null) continue
+        const grant = await loadGrantDisplay(dataSource, m.userId, m.orgId)
+        memberships.push(toResponse(m, org, grant))
+      }
       const body: UserOrgMembershipListResponse = { memberships }
       res.json(body)
     },
 
     create: async (req, res) => {
       const p = requirePrincipal(req)
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const userSlug = requireSlugParam(req, res, 'User', 'format-only')
       if (userSlug == null) {
         return
@@ -151,8 +176,18 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       }
       const isAdmin = parsed.value.isAdmin ?? false
       const isProvider = parsed.value.isProvider ?? false
-      if (isProvider && !isPracticeOrgTypeCode(org.type)) {
+      const orgIsPractice = isPracticeOrgTypeCode(org.type)
+      if (isProvider && !orgIsPractice) {
         problems.invalidRole(res)
+        return
+      }
+      const grantInput: GrantWriteInput = {
+        nonclinicalScope: parsed.value.nonclinicalScope ?? 'none',
+        operatingUnitSlugs: parsed.value.operatingUnitSlugs ?? [],
+      }
+      const prepared = await prepareGrantWrite(dataSource, p, org.id, orgIsPractice, grantInput)
+      if (!prepared.ok) {
+        await sendGrantPrepareFailure(req, res, p, prepared)
         return
       }
       const isReactivation = existing != null
@@ -172,7 +207,9 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
             deactivatedAt: null,
           })
         }
-        return em.save(row)
+        const persisted = await em.save(row)
+        await replaceMembershipGrants(em, user.id, org.id, prepared.write, prepared.unitIds)
+        return persisted
       })
       await auditW(req).log({
         action: isReactivation ? 'MEMBERSHIP_UPDATED' : 'MEMBERSHIP_ADDED',
@@ -183,14 +220,20 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           orgSlug: org.slug,
           isAdmin,
           isProvider,
+          nonclinicalScope: prepared.write.nonclinicalScope,
+          operatingUnitSlugs: prepared.write.operatingUnitSlugs,
           ...(isReactivation ? { reactivated: true } : {}),
         },
       })
-      res.status(201).json(toResponse(saved, org))
+      const grant = await loadGrantDisplay(dataSource, saved.userId, saved.orgId)
+      res.status(201).json(toResponse(saved, org, grant))
     },
 
     patch: async (req, res) => {
       const p = requirePrincipal(req)
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const userSlug = requireSlugParam(req, res, 'User', 'format-only')
       if (userSlug == null) {
         return
@@ -212,7 +255,13 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      if (parsed.value.isAdmin == null && parsed.value.isProvider == null) {
+      const grantFieldsPresent =
+        parsed.value.nonclinicalScope != null || parsed.value.operatingUnitSlugs != null
+      if (
+        parsed.value.isAdmin == null &&
+        parsed.value.isProvider == null &&
+        !grantFieldsPresent
+      ) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', 'No fields to update')
         return
       }
@@ -234,9 +283,39 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Membership not found')
         return
       }
-      if (parsed.value.isProvider === true && !isPracticeOrgTypeCode(org.type)) {
+      const currentGrant = await loadGrantDisplay(dataSource, user.id, org.id)
+      if (subjectIsReadOnlyForCaller(p, currentGrant)) {
+        if (
+          parsed.value.isAdmin != null ||
+          parsed.value.isProvider != null ||
+          grantFieldsPresent
+        ) {
+          await forbidGrantWrite(
+            req,
+            res,
+            p,
+            'You cannot change grants or admin flags for a practice-wide user',
+          )
+          return
+        }
+      }
+      const orgIsPractice = isPracticeOrgTypeCode(org.type)
+      if (parsed.value.isProvider === true && !orgIsPractice) {
         problems.invalidRole(res)
         return
+      }
+      let preparedGrant: { write: GrantWriteInput; unitIds: number[] } | null = null
+      if (grantFieldsPresent) {
+        const desired: GrantWriteInput = {
+          nonclinicalScope: parsed.value.nonclinicalScope ?? currentGrant.nonclinicalScope,
+          operatingUnitSlugs: parsed.value.operatingUnitSlugs ?? currentGrant.operatingUnitSlugs,
+        }
+        const prepared = await prepareGrantWrite(dataSource, p, org.id, orgIsPractice, desired)
+        if (!prepared.ok) {
+          await sendGrantPrepareFailure(req, res, p, prepared)
+          return
+        }
+        preparedGrant = { write: prepared.write, unitIds: prepared.unitIds }
       }
       const changed: string[] = []
       if (parsed.value.isAdmin != null && parsed.value.isAdmin !== row.isAdmin) {
@@ -247,13 +326,19 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         row.isProvider = parsed.value.isProvider
         changed.push('isProvider')
       }
+      if (preparedGrant != null) {
+        changed.push('nonclinicalScope')
+        if (preparedGrant.write.nonclinicalScope === 'units') {
+          changed.push('operatingUnitSlugs')
+        }
+      }
       if (changed.length === 0) {
-        res.json(toResponse(row, org))
+        res.json(toResponse(row, org, currentGrant))
         return
       }
       await dataSource.transaction(async (em) => {
         await em.save(row)
-        if (org.id === user.orgId) {
+        if (org.id === user.orgId && (changed.includes('isAdmin') || changed.includes('isProvider'))) {
           await em.getRepository(User).update(
             { id: user.id },
             {
@@ -262,18 +347,35 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
             },
           )
         }
+        if (preparedGrant != null) {
+          await replaceMembershipGrants(em, user.id, org.id, preparedGrant.write, preparedGrant.unitIds)
+        }
       })
       await auditW(req).log({
         action: 'MEMBERSHIP_UPDATED',
         resourceType: 'user',
         resourceId: user.id,
-        details: { userSlug: user.slug, orgSlug: org.slug, changed },
+        details: {
+          userSlug: user.slug,
+          orgSlug: org.slug,
+          changed,
+          ...(preparedGrant != null
+            ? {
+                nonclinicalScope: preparedGrant.write.nonclinicalScope,
+                operatingUnitSlugs: preparedGrant.write.operatingUnitSlugs,
+              }
+            : {}),
+        },
       })
-      res.json(toResponse(row, org))
+      const grant = await loadGrantDisplay(dataSource, user.id, org.id)
+      res.json(toResponse(row, org, grant))
     },
 
     remove: async (req, res) => {
       const p = requirePrincipal(req)
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const userSlug = requireSlugParam(req, res, 'User', 'format-only')
       if (userSlug == null) {
         return
@@ -318,6 +420,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           }
           row.deactivatedAt = new Date()
           await em.getRepository(UserOrgMembership).save(row)
+          await em.getRepository(UserOperatingUnitGrant).delete({ userId: user.id, orgId: org.id })
         })
       } catch (e) {
         if (e instanceof LastMembershipError) {

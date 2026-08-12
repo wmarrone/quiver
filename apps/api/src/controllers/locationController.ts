@@ -38,6 +38,14 @@ import {
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+  inScopeLocationIds,
+  locationInNonclinicalScope,
+  operatingUnitInNonclinicalScope,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import {
   locationCreateBodyLegacyKeys,
   locationPatchBodyLegacyKeys,
   parseBody,
@@ -359,6 +367,9 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
@@ -366,6 +377,14 @@ export function createLocationController(dataSource: DataSource): {
         .createQueryBuilder('l')
         .where('l.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
         .orderBy('l.name', 'ASC')
+      const scopedIds = inScopeLocationIds(p.nonclinicalScope)
+      if (scopedIds != null) {
+        if (scopedIds.length === 0) {
+          res.json([])
+          return
+        }
+        qb.andWhere('l.id IN (:...scopedIds)', { scopedIds })
+      }
       if (!includeDeactivated) {
         qb.andWhere('l.deactivatedAt IS NULL')
       }
@@ -414,6 +433,9 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Location', 'format-or-missing')
       if (slugParsed == null) {
         return
@@ -429,6 +451,10 @@ export function createLocationController(dataSource: DataSource): {
       }
       if (!includeDeactivated && l.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
+        return
+      }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, l.id)) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
         return
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [l.id])
@@ -454,6 +480,9 @@ export function createLocationController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, createLocationRequestSchema, {
@@ -486,6 +515,22 @@ export function createLocationController(dataSource: DataSource): {
         res,
       )
       if (operatingUnitId === undefined) return
+      if (p.nonclinicalScope.kind === 'units') {
+        if (operatingUnitId == null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'New locations must be assigned to one of your operating units.',
+          )
+          return
+        }
+        if (!operatingUnitInNonclinicalScope(p.nonclinicalScope, operatingUnitId)) {
+          sendOutOfUnitScopeNotFound(res, 'Location not found')
+          return
+        }
+      }
       const tagIds =
         v.tagSlugs != null
           ? await resolveTagIdsForOwner(dataSource, target.ownerOrgId, v.tagSlugs, res)
@@ -596,6 +641,11 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const parsed = parseBody(req.body, locationImportRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -612,6 +662,9 @@ export function createLocationController(dataSource: DataSource): {
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Location', 'format-only')
@@ -632,6 +685,10 @@ export function createLocationController(dataSource: DataSource): {
       })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
+        return
+      }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, existing.id)) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
         return
       }
       const existingOwnerLabels = await loadOrgOwnerLabels(dataSource, [existing.orgId])
@@ -659,6 +716,22 @@ export function createLocationController(dataSource: DataSource): {
       )
       // Omitted operatingUnitSlug yields undefined (skip). Invalid slug already sent 400.
       if (v.operatingUnitSlug !== undefined && nextOperatingUnitId === undefined) return
+      if (p.nonclinicalScope.kind === 'units' && v.operatingUnitSlug !== undefined) {
+        if (nextOperatingUnitId == null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Locations must stay assigned to one of your operating units.',
+          )
+          return
+        }
+        if (!operatingUnitInNonclinicalScope(p.nonclinicalScope, nextOperatingUnitId)) {
+          sendOutOfUnitScopeNotFound(res, 'Location not found')
+          return
+        }
+      }
       const nextTagIds =
         v.tagSlugs != null
           ? await resolveTagIdsForOwner(dataSource, target.ownerOrgId, v.tagSlugs, res)
@@ -812,6 +885,9 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Location', 'format-only')
       if (slugParsed == null) {
         return
@@ -825,6 +901,10 @@ export function createLocationController(dataSource: DataSource): {
       }
       if (l.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
+        return
+      }
+      if (!locationInNonclinicalScope(p.nonclinicalScope, l.id)) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
         return
       }
       const ownerLabels = await loadOrgOwnerLabels(dataSource, [l.orgId])

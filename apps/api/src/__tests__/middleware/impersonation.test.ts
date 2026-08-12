@@ -3,11 +3,15 @@ import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AuditLog } from '../../entities/AuditLog'
+import { Location } from '../../entities/Location'
+import { OperatingUnit } from '../../entities/OperatingUnit'
+import { User } from '../../entities/User'
+import { UserOperatingUnitGrant } from '../../entities/UserOperatingUnitGrant'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { createImpersonationMiddleware } from '../../middleware/impersonation'
 import { appendOnlyAuditLogGuards } from '../../repositories/auditLogRepository'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
-import { User } from '../../entities/User'
 import type * as UserOrgMembershipServiceModule from '../../services/users/UserOrgMembershipService'
 
 vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) => {
@@ -95,11 +99,25 @@ function makeUserOrg(opts: {
   return u
 }
 
-function makeDataSource(opts: { findUser: (id: number) => User | null }): {
+function makeDataSource(opts: {
+  findUser: (id: number) => User | null
+  membership?: { userId: number; orgId: number; nonclinicalScope: number }
+  grants?: { userId: number; orgId: number; operatingUnitId: number }[]
+  units?: { id: number; orgId: number; slug: string; deactivatedAt: Date | null }[]
+  locations?: {
+    id: number
+    orgId: number
+    operatingUnitId: number | null
+    deactivatedAt: Date | null
+  }[]
+}): {
   ds: DataSource
   auditRows: object[]
 } {
   const auditRows: object[] = []
+  const grants = opts.grants ?? []
+  const units = opts.units ?? []
+  const locations = opts.locations ?? []
   const ds = {
     getRepository: (e: object) => {
       if (e === User) {
@@ -117,7 +135,67 @@ function makeDataSource(opts: { findUser: (id: number) => User | null }): {
           }),
         }
       }
-      return { extend: () => ({}) }
+      if (e === UserOrgMembership) {
+        return {
+          findOne: async ({ where }: { where: { userId: number; orgId: number } }) => {
+            if (
+              opts.membership != null &&
+              opts.membership.userId === where.userId &&
+              opts.membership.orgId === where.orgId
+            ) {
+              return opts.membership
+            }
+            return null
+          },
+        }
+      }
+      if (e === UserOperatingUnitGrant) {
+        return {
+          find: async ({ where }: { where: { userId: number; orgId: number } }) =>
+            grants.filter((g) => g.userId === where.userId && g.orgId === where.orgId),
+        }
+      }
+      if (e === OperatingUnit) {
+        return {
+          find: async ({ where }: { where: { id: unknown; orgId: number } }) => {
+            const ids =
+              where.id != null &&
+              typeof where.id === 'object' &&
+              'value' in where.id &&
+              Array.isArray((where.id as { value: unknown }).value)
+                ? ((where.id as { value: number[] }).value)
+                : []
+            return units.filter(
+              (u) => ids.includes(u.id) && u.orgId === where.orgId && u.deactivatedAt == null,
+            )
+          },
+        }
+      }
+      if (e === Location) {
+        return {
+          find: async ({ where }: { where: { orgId: number; operatingUnitId: unknown } }) => {
+            const ids =
+              where.operatingUnitId != null &&
+              typeof where.operatingUnitId === 'object' &&
+              'value' in where.operatingUnitId &&
+              Array.isArray((where.operatingUnitId as { value: unknown }).value)
+                ? ((where.operatingUnitId as { value: number[] }).value)
+                : []
+            return locations.filter(
+              (l) =>
+                l.orgId === where.orgId &&
+                l.operatingUnitId != null &&
+                ids.includes(l.operatingUnitId) &&
+                l.deactivatedAt == null,
+            )
+          },
+        }
+      }
+      return {
+        findOne: async () => null,
+        find: async () => [],
+        extend: () => ({}),
+      }
     },
   } as unknown as DataSource
   return { ds, auditRows }
@@ -304,6 +382,39 @@ describe('createImpersonationMiddleware', () => {
     expect(p.homeOrgType).toBe(PLATFORM_ORG_TYPE_CODE)
     expect(p.homeIsAdmin).toBe(true)
     expect(session.actingAsUserId).toBe(42)
+    expect(p.nonclinicalScope).toEqual({ kind: 'none' })
+  })
+
+  it('act-as a unit manager inherits the target restriction', async () => {
+    const target = makeUserOrg({
+      id: 42,
+      orgId: 200,
+      orgType: 2,
+      orgSlug: 'acme',
+      isAdmin: true,
+      isProvider: false,
+    })
+    const { ds } = makeDataSource({
+      findUser: () => target,
+      membership: { userId: 42, orgId: 200, nonclinicalScope: 2 },
+      grants: [{ userId: 42, orgId: 200, operatingUnitId: 7 }],
+      units: [{ id: 7, orgId: 200, slug: 'waterloo', deactivatedAt: null }],
+      locations: [{ id: 101, orgId: 200, operatingUnitId: 7, deactivatedAt: null }],
+    })
+    const mw = createImpersonationMiddleware(ds)
+    const p = operatorPrincipal()
+    expect(p.nonclinicalScope).toEqual({ kind: 'unrestricted' })
+    const session = withSession(42)
+    const req = makeReq(p, session)
+    const next = vi.fn()
+    await mw(req, makeRes(), next)
+    expect(next).toHaveBeenCalledWith()
+    expect(p.nonclinicalScope).toEqual({
+      kind: 'units',
+      operatingUnitIds: [7],
+      operatingUnitSlugs: ['waterloo'],
+      locationIds: [101],
+    })
   })
 
   it('honors session.activeOrgId membership for the target', async () => {

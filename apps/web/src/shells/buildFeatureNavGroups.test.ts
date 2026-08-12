@@ -188,6 +188,70 @@ describe('buildFeatureNavGroups', () => {
     expect(equipmentTitles).not.toContain('Practice')
   })
 
+  it('hides business-family nav when nonclinicalScopeKind is none, keeping VCP calculator', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({
+        orgType: 2,
+        homeOrgType: 2,
+        orgSlug: 'acme',
+        nonclinicalScopeKind: 'none',
+      }),
+      features: {
+        features: [
+          'vcp.calculator',
+          'vcp.planner',
+          'org-admin.users.manage',
+          'org-admin.locations.manage',
+          'operational.facilities.manage',
+          'financial.dashboard.practice',
+          'acquisitions.summary',
+          'cdr.clinical-review.read',
+        ],
+      },
+      includeLocations: true,
+    })
+    const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
+    expect(titles).toContain('VCP Calculator')
+    expect(titles).not.toContain('VCP Planner')
+    expect(titles).not.toContain('Plans')
+    expect(titles).not.toContain('Users')
+    expect(titles).not.toContain('Locations')
+    expect(titles).not.toContain('Acquisition summary')
+    expect(titles).toContain('Clinical Data Review')
+    expect(groups.some((g) => g.label === 'Operational')).toBe(false)
+  })
+
+  it('hides acquisitions and VCP plans when unit-scoped, keeping operational and planner', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({
+        orgType: 2,
+        homeOrgType: 2,
+        orgSlug: 'acme',
+        nonclinicalScopeKind: 'units',
+        operatingUnitSlugs: ['waterloo'],
+      }),
+      features: {
+        features: [
+          'vcp.calculator',
+          'vcp.planner',
+          'operational.facilities.manage',
+          'acquisitions.summary',
+          'financial.dashboard.practice',
+        ],
+      },
+      includeLocations: true,
+    })
+    const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
+    expect(titles).toContain('VCP Calculator')
+    expect(titles).toContain('VCP Planner')
+    expect(titles).not.toContain('Plans')
+    expect(titles).not.toContain('Acquisition summary')
+    expect(groups.some((g) => g.label === 'Operational')).toBe(true)
+    expect(groups.some((g) => g.label === 'Financial')).toBe(true)
+  })
+
   it('hides facilities/equipment nav when operationalScopeOrgCount is 0', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',

@@ -56,6 +56,8 @@ On the **Platform** org, the same admin flag means **platform operator** (Quiver
 
 Where defaults differ by manager vs provider, the effective user may have **multiple role keys**; feature resolution **unions** enabled features across those roles.
 
+**Operating-unit grants** are a row filter on top of features, not a new feature key. A `p:Manager` (Organization admin) can be limited to selected operating units — they keep the same feature keys but IWMS / user admin / planner actuals only show those units. Empty grant hides business-family nav even when the keys are on. Clinical features stay practice-wide. See [IWMS §2a](iwms-operations-and-portfolio-scoping.md) and [Identity operations](identity-and-auth-operations.md) §9.2.1.
+
 ### 3.3 Non-practice customer orgs
 
 | Persona          | Organization admin |
@@ -111,7 +113,7 @@ There is **no parent “app”** gate — only features matter for customers.
 ### 5.4 Platform operators and impersonation
 
 - While **not** impersonating, `GET /api/me/feature-access` returns only **`platformStandalone`** features enabled for the platform org and role (not org-admin, CDR, or `bullseye.viewer`).
-- **Act as user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves the full customer catalog for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
+- **Impersonate user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves the full customer catalog for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
 
 ### 5.5 Audit
 
@@ -148,7 +150,7 @@ Route guards still enforce **features** on the server; shells and nav sections o
 Confirm Organization admin, then **Manage users** in defaults or overrides for that org type / org.
 
 **A platform operator needs to debug a customer issue.**  
-Use **Act as user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access.
+Use **Impersonate user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access.
 
 **A buying group wants an extra capability.**  
 Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it).

@@ -20,6 +20,9 @@ function makeRes(): { res: Response; bag: { body?: unknown; status?: number } } 
       bag.status = c
       return this
     },
+    type() {
+      return this
+    },
     json(b: unknown) {
       bag.body = b
       return this
@@ -109,11 +112,46 @@ describe('archimedesController planner routes', () => {
     await controller.plannerHydrate(makeReq(principal, { query: { horizon: 'T12' } }), res, vi.fn())
 
     expect(getActuals).toHaveBeenCalledOnce()
-    expect(getActuals).toHaveBeenCalledWith(10, 'T12')
+    expect(getActuals).toHaveBeenCalledWith(10, 'T12', undefined)
     expect(bag.body).toMatchObject({
       actualsHorizon: 'T12',
       pulledKeys: expect.any(Array),
     })
+  })
+
+  it('plannerHydrate passes granted locationIds for unit-scoped callers', async () => {
+    const unitPrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      nonclinicalScope: {
+        kind: 'units',
+        operatingUnitIds: [7],
+        operatingUnitSlugs: ['waterloo'],
+        locationIds: [101, 102],
+      },
+    })
+    const { res } = makeRes()
+    await controller.plannerHydrate(
+      makeReq(unitPrincipal, { query: { horizon: 'T12' } }),
+      res,
+      vi.fn(),
+    )
+    expect(getActuals).toHaveBeenCalledWith(10, 'T12', {
+      locationIds: [101, 102],
+      scopeKind: 'operating_unit',
+    })
+  })
+
+  it('plannerHydrate 403 when the caller has no non-clinical grant', async () => {
+    const nonePrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      nonclinicalScope: { kind: 'none' },
+    })
+    const { res, bag } = makeRes()
+    await controller.plannerHydrate(makeReq(nonePrincipal, { query: { horizon: 'T12' } }), res, vi.fn())
+    expect(bag.status).toBe(403)
+    expect(getActuals).not.toHaveBeenCalled()
   })
 
   it('plannerSimulate does not call getActuals', () => {

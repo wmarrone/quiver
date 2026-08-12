@@ -42,6 +42,21 @@ import {
   listEligibleOrgsForInviteEmail,
   listInviteDomainsForOrg,
 } from '../services/authDomains/AuthDomainMembershipService'
+import {
+  assertNonclinicalAccess,
+  inScopeLocationIds,
+} from '../services/authz/resolveNonclinicalScope'
+import {
+  forbidGrantWrite,
+  loadGrantDisplay,
+  loadGrantDisplayMap,
+  prepareGrantWrite,
+  replaceMembershipGrants,
+  sendGrantPrepareFailure,
+  subjectIsReadOnlyForCaller,
+  subjectIsVisibleToCaller,
+  type GrantWriteInput,
+} from '../services/authz/nonclinicalGrantService'
 
 function parseOptionalBool(v: unknown): boolean | null | 'invalid' {
   if (v == null || v === '') {
@@ -67,11 +82,20 @@ function parsePositiveInt(v: unknown): number | null | 'invalid' {
   return n
 }
 
-async function loadActiveLocationIds(dataSource: DataSource, userId: number): Promise<number[]> {
+async function loadActiveLocationIds(
+  dataSource: DataSource,
+  userId: number,
+  orgId: number,
+): Promise<number[]> {
   const rows = await dataSource
     .getRepository(UserLocation)
     .createQueryBuilder('ul')
-    .innerJoin(Location, 'l', 'l.id = ul.locationId AND l.deactivatedAt IS NULL')
+    .innerJoin(
+      Location,
+      'l',
+      'l.id = ul.locationId AND l.deactivatedAt IS NULL AND l.orgId = :orgId',
+      { orgId },
+    )
     .select('ul.locationId', 'locationId')
     .where('ul.userId = :uid', { uid: userId })
     .getRawMany<{ locationId: number }>()
@@ -82,10 +106,14 @@ async function validateLocationIdsBelongToOrg(
   dataSource: DataSource,
   orgId: number,
   locationIds: readonly number[],
+  allowedLocationIds: number[] | null,
 ): Promise<boolean> {
   const unique = [...new Set(locationIds)]
   if (unique.length === 0) {
     return true
+  }
+  if (allowedLocationIds != null && unique.some((id) => !allowedLocationIds.includes(id))) {
+    return false
   }
   const rows = await dataSource.getRepository(Location).find({
     where: { orgId, deactivatedAt: IsNull(), id: In(unique) },
@@ -184,11 +212,15 @@ export function createUserController(dataSource: DataSource): {
   update: RequestHandler
   remove: RequestHandler
   ensureFromEhrUser: RequestHandler
+  grantPracticeWide: RequestHandler
 } {
   return {
     inviteEligibleOrgs: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const emailRaw = typeof req.query.email === 'string' ? req.query.email.trim() : ''
@@ -212,6 +244,9 @@ export function createUserController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const domains = await listInviteDomainsForOrg(dataSource, p.effectiveOrgId)
       const body: InviteAuthDomainsResponse = { domains }
       res.json(body)
@@ -220,6 +255,9 @@ export function createUserController(dataSource: DataSource): {
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const orgId = p.effectiveOrgId
@@ -277,10 +315,17 @@ export function createUserController(dataSource: DataSource): {
         orgId,
         users.map((u) => u.id),
       )
+      const grants = await loadGrantDisplayMap(
+        dataSource,
+        orgId,
+        users.map((u) => u.id),
+      )
       const out: UserResponse[] = []
       for (const u of users) {
-        const lids = await loadActiveLocationIds(dataSource, u.id)
-        out.push(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null))
+        const grant = grants.get(u.id) ?? { nonclinicalScope: 'none' as const, operatingUnitSlugs: [] }
+        if (!subjectIsVisibleToCaller(p, grant)) continue
+        const lids = await loadActiveLocationIds(dataSource, u.id, orgId)
+        out.push(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null, grant))
       }
       res.json(out)
     },
@@ -288,6 +333,9 @@ export function createUserController(dataSource: DataSource): {
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'User', 'format-or-missing')
@@ -314,14 +362,22 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return
       }
-      const lids = await loadActiveLocationIds(dataSource, u.id)
+      const lids = await loadActiveLocationIds(dataSource, u.id, p.effectiveOrgId)
+      const grant = await loadGrantDisplay(dataSource, u.id, p.effectiveOrgId)
+      if (!subjectIsVisibleToCaller(p, grant)) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
+        return
+      }
       const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, p.effectiveOrgId, [u.id])
-      res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null))
+      res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null, grant))
     },
 
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const orgId = p.effectiveOrgId
@@ -341,7 +397,29 @@ export function createUserController(dataSource: DataSource): {
         }
         throw e
       }
-      if (!(await validateLocationIdsBelongToOrg(dataSource, orgId, parsed.value.locationIds))) {
+      const owningOrg = await dataSource.getRepository(Org).findOne({ where: { id: orgId } })
+      if (owningOrg == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const grantInput: GrantWriteInput = {
+        nonclinicalScope: parsed.value.nonclinicalScope,
+        operatingUnitSlugs: parsed.value.operatingUnitSlugs,
+      }
+      const prepared = await prepareGrantWrite(dataSource, p, orgId, orgIsPractice, grantInput)
+      if (!prepared.ok) {
+        await sendGrantPrepareFailure(req, res, p, prepared)
+        return
+      }
+      if (
+        !(await validateLocationIdsBelongToOrg(
+          dataSource,
+          orgId,
+          parsed.value.locationIds,
+          inScopeLocationIds(p.nonclinicalScope),
+        ))
+      ) {
         sendProblem(
           res,
           400,
@@ -352,12 +430,7 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
-      const owningOrg = await dataSource.getRepository(Org).findOne({ where: { id: orgId } })
-      if (owningOrg == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-        return
-      }
-      if (parsed.value.isProvider && !isPracticeOrgTypeCode(owningOrg.type)) {
+      if (parsed.value.isProvider && !orgIsPractice) {
         problems.invalidRole(res)
         return
       }
@@ -380,6 +453,7 @@ export function createUserController(dataSource: DataSource): {
         await dataSource.transaction(async (em) => {
           await em.save(u)
           await seedMembershipForUser(em, u)
+          await replaceMembershipGrants(em, u.id, orgId, prepared.write, prepared.unitIds)
           for (const locationId of parsed.value.locationIds) {
             await em.insert(UserLocation, { userId: u.id, locationId })
           }
@@ -406,18 +480,24 @@ export function createUserController(dataSource: DataSource): {
               isAdmin: u.isAdmin,
               isProvider: u.isProvider,
               locationIds: parsed.value.locationIds,
+              nonclinicalScope: prepared.write.nonclinicalScope,
+              operatingUnitSlugs: prepared.write.operatingUnitSlugs,
             },
           },
           p,
         )
       }
-      const lids = await loadActiveLocationIds(dataSource, u.id)
-      res.status(201).json(userToResponseWithMeta(u, lids, null))
+      const lids = await loadActiveLocationIds(dataSource, u.id, orgId)
+      const grant = await loadGrantDisplay(dataSource, u.id, orgId)
+      res.status(201).json(userToResponseWithMeta(u, lids, null, grant))
     },
 
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const orgId = p.effectiveOrgId
@@ -449,14 +529,52 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
+      const currentGrant = await loadGrantDisplay(dataSource, u.id, orgId)
+      if (!subjectIsVisibleToCaller(p, currentGrant)) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
+        return
+      }
+      const grantFieldsPresent =
+        parsed.value.nonclinicalScope != null || parsed.value.operatingUnitSlugs != null
+      if (subjectIsReadOnlyForCaller(p, currentGrant)) {
+        if (
+          parsed.value.isAdmin != null ||
+          parsed.value.isProvider != null ||
+          grantFieldsPresent
+        ) {
+          await forbidGrantWrite(
+            req,
+            res,
+            p,
+            'You cannot change grants or admin flags for a practice-wide user',
+          )
+          return
+        }
+      }
+
       const owningOrg = await dataSource.getRepository(Org).findOne({ where: { id: orgId } })
       if (owningOrg == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      if (parsed.value.isProvider === true && !isPracticeOrgTypeCode(owningOrg.type)) {
+      const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      if (parsed.value.isProvider === true && !orgIsPractice) {
         problems.invalidRole(res)
         return
+      }
+
+      let preparedGrant: { write: GrantWriteInput; unitIds: number[] } | null = null
+      if (grantFieldsPresent) {
+        const desired: GrantWriteInput = {
+          nonclinicalScope: parsed.value.nonclinicalScope ?? currentGrant.nonclinicalScope,
+          operatingUnitSlugs: parsed.value.operatingUnitSlugs ?? currentGrant.operatingUnitSlugs,
+        }
+        const prepared = await prepareGrantWrite(dataSource, p, orgId, orgIsPractice, desired)
+        if (!prepared.ok) {
+          await sendGrantPrepareFailure(req, res, p, prepared)
+          return
+        }
+        preparedGrant = { write: prepared.write, unitIds: prepared.unitIds }
       }
 
       const ehrImportedCode = USER_PROVISIONING_STATUS_BY_KEY.get('ehr_imported')!.code
@@ -501,7 +619,14 @@ export function createUserController(dataSource: DataSource): {
         changed,
       )
       if (parsed.value.locationIds != null) {
-        if (!(await validateLocationIdsBelongToOrg(dataSource, orgId, parsed.value.locationIds))) {
+        if (
+          !(await validateLocationIdsBelongToOrg(
+            dataSource,
+            orgId,
+            parsed.value.locationIds,
+            inScopeLocationIds(p.nonclinicalScope),
+          ))
+        ) {
           sendProblem(
             res,
             400,
@@ -514,6 +639,12 @@ export function createUserController(dataSource: DataSource): {
         await replaceUserLocations(dataSource, u.id, parsed.value.locationIds)
         changed.push('locationIds')
       }
+      if (preparedGrant != null) {
+        changed.push('nonclinicalScope')
+        if (preparedGrant.write.nonclinicalScope === 'units') {
+          changed.push('operatingUnitSlugs')
+        }
+      }
 
       const roleFieldsChanged = changed.includes('isAdmin') || changed.includes('isProvider')
       try {
@@ -521,6 +652,15 @@ export function createUserController(dataSource: DataSource): {
           await em.save(u)
           if (roleFieldsChanged) {
             await syncMembershipFlagsForOrg(em, u.id, orgId, u.isAdmin, u.isProvider, u.orgId)
+          }
+          if (preparedGrant != null) {
+            await replaceMembershipGrants(
+              em,
+              u.id,
+              orgId,
+              preparedGrant.write,
+              preparedGrant.unitIds,
+            )
           }
         })
       } catch (e) {
@@ -540,19 +680,32 @@ export function createUserController(dataSource: DataSource): {
             action: 'USER_UPDATED',
             resourceType: 'user',
             resourceId: u.id,
-            details: { changed },
+            details: {
+              changed,
+              ...(preparedGrant != null
+                ? {
+                    nonclinicalScope: preparedGrant.write.nonclinicalScope,
+                    operatingUnitSlugs: preparedGrant.write.operatingUnitSlugs,
+                  }
+                : {}),
+            },
           },
           p,
         )
       }
-      const lids = await loadActiveLocationIds(dataSource, u.id)
+      const lids = await loadActiveLocationIds(dataSource, u.id, orgId)
       const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, orgId, [u.id])
-      res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null))
+      const grant = await loadGrantDisplay(dataSource, u.id, orgId)
+      res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null, grant))
     },
+
 
     ensureFromEhrUser: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const orgId = p.effectiveOrgId
@@ -592,9 +745,10 @@ export function createUserController(dataSource: DataSource): {
         )
       }
 
-      const lids = await loadActiveLocationIds(dataSource, u.id)
+      const lids = await loadActiveLocationIds(dataSource, u.id, orgId)
       const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, orgId, [u.id])
-      const body = userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? ehrUserSlug)
+      const grant = await loadGrantDisplay(dataSource, u.id, orgId)
+      const body = userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? ehrUserSlug, grant)
       if (existingBefore == null) {
         res.status(201).json(body)
       } else {
@@ -605,6 +759,9 @@ export function createUserController(dataSource: DataSource): {
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const orgId = p.effectiveOrgId
@@ -632,6 +789,15 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
         return
       }
+      const grant = await loadGrantDisplay(dataSource, u.id, orgId)
+      if (!subjectIsVisibleToCaller(p, grant)) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
+        return
+      }
+      if (subjectIsReadOnlyForCaller(p, grant)) {
+        await forbidGrantWrite(req, res, p, 'You cannot deactivate a practice-wide user')
+        return
+      }
       u.deactivatedAt = new Date()
       await userRepo.save(u)
       const audit = (
@@ -649,6 +815,61 @@ export function createUserController(dataSource: DataSource): {
         )
       }
       res.status(204).send()
+    },
+
+    grantPracticeWide: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const orgId = p.effectiveOrgId
+      const org = await dataSource.getRepository(Org).findOne({ where: { id: orgId } })
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      if (!isPracticeOrgTypeCode(org.type)) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid organization',
+          'Practice-wide grants apply only to practice organizations.',
+        )
+        return
+      }
+      const memberships = await dataSource.getRepository(UserOrgMembership).find({
+        where: { orgId, deactivatedAt: IsNull() },
+      })
+      await dataSource.transaction(async (em) => {
+        for (const m of memberships) {
+          await replaceMembershipGrants(
+            em,
+            m.userId,
+            orgId,
+            { nonclinicalScope: 'practice', operatingUnitSlugs: [] },
+            [],
+          )
+        }
+      })
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'USER_UPDATED',
+            resourceType: 'org',
+            resourceId: orgId,
+            details: {
+              grantPracticeWide: true,
+              updatedMemberships: memberships.length,
+            },
+          },
+          p,
+        )
+      }
+      res.json({ updated: memberships.length })
     },
   }
 }

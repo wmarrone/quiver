@@ -1,3 +1,5 @@
+import type { NonclinicalScopeKey } from '../nonclinicalScopes.js'
+
 export type UserOrgMembershipResponse = {
   orgId: number
   orgSlug: string
@@ -5,6 +7,8 @@ export type UserOrgMembershipResponse = {
   orgType: number
   isAdmin: boolean
   isProvider: boolean
+  nonclinicalScope: NonclinicalScopeKey
+  operatingUnitSlugs: string[]
   createdAt: string
   updatedAt: string
   deactivatedAt: string | null
@@ -35,9 +39,13 @@ export type CreateUserOrgMembershipRequest = {
   orgSlug: string
   isAdmin?: boolean
   isProvider?: boolean
+  nonclinicalScope?: NonclinicalScopeKey
+  operatingUnitSlugs?: string[]
 }
 
 export type PatchUserOrgMembershipRequest = {
   isAdmin?: boolean
   isProvider?: boolean
+  nonclinicalScope?: NonclinicalScopeKey
+  operatingUnitSlugs?: string[]
 }

@@ -40,7 +40,10 @@ function mockDataSource(over: { user: User | null }): DataSource {
           },
         }
       }
-      return {}
+      return {
+        findOne: async () => null,
+        find: async () => [],
+      }
     },
   } as unknown as DataSource
 }
@@ -146,6 +149,7 @@ describe('createPrincipalMiddleware', () => {
       homeIsProvider: false,
       homeRoleKeys: rk,
       actingAsUserId: null,
+      nonclinicalScope: { kind: 'none' },
     })
   })
 
