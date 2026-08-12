@@ -27,7 +27,8 @@ Stored on the credential row, each rotation-history row, and (as `preview`) in a
 | &lt; 6 | Fully masked (`••••`) — reveals nothing including length |
 | 6–8 | `…` + last 2 |
 | 9–11 | first 2 + `…` + last 2 |
-| ≥ 12 | first 4 + `…` + last 4 |
+| 12–15 | first 3 + `…` + last 3 |
+| ≥ 16 | first 4 + `…` + last 4 |
 
 API create/rotate still require passwords ≥ 8 characters.
 
