@@ -1,0 +1,258 @@
+import type { Request, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyVcpPlannerFacts } from '@quiver/types'
+import { testPrincipal } from '../../__tests__/testPrincipal'
+
+const getActuals = vi.fn()
+const resolvePracticeOrgs = vi.fn()
+
+vi.mock('../../services/vcp/vcpPlannerActualsService', () => ({
+  createVcpPlannerActualsService: () => ({ getActuals }),
+  VcpPlannerLocationNotInScopeError: class VcpPlannerLocationNotInScopeError extends Error {},
+}))
+
+vi.mock('../../services/vcp/vcpOrgRollupService', () => ({
+  VcpOrgRollupService: class {
+    resolvePracticeOrgs = resolvePracticeOrgs
+  },
+}))
+
+import { createVcpPlannerController } from '../vcpPlannerController'
+
+function makeRes(): { res: Response; bag: { body?: unknown; status?: number; type?: string } } {
+  const bag: { body?: unknown; status?: number; type?: string } = {}
+  const res = {
+    status(c: number) {
+      bag.status = c
+      return this
+    },
+    type(t: string) {
+      bag.type = t
+      return this
+    },
+    json(b: unknown) {
+      bag.body = b
+      return this
+    },
+  } as unknown as Response
+  return { res, bag }
+}
+
+function makeReq(
+  principal: ReturnType<typeof testPrincipal>,
+  query: Record<string, string> = {},
+): Request {
+  return {
+    principal,
+    query,
+  } as unknown as Request
+}
+
+function stubActuals() {
+  return {
+    horizon: 'T3' as const,
+    computedAt: '2026-06-04T00:00:00.000Z',
+    periodStart: '2026-03-01',
+    periodEnd: '2026-05-31',
+    practiceOrgCount: 1,
+    practiceOrgSlugs: ['practice-a'],
+    revenueCents: 0,
+    facts: emptyVcpPlannerFacts(),
+  }
+}
+
+function chainQb(raw: unknown[]) {
+  const qb: Record<string, unknown> = {}
+  const self = () => qb
+  for (const method of ['innerJoin', 'where', 'andWhere', 'select']) {
+    qb[method] = vi.fn(self)
+  }
+  qb.getRawMany = vi.fn(async () => raw)
+  return qb
+}
+
+describe('vcpPlannerController scope params', () => {
+  const principal = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 })
+  let ouFindOne: ReturnType<typeof vi.fn>
+  let locationFind: ReturnType<typeof vi.fn>
+  let tagFindOne: ReturnType<typeof vi.fn>
+  let assignmentQb: ReturnType<typeof chainQb>
+  let dataSource: DataSource
+  let controller: ReturnType<typeof createVcpPlannerController>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getActuals.mockResolvedValue(stubActuals())
+    resolvePracticeOrgs.mockResolvedValue({
+      orgIds: [10],
+      orgSlugs: ['practice-a'],
+    })
+    ouFindOne = vi.fn()
+    locationFind = vi.fn()
+    tagFindOne = vi.fn()
+    assignmentQb = chainQb([{ id: 101 }, { id: 102 }])
+
+    dataSource = {
+      getRepository: (entity: { name?: string }) => {
+        switch (entity.name) {
+          case 'OperatingUnit':
+            return { findOne: ouFindOne }
+          case 'Location':
+            return { find: locationFind }
+          case 'LocationTag':
+            return { findOne: tagFindOne }
+          case 'LocationTagAssignment':
+            return { createQueryBuilder: () => assignmentQb }
+          default:
+            throw new Error(`Unexpected entity ${entity.name}`)
+        }
+      },
+    } as unknown as DataSource
+
+    controller = createVcpPlannerController(dataSource)
+  })
+
+  it('resolves operatingUnitSlug to a location id set', async () => {
+    ouFindOne.mockResolvedValue({ id: 7, slug: 'midwest', orgId: 10, deactivatedAt: null })
+    locationFind.mockResolvedValue([{ id: 101 }, { id: 102 }])
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', operatingUnitSlug: 'midwest' }),
+      res,
+      vi.fn(),
+    )
+
+    expect(bag.status).toBeUndefined()
+    expect(getActuals).toHaveBeenCalledWith(10, 'T3', {
+      locationIds: [101, 102],
+      scopeKind: 'operating_unit',
+      scopeSlug: 'midwest',
+    })
+  })
+
+  it('resolves tagSlug to a location id set', async () => {
+    tagFindOne.mockResolvedValue({ id: 3, slug: 'ohio', orgId: 10, deactivatedAt: null })
+    const { res } = makeRes()
+
+    await controller.getActuals(makeReq(principal, { horizon: 'T3', tagSlug: 'ohio' }), res, vi.fn())
+
+    expect(getActuals).toHaveBeenCalledWith(10, 'T3', {
+      locationIds: [101, 102],
+      scopeKind: 'tag',
+      scopeSlug: 'ohio',
+    })
+  })
+
+  it('rejects combining locationId with operatingUnitSlug', async () => {
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', locationId: '5', operatingUnitSlug: 'midwest' }),
+      res,
+      vi.fn(),
+    )
+
+    expect(bag.status).toBe(400)
+    expect(bag.body).toMatchObject({
+      title: 'Invalid scope',
+      detail: 'Specify at most one of locationId, operatingUnitSlug, or tagSlug',
+    })
+    expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('rejects combining operatingUnitSlug with tagSlug', async () => {
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', operatingUnitSlug: 'midwest', tagSlug: 'ohio' }),
+      res,
+      vi.fn(),
+    )
+
+    expect(bag.status).toBe(400)
+    expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when operatingUnitSlug is out of scope', async () => {
+    ouFindOne.mockResolvedValue(null)
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', operatingUnitSlug: 'missing' }),
+      res,
+      vi.fn(),
+    )
+
+    expect(bag.status).toBe(404)
+    expect(bag.body).toMatchObject({
+      title: 'Operating unit not found',
+      detail: 'operatingUnitSlug is not part of this practice rollup',
+    })
+    expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when operatingUnitSlug resolves to zero locations', async () => {
+    ouFindOne.mockResolvedValue({ id: 7, slug: 'empty', orgId: 10, deactivatedAt: null })
+    locationFind.mockResolvedValue([])
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', operatingUnitSlug: 'empty' }),
+      res,
+      vi.fn(),
+    )
+
+    expect(bag.status).toBe(404)
+    expect(bag.body).toMatchObject({
+      title: 'Operating unit has no locations',
+      detail: 'operatingUnitSlug resolves to zero locations in this practice rollup',
+    })
+    expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when tagSlug is out of scope', async () => {
+    tagFindOne.mockResolvedValue(null)
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(makeReq(principal, { horizon: 'T3', tagSlug: 'missing' }), res, vi.fn())
+
+    expect(bag.status).toBe(404)
+    expect(bag.body).toMatchObject({
+      title: 'Location tag not found',
+      detail: 'tagSlug is not part of this practice rollup',
+    })
+  })
+
+  it('returns 404 when tagSlug resolves to zero locations', async () => {
+    tagFindOne.mockResolvedValue({ id: 3, slug: 'empty-tag', orgId: 10, deactivatedAt: null })
+    assignmentQb = chainQb([])
+    dataSource = {
+      getRepository: (entity: { name?: string }) => {
+        switch (entity.name) {
+          case 'OperatingUnit':
+            return { findOne: ouFindOne }
+          case 'Location':
+            return { find: locationFind }
+          case 'LocationTag':
+            return { findOne: tagFindOne }
+          case 'LocationTagAssignment':
+            return { createQueryBuilder: () => assignmentQb }
+          default:
+            throw new Error(`Unexpected entity ${entity.name}`)
+        }
+      },
+    } as unknown as DataSource
+    controller = createVcpPlannerController(dataSource)
+    const { res, bag } = makeRes()
+
+    await controller.getActuals(makeReq(principal, { horizon: 'T3', tagSlug: 'empty-tag' }), res, vi.fn())
+
+    expect(bag.status).toBe(404)
+    expect(bag.body).toMatchObject({
+      title: 'Location tag has no locations',
+      detail: 'tagSlug resolves to zero locations in this practice rollup',
+    })
+  })
+})

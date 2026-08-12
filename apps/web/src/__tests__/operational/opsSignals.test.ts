@@ -54,6 +54,8 @@ function loc(
     acquiredDate: null,
     hours: [],
     openedOn: null,
+    operatingUnitSlug: null,
+    tagSlugs: [],
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
@@ -400,6 +402,97 @@ describe('buildOpsSignals', () => {
     expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-main')).toBe(true)
     expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-east')).toBe(false)
   })
+
+  it('flags active locations with no operating unit as needs-assignment', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [
+          loc({ slug: 'hub-main', name: 'Hub Main', operatingUnitSlug: null }),
+          loc({
+            slug: 'hub-east',
+            name: 'Hub East',
+            operatingUnitSlug: 'midwest',
+          }),
+          loc({
+            slug: 'hub-old',
+            name: 'Hub Old',
+            operatingUnitSlug: null,
+            deactivatedAt: '2026-01-01T00:00:00.000Z',
+          }),
+        ],
+        contracts: [],
+        licenses: [],
+        equipment: [],
+      },
+      {},
+      NOW,
+    )
+    expect(signals.attention.some((a) => a.id === 'gap:operating-unit:hub-main')).toBe(true)
+    expect(signals.attention.some((a) => a.id === 'gap:operating-unit:hub-east')).toBe(false)
+    expect(signals.attention.some((a) => a.id === 'gap:operating-unit:hub-old')).toBe(false)
+  })
+
+  it('scopes contracts and equipment by operating unit via associated locations', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [
+          loc({ slug: 'hub-main', name: 'Hub Main', operatingUnitSlug: 'midwest' }),
+          loc({ slug: 'hub-east', name: 'Hub East', operatingUnitSlug: 'ent-clinics' }),
+        ],
+        contracts: [
+          contract({
+            slug: 'c-main',
+            locationSlug: 'hub-main',
+            scope: 'location',
+            amountCents: '10000',
+            billingFrequency: 'annual',
+          }),
+          contract({
+            slug: 'c-east',
+            locationSlug: 'hub-east',
+            scope: 'location',
+            amountCents: '50000',
+            billingFrequency: 'annual',
+            contractType: 'utilities',
+          }),
+        ],
+        licenses: [],
+        equipment: [
+          equipment({ slug: 'eq-main', locationSlugs: ['hub-main'], currentValueCents: '100000' }),
+          equipment({ slug: 'eq-east', locationSlugs: ['hub-east'], currentValueCents: '900000' }),
+        ],
+      },
+      { operatingUnitSlug: 'midwest' },
+      NOW,
+    )
+    expect(signals.counts.locations).toBe(1)
+    expect(signals.counts.contracts).toBe(1)
+    expect(signals.annualSpendCents).toBe(10_000)
+    expect(signals.counts.equipment).toBe(1)
+    expect(signals.assetValueCents).toBe(100_000)
+  })
+
+  it('scopes locations by tag slug', () => {
+    const signals = buildOpsSignals(
+      {
+        locations: [
+          loc({ slug: 'hub-main', name: 'Hub Main', tagSlugs: ['ohio'], operatingUnitSlug: 'midwest' }),
+          loc({
+            slug: 'hub-east',
+            name: 'Hub East',
+            tagSlugs: ['tpa'],
+            operatingUnitSlug: 'ent-clinics',
+          }),
+        ],
+        contracts: [],
+        licenses: [],
+        equipment: [],
+      },
+      { tagSlug: 'ohio' },
+      NOW,
+    )
+    expect(signals.counts.locations).toBe(1)
+  })
 })
 
 describe('groupAttentionItems', () => {
@@ -415,6 +508,21 @@ describe('groupAttentionItems', () => {
       section: 'contracts',
     }
   }
+
+  it('collapses needs-operating-unit gaps into one counted row', () => {
+    const groups = groupAttentionItems([
+      gap('Needs operating unit', 'Site A', 'warning'),
+      gap('Needs operating unit', 'Site B', 'warning'),
+    ])
+    expect(groups).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: '2 locations need an operating unit',
+          count: 2,
+        }),
+      ]),
+    )
+  })
 
   it('collapses same-type coverage gaps into one counted row', () => {
     const groups = groupAttentionItems([

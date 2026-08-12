@@ -17,7 +17,7 @@ import {
 export type VcpPlannerVisitTimeParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerVisitTimeActuals = {
@@ -271,10 +271,8 @@ export async function queryVcpPlannerVisitTimeActuals(
   params: VcpPlannerVisitTimeParams,
 ): Promise<VcpPlannerVisitTimeActuals> {
   const byLocation = await queryVisitTimeByLocation(dataSource, params)
-  const scoped =
-    params.locationId != null
-      ? byLocation.filter((row) => row.locationId === params.locationId)
-      : byLocation
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scoped = byLocation.filter((row) => idSet == null || idSet.has(row.locationId))
 
   const existingMinutes = scoped.reduce((sum, row) => sum + row.existingMinutes, 0)
   const existingPatients = scoped.reduce((sum, row) => sum + row.existingPatients, 0)

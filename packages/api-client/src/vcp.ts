@@ -82,7 +82,12 @@ export function createVcpApi(client: ApiRequester): VcpApi {
     getPlannerActuals(query, xOrgContext) {
       return client.request<VcpPlannerActualsResponse>('GET', '/api/vcp/planner/actuals', {
         ...ctx(xOrgContext),
-        query: { horizon: query.horizon, locationId: query.locationId },
+        query: {
+          horizon: query.horizon,
+          locationId: query.locationId,
+          operatingUnitSlug: query.operatingUnitSlug,
+          tagSlug: query.tagSlug,
+        },
       })
     },
     listPlans(query, xOrgContext) {

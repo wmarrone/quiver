@@ -40,6 +40,8 @@ const hubSite: LocationResponse = {
   acquiredDate: null,
   hours: [],
   openedOn: null,
+  operatingUnitSlug: null,
+  tagSlugs: [],
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -84,6 +86,8 @@ const server = setupServer(
     }),
   ),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([hubSite])),
+  http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/vendor-contracts`, () =>
     HttpResponse.json([
       {

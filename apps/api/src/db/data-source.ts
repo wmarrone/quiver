@@ -42,6 +42,9 @@ import {
   Location,
   LocationEhrLink,
   LocationHours,
+  LocationTag,
+  LocationTagAssignment,
+  OperatingUnit,
   Org,
   OrgFeatureOverride,
   OrgOperationalProfile,
@@ -108,6 +111,8 @@ import { OperationalMoneyToCents1745645100061 } from '../migrations/174564510006
 import { PhoneExtColumns1745645100062 } from '../migrations/1745645100062-PhoneExtColumns'
 import { LocationInternalCodeUnique1745645100063 } from '../migrations/1745645100063-LocationInternalCodeUnique'
 import { ExternalCredential1745645100064 } from '../migrations/1745645100064-ExternalCredential'
+import { OperatingUnitAndLocationTag1745645100065 } from '../migrations/1745645100065-OperatingUnitAndLocationTag'
+import { OperatingUnitOrgCodeUnique1745645100066 } from '../migrations/1745645100066-OperatingUnitOrgCodeUnique'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -194,6 +199,9 @@ export const AppDataSource = new DataSource({
     Location,
     LocationEhrLink,
     LocationHours,
+    LocationTag,
+    LocationTagAssignment,
+    OperatingUnit,
     Vendor,
     VendorContract,
     VendorContractLocation,
@@ -301,6 +309,8 @@ export const AppDataSource = new DataSource({
     PhoneExtColumns1745645100062,
     LocationInternalCodeUnique1745645100063,
     ExternalCredential1745645100064,
+    OperatingUnitAndLocationTag1745645100065,
+    OperatingUnitOrgCodeUnique1745645100066,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -12,26 +12,29 @@ The planner UI ([`VcpPlannerView`](../apps/web/src/components/vcp/VcpPlannerView
 
 ```text
 VcpPlannerView
-  → useVcpPlannerActualsQuery(horizon)
-  → GET /vcp/planner/actuals?horizon=T3|T12[&locationId=N]
-  → VcpPlannerActualsService.getActuals(focusOrgId, horizon, { locationId? })
-       → prefer rpt_org_planner_metric_snapshot (source=snapshot)
+  → useVcpPlannerActualsQuery({ horizon, locationId? | operatingUnitSlug? | tagSlug? })
+  → GET /vcp/planner/actuals?horizon=T3|T12
+       [&locationId=N | &operatingUnitSlug=… | &tagSlug=…]
+  → controller resolves OU/tag → location id set (mutually exclusive with locationId)
+  → VcpPlannerActualsService.getActuals(focusOrgId, horizon, { locationIds? })
+       → prefer rpt_org_planner_metric_snapshot; multi-location scopes merge N slices
+         with mergePrimitives (source=snapshot)
        → on miss/stale: live Promise.all of metric queries (source=live + toast)
 ```
 
-**Location scope (API):** optional `locationId` query param ([`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts)). Absent → practice rollup (today’s contract). Present → every metric is scoped to that location within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). UI location selector is a separate effort.
+**Scope (API):** [`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts) accepts at most one of `locationId`, `operatingUnitSlug`, or `tagSlug`. Absent → practice rollup. Present → every metric is scoped to the resolved location id set within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). The UI scope picker (Practice / operating unit / location / tag) lives in [`VcpPlannerView`](../apps/web/src/components/vcp/VcpPlannerView.tsx); incomplete secondary selection does not fetch practice totals.
 
-`locationId` is validated against the resolved practice rollup and returns **404** when it belongs to another org; `0` (unattributed) is always accepted because it is a bucket rather than a `location` row. Without that check an out-of-scope id would return an all-zero response — every metric is org-scoped, so nothing leaks, but the zeros are indistinguishable from a genuinely quiet location.
+`locationId` / resolved sets are validated against the practice rollup and return **404** when out of scope or when an OU/tag resolves to zero locations; `0` (unattributed) is accepted only for explicit location scope because it is a bucket rather than a `location` row. Operating-unit and tag scopes **exclude** unattributed activity; the response `scope` block discloses that (`excludesUnattributed`).
 
-**Dual paths:** snapshot assemble is the happy path; live `Promise.all` of metric queries is the miss fallback. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data.
+**Dual paths:** snapshot assemble is the happy path (including N-slice merge for unit/tag sets); live `Promise.all` of metric queries is the miss fallback. An empty `locationIds` array short-circuits before live SQL. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data, including two-location operating-unit rollups.
 
-Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior horizon visible while toggling, and the alternate horizon is prefetched on mount ([`useVcpPlannerActuals.ts`](../apps/web/src/hooks/useVcpPlannerActuals.ts)).
+Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior data only when scope dimensions match (horizon toggles within the same scope), and the alternate horizon is prefetched on mount ([`useVcpPlannerActuals.ts`](../apps/web/src/hooks/useVcpPlannerActuals.ts)).
 
 ---
 
 ## Location-based attribution model
 
-Invariant: `sum(locations including unattributed) == practice total` for additive metrics; patient-distinct metrics attribute each patient to **one** location per (org, month, cohort/snapshot) so practice `COUNT(DISTINCT patient)` matches today’s numbers. The same invariant applies to **location-scoped API responses**: `sum over locationId of getActuals(..., { locationId }) == getActuals(...)` (practice).
+Invariant: `sum(locations including unattributed) == practice total` for additive metrics; patient-distinct metrics attribute each patient to **one** location per (org, month, cohort/snapshot) so practice `COUNT(DISTINCT patient)` matches today’s numbers. The same invariant applies to **location-scoped API responses**: summing `getActuals` over each location id (including unattributed `0`) equals the practice total. Operating-unit and tag scopes omit unattributed, so their totals plus unattributed equal the practice total when every location is assigned to a unit.
 
 One caveat: `hoursAvailableActual` is rounded to whole hours **per month per scope**, so with fractional stored hours `sum(round(per-location))` can differ from `round(sum)` by a couple of hours. Every other additive metric is an exact integer or a cents amount and holds exactly.
 
@@ -126,7 +129,7 @@ Paths (intentionally dual):
 
 The required counter keys are listed in [`REQUIRED_PRIMITIVE_COUNTER_KEYS`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts).
 
-Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts): for T3/T12, snapshot output deep-equals live output at practice scope and at each of **two real locations plus the unattributed bucket**, and the live per-location responses are asserted to sum to the live practice total. The mock DataSource honours the `location_id = ?` predicate that scoped queries add — with a single-location fixture or a filter-blind mock, a metric that forgets to filter still reconciles because "all locations" and "the only location" are the same set.
+Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts): for T3/T12, snapshot output deep-equals live output at practice scope and at each of **two real locations plus the unattributed bucket**, two-location operating-unit rollups equal the sum of members, and operating-unit plus unattributed equals the practice total. The mock DataSource honours the `location_id IN (?)` predicate that scoped queries add — with a single-location fixture or a filter-blind mock, a metric that forgets to filter still reconciles because "all locations" and "the only location" are the same set.
 
 **Location scope:** every planner actuals metric is location-filterable. Rates (close, channel/TPA close, repurchase, opp completed) are recomputed from scoped primitives / pooled counts — never average-of-averages.
 

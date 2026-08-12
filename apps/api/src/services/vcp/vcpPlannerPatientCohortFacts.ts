@@ -16,7 +16,7 @@ import { eachMonthInWindow } from './vcpTrailingWindow'
 export type VcpPlannerPatientCohortParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 /** In-flight ensures keyed by orgIds + window so parallel actuals share one pass. */
@@ -45,7 +45,7 @@ export async function queryVcpPlannerPatientCohortFacts(
     dataSource,
     params.orgIds,
     params.window,
-    params.locationId,
+    params.locationIds,
   )
   return {
     newPatientCount: actuals.newPatientCount,

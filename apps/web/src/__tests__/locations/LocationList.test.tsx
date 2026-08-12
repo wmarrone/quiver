@@ -41,6 +41,8 @@ const active: LocationResponse = {
   acquiredDate: null,
   hours: [],
   openedOn: null,
+  operatingUnitSlug: null,
+  tagSlugs: [],
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -106,6 +108,9 @@ const server = setupServer(
     }
     return HttpResponse.json(rows)
   }),
+  http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/me/feature-access`, () => HttpResponse.json({ features: [] })),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))

@@ -23,6 +23,7 @@ import {
   type VcpPlanUnitResponse,
 } from '@quiver/types'
 import { Location } from '../../entities/Location'
+import { OperatingUnit } from '../../entities/OperatingUnit'
 import { Org } from '../../entities/Org'
 import { VcpPlan } from '../../entities/VcpPlan'
 import { VcpPlanGroup } from '../../entities/VcpPlanGroup'
@@ -280,6 +281,9 @@ export class VcpPlanService {
     const locationIds = [
       ...new Set(units.map((u) => u.locationId).filter((id): id is number => id != null)),
     ]
+    const operatingUnitIds = [
+      ...new Set(units.map((u) => u.operatingUnitId).filter((id): id is number => id != null)),
+    ]
     const orgs =
       orgIds.length > 0
         ? await this.dataSource.getRepository(Org).find({
@@ -294,8 +298,16 @@ export class VcpPlanService {
             select: ['id', 'slug', 'name'],
           })
         : []
+    const operatingUnits =
+      operatingUnitIds.length > 0
+        ? await this.dataSource.getRepository(OperatingUnit).find({
+            where: { id: In(operatingUnitIds) },
+            select: ['id', 'slug', 'name'],
+          })
+        : []
     const orgById = new Map(orgs.map((o) => [o.id, o]))
     const locById = new Map(locations.map((l) => [l.id, l]))
+    const ouById = new Map(operatingUnits.map((ou) => [ou.id, ou]))
 
     return {
       slug: plan.slug,
@@ -322,6 +334,7 @@ export class VcpPlanService {
         const group = u.groupId != null ? groupById.get(u.groupId) : null
         const org = u.targetOrgId != null ? orgById.get(u.targetOrgId) : null
         const loc = u.locationId != null ? locById.get(u.locationId) : null
+        const ou = u.operatingUnitId != null ? ouById.get(u.operatingUnitId) : null
         return {
           slug: u.slug,
           label: u.label,
@@ -332,6 +345,9 @@ export class VcpPlanService {
           locationId: u.locationId,
           locationSlug: loc?.slug ?? null,
           locationName: loc?.name ?? null,
+          operatingUnitId: u.operatingUnitId,
+          operatingUnitSlug: ou?.slug ?? null,
+          operatingUnitName: ou?.name ?? null,
           scopeKey: u.scopeKey,
           model: u.model,
           sortOrder: u.sortOrder,
@@ -381,6 +397,7 @@ export class VcpPlanService {
           label,
           targetOrgId: null,
           locationId: null,
+          operatingUnitId: null,
           scopeKey: null,
           model,
           sortOrder: 0,
@@ -566,7 +583,12 @@ export class VcpPlanService {
     const label = body.label.trim()
     if (label.length === 0) throw new VcpPlanValidationError('label is required')
 
-    const binding = await this.resolveBinding(principal, body.targetOrgId, body.locationId)
+    const binding = await this.resolveBinding(
+      principal,
+      body.targetOrgId,
+      body.locationId,
+      body.operatingUnitId,
+    )
 
     let groupId: number | null = null
     if (body.groupSlug != null && body.groupSlug !== '') {
@@ -585,6 +607,7 @@ export class VcpPlanService {
           label,
           targetOrgId: binding.targetOrgId,
           locationId: binding.locationId,
+          operatingUnitId: binding.operatingUnitId,
           scopeKey: binding.scopeKey,
           model,
           sortOrder: body.sortOrder ?? 0,
@@ -623,10 +646,16 @@ export class VcpPlanService {
       }
     }
 
-    if (body.targetOrgId !== undefined || body.locationId !== undefined) {
+    if (
+      body.targetOrgId !== undefined ||
+      body.locationId !== undefined ||
+      body.operatingUnitId !== undefined
+    ) {
       const nextOrg = body.targetOrgId !== undefined ? body.targetOrgId : unit.targetOrgId
       const nextLoc = body.locationId !== undefined ? body.locationId : unit.locationId
-      const binding = await this.resolveBinding(principal, nextOrg, nextLoc)
+      const nextOu =
+        body.operatingUnitId !== undefined ? body.operatingUnitId : unit.operatingUnitId
+      const binding = await this.resolveBinding(principal, nextOrg, nextLoc, nextOu)
       try {
         await this.dataSource.transaction(async (em) => {
           await this.lockPlanRow(em, plan.id)
@@ -635,6 +664,7 @@ export class VcpPlanService {
           }
           unit.targetOrgId = binding.targetOrgId
           unit.locationId = binding.locationId
+          unit.operatingUnitId = binding.operatingUnitId
           unit.scopeKey = binding.scopeKey
           await em.save(unit)
         })
@@ -863,20 +893,27 @@ export class VcpPlanService {
     principal: Principal,
     targetOrgId: number | null | undefined,
     locationId: number | null | undefined,
+    operatingUnitId?: number | null | undefined,
   ): Promise<{
     targetOrgId: number | null
     locationId: number | null
+    operatingUnitId: number | null
     scopeKey: string | null
   }> {
     const orgId = targetOrgId ?? null
     const locId = locationId ?? null
+    const ouId = operatingUnitId ?? null
 
-    if (orgId == null && locId != null) {
-      throw new VcpPlanValidationError('locationId requires targetOrgId')
+    if (orgId == null && (locId != null || ouId != null)) {
+      throw new VcpPlanValidationError('locationId and operatingUnitId require targetOrgId')
+    }
+
+    if (locId != null && ouId != null) {
+      throw new VcpPlanValidationError('locationId and operatingUnitId are mutually exclusive')
     }
 
     if (orgId == null) {
-      return { targetOrgId: null, locationId: null, scopeKey: null }
+      return { targetOrgId: null, locationId: null, operatingUnitId: null, scopeKey: null }
     }
 
     if (orgId !== principal.effectiveOrgId && !isOperator(principal)) {
@@ -918,10 +955,21 @@ export class VcpPlanService {
       }
     }
 
+    if (ouId != null) {
+      const ou = await this.dataSource.getRepository(OperatingUnit).findOne({
+        where: { id: ouId, orgId, deactivatedAt: IsNull() },
+        select: ['id'],
+      })
+      if (ou == null) {
+        throw new VcpPlanValidationError('operatingUnitId not found on target organization')
+      }
+    }
+
     return {
       targetOrgId: orgId,
       locationId: locId,
-      scopeKey: vcpPlanUnitScopeKey(orgId, locId),
+      operatingUnitId: ouId,
+      scopeKey: vcpPlanUnitScopeKey(orgId, locId, ouId),
     }
   }
 }

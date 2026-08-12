@@ -8,7 +8,7 @@ import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 export type VcpPlannerCloseRateParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerCloseRateActuals = {
@@ -54,8 +54,8 @@ function parseCloseRatePercent(
  * Ranked first hearing test per patient (includes attributed location).
  * Prefer ROW_NUMBER over MIN(test_at) so location is unambiguous on ties.
  */
-function sqlCloseRateWindowCtes(locationId?: number): string {
-  const locationClause = locationId != null ? 'AND location_id = ?' : ''
+function sqlCloseRateWindowCtes(locationIds?: number[]): string {
+  const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH hearing_test_events AS (
       ${sqlHearingTestEventsUnion()}
@@ -109,7 +109,7 @@ function closeRateBinds(params: VcpPlannerCloseRateParams): unknown[] {
     params.window.startInclusive,
     params.window.endExclusive,
   ]
-  if (params.locationId != null) binds.push(params.locationId)
+  if (params.locationIds != null) binds.push(params.locationIds)
   binds.push(NEW_PATIENT_TIME_ON_DAYS)
   return binds
 }
@@ -128,7 +128,7 @@ export async function queryCloseRateCounts(
 
   const rows = await dataSource.query<CloseRateRow[]>(
     `
-    ${sqlCloseRateWindowCtes(params.locationId)}
+    ${sqlCloseRateWindowCtes(params.locationIds)}
     SELECT
       COUNT(DISTINCT wnp.patient_id) AS newPatientCount,
       COUNT(DISTINCT cnp.patient_id) AS closedCount

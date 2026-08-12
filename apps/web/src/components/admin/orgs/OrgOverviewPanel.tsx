@@ -3,8 +3,12 @@ import { HipaaBaBadge } from '@/components/common/HipaaBaBadge'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import { formatDateTime } from '@/lib/format'
-import type { OrgResponse } from '@quiver/types'
-import { ORG_TYPE_BY_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import {
+  isPracticeOrgTypeCode,
+  ORG_TYPE_BY_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  type OrgResponse,
+} from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertDialog,
@@ -127,6 +131,7 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
   const typeName = ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)
   const deactivated = org.deactivatedAt != null
   const isPlatformOrg = org.type === PLATFORM_ORG_TYPE_CODE
+  const isPractice = isPracticeOrgTypeCode(org.type)
 
   return (
     <>
@@ -209,6 +214,28 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
             <div className="text-muted-foreground">Updated</div>
             <div className="font-medium">{formatDateTime(org.updatedAt)}</div>
           </div>
+          {isPractice ? (
+            <>
+              <div>
+                <div className="text-muted-foreground">Operating units</div>
+                <Link
+                  to={`/admin/orgs/${encodeURIComponent(org.slug)}/operating-units`}
+                  className="font-medium underline-offset-2 hover:underline"
+                >
+                  View and edit
+                </Link>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Location tags</div>
+                <Link
+                  to={`/admin/orgs/${encodeURIComponent(org.slug)}/location-tags`}
+                  className="font-medium underline-offset-2 hover:underline"
+                >
+                  View and edit
+                </Link>
+              </div>
+            </>
+          ) : null}
         </CardContent>
       </Card>
 

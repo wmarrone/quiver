@@ -8,10 +8,14 @@ import LocationsRoute from '@/routes/operational/locations'
 import LocationDetailRoute from '@/routes/operational/locations/[slug]'
 import PracticesRoute from '@/routes/operational/practices'
 import PracticeDetailRoute from '@/routes/operational/practices/[slug]'
+import OperatingUnitsRoute from '@/routes/operational/operating-units'
+import OperatingUnitDetailRoute from '@/routes/operational/operating-units/[slug]'
+import LocationTagsRoute from '@/routes/operational/location-tags'
+import LocationTagDetailRoute from '@/routes/operational/location-tags/[slug]'
 import VendorsRoute from '@/routes/operational/vendors'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -87,6 +91,8 @@ const hubLocation = {
   acquiredDate: null,
   hours: [],
   openedOn: null,
+  operatingUnitSlug: null,
+  tagSlugs: [],
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -100,6 +106,70 @@ const server = setupServer(
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([hubLocation])),
   http.get(`${testApiBase}/api/locations/:slug`, ({ params }) => {
     if (params.slug === 'hub-main') return HttpResponse.json(hubLocation)
+    return HttpResponse.json({ title: 'Not found' }, { status: 404 })
+  }),
+  http.get(`${testApiBase}/api/operating-units`, () =>
+    HttpResponse.json([
+      {
+        id: 1,
+        slug: 'midwest',
+        orgId: 10,
+        ownerOrgSlug: 'hub',
+        ownerName: 'Hub Practice',
+        name: 'Midwest Region',
+        code: 'MW',
+        deactivatedAt: null,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-01-01T00:00:00.000Z',
+      },
+    ]),
+  ),
+  http.get(`${testApiBase}/api/operating-units/:slug`, ({ params }) => {
+    if (params.slug === 'midwest') {
+      return HttpResponse.json({
+        id: 1,
+        slug: 'midwest',
+        orgId: 10,
+        ownerOrgSlug: 'hub',
+        ownerName: 'Hub Practice',
+        name: 'Midwest Region',
+        code: 'MW',
+        deactivatedAt: null,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-01-01T00:00:00.000Z',
+      })
+    }
+    return HttpResponse.json({ title: 'Not found' }, { status: 404 })
+  }),
+  http.get(`${testApiBase}/api/location-tags`, () =>
+    HttpResponse.json([
+      {
+        id: 1,
+        slug: 'ohio',
+        orgId: 10,
+        ownerOrgSlug: 'hub',
+        ownerName: 'Hub Practice',
+        name: 'Ohio market',
+        deactivatedAt: null,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-01-01T00:00:00.000Z',
+      },
+    ]),
+  ),
+  http.get(`${testApiBase}/api/location-tags/:slug`, ({ params }) => {
+    if (params.slug === 'ohio') {
+      return HttpResponse.json({
+        id: 1,
+        slug: 'ohio',
+        orgId: 10,
+        ownerOrgSlug: 'hub',
+        ownerName: 'Hub Practice',
+        name: 'Ohio market',
+        deactivatedAt: null,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-01-01T00:00:00.000Z',
+      })
+    }
     return HttpResponse.json({ title: 'Not found' }, { status: 404 })
   }),
   http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
@@ -268,6 +338,92 @@ describe('operational routes smoke', () => {
     )
   })
 
+  it('renders operating units list page', async () => {
+    mockPracticeSession()
+    renderRoute(<OperatingUnitsRoute />, {
+      initialEntries: ['/operational/operating-units'],
+      path: '/operational/operating-units',
+    })
+
+    expect(screen.getByRole('heading', { name: /^Operating units$/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add operating unit/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Midwest Region')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Midwest Region' })).toHaveAttribute(
+      'href',
+      '/operational/operating-units/midwest',
+    )
+  })
+
+  it('renders location tags list page', async () => {
+    mockPracticeSession()
+    renderRoute(<LocationTagsRoute />, {
+      initialEntries: ['/operational/location-tags'],
+      path: '/operational/location-tags',
+    })
+
+    expect(screen.getByRole('heading', { name: /^Location tags$/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add location tag/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Ohio market')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Ohio market' })).toHaveAttribute(
+      'href',
+      '/operational/location-tags/ohio',
+    )
+  })
+
+  it('renders location tag detail with assign locations', async () => {
+    mockPracticeSession()
+    renderRoute(<LocationTagDetailRoute />, {
+      initialEntries: ['/operational/location-tags/ohio'],
+      path: '/operational/location-tags/:slug',
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Ohio market' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /Assign locations/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Location tags' })).toHaveAttribute(
+      'href',
+      '/operational/location-tags',
+    )
+  })
+
+  it('renders operating unit detail dashboard sections', async () => {
+    mockPracticeSession()
+    // Assign the smoke-test location to the unit so the Sites section has a card.
+    server.use(
+      http.get(`${testApiBase}/api/locations`, () =>
+        HttpResponse.json([{ ...hubLocation, operatingUnitSlug: 'midwest' }]),
+      ),
+    )
+    renderRoute(<OperatingUnitDetailRoute />, {
+      initialEntries: ['/operational/operating-units/midwest'],
+      path: '/operational/operating-units/:slug',
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Midwest Region' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /^Edit$/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Deactivate$/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Assign locations/i })).toBeInTheDocument()
+    const sites = document.getElementById('section-locations')
+    expect(sites).toBeTruthy()
+    expect(within(sites!).queryByRole('button', { name: /Add location/i })).not.toBeInTheDocument()
+    expect(within(sites!).queryByRole('button', { name: /Manage all/i })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(sites!.querySelector('[data-slug="hub-main"]')).not.toBeNull(),
+    )
+    expect(within(sites!).getByRole('button', { name: /^Remove$/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Operating units' })).toHaveAttribute(
+      'href',
+      '/operational/operating-units',
+    )
+    expect(document.getElementById('section-locations')).toBeTruthy()
+    expect(document.getElementById('section-contracts')).toBeTruthy()
+    expect(document.getElementById('section-licenses')).toBeTruthy()
+    expect(document.getElementById('section-equipment')).toBeTruthy()
+  })
+
   it('renders practice detail dashboard sections', async () => {
     const user = userEvent.setup()
     mockPracticeSession()
@@ -287,6 +443,8 @@ describe('operational routes smoke', () => {
       screen.getByText(/Licenses, contracts, notice windows, and equipment readiness/i),
     ).toBeInTheDocument()
     expect(document.getElementById('section-locations')).toBeTruthy()
+    expect(document.getElementById('section-operating-units')).toBeTruthy()
+    expect(document.getElementById('section-location-tags')).toBeTruthy()
     expect(document.getElementById('section-contracts')).toBeTruthy()
     expect(document.getElementById('section-licenses')).toBeTruthy()
     expect(document.getElementById('section-equipment')).toBeTruthy()
@@ -327,6 +485,8 @@ describe('operational routes smoke', () => {
     )
     expect(screen.queryByRole('link', { name: 'Practices' })).not.toBeInTheDocument()
     expect(document.getElementById('section-locations')).toBeTruthy()
+    expect(document.getElementById('section-operating-units')).toBeTruthy()
+    expect(document.getElementById('section-location-tags')).toBeTruthy()
     expect(document.getElementById('section-profile')).toBeTruthy()
   })
 

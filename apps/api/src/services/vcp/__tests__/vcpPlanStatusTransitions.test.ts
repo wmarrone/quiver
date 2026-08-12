@@ -32,11 +32,15 @@ describe('VCP plan status transitions', () => {
 describe('vcpPlanUnitScopeKey', () => {
   it('returns null for unbound units', () => {
     expect(vcpPlanUnitScopeKey(null, null)).toBeNull()
+    expect(vcpPlanUnitScopeKey(null, null, null)).toBeNull()
   })
 
-  it('builds org and location keys', () => {
+  it('builds org, location, and operating-unit keys', () => {
     expect(vcpPlanUnitScopeKey(3, null)).toBe('org:3')
     expect(vcpPlanUnitScopeKey(3, 9)).toBe('org:3:loc:9')
+    expect(vcpPlanUnitScopeKey(3, null, 7)).toBe('org:3:ou:7')
+    // Location binding wins when both are set (resolveBinding validates exclusivity).
+    expect(vcpPlanUnitScopeKey(3, 9, 7)).toBe('org:3:loc:9')
   })
 })
 

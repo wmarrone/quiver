@@ -89,6 +89,16 @@ export const locationImportRowSchema = z
     operatingSchedule: cellString,
     operationalStatus: cellString,
     acquiredDate: cellString,
+    /**
+     * Operating unit ref within the owning practice: slug, code, or name.
+     * Empty clears assignment on update when provided as blank after trim.
+     */
+    operatingUnit: cellString,
+    /**
+     * Comma- or semicolon-separated location tag refs (slug or name).
+     * Empty clears tags on update when the column is present.
+     */
+    locationTags: cellString,
     /** Per-row practice slug when the batch spans multiple practices. */
     practice: cellString,
   })

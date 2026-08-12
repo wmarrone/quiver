@@ -71,10 +71,8 @@ export async function queryVcpPlannerUnitActuals(
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<VcpPlannerUnitActuals> {
   const byLocation = await queryUnitActualsByLocation(dataSource, params)
-  const scoped =
-    params.locationId != null
-      ? byLocation.filter((row) => row.locationId === params.locationId)
-      : byLocation
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scoped = byLocation.filter((row) => idSet == null || idSet.has(row.locationId))
   const totalUnits = scoped.reduce((sum, row) => sum + row.totalUnits, 0)
   const tpaUnits = scoped.reduce((sum, row) => sum + row.tpaUnits, 0)
   const totalUnitCountActual = Math.round(totalUnits)

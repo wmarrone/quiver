@@ -95,10 +95,8 @@ export async function queryVcpPlannerAverageTransactionPriceActuals(
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<VcpPlannerAverageTransactionPriceActuals> {
   const byLocation = await queryAverageTransactionPriceByLocation(dataSource, params)
-  const scoped =
-    params.locationId != null
-      ? byLocation.filter((row) => row.locationId === params.locationId)
-      : byLocation
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scoped = byLocation.filter((row) => idSet == null || idSet.has(row.locationId))
   const totalCents = scoped.reduce((sum, row) => sum + row.totalCents, 0)
   const invoiceCount = scoped.reduce((sum, row) => sum + row.invoiceCount, 0)
   const privateTotalCents = scoped.reduce((sum, row) => sum + row.privateTotalCents, 0)

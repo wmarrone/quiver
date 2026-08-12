@@ -1,4 +1,6 @@
 import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
+import { useLocationsList } from '@/hooks/useLocations'
+import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import {
   accumulateGroupBreakoutRollups,
   finalRevPerHourFromSim,
@@ -163,6 +165,9 @@ function unitScopeLabel(u: VcpPlanUnitResponse): string | null {
   if (u.targetOrgName != null && u.locationName != null) {
     return `${u.targetOrgName} · ${u.locationName}`
   }
+  if (u.targetOrgName != null && u.operatingUnitName != null) {
+    return `${u.targetOrgName} · ${u.operatingUnitName}`
+  }
   if (u.targetOrgName != null) return u.targetOrgName
   return null
 }
@@ -184,6 +189,14 @@ function collectExpandableIds(groups: GroupNode[]): string[] {
 type AddDialogState =
   | { kind: 'group'; parentGroupSlug: string | null; parentLabel: string }
   | { kind: 'site'; groupSlug: string | null; parentLabel: string }
+
+type BindKind = 'none' | 'practice' | 'location' | 'operating_unit'
+
+type PracticeBindCandidate = { id: number; name: string }
+
+type EditBindDialogState = {
+  unit: VcpPlanUnitResponse
+}
 
 export type VcpPlanStructureTreeProps = {
   plan: VcpPlanDetailResponse
@@ -218,7 +231,103 @@ export function VcpPlanStructureTree({
     collectExpandableIds(buildPlanTree(plan).groups),
   )
   const [addDialog, setAddDialog] = useState<AddDialogState | null>(null)
+  const [editBindDialog, setEditBindDialog] = useState<EditBindDialogState | null>(null)
   const [draftName, setDraftName] = useState('')
+  const [bindKind, setBindKind] = useState<BindKind>('none')
+  const [bindLocationId, setBindLocationId] = useState<string>('')
+  const [bindOperatingUnitId, setBindOperatingUnitId] = useState<string>('')
+  const [bindPracticeOrgId, setBindPracticeOrgId] = useState<string>('')
+
+  const { data: locations = [] } = useLocationsList({})
+  const { data: operatingUnits = [] } = useOperatingUnitsList({})
+
+  const practiceCandidates = useMemo((): PracticeBindCandidate[] => {
+    const byId = new Map<number, string>()
+    for (const loc of locations) {
+      if (!byId.has(loc.orgId)) byId.set(loc.orgId, loc.ownerName)
+    }
+    for (const ou of operatingUnits) {
+      if (!byId.has(ou.orgId)) byId.set(ou.orgId, ou.ownerName)
+    }
+    return [...byId.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [locations, operatingUnits])
+
+  const bindTargetReady =
+    bindKind === 'none' ||
+    (bindKind === 'practice' &&
+      (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
+    (bindKind === 'location' && bindLocationId !== '') ||
+    (bindKind === 'operating_unit' && bindOperatingUnitId !== '')
+
+  function clearBindSecondary() {
+    setBindLocationId('')
+    setBindOperatingUnitId('')
+    setBindPracticeOrgId('')
+  }
+
+  function resolveBindTarget(): {
+    targetOrgId?: number | null
+    locationId?: number | null
+    operatingUnitId?: number | null
+  } {
+    if (bindKind === 'practice') {
+      const orgId =
+        practiceCandidates.length === 1
+          ? practiceCandidates[0]!.id
+          : bindPracticeOrgId !== ''
+            ? Number.parseInt(bindPracticeOrgId, 10)
+            : NaN
+      if (!Number.isFinite(orgId)) return {}
+      return {
+        targetOrgId: orgId,
+        locationId: null,
+        operatingUnitId: null,
+      }
+    }
+    if (bindKind === 'location' && bindLocationId !== '') {
+      const loc = locations.find((l) => String(l.id) === bindLocationId)
+      if (loc == null) return {}
+      return {
+        targetOrgId: loc.orgId,
+        locationId: loc.id,
+        operatingUnitId: null,
+      }
+    }
+    if (bindKind === 'operating_unit' && bindOperatingUnitId !== '') {
+      const ou = operatingUnits.find((u) => String(u.id) === bindOperatingUnitId)
+      if (ou == null) return {}
+      return {
+        targetOrgId: ou.orgId,
+        locationId: null,
+        operatingUnitId: ou.id,
+      }
+    }
+    return { targetOrgId: null, locationId: null, operatingUnitId: null }
+  }
+
+  function hydrateBindFromUnit(unit: VcpPlanUnitResponse) {
+    if (unit.operatingUnitId != null) {
+      setBindKind('operating_unit')
+      setBindOperatingUnitId(String(unit.operatingUnitId))
+      setBindLocationId('')
+      setBindPracticeOrgId('')
+    } else if (unit.locationId != null) {
+      setBindKind('location')
+      setBindLocationId(String(unit.locationId))
+      setBindOperatingUnitId('')
+      setBindPracticeOrgId('')
+    } else if (unit.targetOrgId != null) {
+      setBindKind('practice')
+      setBindPracticeOrgId(String(unit.targetOrgId))
+      setBindLocationId('')
+      setBindOperatingUnitId('')
+    } else {
+      setBindKind('none')
+      clearBindSecondary()
+    }
+  }
 
   const unitProjBySlug = useMemo(() => {
     const map = new Map<string, VcpPlanUnitProjection>()
@@ -307,6 +416,8 @@ export function VcpPlanStructureTree({
 
   const openAdd = (state: AddDialogState) => {
     setDraftName('')
+    setBindKind('none')
+    clearBindSecondary()
     setAddDialog(state)
     if (state.kind === 'group' && state.parentGroupSlug != null) {
       setExpandedIds((ids) =>
@@ -329,17 +440,42 @@ export function VcpPlanStructureTree({
         parentGroupSlug: addDialog.parentGroupSlug,
       })
     } else {
-      await onCreateUnit({
+      if (!bindTargetReady) return
+      const body: CreateVcpPlanUnitRequest = {
         label: name,
         groupSlug: addDialog.groupSlug,
-      })
+      }
+      if (bindKind !== 'none') {
+        const bind = resolveBindTarget()
+        if (bind.targetOrgId == null) return
+        body.targetOrgId = bind.targetOrgId
+        body.locationId = bind.locationId ?? null
+        body.operatingUnitId = bind.operatingUnitId ?? null
+      }
+      await onCreateUnit(body)
     }
     setAddDialog(null)
     setDraftName('')
+    setBindKind('none')
+    clearBindSecondary()
+  }
+
+  const submitEditBind = async () => {
+    if (editBindDialog == null || !bindTargetReady) return
+    const bind = resolveBindTarget()
+    if (bindKind !== 'none' && bind.targetOrgId == null) return
+    await onPatchUnit(editBindDialog.unit.slug, {
+      targetOrgId: bind.targetOrgId ?? null,
+      locationId: bind.locationId ?? null,
+      operatingUnitId: bind.operatingUnitId ?? null,
+    })
+    setEditBindDialog(null)
+    setBindKind('none')
+    clearBindSecondary()
   }
 
   const rootOpen = expandedIds.includes(PLAN_TREE_ROOT_ID)
-  const pending = createGroupPending || createUnitPending
+  const pending = createGroupPending || createUnitPending || patchUnitPending
 
   return (
     <div className="flex flex-col gap-2">
@@ -425,6 +561,10 @@ export function VcpPlanStructureTree({
                 projection={unitProjBySlug.get(u.slug) ?? null}
                 onPatchUnit={onPatchUnit}
                 patchUnitPending={patchUnitPending}
+                onEditBind={() => {
+                  hydrateBindFromUnit(u)
+                  setEditBindDialog({ unit: u })
+                }}
                 onDelete={() => onDeleteUnit(u.slug)}
                 deleting={deletePending}
               />
@@ -457,6 +597,10 @@ export function VcpPlanStructureTree({
                     parentLabel: parent.name,
                   })
                 }
+                onEditBind={(unit) => {
+                  hydrateBindFromUnit(unit)
+                  setEditBindDialog({ unit })
+                }}
                 patchUnitPending={patchUnitPending}
                 deletePending={deletePending}
               />
@@ -503,6 +647,81 @@ export function VcpPlanStructureTree({
               }}
             />
           </div>
+          {addDialog?.kind === 'site' ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bind-kind">Bind to</Label>
+                <Select
+                  value={bindKind}
+                  onValueChange={(v) => {
+                    setBindKind(v as BindKind)
+                    clearBindSecondary()
+                  }}
+                >
+                  <SelectTrigger id="bind-kind">
+                    <SelectValue placeholder="Unbound" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Unbound (virtual)</SelectItem>
+                    <SelectItem value="practice">Practice</SelectItem>
+                    <SelectItem value="operating_unit">Operating unit</SelectItem>
+                    <SelectItem value="location">Location</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {bindKind === 'practice' && practiceCandidates.length > 1 ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bind-practice">Practice</Label>
+                  <Select value={bindPracticeOrgId} onValueChange={setBindPracticeOrgId}>
+                    <SelectTrigger id="bind-practice">
+                      <SelectValue placeholder="Select practice" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {practiceCandidates.map((org) => (
+                        <SelectItem key={org.id} value={String(org.id)}>
+                          {org.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              {bindKind === 'operating_unit' ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bind-ou">Operating unit</Label>
+                  <Select value={bindOperatingUnitId} onValueChange={setBindOperatingUnitId}>
+                    <SelectTrigger id="bind-ou">
+                      <SelectValue placeholder="Select operating unit" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {operatingUnits.map((ou) => (
+                        <SelectItem key={ou.id} value={String(ou.id)}>
+                          {ou.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              {bindKind === 'location' ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bind-loc">Location</Label>
+                  <Select value={bindLocationId} onValueChange={setBindLocationId}>
+                    <SelectTrigger id="bind-loc">
+                      <SelectValue placeholder="Select location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locations.map((loc) => (
+                        <SelectItem key={loc.id} value={String(loc.id)}>
+                          {loc.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
@@ -516,10 +735,129 @@ export function VcpPlanStructureTree({
             </Button>
             <Button
               type="button"
-              disabled={draftName.trim().length === 0 || pending}
+              disabled={
+                draftName.trim().length === 0 ||
+                pending ||
+                (addDialog?.kind === 'site' && !bindTargetReady)
+              }
               onClick={() => void submitAdd()}
             >
               {pending ? <Spinner className="size-4" /> : 'Create'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={editBindDialog != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditBindDialog(null)
+            setBindKind('none')
+            clearBindSecondary()
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit binding</DialogTitle>
+            <DialogDescription>
+              {editBindDialog != null
+                ? `Binding for ${editBindDialog.unit.label}. Practice, location, and operating unit bindings are mutually exclusive.`
+                : null}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="edit-bind-kind">Bind to</Label>
+              <Select
+                value={bindKind}
+                onValueChange={(v) => {
+                  setBindKind(v as BindKind)
+                  clearBindSecondary()
+                }}
+              >
+                <SelectTrigger id="edit-bind-kind">
+                  <SelectValue placeholder="Unbound" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unbound (virtual)</SelectItem>
+                  <SelectItem value="practice">Practice</SelectItem>
+                  <SelectItem value="operating_unit">Operating unit</SelectItem>
+                  <SelectItem value="location">Location</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {bindKind === 'practice' && practiceCandidates.length > 1 ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="edit-bind-practice">Practice</Label>
+                <Select value={bindPracticeOrgId} onValueChange={setBindPracticeOrgId}>
+                  <SelectTrigger id="edit-bind-practice">
+                    <SelectValue placeholder="Select practice" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {practiceCandidates.map((org) => (
+                      <SelectItem key={org.id} value={String(org.id)}>
+                        {org.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            {bindKind === 'operating_unit' ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="edit-bind-ou">Operating unit</Label>
+                <Select value={bindOperatingUnitId} onValueChange={setBindOperatingUnitId}>
+                  <SelectTrigger id="edit-bind-ou">
+                    <SelectValue placeholder="Select operating unit" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {operatingUnits.map((ou) => (
+                      <SelectItem key={ou.id} value={String(ou.id)}>
+                        {ou.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            {bindKind === 'location' ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="edit-bind-loc">Location</Label>
+                <Select value={bindLocationId} onValueChange={setBindLocationId}>
+                  <SelectTrigger id="edit-bind-loc">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((loc) => (
+                      <SelectItem key={loc.id} value={String(loc.id)}>
+                        {loc.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setEditBindDialog(null)
+                setBindKind('none')
+                clearBindSecondary()
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!bindTargetReady || patchUnitPending}
+              onClick={() => void submitEditBind()}
+            >
+              {patchUnitPending ? <Spinner className="size-4" /> : 'Save binding'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -794,6 +1132,7 @@ function GroupTreeItem({
   onPatchUnit,
   onAddGroup,
   onAddSite,
+  onEditBind,
   patchUnitPending,
   deletePending,
 }: {
@@ -810,6 +1149,7 @@ function GroupTreeItem({
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
   onAddGroup: (parent: GroupNode) => void
   onAddSite: (parent: GroupNode) => void
+  onEditBind: (unit: VcpPlanUnitResponse) => void
   patchUnitPending: boolean
   deletePending: boolean
 }) {
@@ -868,6 +1208,7 @@ function GroupTreeItem({
           projection={unitProjBySlug.get(u.slug) ?? null}
           onPatchUnit={onPatchUnit}
           patchUnitPending={patchUnitPending}
+          onEditBind={() => onEditBind(u)}
           onDelete={() => onDeleteUnit(u.slug)}
           deleting={deletePending}
         />
@@ -888,6 +1229,7 @@ function GroupTreeItem({
           onPatchUnit={onPatchUnit}
           onAddGroup={onAddGroup}
           onAddSite={onAddSite}
+          onEditBind={onEditBind}
           patchUnitPending={patchUnitPending}
           deletePending={deletePending}
         />
@@ -902,6 +1244,7 @@ function UnitTreeItem({
   projection,
   onPatchUnit,
   patchUnitPending,
+  onEditBind,
   onDelete,
   deleting,
 }: {
@@ -910,6 +1253,7 @@ function UnitTreeItem({
   projection: VcpPlanUnitProjection | null
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
   patchUnitPending: boolean
+  onEditBind: () => void
   onDelete: () => void
   deleting: boolean
 }) {
@@ -965,6 +1309,16 @@ function UnitTreeItem({
       }
     >
       <TreeItemActions>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          onClick={onEditBind}
+          aria-label={`Edit binding for ${unit.label}`}
+          title="Edit binding"
+        >
+          <MapPin />
+        </Button>
         <Button type="button" size="icon-sm" variant="ghost" asChild>
           <Link
             to={`/vcp?planSlug=${encodeURIComponent(planSlug)}&unitSlug=${encodeURIComponent(unit.slug)}`}

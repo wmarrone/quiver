@@ -9,7 +9,7 @@ import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 export type VcpPlannerOpportunisticTestingParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerOpportunisticTestingActuals = {
@@ -52,8 +52,8 @@ function parseCount(value: string | number | null | undefined): number {
  * Classifies from {@link sqlHearingTestEventsUnion} (carries appointment_type_id)
  * rather than rejoining cohort `test_at` to `cdr_visit.visit_anchor_at`.
  */
-function sqlOpportunisticTestingCtes(monthsLength: number, locationId?: number): string {
-  const locationClause = locationId != null ? 'AND emt.location_id = ?' : ''
+function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[]): string {
+  const locationClause = locationIds != null ? 'AND emt.location_id IN (?)' : ''
   return `
     WITH hearing_test_events AS (
       ${sqlHearingTestEventsUnion()}
@@ -137,7 +137,7 @@ function opportunisticBinds(
   orgIds: number[],
   window: TrailingMonthWindow,
   months: ReturnType<typeof eachMonthInWindow>,
-  locationId: number | undefined,
+  locationIds: number[] | undefined,
 ): unknown[] {
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
@@ -149,7 +149,7 @@ function opportunisticBinds(
     ...monthParams,
     hearingTestKeys,
   ]
-  if (locationId != null) binds.push(locationId)
+  if (locationIds != null) binds.push(locationIds)
   binds.push(NEW_PATIENT_TIME_ON_DAYS)
   return binds
 }
@@ -170,7 +170,7 @@ export async function queryVcpPlannerOpportunisticTestingActuals(
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<OpportunisticCountRow[]>(
     `
-    ${sqlOpportunisticTestingCtes(months.length, params.locationId)}
+    ${sqlOpportunisticTestingCtes(months.length, params.locationIds)}
     SELECT
       COUNT(*) AS opportunisticOppCount,
       COUNT(co.patient_id) AS opportunisticOppClosedCount
@@ -180,7 +180,7 @@ export async function queryVcpPlannerOpportunisticTestingActuals(
       AND co.patient_id = wo.patient_id
       AND co.test_at = wo.test_at
     `,
-    opportunisticBinds(params.orgIds, params.window, months, params.locationId),
+    opportunisticBinds(params.orgIds, params.window, months, params.locationIds),
   )
 
   const row = rows[0]

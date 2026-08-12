@@ -214,4 +214,31 @@ describe('location request schemas', () => {
       expect(r.value.hours).toHaveLength(1)
     }
   })
+
+  it('patch accepts tagSlugs or operatingUnitSlug alone', () => {
+    const tags = parseBody({ tagSlugs: ['ohio'] }, patchLocationRequestSchema, {
+      baseLegacyKeys: locationPatchBodyLegacyKeys,
+    })
+    expect(tags.ok).toBe(true)
+    if (tags.ok) {
+      expect(tags.value.tagSlugs).toEqual(['ohio'])
+      expect(tags.value.operatingUnitSlug).toBeUndefined()
+    }
+
+    const ou = parseBody({ operatingUnitSlug: 'core' }, patchLocationRequestSchema, {
+      baseLegacyKeys: locationPatchBodyLegacyKeys,
+    })
+    expect(ou.ok).toBe(true)
+    if (ou.ok) {
+      expect(ou.value.operatingUnitSlug).toBe('core')
+    }
+
+    const clearOu = parseBody({ operatingUnitSlug: null }, patchLocationRequestSchema, {
+      baseLegacyKeys: locationPatchBodyLegacyKeys,
+    })
+    expect(clearOu.ok).toBe(true)
+    if (clearOu.ok) {
+      expect(clearOu.value.operatingUnitSlug).toBeNull()
+    }
+  })
 })

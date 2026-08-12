@@ -231,6 +231,25 @@ describe('VcpPlannerActualsService', () => {
     )
   })
 
+  it('short-circuits empty locationIds without running live SQL', async () => {
+    rollupService.resolvePracticeOrgs.mockResolvedValue({
+      orgIds: [1],
+      orgSlugs: ['practice'],
+    })
+    const result = await service.getActuals(1, 'T12', {
+      asOf: new Date('2026-06-04T00:00:00.000Z'),
+      locationIds: [],
+      scopeKind: 'operating_unit',
+      scopeSlug: 'empty',
+    })
+    expect(result.scope?.kind).toBe('operating_unit')
+    expect(result.scope?.locationCount).toBe(0)
+    expect(result.scope?.excludesUnattributed).toBe(true)
+    expect(result.practiceOrgCount).toBe(1)
+    expect(queryMock).not.toHaveBeenCalled()
+    expect(invoiceQb.getRawMany).not.toHaveBeenCalled()
+  })
+
   it('returns null actuals when no practice orgs are in rollup', async () => {
     rollupService.resolvePracticeOrgs.mockResolvedValue({ orgIds: [], orgSlugs: [] })
     const result = await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))

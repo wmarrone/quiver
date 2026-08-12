@@ -5,8 +5,10 @@ import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import {
   locationMatchesOpsContext,
+  mergeOpsListContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
+import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
@@ -98,12 +100,29 @@ export function OperationalLocationList({
 }: OperationalLocationListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [practiceFilter, setPracticeFilter] = useState<string>(ALL)
+  const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
+  const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
   const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
   const [credsHost, setCredsHost] = useState<LocationResponse | null>(null)
   const hidePractice = context?.practiceSlug != null && context.practiceSlug.length > 0
+  const hideOperatingUnit =
+    context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
+  const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
+
+  const effectiveContext = useMemo(
+    () =>
+      mergeOpsListContext(context, {
+        operatingUnitSlug:
+          !hideOperatingUnit && operatingUnitFilter !== OPS_LENS_ALL
+            ? operatingUnitFilter
+            : undefined,
+        tagSlug: !hideTag && tagFilter !== OPS_LENS_ALL ? tagFilter : undefined,
+      }),
+    [context, hideOperatingUnit, hideTag, operatingUnitFilter, tagFilter],
+  )
 
   const practicesQuery = useOpsScopePracticesQuery()
   const listQuery = useLocationsList({ includeDeactivated: showDeactivated })
@@ -159,7 +178,7 @@ export function OperationalLocationList({
     const raw = listQuery.data ?? []
     return raw
       .filter((l) => {
-        if (context != null && !locationMatchesOpsContext(l, context)) return false
+        if (!locationMatchesOpsContext(l, effectiveContext)) return false
         if (!hidePractice && practiceFilter !== ALL && l.ownerOrgSlug !== practiceFilter) {
           return false
         }
@@ -171,7 +190,7 @@ export function OperationalLocationList({
         phoneDisplay: formatPhone(loc),
         rollup: rollupsBySlug.get(loc.slug) ?? { contracts: 0, licenses: 0, equipment: 0 },
       }))
-  }, [listQuery.data, practiceFilter, context, hidePractice, rollupsBySlug])
+  }, [listQuery.data, practiceFilter, effectiveContext, hidePractice, rollupsBySlug])
 
   const columns = useMemo((): ColumnDef<LocationRow>[] => {
     const cols: ColumnDef<LocationRow>[] = []
@@ -468,6 +487,15 @@ export function OperationalLocationList({
           </Select>
         </div>
       ) : null}
+      <OpsOuTagFilters
+        operatingUnitFilter={operatingUnitFilter}
+        onOperatingUnitChange={setOperatingUnitFilter}
+        tagFilter={tagFilter}
+        onTagChange={setTagFilter}
+        hideOperatingUnit={hideOperatingUnit}
+        hideTag={hideTag}
+        practiceSlug={context?.practiceSlug}
+      />
       <div className="flex items-center gap-2 pb-2">
         <Switch
           id="show-deactivated-ops-locations"

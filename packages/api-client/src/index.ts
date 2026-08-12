@@ -27,6 +27,12 @@ export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelatio
 export type { AuthDomainsApi } from './authDomains.js'
 export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
 export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'
+export type {
+  OperatingUnitsApi,
+  OperatingUnitGetQuery,
+  OperatingUnitListQuery,
+} from './operatingUnits.js'
+export type { LocationTagsApi, LocationTagGetQuery, LocationTagListQuery } from './locationTags.js'
 export type { OrgProfileApi } from './orgProfile.js'
 export type { ContactsApi, ContactGetQuery, ContactListQuery } from './contacts.js'
 export type { VendorsApi, VendorGetQuery, VendorListQuery } from './vendors.js'
@@ -43,11 +49,13 @@ export type {
   ImportTemplateEntity,
   BinaryDownload,
 } from './operationalImport.js'
-export type { DocumentsApi, DocumentGetQuery, DocumentListQuery } from './documents.js'
 export type {
-  ExternalCredentialsApi,
-  ExternalCredentialListQuery,
-} from './externalCredentials.js'
+  DocumentsApi,
+  DocumentDownloadUrlQuery,
+  DocumentGetQuery,
+  DocumentListQuery,
+} from './documents.js'
+export type { ExternalCredentialsApi, ExternalCredentialListQuery } from './externalCredentials.js'
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
 export type {
   CdrApi,

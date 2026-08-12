@@ -61,4 +61,22 @@ describe('queryVcpPlannerCloseRateActuals', () => {
 
     expect(result.closeRateActual).toBeNull()
   })
+
+  it('binds locationIds with IN when filtering locations', async () => {
+    const dataSource = {
+      query: vi.fn().mockResolvedValue([{ newPatientCount: '4', closedCount: '2' }]),
+    }
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+
+    await queryVcpPlannerCloseRateActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [42, 43],
+    })
+
+    const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
+    expect(sql).toContain('location_id IN (?)')
+    expect(params[params.length - 2]).toEqual([42, 43])
+    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+  })
 })

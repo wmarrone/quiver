@@ -140,6 +140,26 @@ export const LOCATION_IMPORT_FIELDS: ImportFieldConfig[] = [
     aliases: ['acquired date', 'acquired', 'acquisition date'],
   },
   {
+    key: 'operatingUnit',
+    label: 'Operating unit',
+    aliases: [
+      'operating unit',
+      'operatingUnit',
+      'op unit',
+      'ou',
+      'region',
+      'market',
+      'division',
+    ],
+    help: 'Operating unit slug, code, or name within the practice',
+  },
+  {
+    key: 'locationTags',
+    label: 'Location tags',
+    aliases: ['location tags', 'locationTags', 'tags', 'tag'],
+    help: 'Comma- or semicolon-separated tag slugs or names (replaces all tags when present)',
+  },
+  {
     key: 'practice',
     label: 'Practice',
     aliases: ['practice', 'practice slug', 'owner practice', 'owner'],

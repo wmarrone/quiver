@@ -1,9 +1,6 @@
+import { DocumentRowActions } from '@/components/operational/DocumentRowActions'
 import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
-import {
-  useDocumentsForHost,
-  useDownloadDocument,
-  useUploadDocumentMutation,
-} from '@/hooks/useDocuments'
+import { useDocumentsForHost, useUploadDocumentMutation } from '@/hooks/useDocuments'
 import type { DocumentHostTypeKey, DocumentResponse, DocumentTypeKey } from '@quiver/types'
 import { DOCUMENT_TYPES, isDocumentContentType } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -42,7 +39,7 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
-import { FileUp, Trash2 } from 'lucide-react'
+import { FileUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -76,7 +73,6 @@ function DocumentsListBody({
 }) {
   const listQuery = useDocumentsForHost(hostType, hostSlug)
   const uploadMut = useUploadDocumentMutation()
-  const download = useDownloadDocument()
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
@@ -120,14 +116,6 @@ function DocumentsListBody({
       resetUploadForm()
     } catch {
       toast.error('Could not upload document.')
-    }
-  }
-
-  async function onDownload(doc: DocumentResponse) {
-    try {
-      await download(doc)
-    } catch {
-      toast.error('Could not download document.')
     }
   }
 
@@ -190,26 +178,11 @@ function DocumentsListBody({
                   ) : null}
                 </TableCell>
                 <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={d.status !== 'stored'}
-                      onClick={() => void onDownload(d)}
-                    >
-                      Download
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPendingRemove(d)}
-                      aria-label={`Remove ${d.title}`}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </div>
+                  <DocumentRowActions
+                    document={d}
+                    onRemove={setPendingRemove}
+                    removeVariant="icon"
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -323,7 +296,7 @@ export function DocumentsPanel({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
-        <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pt-6 pr-14">
+        <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pr-14 pt-6">
           <SheetTitle>Documents</SheetTitle>
           <SheetDescription>Reference files for {hostLabel}.</SheetDescription>
         </SheetHeader>

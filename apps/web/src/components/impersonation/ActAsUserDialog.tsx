@@ -9,8 +9,15 @@ import {
 } from '@quiver/core-ui/components/ui/dialog'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useApiClient } from '@/providers/ApiClientProvider'
 
@@ -41,6 +48,10 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
     enabled: open,
     queryFn: () => client.orgs.list({}),
   })
+
+  const orgsByName = useMemo(() => {
+    return [...(orgsQuery.data ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+  }, [orgsQuery.data])
 
   const slug = orgSlug.trim()
   const candidatesQuery = useQuery({
@@ -80,22 +91,25 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
         </DialogHeader>
         <div className="flex flex-col gap-4">
           <div className="space-y-2">
-            <Label htmlFor="act-as-org">Organization slug</Label>
-            <Input
-              id="act-as-org"
-              list="act-as-org-slugs"
-              value={orgSlug}
-              onChange={(e) => setOrgSlug(e.target.value)}
-              placeholder="practice-slug"
-              autoComplete="off"
-            />
-            <datalist id="act-as-org-slugs">
-              {(orgsQuery.data ?? []).map((o) => (
-                <option key={o.id} value={o.slug}>
-                  {o.name}
-                </option>
-              ))}
-            </datalist>
+            <Label htmlFor="act-as-org">Organization</Label>
+            <Select
+              value={slug.length > 0 ? slug : undefined}
+              onValueChange={setOrgSlug}
+              disabled={orgsQuery.isLoading}
+            >
+              <SelectTrigger id="act-as-org" className="w-full">
+                <SelectValue
+                  placeholder={orgsQuery.isLoading ? 'Loading…' : 'Select organization'}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {orgsByName.map((o) => (
+                  <SelectItem key={o.id} value={o.slug}>
+                    {o.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="act-as-q">Filter by email</Label>
@@ -111,7 +125,7 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
           <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border p-2">
             {slug.length === 0 ? (
               <p className="text-muted-foreground p-2 text-sm">
-                Enter an organization slug to load users.
+                Select an organization to load users.
               </p>
             ) : candidatesQuery.isLoading ? (
               <p className="text-muted-foreground p-2 text-sm">Loading…</p>

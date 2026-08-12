@@ -1,20 +1,21 @@
-import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
+import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { TpaFeeRoleKey } from '@quiver/types'
 
 export function useCdrFeeMappingsQuery() {
   const client = useApiClient()
-  const orgSlug = useActiveOrgSlug()
+  const { xOrgContext } = useOrgContext()
   return useQuery({
-    queryKey: ['cdr', 'fee-mappings', orgSlug],
-    queryFn: () => client.cdr.listFeeMappings(),
+    queryKey: ['cdr', 'fee-mappings', xOrgContext ?? null],
+    queryFn: () => client.cdr.listFeeMappings(xOrgContext),
   })
 }
 
 export function usePutCdrFeeMappingMutation() {
   const client = useApiClient()
   const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
   return useMutation({
     mutationFn: ({
       description,
@@ -22,7 +23,7 @@ export function usePutCdrFeeMappingMutation() {
     }: {
       description: string
       feeRole: TpaFeeRoleKey | null
-    }) => client.cdr.putFeeMapping({ description, feeRole }),
+    }) => client.cdr.putFeeMapping({ description, feeRole }, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['cdr', 'fee-mappings'] })
     },

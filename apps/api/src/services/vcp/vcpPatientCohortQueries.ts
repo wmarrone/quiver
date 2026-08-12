@@ -89,7 +89,7 @@ export async function queryCohortCountsFromMembership(
   dataSource: DataSource,
   orgIds: readonly number[],
   window: TrailingMonthWindow,
-  locationId?: number,
+  locationIds?: number[],
 ): Promise<PatientCohortWindowActuals> {
   const months = eachMonthInWindow(window)
   const emptySeries = months.map(({ year, month }) => {
@@ -107,10 +107,10 @@ export async function queryCohortCountsFromMembership(
   }
 
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
-  const locationClause = locationId != null ? 'AND location_id = ?' : ''
+  const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   const binds: unknown[] = [orgIds, ...monthParams]
-  if (locationId != null) {
-    binds.push(locationId)
+  if (locationIds != null) {
+    binds.push(locationIds)
   }
 
   const rows = await dataSource.query<CohortCountRow[]>(

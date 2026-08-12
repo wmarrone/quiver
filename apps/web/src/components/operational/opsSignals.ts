@@ -222,6 +222,8 @@ function formatGroupedTitle(item: AttentionItem, count: number): string {
       return `${count} locations need an insurance contract`
     case 'Missing lease contract':
       return `${count} locations need a lease contract`
+    case 'Needs operating unit':
+      return `${count} locations need an operating unit`
     case 'No licenses on file':
       return item.title
     case 'Calibration due':
@@ -304,9 +306,13 @@ export function buildOpsSignals(
   now: Date = new Date(),
 ): OpsSignals {
   const locations = input.locations.filter((r) => locationMatchesOpsContext(r, ctx))
-  const contracts = input.contracts.filter((r) => contractMatchesOpsContext(r, ctx))
-  const licenses = input.licenses.filter((r) => licenseMatchesOpsContext(r, ctx))
-  const equipment = input.equipment.filter((r) => equipmentMatchesOpsContext(r, ctx))
+  const contracts = input.contracts.filter((r) =>
+    contractMatchesOpsContext(r, ctx, input.locations),
+  )
+  const licenses = input.licenses.filter((r) => licenseMatchesOpsContext(r, ctx, input.locations))
+  const equipment = input.equipment.filter((r) =>
+    equipmentMatchesOpsContext(r, ctx, input.locations),
+  )
 
   const attention: AttentionItem[] = []
   let annualSpendCents = 0
@@ -447,6 +453,24 @@ export function buildOpsSignals(
     }
   }
 
+  const activeLocations = locations.filter((l) => l.deactivatedAt == null)
+
+  // Harvest / import can create locations with no operating unit — surface assignment gaps
+  // wherever the lens includes those sites (portfolio, practice, or unit dashboards).
+  for (const loc of activeLocations) {
+    if (loc.operatingUnitSlug != null) continue
+    attention.push({
+      id: `gap:operating-unit:${loc.slug}`,
+      kind: 'gap',
+      severity: 'warning',
+      title: 'Needs operating unit',
+      detail: loc.name,
+      dueDate: null,
+      daysUntil: null,
+      section: 'locations',
+    })
+  }
+
   // Coverage gaps — only when scoped to a practice or location (portfolio-wide gaps are noisy).
   const scoped =
     (ctx.practiceSlug != null && ctx.practiceSlug.length > 0) ||
@@ -457,7 +481,6 @@ export function buildOpsSignals(
       (c) => c.deactivatedAt == null && c.status !== 'expired',
     )
     const activeLicenses = licenses.filter((l) => l.deactivatedAt == null && l.status !== 'expired')
-    const activeLocations = locations.filter((l) => l.deactivatedAt == null)
 
     for (const loc of activeLocations) {
       const locContracts = activeContracts.filter(

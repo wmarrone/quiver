@@ -126,6 +126,7 @@ describe('buildFeatureNavGroups', () => {
       expect.arrayContaining([
         'Practice',
         'Locations',
+        'Operating units',
         'Contracts',
         'Licenses',
         'Contacts',
@@ -151,12 +152,20 @@ describe('buildFeatureNavGroups', () => {
     const portfolioTitles = portfolio.flatMap((g) => g.items).map((i) => i.title)
     expect(portfolioTitles).toContain('Practices')
     expect(portfolioTitles).toContain('Locations')
+    expect(portfolioTitles).toContain('Operating units')
+    expect(portfolioTitles).toContain('Location tags')
     expect(portfolioTitles).toContain('Documents')
     expect(portfolioTitles).not.toContain('Practice profiles')
     expect(portfolioTitles).not.toContain('Practice profile')
     expect(portfolio.flatMap((g) => g.items).some((i) => i.url === '/operational/locations')).toBe(
       true,
     )
+    expect(
+      portfolio.flatMap((g) => g.items).some((i) => i.url === '/operational/operating-units'),
+    ).toBe(true)
+    expect(
+      portfolio.flatMap((g) => g.items).some((i) => i.url === '/operational/location-tags'),
+    ).toBe(true)
 
     const equipmentOnly = buildFeatureNavGroups({
       shell: 'practice',

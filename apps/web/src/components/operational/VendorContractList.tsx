@@ -5,9 +5,12 @@ import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import {
   contractMatchesOpsContext,
+  mergeOpsListContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
+import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
+import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
@@ -34,15 +37,36 @@ function ownerLabel(c: VendorContractResponse): string {
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
+  const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
   const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
   const [credsHost, setCredsHost] = useState<VendorContractResponse | null>(null)
-  const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
+  const hideOwner =
+    context?.practiceSlug != null ||
+    context?.locationSlug != null ||
+    context?.operatingUnitSlug != null
+  const hideOperatingUnit =
+    context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
+  const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
+
+  const effectiveContext = useMemo(
+    () =>
+      mergeOpsListContext(context, {
+        operatingUnitSlug:
+          !hideOperatingUnit && operatingUnitFilter !== OPS_LENS_ALL
+            ? operatingUnitFilter
+            : undefined,
+        tagSlug: !hideTag && tagFilter !== OPS_LENS_ALL ? tagFilter : undefined,
+      }),
+    [context, hideOperatingUnit, hideTag, operatingUnitFilter, tagFilter],
+  )
 
   const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
   const vendorsQuery = useVendorsList({ includeDeactivated: true })
+  const locationsQuery = useLocationsList({ includeDeactivated: true })
 
   const vendorNameBySlug = useMemo(() => {
     const map = new Map<string, string>()
@@ -53,10 +77,11 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   }, [vendorsQuery.data])
 
   const rows = useMemo(() => {
+    const locations = locationsQuery.data ?? []
     return (listQuery.data ?? []).filter((c) =>
-      context != null ? contractMatchesOpsContext(c, context) : true,
+      contractMatchesOpsContext(c, effectiveContext, locations),
     )
-  }, [listQuery.data, context])
+  }, [listQuery.data, locationsQuery.data, effectiveContext])
 
   const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
     const cols: ColumnDef<VendorContractResponse>[] = [
@@ -196,16 +221,27 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   }
 
   const toolbar = (
-    <div className="flex items-center gap-2">
-      <Switch
-        id="show-deactivated-contracts"
-        checked={showDeactivated}
-        onCheckedChange={setShowDeactivated}
+    <>
+      <OpsOuTagFilters
+        operatingUnitFilter={operatingUnitFilter}
+        onOperatingUnitChange={setOperatingUnitFilter}
+        tagFilter={tagFilter}
+        onTagChange={setTagFilter}
+        hideOperatingUnit={hideOperatingUnit}
+        hideTag={hideTag}
+        practiceSlug={context?.practiceSlug}
       />
-      <Label htmlFor="show-deactivated-contracts" className="cursor-pointer text-sm font-normal">
-        Load deactivated
-      </Label>
-    </div>
+      <div className="flex items-center gap-2">
+        <Switch
+          id="show-deactivated-contracts"
+          checked={showDeactivated}
+          onCheckedChange={setShowDeactivated}
+        />
+        <Label htmlFor="show-deactivated-contracts" className="cursor-pointer text-sm font-normal">
+          Load deactivated
+        </Label>
+      </div>
+    </>
   )
 
   const toolbarEnd = (

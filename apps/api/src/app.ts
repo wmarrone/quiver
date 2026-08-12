@@ -28,6 +28,8 @@ import { createGuestRouter } from './routes/guest'
 import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
+import { createOperatingUnitsRouter } from './routes/operatingUnits'
+import { createLocationTagsRouter } from './routes/locationTags'
 import { createContactsRouter } from './routes/contacts'
 import { createVendorsRouter } from './routes/vendors'
 import { createOrgProfileRouter } from './routes/orgProfile'
@@ -256,6 +258,8 @@ export async function createApp(
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
   app.use('/api/users', createUsersRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
+  app.use('/api/operating-units', createOperatingUnitsRouter(dataSource))
+  app.use('/api/location-tags', createLocationTagsRouter(dataSource))
   app.use('/api/contacts', createContactsRouter(dataSource))
   app.use('/api/vendors', createVendorsRouter(dataSource))
   app.use('/api/org-profile', createOrgProfileRouter(dataSource))

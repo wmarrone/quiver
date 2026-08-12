@@ -26,6 +26,9 @@ export type VcpPlanUnitResponse = {
   locationId: number | null
   locationSlug: string | null
   locationName: string | null
+  operatingUnitId: number | null
+  operatingUnitSlug: string | null
+  operatingUnitName: string | null
   scopeKey: string | null
   model: VcpPlanUnitModel
   sortOrder: number
@@ -121,6 +124,8 @@ export type CreateVcpPlanUnitRequest = {
   groupSlug?: string | null
   targetOrgId?: number | null
   locationId?: number | null
+  /** Bind to an operating unit within targetOrgId; mutually exclusive with locationId. */
+  operatingUnitId?: number | null
   model?: VcpPlanUnitModel
   sortOrder?: number
 }
@@ -130,6 +135,8 @@ export type PatchVcpPlanUnitRequest = {
   groupSlug?: string | null
   targetOrgId?: number | null
   locationId?: number | null
+  /** Bind to an operating unit within targetOrgId; mutually exclusive with locationId. */
+  operatingUnitId?: number | null
   model?: VcpPlanUnitModel
   sortOrder?: number
 }
@@ -192,9 +199,11 @@ export type VcpPlanProjectResponse = {
 export function vcpPlanUnitScopeKey(
   targetOrgId: number | null | undefined,
   locationId: number | null | undefined,
+  operatingUnitId?: number | null | undefined,
 ): string | null {
   if (targetOrgId == null) return null
   if (locationId != null) return `org:${targetOrgId}:loc:${locationId}`
+  if (operatingUnitId != null) return `org:${targetOrgId}:ou:${operatingUnitId}`
   return `org:${targetOrgId}`
 }
 

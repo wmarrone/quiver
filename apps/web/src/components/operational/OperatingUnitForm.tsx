@@ -1,0 +1,214 @@
+import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
+import {
+  useCreateOperatingUnitMutation,
+  useUpdateOperatingUnitMutation,
+} from '@/hooks/useOperatingUnits'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
+import { createNotifyFormErrors } from '@/lib/formErrors'
+import type {
+  CreateOperatingUnitRequest,
+  OperatingUnitResponse,
+  PatchOperatingUnitRequest,
+} from '@quiver/types'
+import { operatingUnitFormSchema } from '@quiver/types'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import { FieldInput } from '@/components/forms/fieldControls'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form'
+import { toast } from 'sonner'
+import { useEffect } from 'react'
+import type { z } from 'zod'
+
+type FormInput = z.input<typeof operatingUnitFormSchema>
+type FormOutput = z.output<typeof operatingUnitFormSchema>
+
+type OperatingUnitFormProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  unit: OperatingUnitResponse | null
+  /** Prefill owner when creating from a practice-scoped surface. */
+  initialOwnerPracticeSlug?: string
+  onCreated?: (unit: OperatingUnitResponse) => void
+}
+
+function emptyToNull(s: string | null | undefined): string | null {
+  if (s == null) return null
+  const t = s.trim()
+  return t.length === 0 ? null : t
+}
+
+function emptyDefaults(initialOwnerPracticeSlug?: string): FormInput {
+  return {
+    name: '',
+    code: null,
+    ownerPracticeSlug: initialOwnerPracticeSlug?.trim() ?? '',
+  }
+}
+
+function fromUnit(unit: OperatingUnitResponse): FormInput {
+  return {
+    name: unit.name,
+    code: unit.code,
+    ownerPracticeSlug: unit.ownerOrgSlug,
+  }
+}
+
+function toCreateBody(values: FormOutput): CreateOperatingUnitRequest {
+  const owner = values.ownerPracticeSlug?.trim()
+  return {
+    name: values.name,
+    code: emptyToNull(values.code),
+    ...(owner != null && owner.length > 0 ? { ownerPracticeSlug: owner } : {}),
+  }
+}
+
+function toPatchBody(values: FormOutput): PatchOperatingUnitRequest {
+  return {
+    name: values.name,
+    code: emptyToNull(values.code),
+  }
+}
+
+export function OperatingUnitForm({
+  open,
+  onOpenChange,
+  unit,
+  initialOwnerPracticeSlug,
+  onCreated,
+}: OperatingUnitFormProps) {
+  const createMut = useCreateOperatingUnitMutation()
+  const updateMut = useUpdateOperatingUnitMutation()
+  const isEdit = unit != null
+
+  const form = useForm<FormInput, unknown, FormOutput>({
+    resolver: zodResolver(operatingUnitFormSchema) as Resolver<FormInput, unknown, FormOutput>,
+    defaultValues: emptyDefaults(initialOwnerPracticeSlug),
+  })
+
+  const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' })
+
+  useEffect(() => {
+    if (!open) return
+    form.reset(unit != null ? fromUnit(unit) : emptyDefaults(initialOwnerPracticeSlug))
+  }, [open, unit, initialOwnerPracticeSlug, form])
+
+  async function onSubmit(values: FormOutput) {
+    try {
+      if (unit == null) {
+        const created = await createMut.mutateAsync(toCreateBody(values))
+        toast.success('Operating unit created.')
+        onCreated?.(created)
+      } else {
+        await updateMut.mutateAsync({ slug: unit.slug, body: toPatchBody(values) })
+        toast.success('Operating unit updated.')
+      }
+      onOpenChange(false)
+    } catch {
+      toast.error(
+        unit == null ? 'Could not create operating unit.' : 'Could not update operating unit.',
+      )
+    }
+  }
+
+  const pending = createMut.isPending || updateMut.isPending
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{isEdit ? 'Edit operating unit' : 'Add operating unit'}</DialogTitle>
+          <DialogDescription>
+            Non-overlapping partition of a practice&apos;s locations for IWMS and VCP Planner.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
+          className="space-y-4"
+        >
+          <FieldGroup>
+            {!isEdit ? (
+              <OwnerPracticePicker
+                value={ownerPracticeSlug || undefined}
+                allowNetworkWide={false}
+                disabled={pending}
+                onChange={({ practiceSlug }) => {
+                  form.setValue(
+                    'ownerPracticeSlug',
+                    practiceSlug != null && practiceSlug.length > 0 ? practiceSlug : '',
+                  )
+                }}
+              />
+            ) : null}
+
+            <Controller
+              name="name"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Name</FieldLabel>
+                  <FieldInput
+                    {...field}
+                    value={field.value ?? ''}
+                    autoComplete="organization"
+                    placeholder="e.g. Midwest Region"
+                  />
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="code"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Code</FieldLabel>
+                  <FieldInput
+                    {...field}
+                    value={field.value ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      field.onChange(v.trim().length === 0 ? null : v)
+                    }}
+                    placeholder="Optional short code for imports"
+                    maxLength={64}
+                  />
+                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                </Field>
+              )}
+            />
+          </FieldGroup>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending
+                ? isEdit
+                  ? PENDING_ACTION.save
+                  : PENDING_ACTION.create
+                : isEdit
+                  ? 'Save changes'
+                  : 'Create operating unit'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

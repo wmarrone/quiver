@@ -10,6 +10,8 @@ import {
 import { createMeApi, type MeApi } from './me.js'
 import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
+import { createOperatingUnitsApi, type OperatingUnitsApi } from './operatingUnits.js'
+import { createLocationTagsApi, type LocationTagsApi } from './locationTags.js'
 import { createOrgProfileApi, type OrgProfileApi } from './orgProfile.js'
 import { createContactsApi, type ContactsApi } from './contacts.js'
 import { createVendorsApi, type VendorsApi } from './vendors.js'
@@ -158,6 +160,8 @@ export class ApiClient implements ApiRequester {
   readonly authDomains: AuthDomainsApi
   readonly users: UsersApi
   readonly locations: LocationsApi
+  readonly operatingUnits: OperatingUnitsApi
+  readonly locationTags: LocationTagsApi
   readonly orgProfile: OrgProfileApi
   readonly contacts: ContactsApi
   readonly vendors: VendorsApi
@@ -193,6 +197,8 @@ export class ApiClient implements ApiRequester {
     this.authDomains = createAuthDomainsApi(this)
     this.users = createUsersApi(this)
     this.locations = createLocationsApi(this)
+    this.operatingUnits = createOperatingUnitsApi(this)
+    this.locationTags = createLocationTagsApi(this)
     this.orgProfile = createOrgProfileApi(this)
     this.contacts = createContactsApi(this)
     this.vendors = createVendorsApi(this)

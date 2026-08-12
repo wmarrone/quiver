@@ -1,6 +1,10 @@
 import AdminOrgOverviewRoute from '@/routes/admin/orgs/[slug]/index'
 import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
 import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
+import AdminOrgOperatingUnitsRoute from '@/routes/admin/orgs/[slug]/operating-units'
+import AdminOrgOperatingUnitDetailRoute from '@/routes/admin/orgs/[slug]/operating-units/[unitSlug]'
+import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
+import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
@@ -30,6 +34,22 @@ const server = setupServer(
   http.get(`${testApiBase}/api/orgs/acme/auth-domains`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/org-relationships`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json([org])),
+  http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-scope/practices`, () =>
+    HttpResponse.json({
+      practices: [{ orgId: 1, orgSlug: 'acme', name: 'Acme', isSelf: true }],
+      selfOrgId: 1,
+      selfOrgSlug: 'acme',
+      selfName: 'Acme',
+      canOwnNetworkScope: false,
+      operationalScopeOrgCount: 1,
+    }),
+  ),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -46,6 +66,12 @@ describe('Admin org detail section routes', () => {
       expect(screen.getByRole('heading', { level: 1, name: 'Acme' })).toBeInTheDocument(),
     )
     expect(screen.getByText('HIPAA covered entity')).toBeInTheDocument()
+    expect(screen.getByText('Operating units')).toBeInTheDocument()
+    expect(screen.getByText('Location tags')).toBeInTheDocument()
+    const groupingLinks = screen.getAllByRole('link', { name: 'View and edit' })
+    expect(groupingLinks).toHaveLength(2)
+    expect(groupingLinks[0]).toHaveAttribute('href', '/admin/orgs/acme/operating-units')
+    expect(groupingLinks[1]).toHaveAttribute('href', '/admin/orgs/acme/location-tags')
     expect(document.querySelector('#org-relationships')).toBeNull()
     expect(screen.queryByText('How this org connects')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /open users page/i })).not.toBeInTheDocument()
@@ -77,5 +103,155 @@ describe('Admin org detail section routes', () => {
     )
     expect(screen.getByText('How this org connects')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /open full view/i })).toBeInTheDocument()
+  })
+
+  it('operating units section lists units for the practice', async () => {
+    renderWithProviders(<AdminOrgOperatingUnitsRoute />, {
+      path: '/admin/orgs/:slug/operating-units',
+      initialEntries: ['/admin/orgs/acme/operating-units'],
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Operating units' }),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /Add operating unit/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/No operating units yet/i)).toBeInTheDocument())
+  })
+
+  it('operating unit cards stay on the admin org route', async () => {
+    const unit = {
+      id: 1,
+      slug: 'core',
+      orgId: 1,
+      ownerOrgSlug: 'acme',
+      ownerName: 'Acme',
+      name: 'Core',
+      code: null,
+      deactivatedAt: null,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+    }
+    server.use(http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([unit])))
+    renderWithProviders(<AdminOrgOperatingUnitsRoute />, {
+      path: '/admin/orgs/:slug/operating-units',
+      initialEntries: ['/admin/orgs/acme/operating-units'],
+    })
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open unit' })).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Open unit' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/operating-units/core',
+    )
+    expect(screen.getByRole('link', { name: 'Core' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/operating-units/core',
+    )
+  })
+
+  it('operating unit detail stays under the admin org', async () => {
+    const unit = {
+      id: 1,
+      slug: 'core',
+      orgId: 1,
+      ownerOrgSlug: 'acme',
+      ownerName: 'Acme',
+      name: 'Core',
+      code: null,
+      deactivatedAt: null,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+    }
+    server.use(
+      http.get(`${testApiBase}/api/operating-units/:slug`, ({ params }) => {
+        if (params.slug === 'core') return HttpResponse.json(unit)
+        return HttpResponse.json({ title: 'Not found' }, { status: 404 })
+      }),
+    )
+    renderWithProviders(<AdminOrgOperatingUnitDetailRoute />, {
+      path: '/admin/orgs/:slug/operating-units/:unitSlug',
+      initialEntries: ['/admin/orgs/acme/operating-units/core'],
+    })
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Core' })).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Operating units' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/operating-units',
+    )
+    const acmeLinks = screen.getAllByRole('link', { name: 'Acme' })
+    expect(acmeLinks.length).toBeGreaterThan(0)
+    for (const link of acmeLinks) {
+      expect(link).toHaveAttribute('href', '/admin/orgs/acme')
+    }
+    expect(screen.getByRole('button', { name: /Assign locations/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Add location/i })).not.toBeInTheDocument()
+  })
+
+  it('location tags section lists tags for the practice', async () => {
+    renderWithProviders(<AdminOrgLocationTagsRoute />, {
+      path: '/admin/orgs/:slug/location-tags',
+      initialEntries: ['/admin/orgs/acme/location-tags'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Location tags' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /Add location tag/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/No location tags yet/i)).toBeInTheDocument())
+  })
+
+  it('location tag rows stay on the admin org route', async () => {
+    const tag = {
+      id: 1,
+      slug: 'ohio',
+      orgId: 1,
+      ownerOrgSlug: 'acme',
+      ownerName: 'Acme',
+      name: 'Ohio market',
+      deactivatedAt: null,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+    }
+    server.use(http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([tag])))
+    renderWithProviders(<AdminOrgLocationTagsRoute />, {
+      path: '/admin/orgs/:slug/location-tags',
+      initialEntries: ['/admin/orgs/acme/location-tags'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Ohio market' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('link', { name: 'Ohio market' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/location-tags/ohio',
+    )
+  })
+
+  it('location tag detail stays under the admin org', async () => {
+    const tag = {
+      id: 1,
+      slug: 'ohio',
+      orgId: 1,
+      ownerOrgSlug: 'acme',
+      ownerName: 'Acme',
+      name: 'Ohio market',
+      deactivatedAt: null,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+    }
+    server.use(
+      http.get(`${testApiBase}/api/location-tags/:slug`, ({ params }) => {
+        if (params.slug === 'ohio') return HttpResponse.json(tag)
+        return HttpResponse.json({ title: 'Not found' }, { status: 404 })
+      }),
+    )
+    renderWithProviders(<AdminOrgLocationTagDetailRoute />, {
+      path: '/admin/orgs/:slug/location-tags/:tagSlug',
+      initialEntries: ['/admin/orgs/acme/location-tags/ohio'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Ohio market' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /Assign locations/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Location tags' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/location-tags',
+    )
   })
 })

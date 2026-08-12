@@ -5,6 +5,7 @@ import type {
   DownloadUrlResponse,
   PatchDocumentRequest,
 } from '@quiver/types'
+import { fetchBinaryDownload, type BinaryDownload } from './binaryDownload.js'
 import type { ApiRequester } from './client.js'
 
 export type DocumentListQuery = {
@@ -25,12 +26,27 @@ function ctx(xOrgContext?: string) {
   return xOrgContext != null ? { xOrgContext } : undefined
 }
 
+export type DocumentDownloadUrlQuery = {
+  /** `inline` for browser-viewable types (PDF, JPEG, PNG). Default `attachment`. */
+  disposition?: 'attachment' | 'inline'
+}
+
 export type DocumentsApi = {
   list(query?: DocumentListQuery, xOrgContext?: string): Promise<DocumentResponse[]>
   create(body: CreateDocumentRequest, xOrgContext?: string): Promise<CreateDocumentResponse>
   confirm(slug: string, xOrgContext?: string): Promise<DocumentResponse>
   get(slug: string, query?: DocumentGetQuery, xOrgContext?: string): Promise<DocumentResponse>
-  downloadUrl(slug: string, xOrgContext?: string): Promise<DownloadUrlResponse>
+  downloadUrl(
+    slug: string,
+    xOrgContext?: string,
+    query?: DocumentDownloadUrlQuery,
+  ): Promise<DownloadUrlResponse>
+  /** Authenticated bytes (session cookie). Use for view/download instead of presigned S3 URLs. */
+  content(
+    slug: string,
+    xOrgContext?: string,
+    query?: DocumentDownloadUrlQuery,
+  ): Promise<BinaryDownload>
   update(slug: string, body: PatchDocumentRequest, xOrgContext?: string): Promise<DocumentResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
 }
@@ -79,11 +95,25 @@ export function createDocumentsApi(client: ApiRequester): DocumentsApi {
       })
     },
 
-    downloadUrl(slug, xOrgContext) {
+    downloadUrl(slug, xOrgContext, query) {
       return client.request<DownloadUrlResponse>(
         'GET',
         `/api/documents/${encodeURIComponent(slug)}/download-url`,
-        ctx(xOrgContext),
+        {
+          ...ctx(xOrgContext),
+          query: query?.disposition != null ? { disposition: query.disposition } : undefined,
+        },
+      )
+    },
+
+    content(slug, xOrgContext, query) {
+      const q =
+        query?.disposition != null ? `?disposition=${encodeURIComponent(query.disposition)}` : ''
+      return fetchBinaryDownload(
+        client,
+        `/api/documents/${encodeURIComponent(slug)}/content${q}`,
+        'document',
+        xOrgContext,
       )
     },
 

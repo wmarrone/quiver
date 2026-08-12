@@ -1,16 +1,23 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
-import { VCP_ACTUALS_HORIZONS } from '@quiver/types'
+import { In, IsNull } from 'typeorm'
+import { VCP_ACTUALS_HORIZONS, type VcpPlannerActualsScopeKind } from '@quiver/types'
+import { Location } from '../entities/Location'
+import { LocationTag } from '../entities/LocationTag'
+import { LocationTagAssignment } from '../entities/LocationTagAssignment'
+import { OperatingUnit } from '../entities/OperatingUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   createVcpPlannerActualsService,
   VcpPlannerLocationNotInScopeError,
 } from '../services/vcp/vcpPlannerActualsService'
+import { VcpOrgRollupService } from '../services/vcp/vcpOrgRollupService'
 
 export function createVcpPlannerController(dataSource: DataSource): {
   getActuals: RequestHandler
 } {
   const actualsService = createVcpPlannerActualsService(dataSource)
+  const rollupService = new VcpOrgRollupService(dataSource)
 
   return {
     getActuals: async (req: Request, res: Response) => {
@@ -45,11 +52,139 @@ export function createVcpPlannerController(dataSource: DataSource): {
         locationId = parsed
       }
 
+      const operatingUnitSlug =
+        typeof req.query.operatingUnitSlug === 'string' && req.query.operatingUnitSlug.length > 0
+          ? req.query.operatingUnitSlug
+          : undefined
+      const tagSlug =
+        typeof req.query.tagSlug === 'string' && req.query.tagSlug.length > 0
+          ? req.query.tagSlug
+          : undefined
+
+      const scopeCount =
+        (locationId != null ? 1 : 0) +
+        (operatingUnitSlug != null ? 1 : 0) +
+        (tagSlug != null ? 1 : 0)
+      if (scopeCount > 1) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid scope',
+          'Specify at most one of locationId, operatingUnitSlug, or tagSlug',
+        )
+        return
+      }
+
+      let locationIds: number[] | undefined
+      let scopeKind: VcpPlannerActualsScopeKind | undefined
+      let scopeSlug: string | undefined
+
       try {
+        if (locationId != null) {
+          locationIds = [locationId]
+          scopeKind = 'location'
+        } else if (operatingUnitSlug != null || tagSlug != null) {
+          const rollup = await rollupService.resolvePracticeOrgs(p.effectiveOrgId)
+          if (rollup.orgIds.length === 0) {
+            sendProblem(
+              res,
+              404,
+              PROBLEM_TYPES.notFound,
+              'Not found',
+              operatingUnitSlug != null
+                ? 'operatingUnitSlug is not part of this practice rollup'
+                : 'tagSlug is not part of this practice rollup',
+            )
+            return
+          }
+
+          if (operatingUnitSlug != null) {
+            const unit = await dataSource.getRepository(OperatingUnit).findOne({
+              where: {
+                slug: operatingUnitSlug,
+                orgId: In(rollup.orgIds),
+                deactivatedAt: IsNull(),
+              },
+            })
+            if (unit == null) {
+              sendProblem(
+                res,
+                404,
+                PROBLEM_TYPES.notFound,
+                'Operating unit not found',
+                'operatingUnitSlug is not part of this practice rollup',
+              )
+              return
+            }
+            const locs = await dataSource.getRepository(Location).find({
+              where: {
+                operatingUnitId: unit.id,
+                orgId: In(rollup.orgIds),
+                deactivatedAt: IsNull(),
+              },
+              select: ['id'],
+            })
+            if (locs.length === 0) {
+              sendProblem(
+                res,
+                404,
+                PROBLEM_TYPES.notFound,
+                'Operating unit has no locations',
+                'operatingUnitSlug resolves to zero locations in this practice rollup',
+              )
+              return
+            }
+            locationIds = locs.map((l) => l.id)
+            scopeKind = 'operating_unit'
+            scopeSlug = operatingUnitSlug
+          } else if (tagSlug != null) {
+            const tag = await dataSource.getRepository(LocationTag).findOne({
+              where: {
+                slug: tagSlug,
+                orgId: In(rollup.orgIds),
+                deactivatedAt: IsNull(),
+              },
+            })
+            if (tag == null) {
+              sendProblem(
+                res,
+                404,
+                PROBLEM_TYPES.notFound,
+                'Location tag not found',
+                'tagSlug is not part of this practice rollup',
+              )
+              return
+            }
+            const assignments = await dataSource
+              .getRepository(LocationTagAssignment)
+              .createQueryBuilder('a')
+              .innerJoin(Location, 'l', 'l.id = a.locationId')
+              .where('a.locationTagId = :tagId', { tagId: tag.id })
+              .andWhere('l.orgId IN (:...orgIds)', { orgIds: rollup.orgIds })
+              .andWhere('l.deactivatedAt IS NULL')
+              .select('l.id', 'id')
+              .getRawMany<{ id: number }>()
+            if (assignments.length === 0) {
+              sendProblem(
+                res,
+                404,
+                PROBLEM_TYPES.notFound,
+                'Location tag has no locations',
+                'tagSlug resolves to zero locations in this practice rollup',
+              )
+              return
+            }
+            locationIds = assignments.map((row) => row.id)
+            scopeKind = 'tag'
+            scopeSlug = tagSlug
+          }
+        }
+
         const result = await actualsService.getActuals(
           p.effectiveOrgId,
           rawHorizon as (typeof VCP_ACTUALS_HORIZONS)[number],
-          { locationId },
+          { locationIds, scopeKind, scopeSlug },
         )
         res.json(result)
       } catch (err) {

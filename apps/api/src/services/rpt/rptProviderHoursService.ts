@@ -273,13 +273,13 @@ export class RptProviderHoursService {
   private async loadHoursCells(
     orgIds: readonly number[],
     months: readonly CalendarMonth[],
-    locationId?: number,
+    locationIds?: number[],
   ): Promise<Map<string, RptLocationMonthlyHours>> {
     const monthSet = new Set(months.map((m) => calendarMonthKey(m.year, m.month)))
     const rows = await this.dataSource.getRepository(RptLocationMonthlyHours).find({
       where: {
         orgId: In([...orgIds]),
-        ...(locationId != null ? { locationId } : {}),
+        ...(locationIds != null ? { locationId: In(locationIds) } : {}),
         year: In([...new Set(months.map((m) => m.year))]),
         month: In([...new Set(months.map((m) => m.month))]),
       },
@@ -299,12 +299,12 @@ export class RptProviderHoursService {
     orgIds: readonly number[],
     months: readonly CalendarMonth[],
     existingByCell: Map<string, RptLocationMonthlyHours>,
-    locationId?: number,
+    locationIds?: number[],
   ): Promise<Array<{ orgId: number; locationId: number; year: number; month: number }>> {
     const locations = await this.dataSource.getRepository(Location).find({
       where: {
         orgId: In([...orgIds]),
-        ...(locationId != null ? { id: locationId } : {}),
+        ...(locationIds != null ? { id: In(locationIds) } : {}),
         deactivatedAt: IsNull(),
       },
       select: ['id', 'orgId'],
@@ -359,15 +359,15 @@ export class RptProviderHoursService {
    * Request-path fills are gated on `VCP_PLANNER_LAZY_MATERIALIZE`; when it is
    * off, missing cells contribute 0 and the precompute job owns the fills.
    *
-   * `locationId` narrows the cell universe to one location. It must go through
-   * this method rather than reading the table directly, so that per-location
-   * totals keep the same fill and rounding semantics as the practice roll-up
-   * and `sum(locations)` stays equal to the practice total.
+   * `locationIds` narrows the cell universe to those locations. It must go
+   * through this method rather than reading the table directly, so that
+   * per-location totals keep the same fill and rounding semantics as the
+   * practice roll-up and `sum(locations)` stays equal to the practice total.
    */
   async sumRollupLocationHoursForMonths(
     orgIds: readonly number[],
     months: readonly CalendarMonth[],
-    opts: { locationId?: number } = {},
+    opts: { locationIds?: number[] } = {},
   ): Promise<Map<string, number>> {
     const totals = new Map<string, number>()
     for (const { year, month } of months) {
@@ -377,9 +377,9 @@ export class RptProviderHoursService {
       return totals
     }
 
-    const { locationId } = opts
-    const existingByCell = await this.loadHoursCells(orgIds, months, locationId)
-    const missing = await this.findMissingHoursCells(orgIds, months, existingByCell, locationId)
+    const { locationIds } = opts
+    const existingByCell = await this.loadHoursCells(orgIds, months, locationIds)
+    const missing = await this.findMissingHoursCells(orgIds, months, existingByCell, locationIds)
 
     if (missing.length > 0) {
       if (isVcpPlannerLazyMaterialize()) {

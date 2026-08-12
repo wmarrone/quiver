@@ -182,7 +182,7 @@ export function ShellSelector() {
       <ImpersonationBanner impersonation={impersonation} orgName={activeOrgName} />
       {isOperator ? (
         <>
-          <div className="fixed bottom-3 right-3 z-40">
+          <div className="fixed bottom-3 left-3 z-40">
             <Button type="button" variant="secondary" size="sm" onClick={() => setActAsOpen(true)}>
               Act as user…
             </Button>

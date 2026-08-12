@@ -12,10 +12,10 @@ import type { RptOrgPlannerMetricSnapshot } from '../../../entities/RptOrgPlanne
  * the same data, at practice scope and at every location scope.
  *
  * The fixture deliberately spans two real locations plus the unattributed
- * bucket, and the mock DataSource honours the `location_id = ?` predicate that
- * location-scoped raw queries add. Without both of those, a metric that forgets
- * to filter (or filters on an out-of-scope SQL alias) still reconciles, because
- * "all locations" and "the only location" are the same set.
+ * bucket, and the mock DataSource honours the `location_id IN (?)` predicate
+ * that location-scoped raw queries add. Without both of those, a metric that
+ * forgets to filter (or filters on an out-of-scope SQL alias) still reconciles,
+ * because "all locations" and "the only location" are the same set.
  */
 describe('VCP planner snapshot ↔ live reconciliation', () => {
   const ORG_ID = 10
@@ -290,21 +290,31 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   }
 
   /**
-   * Which location a raw query was scoped to, or null for practice scope.
-   * The location bind is always the last one drawn from `LOCATION_IDS` — some
-   * queries append a constant (e.g. NEW_PATIENT_TIME_ON_DAYS) after it.
+   * Which location id set a raw query was scoped to, or null for practice scope.
+   * The location bind is the last `LOCATION_IDS` member / array — some queries
+   * append a constant (e.g. NEW_PATIENT_TIME_ON_DAYS) after it.
    */
-  function scopedLocation(sql: string, binds: readonly unknown[]): number | null {
-    if (!sql.includes('location_id = ?')) return null
+  function scopedLocations(sql: string, binds: readonly unknown[]): number[] | null {
+    if (!sql.includes('location_id IN (?)') && !sql.includes('location_id = ?')) return null
     for (let i = binds.length - 1; i >= 0; i--) {
       const bind = binds[i]
-      if (typeof bind === 'number' && LOCATION_IDS.includes(bind)) return bind
+      if (
+        Array.isArray(bind) &&
+        bind.length > 0 &&
+        bind.every((v): v is number => typeof v === 'number' && LOCATION_IDS.includes(v))
+      ) {
+        return bind
+      }
+      if (typeof bind === 'number' && LOCATION_IDS.includes(bind)) return [bind]
     }
     return null
   }
 
-  function scoped<T extends { locationId: number }>(rows: readonly T[], scope: number | null): T[] {
-    return scope == null ? [...rows] : rows.filter((row) => row.locationId === scope)
+  function scoped<T extends { locationId: number }>(
+    rows: readonly T[],
+    scope: number[] | null,
+  ): T[] {
+    return scope == null ? [...rows] : rows.filter((row) => scope.includes(row.locationId))
   }
 
   /**
@@ -313,12 +323,12 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
    */
   function aggregate(
     rows: ReadonlyArray<Record<string, unknown>>,
-    scope: number | null,
+    scope: number[] | null,
     groupBy: readonly string[] = [],
   ): Array<Record<string, unknown>> {
     const byKey = new Map<string, Record<string, unknown>>()
     for (const row of rows) {
-      if (scope != null && row.locationId !== scope) continue
+      if (scope != null && !scope.includes(row.locationId as number)) continue
       const key = groupBy.map((field) => String(row[field])).join('|')
       let cell = byKey.get(key)
       if (cell == null) {
@@ -337,7 +347,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     sql.includes('AS locationId') || sql.includes('location_id AS locationId')
 
   function query(sql: string, binds: readonly unknown[] = []): Promise<unknown[]> {
-    const scope = scopedLocation(sql, binds)
+    const scope = scopedLocations(sql, binds)
 
     if (sql.includes('SELECT patientId, scheduledAt, locationId')) {
       const monthStart = binds.find((bind): bind is Date => bind instanceof Date)
@@ -378,7 +388,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       const scopedRows =
         scope == null
           ? OPPORTUNISTIC_ROWS
-          : OPPORTUNISTIC_ROWS.filter((row) => row.locationId === scope)
+          : OPPORTUNISTIC_ROWS.filter((row) => scope.includes(row.locationId))
       const opportunisticOppCount = scopedRows.reduce((sum, row) => sum + row.opportunisticCount, 0)
       const opportunisticOppClosedCount = scopedRows.reduce(
         (sum, row) => sum + row.opportunisticClosedCount,
@@ -511,20 +521,25 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     const snapshotRepo = {
       find: async ({ where }: { where: Record<string, unknown> }) => {
         const orgFilter = inValues(where.orgId) ?? [where.orgId]
+        const locFilter = inValues(where.locationId) ?? [where.locationId]
         return snapshotRows.filter(
           (row) =>
             orgFilter.includes(row.orgId) &&
-            row.locationId === where.locationId &&
+            locFilter.includes(row.locationId) &&
             row.horizon === where.horizon,
         )
       },
-      findOne: async ({ where }: { where: Record<string, unknown> }) =>
-        snapshotRows.find(
-          (row) =>
-            row.orgId === where.orgId &&
-            row.locationId === where.locationId &&
-            row.horizon === where.horizon,
-        ) ?? null,
+      findOne: async ({ where }: { where: Record<string, unknown> }) => {
+        const locFilter = inValues(where.locationId) ?? [where.locationId]
+        return (
+          snapshotRows.find(
+            (row) =>
+              row.orgId === where.orgId &&
+              locFilter.includes(row.locationId) &&
+              row.horizon === where.horizon,
+          ) ?? null
+        )
+      },
       create: (data: Partial<RptOrgPlannerMetricSnapshot>) =>
         ({ ...data }) as RptOrgPlannerMetricSnapshot,
       save: async (row: RptOrgPlannerMetricSnapshot) => {
@@ -611,24 +626,64 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     }
   })
 
-  async function liveActuals(
+  const ADDITIVE_FIELDS = [
+    'revenueCents',
+    'totalUnitCountActual',
+    'tpaUnitCountActual',
+    'activeDatabaseCountActual',
+    'hoursAvailableActual',
+    'usedProviderHoursActual',
+    'patientOppScheduledCountActual',
+    'patientOpportunityCountActual',
+    'newPatientTpaCountActual',
+    'newPatientPrivateCountActual',
+    'bookedTpaSoldPrivateCountActual',
+    'bookedPrivateSoldTpaCountActual',
+    'patientTestedNotSoldCountActual',
+    'existingPatientsSeenActual',
+    'testApptScheduledCountActual',
+    'testApptKeptCountActual',
+    'testApptNoShowCountActual',
+    'testApptCanceledCountActual',
+    'opportunisticOppCountActual',
+    'opportunisticOppClosedCountActual',
+    'patientOppScheduledCompletedCountActual',
+  ] as const
+
+  async function liveActualsRaw(
     horizon: VcpActualsHorizon,
-    locationId?: number,
+    opts: {
+      locationIds?: number[]
+      scopeKind?: 'practice' | 'location' | 'operating_unit' | 'tag'
+      scopeSlug?: string
+    } = {},
   ): Promise<VcpPlannerActualsResponse> {
     const service = new VcpPlannerActualsService(
       dataSource as never,
       rollupService as unknown as VcpOrgRollupService,
     )
-    const result = await service.getActuals(ORG_ID, horizon, { asOf, locationId })
-    // Snapshot-first tags live fallback with `source`; strip for equality with
-    // assemble-from-primitives (which does not set source).
-    const { source: _source, ...withoutSource } = result
+    return service.getActuals(ORG_ID, horizon, {
+      asOf,
+      locationIds: opts.locationIds,
+      scopeKind: opts.scopeKind,
+      scopeSlug: opts.scopeSlug,
+    })
+  }
+
+  async function liveActuals(
+    horizon: VcpActualsHorizon,
+    locationIds?: number[],
+  ): Promise<VcpPlannerActualsResponse> {
+    const result = await liveActualsRaw(horizon, { locationIds })
+    // Snapshot-first tags live fallback with `source`/`scope`; strip for equality
+    // with assemble-from-primitives (which does not set those).
+    const { source: _source, scope: _scope, ...withoutSource } = result
     return withoutSource
   }
 
   async function snapshotActuals(
     horizon: VcpActualsHorizon,
-    locationId?: number,
+    locationIds?: number[],
   ): Promise<VcpPlannerActualsResponse | null> {
     const result = await getActualsFromSnapshot(
       dataSource as never,
@@ -637,7 +692,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       [ORG_SLUG],
       {
         asOf,
-        locationId,
+        locationIds,
       },
     )
     return result.ok ? result.actuals : null
@@ -658,45 +713,30 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       ['the unattributed bucket', UNATTRIBUTED],
     ] as const) {
       it(`${label} snapshot equals live actuals (${horizon})`, async () => {
-        const live = await liveActuals(horizon, locationId)
+        const live = await liveActuals(horizon, [locationId])
         await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
-        const snapshot = await snapshotActuals(horizon, locationId)
+        const snapshot = await snapshotActuals(horizon, [locationId])
         expect(snapshot).not.toBeNull()
         expect(snapshot).toEqual(live)
       })
     }
 
+    it(`two-location operating-unit snapshot equals live actuals (${horizon})`, async () => {
+      const ouIds = [LOC_A, LOC_B]
+      const live = await liveActuals(horizon, ouIds)
+      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+      const snapshot = await snapshotActuals(horizon, ouIds)
+      expect(snapshot).not.toBeNull()
+      expect(snapshot).toEqual(live)
+    })
+
     it(`live per-location actuals sum to the practice total (${horizon})`, async () => {
       const practice = await liveActuals(horizon)
-      const locations = await Promise.all(LOCATION_IDS.map((id) => liveActuals(horizon, id)))
+      const locations = await Promise.all(LOCATION_IDS.map((id) => liveActuals(horizon, [id])))
 
       // Averages and rates are not additive, so only the count/amount metrics
       // are checked — but every one of them must account for all three buckets.
-      const additiveFields = [
-        'revenueCents',
-        'totalUnitCountActual',
-        'tpaUnitCountActual',
-        'activeDatabaseCountActual',
-        'hoursAvailableActual',
-        'usedProviderHoursActual',
-        'patientOppScheduledCountActual',
-        'patientOpportunityCountActual',
-        'newPatientTpaCountActual',
-        'newPatientPrivateCountActual',
-        'bookedTpaSoldPrivateCountActual',
-        'bookedPrivateSoldTpaCountActual',
-        'patientTestedNotSoldCountActual',
-        'existingPatientsSeenActual',
-        'testApptScheduledCountActual',
-        'testApptKeptCountActual',
-        'testApptNoShowCountActual',
-        'testApptCanceledCountActual',
-        'opportunisticOppCountActual',
-        'opportunisticOppClosedCountActual',
-        'patientOppScheduledCompletedCountActual',
-      ] as const
-
-      for (const field of additiveFields) {
+      for (const field of ADDITIVE_FIELDS) {
         const summed = locations.reduce((sum, actuals) => sum + Number(actuals[field] ?? 0), 0)
         expect({ field, value: summed }).toEqual({ field, value: Number(practice[field] ?? 0) })
       }
@@ -709,10 +749,88 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
         })
       }
     })
+
+    it(`two-location operating-unit rollup equals the sum of its members (${horizon})`, async () => {
+      const unit = await liveActuals(horizon, [LOC_A, LOC_B])
+      const locA = await liveActuals(horizon, [LOC_A])
+      const locB = await liveActuals(horizon, [LOC_B])
+
+      for (const field of ADDITIVE_FIELDS) {
+        const summed = Number(locA[field] ?? 0) + Number(locB[field] ?? 0)
+        expect({ field, value: Number(unit[field] ?? 0) }).toEqual({ field, value: summed })
+      }
+    })
+
+    it(`operating-unit plus unattributed equals the practice total (${horizon})`, async () => {
+      const practice = await liveActuals(horizon)
+      const unit = await liveActuals(horizon, [LOC_A, LOC_B])
+      const unattributed = await liveActuals(horizon, [UNATTRIBUTED])
+
+      for (const field of ADDITIVE_FIELDS) {
+        const summed = Number(unit[field] ?? 0) + Number(unattributed[field] ?? 0)
+        expect({ field, value: summed }).toEqual({ field, value: Number(practice[field] ?? 0) })
+      }
+    })
   }
 
   it('rejects a locationId outside the practice rollup', async () => {
-    await expect(liveActuals('T3', 4242)).rejects.toThrow(/not part of this practice rollup/)
+    await expect(liveActuals('T3', [4242])).rejects.toThrow(/not part of this practice rollup/)
+  })
+
+  it('attaches operating-unit scope metadata that excludes unattributed', async () => {
+    const result = await liveActualsRaw('T3', {
+      locationIds: [LOC_A, LOC_B],
+      scopeKind: 'operating_unit',
+      scopeSlug: 'midwest',
+    })
+    expect(result.scope).toEqual({
+      kind: 'operating_unit',
+      locationCount: 2,
+      excludesUnattributed: true,
+      slug: 'midwest',
+    })
+  })
+
+  it('attaches practice scope metadata that includes unattributed', async () => {
+    const result = await liveActualsRaw('T3')
+    expect(result.scope).toEqual({
+      kind: 'practice',
+      locationCount: 0,
+      excludesUnattributed: false,
+    })
+  })
+
+  it('overlays scope metadata on snapshot hits for operating-unit sets', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    const result = await liveActualsRaw('T3', {
+      locationIds: [LOC_A, LOC_B],
+      scopeKind: 'operating_unit',
+      scopeSlug: 'midwest',
+    })
+    expect(result.source).toBe('snapshot')
+    expect(result.scope).toMatchObject({
+      kind: 'operating_unit',
+      locationCount: 2,
+      excludesUnattributed: true,
+      slug: 'midwest',
+    })
+  })
+
+  it('misses the snapshot path when one member slice of a set is stale', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    const locB = snapshotRows.find((r) => r.locationId === LOC_B && r.horizon === 'T3')
+    expect(locB).toBeDefined()
+    locB!.computedAt = new Date(asOf.getTime() - 48 * 60 * 60 * 1000)
+
+    const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
+      asOf,
+      locationIds: [LOC_A, LOC_B],
+    })
+    expect(snapshot).toEqual({ ok: false, missReason: 'stale' })
+
+    // Live path still computes the set.
+    const live = await liveActuals('T3', [LOC_A, LOC_B])
+    expect(live.revenueCents).toBeGreaterThan(0)
   })
 
   it('misses with schemaMismatch when primitives lack new counter fields', async () => {
@@ -772,11 +890,11 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     } as RptOrgPlannerMetricSnapshot)
 
     // Before rewrite, a fresh orphan would still be readable.
-    const before = await snapshotActuals('T3', orphanLocationId)
+    const before = await snapshotActuals('T3', [orphanLocationId])
     expect(before).not.toBeNull()
 
     await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
-    const after = await snapshotActuals('T3', orphanLocationId)
+    const after = await snapshotActuals('T3', [orphanLocationId])
     expect(after).toBeNull()
     expect(snapshotRows.some((r) => r.locationId === orphanLocationId)).toBe(false)
   })

@@ -123,23 +123,27 @@ const patchGroupSchema = z
   })
   .strict()
 
-const createUnitSchema = z
+/** Exported for unit tests — keep in sync with CreateVcpPlanUnitRequest. */
+export const createUnitSchema = z
   .object({
     label: z.string().min(1),
     groupSlug: z.string().nullable().optional(),
     targetOrgId: z.number().int().nullable().optional(),
     locationId: z.number().int().nullable().optional(),
+    operatingUnitId: z.number().int().nullable().optional(),
     model: unitModelSchema.optional(),
     sortOrder: z.number().int().optional(),
   })
   .strict()
 
-const patchUnitSchema = z
+/** Exported for unit tests — keep in sync with PatchVcpPlanUnitRequest. */
+export const patchUnitSchema = z
   .object({
     label: z.string().min(1).optional(),
     groupSlug: z.string().nullable().optional(),
     targetOrgId: z.number().int().nullable().optional(),
     locationId: z.number().int().nullable().optional(),
+    operatingUnitId: z.number().int().nullable().optional(),
     model: unitModelSchema.optional(),
     sortOrder: z.number().int().optional(),
   })

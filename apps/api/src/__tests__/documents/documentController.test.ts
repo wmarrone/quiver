@@ -21,6 +21,7 @@ function mockRes() {
   const res = {
     statusCode: 200,
     body: null as unknown,
+    headers: {} as Record<string, string>,
     status(code: number) {
       this.statusCode = code
       return this
@@ -32,11 +33,20 @@ function mockRes() {
     type() {
       return this
     },
-    send() {
+    setHeader(name: string, value: string) {
+      this.headers[name.toLowerCase()] = value
+      return this
+    },
+    send(payload?: unknown) {
+      if (payload !== undefined) this.body = payload
       return this
     },
   }
-  return res as unknown as Response & { statusCode: number; body: unknown }
+  return res as unknown as Response & {
+    statusCode: number
+    body: unknown
+    headers: Record<string, string>
+  }
 }
 
 function practicePrincipal(overrides: Partial<Principal> = {}): Principal {
@@ -107,6 +117,11 @@ describe('documentController', () => {
     getExpiresInSeconds: () => 900,
     presignPut: vi.fn().mockResolvedValue('https://s3.example/put'),
     presignGet: vi.fn().mockResolvedValue('https://s3.example/get'),
+    getObjectBytes: vi.fn().mockResolvedValue({
+      bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+      contentType: 'application/pdf',
+      contentLength: 4,
+    }),
     headObject: vi.fn().mockResolvedValue({
       exists: true,
       contentLength: 1024,
@@ -391,5 +406,214 @@ describe('documentController', () => {
 
     expect(res.statusCode).toBe(404)
     expect(documentRepo.createQueryBuilder).not.toHaveBeenCalled()
+  })
+
+  it('downloadUrl defaults to attachment disposition', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue({
+      id: 7,
+      slug: 'docabcdefghijklmnopqrs12',
+      orgId: 5,
+      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+      hostId: 20,
+      documentType: DOCUMENT_TYPE_BY_KEY.get('contract')!.code,
+      title: 'Lease',
+      fileName: 'lease.pdf',
+      contentType: 'application/pdf',
+      byteSize: '1024',
+      storageKey: 'org/practice/contract/location/loc/doc__lease.pdf',
+      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
+      uploadedByUserId: 10,
+      notes: null,
+      deactivatedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'docabcdefghijklmnopqrs12' },
+        query: {},
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toMatchObject({
+      downloadUrl: 'https://s3.example/get',
+      fileName: 'lease.pdf',
+      contentType: 'application/pdf',
+    })
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      'org/practice/contract/location/loc/doc__lease.pdf',
+      'lease.pdf',
+      { disposition: 'attachment', contentType: 'application/pdf' },
+    )
+  })
+
+  it('downloadUrl with disposition=inline presigns for browser viewing', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue({
+      id: 7,
+      slug: 'docabcdefghijklmnopqrs12',
+      orgId: 5,
+      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+      hostId: 20,
+      documentType: DOCUMENT_TYPE_BY_KEY.get('photo')!.code,
+      title: 'Floor plan',
+      fileName: 'floor.png',
+      contentType: 'image/png',
+      byteSize: '2048',
+      storageKey: 'k',
+      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
+      uploadedByUserId: null,
+      notes: null,
+      deactivatedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'docabcdefghijklmnopqrs12' },
+        query: { disposition: 'inline' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(200)
+    expect(storage.presignGet).toHaveBeenCalledWith('k', 'floor.png', {
+      disposition: 'inline',
+      contentType: 'image/png',
+    })
+  })
+
+  it('downloadUrl rejects inline for Word documents', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue({
+      id: 7,
+      slug: 'docabcdefghijklmnopqrs12',
+      orgId: 5,
+      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+      hostId: 20,
+      documentType: DOCUMENT_TYPE_BY_KEY.get('other')!.code,
+      title: 'Letter',
+      fileName: 'letter.docx',
+      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      byteSize: '10',
+      storageKey: 'k',
+      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
+      uploadedByUserId: null,
+      notes: null,
+      deactivatedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'docabcdefghijklmnopqrs12' },
+        query: { disposition: 'inline' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(400)
+    expect(storage.presignGet).not.toHaveBeenCalled()
+  })
+
+  it('content streams object bytes with inline disposition and no-store cache', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue({
+      id: 7,
+      slug: 'docabcdefghijklmnopqrs12',
+      orgId: 5,
+      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+      hostId: 20,
+      documentType: DOCUMENT_TYPE_BY_KEY.get('contract')!.code,
+      title: 'Lease',
+      fileName: 'lease.pdf',
+      contentType: 'application/pdf',
+      byteSize: '4',
+      storageKey: 'org/practice/contract/location/loc/doc__lease.pdf',
+      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
+      uploadedByUserId: 10,
+      notes: null,
+      deactivatedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'docabcdefghijklmnopqrs12' },
+        query: { disposition: 'inline' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toBe('application/pdf')
+    expect(res.headers['content-disposition']).toBe('inline; filename="lease.pdf"')
+    expect(res.headers['cache-control']).toBe('private, no-store')
+    expect(Buffer.isBuffer(res.body)).toBe(true)
+    expect(storage.getObjectBytes).toHaveBeenCalledWith(
+      'org/practice/contract/location/loc/doc__lease.pdf',
+    )
+    expect(storage.presignGet).not.toHaveBeenCalled()
+  })
+
+  it('content 404s when the S3 object is missing', async () => {
+    ;(storage.getObjectBytes as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)
+    documentRepo.findOne = vi.fn().mockResolvedValue({
+      id: 7,
+      slug: 'docabcdefghijklmnopqrs12',
+      orgId: 5,
+      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+      hostId: 20,
+      documentType: DOCUMENT_TYPE_BY_KEY.get('contract')!.code,
+      title: 'Lease',
+      fileName: 'lease.pdf',
+      contentType: 'application/pdf',
+      byteSize: '4',
+      storageKey: 'k',
+      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
+      uploadedByUserId: null,
+      notes: null,
+      deactivatedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'docabcdefghijklmnopqrs12' },
+        query: {},
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(404)
   })
 })

@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { DataSource } from 'typeorm'
 import type { LocationImportRow } from '@quiver/types'
 import {
   findLocationDuplicateCandidates,
   normalizeLocationImportRow,
   patchPayloadFromNormalized,
+  resolveOperatingUnitRef,
   type NormalizedLocationImport,
 } from '../locationImportService'
 
@@ -137,6 +139,12 @@ describe('findLocationDuplicateCandidates', () => {
       operatingSchedule: null,
       operationalStatus: null,
       acquiredDate: null,
+      operatingUnit: null,
+      operatingUnitProvided: false,
+      operatingUnitId: undefined,
+      locationTags: null,
+      locationTagsProvided: false,
+      locationTagIds: undefined,
       practice: null,
       countryProvided: false,
       ...over,
@@ -169,6 +177,115 @@ describe('findLocationDuplicateCandidates', () => {
     expect(
       findLocationDuplicateCandidates(norm({ name: 'Brand New Clinic', internalCode: 'L99' }), existing),
     ).toEqual([])
+  })
+})
+
+describe('resolveOperatingUnitRef', () => {
+  type OuRow = {
+    id: number
+    orgId: number
+    slug: string
+    code: string | null
+    name: string
+    deactivatedAt: Date | null
+  }
+
+  function makeDs(rows: OuRow[]): DataSource {
+    return {
+      getRepository: () => ({
+        findOne: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+          return (
+            rows.find(
+              (r) =>
+                r.orgId === where.orgId &&
+                r.slug === where.slug &&
+                r.deactivatedAt == null,
+            ) ?? null
+          )
+        }),
+        find: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+          return rows.filter((r) => {
+            if (r.orgId !== where.orgId || r.deactivatedAt != null) return false
+            if (where.code !== undefined) return r.code === where.code
+            if (where.name !== undefined) return r.name === where.name
+            return false
+          })
+        }),
+      }),
+    } as unknown as DataSource
+  }
+
+  const rows: OuRow[] = [
+    {
+      id: 1,
+      orgId: 10,
+      slug: 'midwest',
+      code: 'MW',
+      name: 'Midwest Region',
+      deactivatedAt: null,
+    },
+    {
+      id: 2,
+      orgId: 10,
+      slug: 'dup-a',
+      code: null,
+      name: 'Shared Name',
+      deactivatedAt: null,
+    },
+    {
+      id: 3,
+      orgId: 10,
+      slug: 'dup-b',
+      code: null,
+      name: 'Shared Name',
+      deactivatedAt: null,
+    },
+    {
+      id: 4,
+      orgId: 99,
+      slug: 'other-org',
+      code: 'MW',
+      name: 'Other Org Unit',
+      deactivatedAt: null,
+    },
+  ]
+
+  it('resolves by slug, then unique code, then unique name', async () => {
+    const ds = makeDs(rows)
+    expect(await resolveOperatingUnitRef(ds, 10, 'midwest', true)).toEqual({
+      id: 1,
+      error: null,
+    })
+    expect(await resolveOperatingUnitRef(ds, 10, 'MW', true)).toEqual({ id: 1, error: null })
+    expect(await resolveOperatingUnitRef(ds, 10, 'Midwest Region', true)).toEqual({
+      id: 1,
+      error: null,
+    })
+  })
+
+  it('clears when provided empty and errors on ambiguous name', async () => {
+    const ds = makeDs(rows)
+    expect(await resolveOperatingUnitRef(ds, 10, '', true)).toEqual({ id: null, error: null })
+    expect(await resolveOperatingUnitRef(ds, 10, null, true)).toEqual({ id: null, error: null })
+    const ambiguous = await resolveOperatingUnitRef(ds, 10, 'Shared Name', true)
+    expect(ambiguous.id).toBeUndefined()
+    expect(ambiguous.error).toMatch(/matches multiple/)
+  })
+
+  it('does not resolve units from another practice', async () => {
+    const ds = makeDs(rows)
+    // Same code exists on org 99; lookup is scoped to ownerOrgId 10 and hits slug/code/name only there.
+    const miss = await resolveOperatingUnitRef(ds, 10, 'other-org', true)
+    expect(miss.id).toBeUndefined()
+    expect(miss.error).toMatch(/must match an active operating unit/)
+  })
+
+  it('skips resolution when the column was not provided', async () => {
+    const ds = makeDs(rows)
+    expect(await resolveOperatingUnitRef(ds, 10, 'midwest', false)).toEqual({
+      id: undefined,
+      error: null,
+    })
   })
 })
 
