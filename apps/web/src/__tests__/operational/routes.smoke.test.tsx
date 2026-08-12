@@ -308,6 +308,10 @@ describe('operational routes smoke', () => {
     )
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
     expect(screen.queryByText(/^Category$/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Import$/i })).toHaveAttribute(
+      'href',
+      '/operational/equipment/audiology/import',
+    )
   })
 
   it('renders business equipment page', async () => {
@@ -321,6 +325,10 @@ describe('operational routes smoke', () => {
       expect(screen.getByRole('button', { name: /Add equipment/i })).toBeInTheDocument(),
     )
     expect(screen.getByText(/No equipment yet/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Import$/i })).toHaveAttribute(
+      'href',
+      '/operational/equipment/business/import',
+    )
   })
 
   it('renders practices list page', async () => {

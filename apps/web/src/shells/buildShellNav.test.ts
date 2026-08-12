@@ -470,4 +470,19 @@ describe('shell routing helpers', () => {
     const features = { features: ['org-admin.users.manage'] as string[] }
     expect(isShellPathAllowed('practice', '/reporting-hours', p, features)).toBe(false)
   })
+
+  it('allows nested equipment import paths under category list nav urls', () => {
+    const p = principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' })
+    const features = { features: ['operational.equipment.manage'] as string[] }
+    expect(isShellPathAllowed('practice', '/operational/equipment/audiology', p, features)).toBe(
+      true,
+    )
+    expect(
+      isShellPathAllowed('practice', '/operational/equipment/audiology/import', p, features),
+    ).toBe(true)
+    expect(
+      isShellPathAllowed('practice', '/operational/equipment/business/import', p, features),
+    ).toBe(true)
+    expect(isShellPathAllowed('practice', '/operational/equipment/import', p, features)).toBe(false)
+  })
 })
