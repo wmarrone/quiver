@@ -27,11 +27,11 @@ repo under `docs/skills/iwms-bulk-import/`.
 
 Resolve `repoPath` if available (user `CLAUDE.md` or project config). Then read:
 
-| Path | Use |
-| ---- | --- |
-| `repoPath/docs/skills/iwms-bulk-import/README.md` | Formats, dedup, dry-run/commit, worked example |
-| `…/locations.template.tsv` / `equipment.template.tsv` | Exact headers + example row |
-| `…/locations.import.schema.json` / `equipment.import.schema.json` | Machine-readable field shapes |
+| Path                                                              | Use                                            |
+| ----------------------------------------------------------------- | ---------------------------------------------- |
+| `repoPath/docs/skills/iwms-bulk-import/README.md`                 | Formats, dedup, dry-run/commit, worked example |
+| `…/locations.template.tsv` / `equipment.template.tsv`             | Exact headers + example row                    |
+| `…/locations.import.schema.json` / `equipment.import.schema.json` | Machine-readable field shapes                  |
 
 If `repoPath` is unavailable (Cowork skill installed without the clone), use the copies under
 this skill’s `reference/` (templates + `PATHS.md`) and follow the format rules in this file —
@@ -50,19 +50,19 @@ treat the repo README as authoritative when both exist.
 
 Apply these before emitting TSV (leave a short note of coercions for the user):
 
-| Field family | Rule |
-| ------------ | ---- |
-| Phone / fax | Digits + optional `+1`; strip punctuation; extract `x`/`ext`/`#` → `phoneExt`; prefer E.164 `+1…` |
-| US state | Full name or code → 2-letter uppercase (`Ohio`→`OH`) when country is US |
-| ZIP | `43215`, `432151234`, or `43215-1234` → ZIP5 or ZIP+4 |
-| Email | Trim + lowercase |
-| Website | Bare host OK; prefer `https://` |
-| Tax ID / EIN | Digits or `XX-XXXXXXX` → 9 digits |
-| Equipment money | Keep dollar form for paste (`$12,450.00` or `12450`); API converts to cents |
-| Dates | Prefer `YYYY-MM-DD` |
-| Booleans | `yes`/`no`/`true`/`false`/`1`/`0` |
-| Vocab keys | Use API keys (`physical`/`virtual`, `audiology`/`audiometer`, `leased`, `full_time`, …) — not display labels |
-| Equipment `locations` | Comma- or semicolon-separated refs: slug, site `internalCode`, or exact location name |
+| Field family          | Rule                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Phone / fax           | Digits + optional `+1`; strip punctuation; extract `x`/`ext`/`#` → `phoneExt`; prefer E.164 `+1…`            |
+| US state              | Full name or code → 2-letter uppercase (`Ohio`→`OH`) when country is US                                      |
+| ZIP                   | `43215`, `432151234`, or `43215-1234` → ZIP5 or ZIP+4                                                        |
+| Email                 | Trim + lowercase                                                                                             |
+| Website               | Bare host OK; prefer `https://`                                                                              |
+| Tax ID / EIN          | Digits or `XX-XXXXXXX` → 9 digits                                                                            |
+| Equipment money       | Keep dollar form for paste (`$12,450.00` or `12450`); API converts to cents                                  |
+| Dates                 | Prefer `YYYY-MM-DD`                                                                                          |
+| Booleans              | `yes`/`no`/`true`/`false`/`1`/`0`                                                                            |
+| Vocab keys            | Use API keys (`physical`/`virtual`, `audiology`/`audiometer`, `leased`, `full_time`, …) — not display labels |
+| Equipment `locations` | Comma- or semicolon-separated refs: slug, site `internalCode`, or exact location name                        |
 
 Fake/demo data only in examples — **no real patient PHI** in sample rows you invent.
 
@@ -77,7 +77,9 @@ Fake/demo data only in examples — **no real patient PHI** in sample rows you i
 
 1. Header row **exactly** matching the template (tab-separated, no BOM).
 2. One data row per record; empty cell = omit / leave unchanged on update
-   (equipment `locations` is only replaced when the cell has ≥1 ref — empty does not clear links).
+   (exceptions: location `operatingUnit` / `locationTags` **clear** when the column is present
+   and empty; equipment `locations` is only replaced when the cell has ≥1 ref — empty does not
+   clear links).
 3. Cap guidance: API accepts ≤ 500 rows per batch — split larger files.
 4. Remind: paste → dry-run → review → commit with actions.
 

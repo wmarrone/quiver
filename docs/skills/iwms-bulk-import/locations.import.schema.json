@@ -9,10 +9,7 @@
     },
     "type": {
       "type": "string",
-      "enum": [
-        "physical",
-        "virtual"
-      ]
+      "enum": ["physical", "virtual"]
     },
     "addressLine1": {
       "anyOf": [
@@ -268,6 +265,26 @@
         }
       ]
     },
+    "operatingUnit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "locationTags": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "practice": {
       "anyOf": [
         {
@@ -279,9 +296,6 @@
       ]
     }
   },
-  "required": [
-    "name",
-    "type"
-  ],
+  "required": ["name", "type"],
   "additionalProperties": false
 }
