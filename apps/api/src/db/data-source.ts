@@ -51,6 +51,7 @@ import {
   OrgRelationship,
   User,
   UserLocation,
+  UserOperatingUnitGrant,
   UserOrgMembership,
   Vendor,
   VendorContract,
@@ -113,6 +114,7 @@ import { LocationInternalCodeUnique1745645100063 } from '../migrations/174564510
 import { ExternalCredential1745645100064 } from '../migrations/1745645100064-ExternalCredential'
 import { OperatingUnitAndLocationTag1745645100065 } from '../migrations/1745645100065-OperatingUnitAndLocationTag'
 import { OperatingUnitOrgCodeUnique1745645100066 } from '../migrations/1745645100066-OperatingUnitOrgCodeUnique'
+import { UserOperatingUnitGrant1745645100067 } from '../migrations/1745645100067-UserOperatingUnitGrant'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -186,6 +188,7 @@ export const AppDataSource = new DataSource({
     WorkflowAccessGrant,
     User,
     UserLocation,
+    UserOperatingUnitGrant,
     UserOrgMembership,
     Contact,
     Document,
@@ -311,6 +314,7 @@ export const AppDataSource = new DataSource({
     ExternalCredential1745645100064,
     OperatingUnitAndLocationTag1745645100065,
     OperatingUnitOrgCodeUnique1745645100066,
+    UserOperatingUnitGrant1745645100067,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

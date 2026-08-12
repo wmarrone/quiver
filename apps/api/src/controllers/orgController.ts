@@ -8,6 +8,7 @@ import {
   ORG_TYPE_BY_KEY,
   PLATFORM_ORG_TYPE_CODE,
 } from '@quiver/types'
+import { Location } from '../entities/Location'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
@@ -86,6 +87,30 @@ async function loadActiveUserCountsByOrgId(
   return counts
 }
 
+async function loadActiveLocationCountsByOrgId(
+  dataSource: DataSource,
+  orgIds: number[],
+): Promise<Map<number, number>> {
+  if (orgIds.length === 0) {
+    return new Map()
+  }
+  const rows = await dataSource
+    .getRepository(Location)
+    .createQueryBuilder('l')
+    .select('l.orgId', 'orgId')
+    .addSelect('COUNT(l.id)', 'locationCount')
+    .where('l.deactivatedAt IS NULL')
+    .andWhere('l.orgId IN (:...orgIds)', { orgIds })
+    .groupBy('l.orgId')
+    .getRawMany<{ orgId: number; locationCount: string }>()
+
+  const counts = new Map<number, number>()
+  for (const row of rows) {
+    counts.set(row.orgId, Number(row.locationCount))
+  }
+  return counts
+}
+
 /**
  * @returns `undefined` = param absent; `null` = invalid; `number` = valid code
  */
@@ -137,13 +162,15 @@ export function createOrgController(dataSource: DataSource): {
         where,
         order: { name: 'ASC' },
       })
-      const userCounts = await loadActiveUserCountsByOrgId(
-        dataSource,
-        rows.map((o) => o.id),
-      )
+      const orgIds = rows.map((o) => o.id)
+      const [userCounts, locationCounts] = await Promise.all([
+        loadActiveUserCountsByOrgId(dataSource, orgIds),
+        loadActiveLocationCountsByOrgId(dataSource, orgIds),
+      ])
       const body: OrgListResponse[] = rows.map((o) => ({
         ...orgToResponse(o),
         userCount: userCounts.get(o.id) ?? 0,
+        locationCount: locationCounts.get(o.id) ?? 0,
       }))
       res.json(body)
     },

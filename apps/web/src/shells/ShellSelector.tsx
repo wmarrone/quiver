@@ -183,8 +183,14 @@ export function ShellSelector() {
       {isOperator ? (
         <>
           <div className="fixed bottom-3 left-3 z-40">
-            <Button type="button" variant="secondary" size="sm" onClick={() => setActAsOpen(true)}>
-              Act as user…
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="border-warning-border bg-warning-tint text-warning-foreground hover:bg-warning-tint/80 hover:text-warning-foreground"
+              onClick={() => setActAsOpen(true)}
+            >
+              Impersonate user…
             </Button>
           </div>
           <ActAsUserDialog

@@ -1,4 +1,6 @@
 import { QueryError } from '@/components/common/QueryError'
+import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
+import { UserWorkLocationsField } from '@/components/users/UserWorkLocationsField'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
@@ -23,6 +25,8 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@quiver/core-ui/components/ui/field'
 import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
@@ -72,6 +76,8 @@ const emptyDefaults: AddUserFormValues = {
   isAdmin: false,
   isProvider: false,
   locationIds: [],
+  nonclinicalScope: 'none',
+  operatingUnitSlugs: [],
 }
 
 export function AddUserForm({
@@ -84,10 +90,6 @@ export function AddUserForm({
   const { xOrgContext } = useOrgContext()
   const createMut = useCreateUserMutation()
   const [inviteOrgSlug, setInviteOrgSlug] = useState<string | undefined>(undefined)
-  const assignableLocations = useMemo(
-    () => locationOptions.filter((l) => l.deactivatedAt == null),
-    [locationOptions],
-  )
 
   const form = useForm<AddUserFormValues>({
     resolver: zodResolver(addUserFormSchema),
@@ -167,6 +169,8 @@ export function AddUserForm({
           isAdmin: values.isAdmin,
           isProvider: showPracticeProvider ? values.isProvider : false,
           locationIds: values.locationIds,
+          nonclinicalScope: values.nonclinicalScope,
+          operatingUnitSlugs: values.operatingUnitSlugs,
         },
         orgSlug: targetOrgSlug,
       })
@@ -187,7 +191,7 @@ export function AddUserForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[min(90vh,800px)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Add user</DialogTitle>
           <DialogDescription>
@@ -200,217 +204,219 @@ export function AddUserForm({
           }}
         >
           <FieldGroup className="px-2 py-3">
-            {domainsFailed ? (
-              <QueryError
-                message="Could not load email domains. Enter a full email, or retry."
-                onRetry={() => void inviteDomainsQuery.refetch()}
-              />
-            ) : null}
-            {!domainsReady ? (
-              <Field>
-                <FieldLabel>Email</FieldLabel>
-                <p className="text-muted-foreground text-sm">Loading email domains…</p>
-              </Field>
-            ) : splitEmail ? (
-              <Field
-                data-invalid={
-                  form.formState.errors.localPart != null ||
-                  form.formState.errors.emailDomain != null
-                }
-              >
-                <FieldLabel htmlFor="add-user-local-part">Email</FieldLabel>
-                <div className="flex min-w-0 items-center gap-2">
-                  <Controller
-                    name="localPart"
-                    control={form.control}
-                    render={({ field, fieldState }) => (
-                      <InputGroup
-                        className="min-w-0 flex-1"
-                        data-invalid={fieldState.invalid || undefined}
-                      >
-                        <InputGroupInput
-                          {...field}
-                          id="add-user-local-part"
-                          autoComplete="username"
-                          placeholder="username"
-                          aria-invalid={fieldState.invalid || undefined}
-                          onBlur={() => {
-                            void field.onBlur()
-                          }}
-                        />
-                        {inviteDomains.length === 1 ? (
-                          <InputGroupAddon align="inline-end">
-                            <InputGroupText>@{inviteDomains[0]!.domain}</InputGroupText>
-                          </InputGroupAddon>
-                        ) : (
-                          <InputGroupAddon align="inline-end">
-                            <InputGroupText>@</InputGroupText>
-                          </InputGroupAddon>
-                        )}
-                      </InputGroup>
-                    )}
-                  />
-                  {inviteDomains.length > 1 ? (
+            <FieldSet>
+              <FieldLegend>Identity</FieldLegend>
+              {domainsFailed ? (
+                <QueryError
+                  message="Could not load email domains. Enter a full email, or retry."
+                  onRetry={() => void inviteDomainsQuery.refetch()}
+                />
+              ) : null}
+              {!domainsReady ? (
+                <Field>
+                  <FieldLabel>Email</FieldLabel>
+                  <p className="text-muted-foreground text-sm">Loading email domains…</p>
+                </Field>
+              ) : splitEmail ? (
+                <Field
+                  data-invalid={
+                    form.formState.errors.localPart != null ||
+                    form.formState.errors.emailDomain != null
+                  }
+                >
+                  <FieldLabel htmlFor="add-user-local-part">Email</FieldLabel>
+                  <div className="flex min-w-0 items-center gap-2">
                     <Controller
-                      name="emailDomain"
+                      name="localPart"
                       control={form.control}
-                      render={({ field }) => (
-                        <Select value={field.value} onValueChange={(v) => field.onChange(v)}>
-                          <SelectTrigger
-                            id="add-user-email-domain"
-                            className="w-[min(100%,14rem)] shrink-0"
-                            aria-label="Email domain"
-                          >
-                            <SelectValue placeholder="Domain" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {inviteDomains.map((d) => (
-                              <SelectItem key={d.domain} value={d.domain}>
-                                {d.domain}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                      render={({ field, fieldState }) => (
+                        <InputGroup
+                          className="min-w-0 flex-1"
+                          data-invalid={fieldState.invalid || undefined}
+                        >
+                          <InputGroupInput
+                            {...field}
+                            id="add-user-local-part"
+                            autoComplete="username"
+                            placeholder="username"
+                            aria-invalid={fieldState.invalid || undefined}
+                            onBlur={() => {
+                              void field.onBlur()
+                            }}
+                          />
+                          {inviteDomains.length === 1 ? (
+                            <InputGroupAddon align="inline-end">
+                              <InputGroupText>@{inviteDomains[0]!.domain}</InputGroupText>
+                            </InputGroupAddon>
+                          ) : (
+                            <InputGroupAddon align="inline-end">
+                              <InputGroupText>@</InputGroupText>
+                            </InputGroupAddon>
+                          )}
+                        </InputGroup>
                       )}
                     />
-                  ) : null}
-                </div>
-                {form.formState.errors.localPart ? (
-                  <FieldError>{form.formState.errors.localPart.message}</FieldError>
-                ) : form.formState.errors.emailDomain ? (
-                  <FieldError>{form.formState.errors.emailDomain.message}</FieldError>
-                ) : null}
-              </Field>
-            ) : (
-              <Controller
-                name="email"
-                control={form.control}
-                render={({ field, fieldState }) => (
-                  <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="add-user-email">Email</FieldLabel>
-                    <Input
-                      {...field}
-                      id="add-user-email"
-                      type="email"
-                      autoComplete="email"
-                      onBlur={() => {
-                        void field.onBlur()
-                      }}
-                    />
-                    {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
-                  </Field>
-                )}
-              />
-            )}
-            {showOrgPicker ? (
-              <Field>
-                <FieldLabel>Organization</FieldLabel>
-                <FieldDescription>
-                  This email domain is shared across multiple organizations. Choose where to
-                  pre-provision the user.
-                </FieldDescription>
-                <Select value={inviteOrgSlug ?? ''} onValueChange={setInviteOrgSlug}>
-                  <FieldSelectTrigger className="mt-2">
-                    <SelectValue placeholder="Select organization" />
-                  </FieldSelectTrigger>
-                  <SelectContent>
-                    {eligibleOrgs.map((o) => (
-                      <SelectItem key={o.orgSlug} value={o.orgSlug}>
-                        {o.orgName}
-                        {o.isOwner ? ' (domain owner)' : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            ) : null}
-            <Controller
-              name="isAdmin"
-              control={form.control}
-              render={({ field }) => (
-                <Field orientation="horizontal" className="items-center gap-2">
-                  <Checkbox
-                    id="add-user-admin"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                  <div className="flex flex-col gap-1">
-                    <FieldLabel htmlFor="add-user-admin" className="font-normal">
-                      {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
-                    </FieldLabel>
-                    <FieldDescription>
-                      {showPracticeProvider
-                        ? 'Managers can invite users and manage locations for this practice.'
-                        : 'Admins can manage users and locations for this organization.'}
-                    </FieldDescription>
+                    {inviteDomains.length > 1 ? (
+                      <Controller
+                        name="emailDomain"
+                        control={form.control}
+                        render={({ field }) => (
+                          <Select value={field.value} onValueChange={(v) => field.onChange(v)}>
+                            <SelectTrigger
+                              id="add-user-email-domain"
+                              className="w-[min(100%,14rem)] shrink-0"
+                              aria-label="Email domain"
+                            >
+                              <SelectValue placeholder="Domain" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {inviteDomains.map((d) => (
+                                <SelectItem key={d.domain} value={d.domain}>
+                                  {d.domain}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      />
+                    ) : null}
                   </div>
+                  {form.formState.errors.localPart ? (
+                    <FieldError>{form.formState.errors.localPart.message}</FieldError>
+                  ) : form.formState.errors.emailDomain ? (
+                    <FieldError>{form.formState.errors.emailDomain.message}</FieldError>
+                  ) : null}
                 </Field>
+              ) : (
+                <Controller
+                  name="email"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="add-user-email">Email</FieldLabel>
+                      <Input
+                        {...field}
+                        id="add-user-email"
+                        type="email"
+                        autoComplete="email"
+                        onBlur={() => {
+                          void field.onBlur()
+                        }}
+                      />
+                      {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
+                    </Field>
+                  )}
+                />
               )}
-            />
-            {showPracticeProvider ? (
+              {showOrgPicker ? (
+                <Field>
+                  <FieldLabel>Organization</FieldLabel>
+                  <FieldDescription>
+                    This email domain is shared across multiple organizations. Choose where to
+                    pre-provision the user.
+                  </FieldDescription>
+                  <Select value={inviteOrgSlug ?? ''} onValueChange={setInviteOrgSlug}>
+                    <FieldSelectTrigger className="mt-2">
+                      <SelectValue placeholder="Select organization" />
+                    </FieldSelectTrigger>
+                    <SelectContent>
+                      {eligibleOrgs.map((o) => (
+                        <SelectItem key={o.orgSlug} value={o.orgSlug}>
+                          {o.orgName}
+                          {o.isOwner ? ' (domain owner)' : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              ) : null}
+            </FieldSet>
+            <FieldSet>
+              <FieldLegend>Role</FieldLegend>
               <Controller
-                name="isProvider"
+                name="isAdmin"
                 control={form.control}
                 render={({ field }) => (
                   <Field orientation="horizontal" className="items-center gap-2">
                     <Checkbox
-                      id="add-user-provider"
+                      id="add-user-admin"
                       checked={field.value}
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
                     <div className="flex flex-col gap-1">
-                      <FieldLabel htmlFor="add-user-provider" className="font-normal">
-                        Clinical provider
+                      <FieldLabel htmlFor="add-user-admin" className="font-normal">
+                        {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
                       </FieldLabel>
                       <FieldDescription>
-                        Licensed staff who perform clinical services. Can be combined with practice
-                        manager.
+                        {showPracticeProvider
+                          ? 'Managers can invite users and manage locations for this practice.'
+                          : 'Admins can manage users and locations for this organization.'}
                       </FieldDescription>
                     </div>
                   </Field>
                 )}
               />
-            ) : null}
-            <Controller
-              name="locationIds"
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel>Locations</FieldLabel>
-                  <FieldDescription>
-                    Optional. Assign at least one location if your org uses them.
-                  </FieldDescription>
-                  <div className="mt-2 flex max-h-40 flex-col gap-2 overflow-y-auto rounded-md border p-3">
-                    {assignableLocations.length === 0 ? (
-                      <p className="text-muted-foreground text-sm">No active locations yet.</p>
-                    ) : (
-                      assignableLocations.map((loc) => {
-                        const checked = field.value.includes(loc.id)
-                        return (
-                          <label
-                            key={loc.id}
-                            className="flex cursor-pointer items-center gap-2 text-sm"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={(v) => {
-                                const on = v === true
-                                if (on) {
-                                  field.onChange([...field.value, loc.id])
-                                } else {
-                                  field.onChange(field.value.filter((id: number) => id !== loc.id))
-                                }
-                              }}
-                            />
-                            <span>{loc.name}</span>
-                          </label>
-                        )
-                      })
-                    )}
-                  </div>
-                </Field>
-              )}
-            />
+              {showPracticeProvider ? (
+                <Controller
+                  name="isProvider"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field orientation="horizontal" className="items-center gap-2">
+                      <Checkbox
+                        id="add-user-provider"
+                        checked={field.value}
+                        onCheckedChange={(v) => field.onChange(v === true)}
+                      />
+                      <div className="flex flex-col gap-1">
+                        <FieldLabel htmlFor="add-user-provider" className="font-normal">
+                          Clinical provider
+                        </FieldLabel>
+                        <FieldDescription>
+                          Licensed staff who perform clinical services. Can be combined with practice
+                          manager.
+                        </FieldDescription>
+                      </div>
+                    </Field>
+                  )}
+                />
+              ) : null}
+            </FieldSet>
+            <div
+              className={
+                showPracticeProvider ? 'grid items-start gap-6 sm:grid-cols-2' : undefined
+              }
+            >
+              {showPracticeProvider ? (
+                <Controller
+                  name="nonclinicalScope"
+                  control={form.control}
+                  render={({ field }) => (
+                    <NonclinicalAccessFields
+                      idPrefix="add-user-nonclinical"
+                      value={{
+                        nonclinicalScope: field.value,
+                        operatingUnitSlugs: form.watch('operatingUnitSlugs'),
+                      }}
+                      onChange={(next) => {
+                        field.onChange(next.nonclinicalScope)
+                        form.setValue('operatingUnitSlugs', next.operatingUnitSlugs)
+                      }}
+                    />
+                  )}
+                />
+              ) : null}
+              <Controller
+                name="locationIds"
+                control={form.control}
+                render={({ field }) => (
+                  <UserWorkLocationsField
+                    locationOptions={locationOptions}
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            </div>
           </FieldGroup>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

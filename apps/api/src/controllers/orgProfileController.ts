@@ -14,6 +14,10 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import { resolveOpsWriteTarget } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScope } from '../services/operational/resolveOpsScope'
+import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+} from '../services/authz/resolveNonclinicalScope'
 import { parseBody, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { applyPatchFields } from '../util/patch'
@@ -244,6 +248,9 @@ export function createOrgProfileController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const targetOrgId = await resolveProfileTargetOrgIdForRead(
         dataSource,
         p,
@@ -276,6 +283,11 @@ export function createOrgProfileController(dataSource: DataSource): {
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const parsed = parseBody(req.body, patchOrgProfileRequestSchema, {
@@ -499,6 +511,11 @@ export function createOrgProfileController(dataSource: DataSource): {
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const targetOrgId = await resolveProfileTargetOrgIdForWrite(

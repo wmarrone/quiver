@@ -168,7 +168,7 @@ Operating units and location tags are authored in IWMS; the planner consumes the
 
 **Workaround for a tag-shaped plan:** create one location-bound plan unit per member location under a `VcpPlanGroup`, and accept that membership is hand-maintained when the tag changes.
 
-**Deferred access note.** Future operating-unit access narrowing applies to non-clinical surfaces (including planner actuals). CDR clinical review and patient records stay practice-wide. Accepted residual: a unit manager with practice-wide chart access could reconstruct another unit’s activity record-by-record. See [IWMS §2a](./iwms-operations-and-portfolio-scoping.md).
+**Access.** Operating-unit grants narrow planner **actuals** (and Archimedes hydrate) to the granted location set. Unit-scoped callers cannot request a practice rollup or an out-of-scope unit/location; the default with no scope param is the merge of granted units. Plan CRUD is practice-wide only. CDR clinical review and patient records stay practice-wide. Accepted residual: a unit manager with practice-wide chart access could reconstruct another unit’s activity record-by-record. See [IWMS §2a](./iwms-operations-and-portfolio-scoping.md).
 
 ---
 

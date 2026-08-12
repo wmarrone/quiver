@@ -1,6 +1,8 @@
 import { useCreateUserMembershipMutation, useInviteEligibleOrgs } from '@/hooks/useUserMemberships'
+import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
+import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
-import type { OrgResponse } from '@quiver/types'
+import type { NonclinicalScopeKey, OrgResponse } from '@quiver/types'
 import { isPracticeOrgTypeCode, ORG_TYPE_BY_CODE } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
@@ -25,6 +27,7 @@ import {
   SelectItem,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -63,9 +66,12 @@ export function AddUserMembershipDialog({
   existingOrgIds,
 }: AddUserMembershipDialogProps) {
   const createMut = useCreateUserMembershipMutation(userSlug)
+  const client = useApiClient()
   const [orgSlug, setOrgSlug] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
   const [isProvider, setIsProvider] = useState(false)
+  const [nonclinicalScope, setNonclinicalScope] = useState<NonclinicalScopeKey>('none')
+  const [operatingUnitSlugs, setOperatingUnitSlugs] = useState<string[]>([])
 
   const email = (userEmail ?? '').trim().toLowerCase()
   const eligibleQuery = useInviteEligibleOrgs(open ? email : undefined)
@@ -94,11 +100,22 @@ export function AddUserMembershipDialog({
   )
   const practiceOrg = selected?.orgType != null && isPracticeOrgTypeCode(selected.orgType)
 
+  const unitsQuery = useQuery({
+    queryKey: ['operatingUnits', { xOrgContext: orgSlug }],
+    queryFn: () => client.operatingUnits.list({}, orgSlug),
+    enabled: practiceOrg && orgSlug.length > 0,
+  })
+  const units = (unitsQuery.data ?? [])
+    .filter((u) => u.deactivatedAt == null)
+    .map((u) => ({ slug: u.slug, name: u.name }))
+
   useEffect(() => {
     if (open) {
       setOrgSlug('')
       setIsAdmin(false)
       setIsProvider(false)
+      setNonclinicalScope('none')
+      setOperatingUnitSlugs([])
     }
   }, [open])
 
@@ -118,6 +135,9 @@ export function AddUserMembershipDialog({
         orgSlug,
         isAdmin,
         isProvider: practiceOrg ? isProvider : false,
+        ...(practiceOrg
+          ? { nonclinicalScope, operatingUnitSlugs }
+          : {}),
       })
       toast.success('Membership added.')
       onOpenChange(false)
@@ -202,6 +222,17 @@ export function AddUserMembershipDialog({
                 <FieldDescription>Only available on practice organizations.</FieldDescription>
               </div>
             </Field>
+          ) : null}
+          {practiceOrg ? (
+            <NonclinicalAccessFields
+              idPrefix="add-membership-nonclinical"
+              units={units}
+              value={{ nonclinicalScope, operatingUnitSlugs }}
+              onChange={(next) => {
+                setNonclinicalScope(next.nonclinicalScope)
+                setOperatingUnitSlugs(next.operatingUnitSlugs)
+              }}
+            />
           ) : null}
         </FieldGroup>
         <DialogFooter>

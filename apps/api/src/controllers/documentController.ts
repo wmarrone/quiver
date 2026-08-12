@@ -33,6 +33,12 @@ import { isOperator } from '../services/authz/operatorAccess'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import { resolveOpsScope, resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
+import {
   buildStorageKey,
   type DocumentStorageService,
 } from '../services/documents/DocumentStorageService'
@@ -462,6 +468,10 @@ async function loadStoredDocumentForGet(
   }
   const ht = hostTypeKey(d.hostType)
   if (!(await assertHostFeature(dataSource, p, ht, req, res))) return null
+  if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+    sendOutOfUnitScopeNotFound(res, 'Document not found')
+    return null
+  }
   if (statusKey(d.status) !== 'stored') {
     sendProblem(
       res,
@@ -491,6 +501,9 @@ export function createDocumentController(
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const scope = req.query.scope != null ? String(req.query.scope) : null
@@ -527,6 +540,13 @@ export function createDocumentController(
         ownerPracticeSlug != null
       ) {
         // Org-wide registry (self or portfolio practice via ownerPracticeSlug)
+        if (scope === 'org' || ownerPracticeSlug != null) {
+          if (
+            !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+          ) {
+            return
+          }
+        }
         if (!(await assertHostFeature(dataSource, p, 'org', req, res))) return
         if (ownerPracticeSlug != null) {
           const orgHost = DOCUMENT_HOST_TYPE_BY_KEY.get('org')
@@ -562,6 +582,10 @@ export function createDocumentController(
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
           return
         }
+        if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))) {
+          sendOutOfUnitScopeNotFound(res, 'Host not found')
+          return
+        }
         qb.andWhere('d.hostType = :ht', { ht: hostDef.code })
         qb.andWhere('d.hostId = :hid', { hid: host.hostId })
       }
@@ -576,6 +600,9 @@ export function createDocumentController(
       const out: DocumentResponse[] = []
       for (const d of rows) {
         const ht = hostTypeKey(d.hostType)
+        if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+          continue
+        }
         const host = hostMap.get(`${ht}:${d.hostId}`)
         if (host == null) continue
         out.push(
@@ -592,6 +619,9 @@ export function createDocumentController(
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
@@ -602,6 +632,10 @@ export function createDocumentController(
       }
       const ht = hostTypeKey(d.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'Document not found')
+        return
+      }
       const host = await resolveHostById(dataSource, ht, d.hostId, d.orgId)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document host not found')
@@ -623,6 +657,9 @@ export function createDocumentController(
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const parsed = parseBody(req.body, createDocumentRequestSchema, {
         baseLegacyKeys: documentCreateBodyLegacyKeys,
       })
@@ -637,6 +674,18 @@ export function createDocumentController(
       const host = await resolveHost(dataSource, hostType, v.hostSlug, p.effectiveOrgId)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
+        return
+      }
+      if (hostType === 'org') {
+        if (
+          !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+        ) {
+          return
+        }
+      } else if (
+        !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))
+      ) {
+        sendOutOfUnitScopeNotFound(res, 'Host not found')
         return
       }
 
@@ -719,6 +768,9 @@ export function createDocumentController(
     confirm: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
@@ -735,6 +787,10 @@ export function createDocumentController(
       }
       const ht = hostTypeKey(d.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'Document not found')
+        return
+      }
 
       if (statusKey(d.status) === 'stored') {
         const host = await resolveHostById(dataSource, ht, d.hostId, d.orgId)
@@ -819,6 +875,9 @@ export function createDocumentController(
     content: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
@@ -865,6 +924,9 @@ export function createDocumentController(
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
@@ -884,6 +946,10 @@ export function createDocumentController(
       }
       const ht = hostTypeKey(d.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'Document not found')
+        return
+      }
 
       if (v.title !== undefined) d.title = v.title
       if (v.notes !== undefined) d.notes = v.notes
@@ -921,6 +987,9 @@ export function createDocumentController(
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
@@ -931,6 +1000,10 @@ export function createDocumentController(
       }
       const ht = hostTypeKey(d.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+        sendOutOfUnitScopeNotFound(res, 'Document not found')
+        return
+      }
 
       d.deactivatedAt = new Date()
       await dataSource.getRepository(Document).save(d)

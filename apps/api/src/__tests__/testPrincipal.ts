@@ -36,5 +36,6 @@ export function testPrincipal(
     homeIsProvider: partial.homeIsProvider ?? isProvider,
     homeRoleKeys: partial.homeRoleKeys ?? roleKeys,
     actingAsUserId: partial.actingAsUserId ?? null,
+    nonclinicalScope: partial.nonclinicalScope ?? { kind: 'unrestricted' },
   }
 }

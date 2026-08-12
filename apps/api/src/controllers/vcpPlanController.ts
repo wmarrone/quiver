@@ -9,6 +9,7 @@ import {
   type VcpPlanStatus,
 } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   createVcpPlanService,
   VcpPlanForbiddenError,
@@ -192,6 +193,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const rawStatus = typeof req.query.status === 'string' ? req.query.status : undefined
       let status: VcpPlanStatus | undefined
       if (rawStatus != null) {
@@ -207,6 +213,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const parsed = createPlanSchema.safeParse(req.body)
       if (!parsed.success) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.error.message)
@@ -223,6 +234,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       try {
         res.json(await service.getDetail(p.effectiveOrgId, slug))
@@ -234,6 +250,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     patch: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const parsed = patchPlanSchema.safeParse(req.body)
       if (!parsed.success) {
@@ -250,6 +271,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     setStatus: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const parsed = statusSchema.safeParse(req.body)
       if (!parsed.success) {
@@ -289,6 +315,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       try {
         await service.softDelete(p.effectiveOrgId, slug)
@@ -301,6 +332,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     createGroup: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const parsed = createGroupSchema.safeParse(req.body)
       if (!parsed.success) {
@@ -317,6 +353,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     patchGroup: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const groupSlug = String(req.params.groupSlug ?? '')
       const parsed = patchGroupSchema.safeParse(req.body)
@@ -334,6 +375,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     deleteGroup: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const groupSlug = String(req.params.groupSlug ?? '')
       try {
@@ -346,6 +392,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     createUnit: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const parsed = createUnitSchema.safeParse(req.body)
       if (!parsed.success) {
@@ -362,6 +413,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     patchUnit: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const unitSlug = String(req.params.unitSlug ?? '')
       const parsed = patchUnitSchema.safeParse(req.body)
@@ -379,6 +435,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     deleteUnit: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const unitSlug = String(req.params.unitSlug ?? '')
       try {
@@ -391,6 +452,11 @@ export function createVcpPlanController(dataSource: DataSource): {
     project: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slug = String(req.params.slug ?? '')
       const rawMonths = typeof req.query.months === 'string' ? req.query.months : undefined
       let months: 12 | 24 | 36 | 60 | undefined

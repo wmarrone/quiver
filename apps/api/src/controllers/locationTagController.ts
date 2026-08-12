@@ -14,6 +14,10 @@ import {
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+} from '../services/authz/resolveNonclinicalScope'
 import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
@@ -51,6 +55,9 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
@@ -79,6 +86,9 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-or-missing')
       if (slugParsed == null) return
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
@@ -102,6 +112,11 @@ export function createLocationTagController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const parsed = parseBody(req.body, createLocationTagRequestSchema)
@@ -174,6 +189,11 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-only')
       if (slugParsed == null) return
       const parsed = parseBody(req.body, patchLocationTagRequestSchema)
@@ -243,6 +263,11 @@ export function createLocationTagController(dataSource: DataSource): {
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-or-missing')

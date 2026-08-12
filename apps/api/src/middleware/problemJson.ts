@@ -5,6 +5,7 @@ export const PROBLEM_TYPES = {
   forbidden: '/problems/forbidden',
   crossOrgDenied: '/problems/cross-org-denied',
   phiRestrictedContext: '/problems/phi-restricted-context',
+  operatingUnitScopeRequired: '/problems/operating-unit-scope-required',
   badRequest: '/problems/bad-request',
   conflict: '/problems/conflict',
   notFound: '/problems/not-found',

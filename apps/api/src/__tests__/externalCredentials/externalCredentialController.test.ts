@@ -91,6 +91,7 @@ function operatorPrincipal(overrides: Partial<Principal> = {}): Principal {
     homeIsProvider: false,
     homeRoleKeys: ['org_admin'],
     actingAsUserId: null,
+    nonclinicalScope: { kind: 'unrestricted' },
     ...overrides,
   }
 }

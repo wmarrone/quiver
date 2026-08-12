@@ -23,6 +23,7 @@ import {
 import type { Principal } from '../types/principal'
 import { parseBody } from '../util/zodBody'
 import { resolveOpsScope } from '../services/operational/resolveOpsScope'
+import { sessionFieldsFromNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
 
 function principalToSessionPrincipal(
   p: Principal,
@@ -48,6 +49,7 @@ function principalToSessionPrincipal(
     needsOrgSelection: extras.needsOrgSelection,
     operationalScopeOrgCount: extras.operationalScopeOrgCount,
     isPracticeGroup: extras.isPracticeGroup,
+    ...sessionFieldsFromNonclinicalScope(p.nonclinicalScope),
   }
 }
 

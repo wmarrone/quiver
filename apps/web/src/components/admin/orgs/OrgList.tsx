@@ -159,6 +159,7 @@ export function OrgList({ onCreateClick }: OrgListProps) {
                 <TableHead>Type</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Users</TableHead>
+                <TableHead className="text-right">Locations</TableHead>
                 <TableHead className="w-24">BA</TableHead>
               </TableRow>
             </TableHeader>
@@ -237,6 +238,20 @@ function OrgRow({
           onClick={(e) => e.stopPropagation()}
         >
           {org.userCount}
+        </Link>
+      </TableCell>
+      <TableCell
+        className="text-right tabular-nums"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <Link
+          to={`/admin/orgs/${encodeURIComponent(org.slug)}/locations`}
+          className="text-primary underline-offset-4 hover:underline"
+          aria-label={`View locations for ${org.name} (${org.locationCount})`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {org.locationCount}
         </Link>
       </TableCell>
       <TableCell>

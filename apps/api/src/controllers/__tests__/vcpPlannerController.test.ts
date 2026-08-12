@@ -255,4 +255,60 @@ describe('vcpPlannerController scope params', () => {
       detail: 'tagSlug resolves to zero locations in this practice rollup',
     })
   })
+
+  it('403 when the caller has no non-clinical grant', async () => {
+    const nonePrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      effectiveOrgId: 10,
+      nonclinicalScope: { kind: 'none' },
+    })
+    const { res, bag } = makeRes()
+    await controller.getActuals(makeReq(nonePrincipal, { horizon: 'T3' }), res, vi.fn())
+    expect(bag.status).toBe(403)
+    expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('defaults unit-scoped actuals to the granted location set', async () => {
+    const unitPrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      effectiveOrgId: 10,
+      nonclinicalScope: {
+        kind: 'units',
+        operatingUnitIds: [7],
+        operatingUnitSlugs: ['waterloo'],
+        locationIds: [101, 102],
+      },
+    })
+    const { res } = makeRes()
+    await controller.getActuals(makeReq(unitPrincipal, { horizon: 'T3' }), res, vi.fn())
+    expect(getActuals).toHaveBeenCalledWith(10, 'T3', {
+      locationIds: [101, 102],
+      scopeKind: 'operating_unit',
+      scopeSlug: undefined,
+    })
+  })
+
+  it('404 when a unit-scoped caller requests an out-of-scope location', async () => {
+    const unitPrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      effectiveOrgId: 10,
+      nonclinicalScope: {
+        kind: 'units',
+        operatingUnitIds: [7],
+        operatingUnitSlugs: ['waterloo'],
+        locationIds: [101, 102],
+      },
+    })
+    const { res, bag } = makeRes()
+    await controller.getActuals(
+      makeReq(unitPrincipal, { horizon: 'T3', locationId: '999' }),
+      res,
+      vi.fn(),
+    )
+    expect(bag.status).toBe(404)
+    expect(getActuals).not.toHaveBeenCalled()
+  })
 })

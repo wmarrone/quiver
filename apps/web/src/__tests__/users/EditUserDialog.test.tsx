@@ -67,11 +67,38 @@ const userRow: UserResponse = {
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
   locationIds: [],
+  nonclinicalScope: 'none',
+  operatingUnitSlugs: [],
 }
 
 let patchBody: unknown
 
 const server = setupServer(
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({
+      principal: {
+        id: 1,
+        slug: 'admin',
+        email: 'a@clinic.example',
+        firstName: 'A',
+        lastName: 'Dmin',
+        orgId: 1,
+        orgSlug: 'org',
+        orgType: 2,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 1,
+        homeOrgType: 2,
+        homeIsAdmin: true,
+        nonclinicalScopeKind: 'unrestricted',
+        operatingUnitSlugs: [],
+      },
+      impersonation: null,
+    }),
+  ),
   http.patch(`${testApiBase}/api/users/u5`, async ({ request }) => {
     patchBody = await request.json()
     return HttpResponse.json({ ...userRow, isAdmin: true, locationIds: [10] })
@@ -121,6 +148,12 @@ describe('EditUserDialog', () => {
     await user.click(screen.getByRole('checkbox', { name: /hq/i }))
     await user.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(patchBody).toEqual({ isAdmin: true, isProvider: false, locationIds: [10] })
+    expect(patchBody).toEqual({
+      isAdmin: true,
+      isProvider: false,
+      locationIds: [10],
+      nonclinicalScope: 'none',
+      operatingUnitSlugs: [],
+    })
   })
 })

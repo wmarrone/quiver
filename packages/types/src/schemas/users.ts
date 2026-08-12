@@ -1,7 +1,31 @@
 import { z } from 'zod'
 import { emailField, locationIdsField, slugField } from './_fields.js'
+import type { NonclinicalScopeKey } from '../nonclinicalScopes.js'
 
 const FIRST_LAST_MAX = 100
+
+/** Input and output are the same union so react-hook-form + zodResolver stay aligned. */
+export const nonclinicalScopeField = z.enum(['none', 'practice', 'units'], {
+  error: 'nonclinicalScope must be none, practice, or units',
+})
+
+export const operatingUnitSlugsField = z.array(slugField)
+
+function refineUnitsNeedSlugs(
+  v: { nonclinicalScope?: NonclinicalScopeKey; operatingUnitSlugs?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    v.nonclinicalScope === 'units' &&
+    (v.operatingUnitSlugs == null || v.operatingUnitSlugs.length === 0)
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'operatingUnitSlugs is required when nonclinicalScope is units',
+      path: ['operatingUnitSlugs'],
+    })
+  }
+}
 
 function firstOrLastNameField(which: 'firstName' | 'lastName') {
   return z
@@ -20,8 +44,11 @@ export const createUserRequestSchema = z
     isAdmin: z.boolean({ error: 'isAdmin must be a boolean' }).default(false),
     isProvider: z.boolean({ error: 'isProvider must be a boolean' }).default(false),
     locationIds: z.array(z.number().int().positive()).default([]),
+    nonclinicalScope: nonclinicalScopeField.default('none'),
+    operatingUnitSlugs: operatingUnitSlugsField.default([]),
   })
   .strict()
+  .superRefine(refineUnitsNeedSlugs)
 
 const patchUserFields = z
   .object({
@@ -31,16 +58,20 @@ const patchUserFields = z
     isAdmin: z.boolean().optional(),
     isProvider: z.boolean().optional(),
     locationIds: locationIdsField.optional(),
+    nonclinicalScope: nonclinicalScopeField.optional(),
+    operatingUnitSlugs: operatingUnitSlugsField.optional(),
   })
   .strict()
 
 /**
  * PATCH /api/users — at least one field required.
  */
-export const patchUserRequestSchema = patchUserFields.refine((v) => Object.keys(v).length > 0, {
-  message:
-    'At least one of email, firstName, lastName, isAdmin, isProvider, or locationIds is required',
-})
+export const patchUserRequestSchema = patchUserFields
+  .refine((v) => Object.keys(v).length > 0, {
+    message:
+      'At least one of email, firstName, lastName, isAdmin, isProvider, locationIds, nonclinicalScope, or operatingUnitSlugs is required',
+  })
+  .superRefine(refineUnitsNeedSlugs)
 
 /**
  * POST /api/users/from-ehr-user — materialize/link a platform User for an EHR staff row.
@@ -65,6 +96,8 @@ export const addUserFormSchema = z
     isAdmin: z.boolean(),
     isProvider: z.boolean(),
     locationIds: z.array(z.number()),
+    nonclinicalScope: nonclinicalScopeField,
+    operatingUnitSlugs: z.array(z.string()),
   })
   .superRefine((v, ctx) => {
     if (v.splitEmail) {
@@ -101,6 +134,7 @@ export const addUserFormSchema = z
       ctx.addIssue({ code: 'custom', message: 'Enter a valid email', path: ['email'] })
     }
   })
+  .superRefine(refineUnitsNeedSlugs)
 
 export function composeAddUserEmail(values: {
   splitEmail: boolean
@@ -117,8 +151,12 @@ export function composeAddUserEmail(values: {
 /**
  * org-admin "edit user" form — role + locations only in this release.
  */
-export const editUserFormSchema = z.object({
-  isAdmin: z.boolean(),
-  isProvider: z.boolean(),
-  locationIds: z.array(z.number()),
-})
+export const editUserFormSchema = z
+  .object({
+    isAdmin: z.boolean(),
+    isProvider: z.boolean(),
+    locationIds: z.array(z.number()),
+    nonclinicalScope: nonclinicalScopeField,
+    operatingUnitSlugs: z.array(z.string()),
+  })
+  .superRefine(refineUnitsNeedSlugs)

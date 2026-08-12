@@ -24,6 +24,8 @@ const user = {
   createdAt: '2020-01-01T00:00:00.000Z',
   updatedAt: '2020-01-01T00:00:00.000Z',
   locationIds: [1],
+  nonclinicalScope: 'none',
+  operatingUnitSlugs: [],
 }
 
 describe('users', () => {

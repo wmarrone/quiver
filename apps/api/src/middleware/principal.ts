@@ -8,6 +8,7 @@ import {
   sessionActiveOrgId,
   setSessionActiveOrgId,
 } from '../services/users/UserOrgMembershipService'
+import { attachNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 
 /**
@@ -99,7 +100,9 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       homeIsProvider: home.isProvider,
       homeRoleKeys: roleKeys,
       actingAsUserId: null,
+      nonclinicalScope: { kind: 'unrestricted' },
     }
+    await attachNonclinicalScope(dataSource, p)
     ;(req as Express.Request & { principal: Principal }).principal = p
     next()
   }

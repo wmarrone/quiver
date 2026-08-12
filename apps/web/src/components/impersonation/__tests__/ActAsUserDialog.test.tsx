@@ -52,7 +52,7 @@ describe('ActAsUserDialog', () => {
     expect(listImpersonationCandidates).toHaveBeenCalledWith({ orgSlug: 'acme' })
     expect(await screen.findByText('jane@acme.com')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Act as' }))
+    await user.click(screen.getByRole('button', { name: 'Impersonate' }))
     await waitFor(() => expect(startImpersonation).toHaveBeenCalledWith(9))
   })
 })

@@ -13,6 +13,7 @@ import { VCP_TOOLTIP_DELAY_MS } from '@/components/vcp/vcpCalculatorConfig'
 import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useVcpPlannerActualsQuery } from '@/hooks/useVcpPlannerActuals'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -75,9 +76,17 @@ export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
   const [newPatientTrendOpen, setNewPatientTrendOpen] = useState(false)
   const [repurchaseTrendOpen, setRepurchaseTrendOpen] = useState(false)
 
+  const { data: session } = useSessionQuery()
+  const unitScoped = session?.principal.nonclinicalScopeKind === 'units'
+  const grantedSlugs = session?.principal.operatingUnitSlugs ?? []
+
   const { data: operatingUnits = [] } = useOperatingUnitsList({})
   const { data: locations = [] } = useLocationsList({ includeDeactivated: false })
   const { data: tags = [] } = useLocationTagsList({})
+
+  const visibleUnits = unitScoped
+    ? operatingUnits.filter((u) => grantedSlugs.includes(u.slug))
+    : operatingUnits
 
   const scopeReady =
     scopeKind === 'practice' ||
@@ -160,7 +169,11 @@ export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="practice">Practice</SelectItem>
+                  {unitScoped ? (
+                    <SelectItem value="practice">Granted units</SelectItem>
+                  ) : (
+                    <SelectItem value="practice">Practice</SelectItem>
+                  )}
                   <SelectItem value="operating_unit">Operating unit</SelectItem>
                   <SelectItem value="location">Location</SelectItem>
                   <SelectItem value="tag">Tag</SelectItem>
@@ -172,7 +185,7 @@ export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
                     <SelectValue placeholder="Select unit" />
                   </SelectTrigger>
                   <SelectContent>
-                    {operatingUnits.map((ou) => (
+                    {visibleUnits.map((ou) => (
                       <SelectItem key={ou.slug} value={ou.slug}>
                         {ou.name}
                       </SelectItem>
@@ -186,7 +199,9 @@ export function VcpPlannerView({ legacy = false }: { legacy?: boolean }) {
                     <SelectValue placeholder="Select location" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={String(UNATTRIBUTED_LOCATION_ID)}>Unattributed</SelectItem>
+                    {unitScoped ? null : (
+                      <SelectItem value={String(UNATTRIBUTED_LOCATION_ID)}>Unattributed</SelectItem>
+                    )}
                     {locations.map((loc) => (
                       <SelectItem key={loc.id} value={String(loc.id)}>
                         {loc.name}

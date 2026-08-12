@@ -1,6 +1,9 @@
 import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
+import { UserWorkLocationsField } from '@/components/users/UserWorkLocationsField'
 import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -19,11 +22,13 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { z } from 'zod'
 
 const editLinkedUserFormSchema = editUserFormSchema.extend({
@@ -51,11 +56,10 @@ export function EditUserDialog({
 }: EditUserDialogProps) {
   const updateMut = useUpdateUserMutation()
   const patchEhrMut = usePatchCdrEhrUserMutation()
-  const assignableLocations = useMemo(
-    () => locationOptions.filter((l) => l.deactivatedAt == null),
-    [locationOptions],
-  )
+  const { data: session } = useSessionQuery()
   const linked = ehrUser != null
+  const callerKind = session?.principal.nonclinicalScopeKind ?? 'unrestricted'
+  const grantsReadOnly = callerKind === 'units' && user.nonclinicalScope === 'practice'
 
   const form = useForm<EditLinkedUserFormValues>({
     resolver: zodResolver(editLinkedUserFormSchema),
@@ -63,6 +67,8 @@ export function EditUserDialog({
       isAdmin: user.isAdmin,
       isProvider: user.isProvider,
       locationIds: user.locationIds,
+      nonclinicalScope: user.nonclinicalScope,
+      operatingUnitSlugs: user.operatingUnitSlugs,
       ehrIsProvider: ehrUser?.isProvider ?? false,
     },
   })
@@ -73,6 +79,8 @@ export function EditUserDialog({
         isAdmin: user.isAdmin,
         isProvider: user.isProvider,
         locationIds: user.locationIds,
+        nonclinicalScope: user.nonclinicalScope,
+        operatingUnitSlugs: user.operatingUnitSlugs,
         ehrIsProvider: ehrUser?.isProvider ?? false,
       })
     }
@@ -86,6 +94,8 @@ export function EditUserDialog({
           isAdmin: values.isAdmin,
           isProvider: showPracticeProvider ? values.isProvider : user.isProvider,
           locationIds: values.locationIds,
+          nonclinicalScope: values.nonclinicalScope,
+          operatingUnitSlugs: values.operatingUnitSlugs,
         },
       })
 
@@ -109,13 +119,13 @@ export function EditUserDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[min(90vh,800px)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Edit user</DialogTitle>
           <DialogDescription>
             {linked
-              ? 'Update Quiver access and EHR roster flags. Email cannot be changed here.'
-              : 'Update role and locations. Email cannot be changed here.'}
+              ? 'Update role, access, and EHR roster flags. Email cannot be changed here.'
+              : 'Update role, access, and work locations. Email cannot be changed here.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -124,117 +134,124 @@ export function EditUserDialog({
           }}
         >
           <FieldGroup className="px-2 py-3">
-            <Field>
-              <FieldLabel htmlFor="edit-user-email">Email</FieldLabel>
-              <Input
-                id="edit-user-email"
-                value={user.email ?? ''}
-                readOnly
-                disabled
-                className="font-mono"
-              />
-              <FieldDescription>
-                {user.email == null
-                  ? 'No email yet (EHR-imported; invite by adding an email).'
-                  : 'Email is tied to sign-in identity for this release.'}
-              </FieldDescription>
-            </Field>
-            <Controller
-              name="isAdmin"
-              control={form.control}
-              render={({ field }) => (
-                <Field orientation="horizontal" className="items-center gap-2">
-                  <Checkbox
-                    id="edit-user-admin"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                  <FieldLabel htmlFor="edit-user-admin" className="font-normal">
-                    {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
-                  </FieldLabel>
-                </Field>
-              )}
-            />
-            {showPracticeProvider ? (
+            <FieldSet>
+              <FieldLegend>Identity</FieldLegend>
+              <Field>
+                <FieldLabel htmlFor="edit-user-email">Email</FieldLabel>
+                <Input
+                  id="edit-user-email"
+                  value={user.email ?? ''}
+                  readOnly
+                  disabled
+                  className="font-mono"
+                />
+                <FieldDescription>
+                  {user.email == null
+                    ? 'No email yet (EHR-imported; invite by adding an email).'
+                    : 'Email is tied to sign-in identity for this release.'}
+                </FieldDescription>
+              </Field>
+            </FieldSet>
+            <FieldSet>
+              <FieldLegend>Role</FieldLegend>
               <Controller
-                name="isProvider"
+                name="isAdmin"
                 control={form.control}
                 render={({ field }) => (
                   <Field orientation="horizontal" className="items-center gap-2">
                     <Checkbox
-                      id="edit-user-provider"
+                      id="edit-user-admin"
                       checked={field.value}
+                      disabled={grantsReadOnly}
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
-                    <FieldLabel htmlFor="edit-user-provider" className="font-normal">
-                      Quiver access: Provider
+                    <FieldLabel htmlFor="edit-user-admin" className="font-normal">
+                      {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
                     </FieldLabel>
                   </Field>
                 )}
               />
-            ) : null}
-            {linked ? (
-              <>
+              {showPracticeProvider ? (
                 <Controller
-                  name="ehrIsProvider"
+                  name="isProvider"
                   control={form.control}
                   render={({ field }) => (
                     <Field orientation="horizontal" className="items-center gap-2">
                       <Checkbox
-                        id="edit-user-ehr-provider"
+                        id="edit-user-provider"
                         checked={field.value}
                         onCheckedChange={(v) => field.onChange(v === true)}
                       />
-                      <FieldLabel htmlFor="edit-user-ehr-provider" className="font-normal">
-                        EHR roster: Provider
+                      <FieldLabel htmlFor="edit-user-provider" className="font-normal">
+                        Quiver access: Provider
                       </FieldLabel>
                     </Field>
                   )}
                 />
-                {ehrUser?.isProviderOverridden ? (
-                  <FieldDescription>
-                    EHR provider flag manually set — won&apos;t change on EHR sync.
-                  </FieldDescription>
-                ) : null}
-              </>
-            ) : null}
-            <Controller
-              name="locationIds"
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel>Locations</FieldLabel>
-                  <div className="mt-2 flex max-h-40 flex-col gap-2 overflow-y-auto rounded-md border p-3">
-                    {assignableLocations.length === 0 ? (
-                      <p className="text-muted-foreground text-sm">No active locations yet.</p>
-                    ) : (
-                      assignableLocations.map((loc) => {
-                        const checked = field.value.includes(loc.id)
-                        return (
-                          <label
-                            key={loc.id}
-                            className="flex cursor-pointer items-center gap-2 text-sm"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={(v) => {
-                                const on = v === true
-                                if (on) {
-                                  field.onChange([...field.value, loc.id])
-                                } else {
-                                  field.onChange(field.value.filter((id: number) => id !== loc.id))
-                                }
-                              }}
-                            />
-                            <span>{loc.name}</span>
-                          </label>
-                        )
-                      })
+              ) : null}
+              {linked ? (
+                <>
+                  <Controller
+                    name="ehrIsProvider"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field orientation="horizontal" className="items-center gap-2">
+                        <Checkbox
+                          id="edit-user-ehr-provider"
+                          checked={field.value}
+                          onCheckedChange={(v) => field.onChange(v === true)}
+                        />
+                        <FieldLabel htmlFor="edit-user-ehr-provider" className="font-normal">
+                          EHR roster: Provider
+                        </FieldLabel>
+                      </Field>
                     )}
-                  </div>
-                </Field>
-              )}
-            />
+                  />
+                  {ehrUser?.isProviderOverridden ? (
+                    <FieldDescription>
+                      EHR provider flag manually set — won&apos;t change on EHR sync.
+                    </FieldDescription>
+                  ) : null}
+                </>
+              ) : null}
+            </FieldSet>
+            <div
+              className={
+                showPracticeProvider ? 'grid items-start gap-6 sm:grid-cols-2' : undefined
+              }
+            >
+              {showPracticeProvider ? (
+                <Controller
+                  name="nonclinicalScope"
+                  control={form.control}
+                  render={({ field }) => (
+                    <NonclinicalAccessFields
+                      idPrefix="edit-user-nonclinical"
+                      disabled={grantsReadOnly}
+                      value={{
+                        nonclinicalScope: field.value,
+                        operatingUnitSlugs: form.watch('operatingUnitSlugs'),
+                      }}
+                      onChange={(next) => {
+                        field.onChange(next.nonclinicalScope)
+                        form.setValue('operatingUnitSlugs', next.operatingUnitSlugs)
+                      }}
+                    />
+                  )}
+                />
+              ) : null}
+              <Controller
+                name="locationIds"
+                control={form.control}
+                render={({ field }) => (
+                  <UserWorkLocationsField
+                    locationOptions={locationOptions}
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            </div>
           </FieldGroup>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

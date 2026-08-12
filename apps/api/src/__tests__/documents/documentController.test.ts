@@ -82,6 +82,7 @@ function practicePrincipal(overrides: Partial<Principal> = {}): Principal {
     homeIsProvider: false,
     homeRoleKeys: ['org_user'],
     actingAsUserId: null,
+    nonclinicalScope: { kind: 'unrestricted' },
     ...overrides,
   }
 }

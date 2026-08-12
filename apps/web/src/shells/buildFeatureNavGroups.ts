@@ -4,7 +4,12 @@ import { sessionCanAccessPhi } from '@/lib/phiAccess'
 import { isPlatformStaff } from '@/lib/platformAdmin'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
-import { featuresInNavSection, navCategoriesOrdered, navSectionsInCategory } from '@quiver/types'
+import {
+  featuresInNavSection,
+  navCategoriesOrdered,
+  navSectionsInCategory,
+  productFamilyForFeature,
+} from '@quiver/types'
 import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
@@ -74,6 +79,12 @@ function sectionToNavItems(links: NavLinkDefinition[], sectionLabel: string): Na
   ]
 }
 
+function nonclinicalNavKind(
+  principal: SessionPrincipal,
+): 'unrestricted' | 'none' | 'units' {
+  return principal.nonclinicalScopeKind ?? 'unrestricted'
+}
+
 function shouldIncludeFeature(
   featureKey: FeatureKey,
   shell: NavShellKey,
@@ -81,7 +92,19 @@ function shouldIncludeFeature(
   includeLocations: boolean,
   operationalScopeOrgCount: number,
   canAccessPhi: boolean,
+  scopeKind: 'unrestricted' | 'none' | 'units',
 ): boolean {
+  if (scopeKind === 'none') {
+    if (featureKey === 'vcp.calculator') {
+      return canAccessFeature(ac, featureKey)
+    }
+    if (productFamilyForFeature(featureKey) === 'business') {
+      return false
+    }
+  }
+  if (scopeKind === 'units' && featureKey.startsWith('acquisitions.')) {
+    return false
+  }
   if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
     return false
   }
@@ -124,6 +147,7 @@ function buildSectionLinks(
   const includeExtras = SHOW_LEGACY_VCP_NAV_EXTRAS && isPlatformStaff(principal)
 
   const canAccessPhi = sessionCanAccessPhi(principal)
+  const scopeKind = nonclinicalNavKind(principal)
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
     if (
@@ -134,6 +158,7 @@ function buildSectionLinks(
         opts.includeLocations,
         opts.principal.operationalScopeOrgCount ?? 1,
         canAccessPhi,
+        scopeKind,
       )
     ) {
       continue
@@ -152,6 +177,7 @@ function buildSectionLinks(
   if (
     sectionKey === 'org-admin' &&
     shell === 'practice' &&
+    scopeKind !== 'none' &&
     (canAccessFeature(ac, 'org-admin.users.manage') ||
       canAccessFeature(ac, 'org-admin.locations.manage'))
   ) {
@@ -171,6 +197,7 @@ function buildSectionLinks(
   }
   if (
     sectionKey === 'vcp' &&
+    scopeKind === 'unrestricted' &&
     (canAccessFeature(ac, 'vcp.calculator') || canAccessFeature(ac, 'vcp.planner'))
   ) {
     // Insert Plans after Calculator / Planner feature links (once).
@@ -188,6 +215,9 @@ function buildSectionLinks(
  */
 function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
   const ac = opts.features
+  if (nonclinicalNavKind(opts.principal) === 'none') {
+    return []
+  }
   const scopeCount = opts.principal.operationalScopeOrgCount ?? 1
   if (scopeCount === 0) {
     return []

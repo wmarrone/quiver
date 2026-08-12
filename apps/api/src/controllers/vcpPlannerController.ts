@@ -8,6 +8,13 @@ import { LocationTagAssignment } from '../entities/LocationTagAssignment'
 import { OperatingUnit } from '../entities/OperatingUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
+  assertNonclinicalAccess,
+  inScopeLocationIds,
+  locationInNonclinicalScope,
+  operatingUnitInNonclinicalScope,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import {
   createVcpPlannerActualsService,
   VcpPlannerLocationNotInScopeError,
 } from '../services/vcp/vcpPlannerActualsService'
@@ -23,6 +30,9 @@ export function createVcpPlannerController(dataSource: DataSource): {
     getActuals: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
 
       const rawHorizon = typeof req.query.horizon === 'string' ? req.query.horizon : ''
       if (!VCP_ACTUALS_HORIZONS.includes(rawHorizon as (typeof VCP_ACTUALS_HORIZONS)[number])) {
@@ -178,6 +188,39 @@ export function createVcpPlannerController(dataSource: DataSource): {
             locationIds = assignments.map((row) => row.id)
             scopeKind = 'tag'
             scopeSlug = tagSlug
+          }
+        }
+
+        const granted = inScopeLocationIds(p.nonclinicalScope)
+        if (granted != null) {
+          if (locationIds == null) {
+            locationIds = granted
+            scopeKind = 'operating_unit'
+          } else if (scopeKind === 'location') {
+            const requested = locationIds[0]
+            if (requested == null || !locationInNonclinicalScope(p.nonclinicalScope, requested)) {
+              sendOutOfUnitScopeNotFound(res, 'Location not found')
+              return
+            }
+          } else if (scopeKind === 'operating_unit') {
+            const unit = await dataSource.getRepository(OperatingUnit).findOne({
+              where: { slug: scopeSlug, deactivatedAt: IsNull() },
+            })
+            if (unit == null || !operatingUnitInNonclinicalScope(p.nonclinicalScope, unit.id)) {
+              sendOutOfUnitScopeNotFound(res, 'Operating unit not found')
+              return
+            }
+            locationIds = locationIds.filter((id) => granted.includes(id))
+            if (locationIds.length === 0) {
+              sendOutOfUnitScopeNotFound(res, 'Operating unit not found')
+              return
+            }
+          } else if (scopeKind === 'tag') {
+            locationIds = locationIds.filter((id) => granted.includes(id))
+            if (locationIds.length === 0) {
+              sendOutOfUnitScopeNotFound(res, 'Location tag not found')
+              return
+            }
           }
         }
 

@@ -9,6 +9,10 @@ import {
 import { Contact } from '../entities/Contact'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+} from '../services/authz/resolveNonclinicalScope'
 import { contactCreateBodyLegacyKeys, contactPatchBodyLegacyKeys, parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
@@ -50,6 +54,9 @@ export function createContactController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
@@ -68,6 +75,9 @@ export function createContactController(dataSource: DataSource): {
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-or-missing')
@@ -93,6 +103,11 @@ export function createContactController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const parsed = parseBody(req.body, createContactRequestSchema, {
@@ -157,6 +172,11 @@ export function createContactController(dataSource: DataSource): {
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-only')
@@ -227,6 +247,11 @@ export function createContactController(dataSource: DataSource): {
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-only')

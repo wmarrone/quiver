@@ -36,6 +36,16 @@ import {
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
+  assertNonclinicalAccess,
+  assertUnrestrictedNonclinical,
+  locationInNonclinicalScope,
+  sendOutOfUnitScopeNotFound,
+} from '../services/authz/resolveNonclinicalScope'
+import {
+  equipmentVisibleInNonclinicalScope,
+  loadLocationIdsByEquipmentIds,
+} from '../services/authz/nonclinicalHostScope'
+import {
   equipmentCreateBodyLegacyKeys,
   equipmentPatchBodyLegacyKeys,
   parseBody,
@@ -202,6 +212,9 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
       const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
       const qb = dataSource
@@ -220,15 +233,20 @@ export function createEquipmentController(dataSource: DataSource): {
       }
       const rows = await qb.getMany()
       const ids = rows.map((r) => r.id)
-      const locMap = await loadLocationSlugsByEquipmentIds(dataSource, ids)
+      const locIdMap = await loadLocationIdsByEquipmentIds(dataSource, ids)
+      const visible = rows.filter((e) =>
+        equipmentVisibleInNonclinicalScope(p.nonclinicalScope, locIdMap.get(e.id) ?? []),
+      )
+      const visibleIds = visible.map((r) => r.id)
+      const locMap = await loadLocationSlugsByEquipmentIds(dataSource, visibleIds)
       const ownerLabels = await loadOrgOwnerLabels(
         dataSource,
-        rows.map((r) => r.orgId),
+        visible.map((r) => r.orgId),
       )
-      const userIds = rows.map((r) => r.assignedToUserId).filter((id): id is number => id != null)
+      const userIds = visible.map((r) => r.assignedToUserId).filter((id): id is number => id != null)
       const userMap = await loadAssignedUserSlugs(dataSource, userIds)
       res.json(
-        rows.map((e) => {
+        visible.map((e) => {
           const owner = ownerLabels.get(e.orgId)
           return equipmentToResponse(
             e,
@@ -246,6 +264,9 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Equipment', 'format-or-missing')
       if (slugParsed == null) {
         return
@@ -261,6 +282,11 @@ export function createEquipmentController(dataSource: DataSource): {
       }
       if (!includeDeactivated && e.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
+        return
+      }
+      const locIds = (await loadLocationIdsByEquipmentIds(dataSource, [e.id])).get(e.id) ?? []
+      if (!equipmentVisibleInNonclinicalScope(p.nonclinicalScope, locIds)) {
+        sendOutOfUnitScopeNotFound(res, 'Equipment not found')
         return
       }
       const locMap = await loadLocationSlugsByEquipmentIds(dataSource, [e.id])
@@ -286,6 +312,11 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
       const parsed = parseBody(req.body, equipmentImportRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -302,6 +333,9 @@ export function createEquipmentController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, createEquipmentRequestSchema, {
@@ -339,6 +373,22 @@ export function createEquipmentController(dataSource: DataSource): {
             res,
           )
       if (locationIds == null) return
+      if (p.nonclinicalScope.kind === 'units') {
+        if (locationIds.length === 0) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Equipment must be assigned to a location in your operating units.',
+          )
+          return
+        }
+        if (!locationIds.every((id) => locationInNonclinicalScope(p.nonclinicalScope, id))) {
+          sendOutOfUnitScopeNotFound(res, 'Equipment not found')
+          return
+        }
+      }
       const assigned = await resolveAssignedUserId(
         dataSource,
         target.ownerOrgId,
@@ -435,6 +485,9 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Equipment', 'format-only')
       if (slugParsed == null) {
         return
@@ -454,6 +507,12 @@ export function createEquipmentController(dataSource: DataSource): {
       })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
+        return
+      }
+      const existingLocIds =
+        (await loadLocationIdsByEquipmentIds(dataSource, [existing.id])).get(existing.id) ?? []
+      if (!equipmentVisibleInNonclinicalScope(p.nonclinicalScope, existingLocIds)) {
+        sendOutOfUnitScopeNotFound(res, 'Equipment not found')
         return
       }
 
@@ -510,6 +569,22 @@ export function createEquipmentController(dataSource: DataSource): {
           : await resolveLocationIdsInScope(dataSource, target.scope.scopeOrgIds, slugs, res)
         if (resolved == null) return
         locationIds = resolved
+        if (p.nonclinicalScope.kind === 'units') {
+          if (locationIds.length === 0) {
+            sendProblem(
+              res,
+              400,
+              PROBLEM_TYPES.badRequest,
+              'Invalid request',
+              'Equipment must be assigned to a location in your operating units.',
+            )
+            return
+          }
+          if (!locationIds.every((id) => locationInNonclinicalScope(p.nonclinicalScope, id))) {
+            sendOutOfUnitScopeNotFound(res, 'Equipment not found')
+            return
+          }
+        }
       }
 
       const assigned = await resolveAssignedUserId(
@@ -684,6 +759,9 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
       const slugParsed = requireSlugParam(req, res, 'Equipment', 'format-only')
       if (slugParsed == null) {
         return
@@ -693,6 +771,11 @@ export function createEquipmentController(dataSource: DataSource): {
       const e = await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
       if (e == null || e.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
+        return
+      }
+      const locIds = (await loadLocationIdsByEquipmentIds(dataSource, [e.id])).get(e.id) ?? []
+      if (!equipmentVisibleInNonclinicalScope(p.nonclinicalScope, locIds)) {
+        sendOutOfUnitScopeNotFound(res, 'Equipment not found')
         return
       }
 
