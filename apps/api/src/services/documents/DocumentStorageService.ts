@@ -45,6 +45,18 @@ export type HeadObjectResult = {
   contentType: string | null
 }
 
+export type GetObjectBytesResult = {
+  bytes: Uint8Array
+  contentType: string | null
+  contentLength: number | null
+}
+
+function isS3NotFound(err: unknown): boolean {
+  const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
+  const name = (err as { name?: string }).name
+  return status === 404 || name === 'NotFound' || name === 'NoSuchKey'
+}
+
 export class DocumentStorageService {
   constructor(
     private readonly s3: S3Client,
@@ -68,12 +80,24 @@ export class DocumentStorageService {
   /**
    * Presigned GET URLs are bearer capability tokens for their TTL — never log the
    * full URL. AuthZ is checked only at issuance time.
+   *
+   * `attachment` forces a download; `inline` lets the browser display PDFs/images.
    */
-  async presignGet(storageKey: string, fileName: string): Promise<string> {
+  async presignGet(
+    storageKey: string,
+    fileName: string,
+    options?: { disposition?: 'attachment' | 'inline'; contentType?: string },
+  ): Promise<string> {
+    const disposition = options?.disposition ?? 'attachment'
+    const safeName = fileName.replace(/["\r\n]/g, '')
+    const contentType = options?.contentType?.trim()
     const command = new GetObjectCommand({
       Bucket: this.bucketName,
       Key: storageKey,
-      ResponseContentDisposition: `attachment; filename="${fileName.replace(/"/g, '')}"`,
+      ResponseContentDisposition: `${disposition}; filename="${safeName}"`,
+      ...(contentType != null && contentType.length > 0
+        ? { ResponseContentType: contentType }
+        : {}),
     })
     return getSignedUrl(this.s3, command, { expiresIn: this.urlTtlSeconds })
   }
@@ -92,11 +116,37 @@ export class DocumentStorageService {
         contentType: out.ContentType ?? null,
       }
     } catch (err: unknown) {
-      const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string }).$metadata
-        ?.httpStatusCode
-      const name = (err as { name?: string }).name
-      if (status === 404 || name === 'NotFound' || name === 'NoSuchKey') {
+      if (isS3NotFound(err)) {
         return { exists: false, contentLength: null, contentType: null }
+      }
+      throw err
+    }
+  }
+
+  /**
+   * Server-side GET for view/download. Prefer this over sending a presigned GET
+   * URL to the browser — those URLs are bearer tokens for their TTL.
+   */
+  async getObjectBytes(storageKey: string): Promise<GetObjectBytesResult | null> {
+    try {
+      const out = await this.s3.send(
+        new GetObjectCommand({
+          Bucket: this.bucketName,
+          Key: storageKey,
+        }),
+      )
+      if (out.Body == null) {
+        return null
+      }
+      const bytes = await out.Body.transformToByteArray()
+      return {
+        bytes,
+        contentType: out.ContentType ?? null,
+        contentLength: out.ContentLength ?? bytes.byteLength,
+      }
+    } catch (err: unknown) {
+      if (isS3NotFound(err)) {
+        return null
       }
       throw err
     }

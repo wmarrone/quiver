@@ -12,7 +12,7 @@ import { sqlVisitTimeEligibleStatuses, VISIT_DURATION_MINUTES_SQL } from './vcpV
 export type VcpPlannerUsedProviderHoursParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerUsedProviderHoursActuals = {
@@ -176,10 +176,8 @@ export async function queryVcpPlannerUsedProviderHoursActuals(
   }
 
   const byLocationMonth = await queryUsedProviderMinutesByLocationMonthly(dataSource, params)
-  const scoped =
-    params.locationId != null
-      ? byLocationMonth.filter((row) => row.locationId === params.locationId)
-      : byLocationMonth
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scoped = byLocationMonth.filter((row) => idSet == null || idSet.has(row.locationId))
   const totalMinutes = scoped.reduce((sum, row) => sum + row.totalMinutes, 0)
   return {
     ...computeUsedProviderHoursActual(totalMinutes),

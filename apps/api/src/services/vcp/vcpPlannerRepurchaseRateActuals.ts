@@ -6,7 +6,7 @@ import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 export type VcpPlannerRepurchaseRateParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerRepurchaseRateActuals = {
@@ -52,8 +52,8 @@ function parseRepurchaseRatePercent(
   return Math.round((numerator / denominator) * 10000) / 100
 }
 
-function repurchaseOppsCte(monthsLength: number, locationId?: number): string {
-  const locationClause = locationId != null ? 'AND location_id = ?' : ''
+function repurchaseOppsCte(monthsLength: number, locationIds?: number[]): string {
+  const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH window_repurchase_opps AS (
       SELECT org_id, patient_id, test_at, location_id
@@ -85,11 +85,11 @@ function repurchaseOppsCte(monthsLength: number, locationId?: number): string {
 function repurchaseBinds(
   orgIds: number[],
   months: ReturnType<typeof eachMonthInWindow>,
-  locationId: number | undefined,
+  locationIds: number[] | undefined,
 ): unknown[] {
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [orgIds, ...monthParams]
-  if (locationId != null) binds.push(locationId)
+  if (locationIds != null) binds.push(locationIds)
   binds.push(NEW_PATIENT_TIME_ON_DAYS)
   return binds
 }
@@ -111,7 +111,7 @@ export async function queryRepurchaseRateCounts(
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<RepurchaseRateRow[]>(
     `
-    ${repurchaseOppsCte(months.length, params.locationId)}
+    ${repurchaseOppsCte(months.length, params.locationIds)}
     SELECT
       COUNT(*) AS repurchaseOppCount,
       COUNT(ro.patient_id) AS repurchasedCount
@@ -121,7 +121,7 @@ export async function queryRepurchaseRateCounts(
       AND ro.patient_id = wro.patient_id
       AND ro.test_at = wro.test_at
     `,
-    repurchaseBinds(params.orgIds, months, params.locationId),
+    repurchaseBinds(params.orgIds, months, params.locationIds),
   )
 
   const row = rows[0]

@@ -11,11 +11,13 @@ import {
   FileUp,
   Fingerprint,
   GitBranch,
+  Layers,
   LayoutDashboard,
   MapPin,
   Network,
   RefreshCw,
   Stethoscope,
+  Tags,
   Target,
   Users,
 } from 'lucide-react'
@@ -94,6 +96,16 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         title: 'Locations',
         url: `${base}/locations`,
         icon: <MapPin className="size-4" />,
+      },
+      {
+        title: 'Operating units',
+        url: `${base}/operating-units`,
+        icon: <Layers className="size-4" />,
+      },
+      {
+        title: 'Location tags',
+        url: `${base}/location-tags`,
+        icon: <Tags className="size-4" />,
       },
       {
         title: 'Appointment types',

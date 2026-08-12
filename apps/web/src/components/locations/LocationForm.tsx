@@ -1,7 +1,9 @@
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
+import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
+import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
   ClinicTypeKey,
@@ -116,6 +118,8 @@ function emptyDefaults(ownerPracticeSlug = ''): LocationFormInput {
     operationalStatus: '',
     acquiredDate: '',
     ownerPracticeSlug: ownerPracticeSlug.trim(),
+    operatingUnitSlug: '',
+    tagSlugs: [],
     hours: emptyHours(),
   }
 }
@@ -181,6 +185,8 @@ function fromLocation(loc: LocationResponse): LocationFormInput {
     operationalStatus: loc.operationalStatus ?? '',
     acquiredDate: loc.acquiredDate ?? '',
     ownerPracticeSlug: loc.ownerOrgSlug ?? '',
+    operatingUnitSlug: loc.operatingUnitSlug ?? '',
+    tagSlugs: [...(loc.tagSlugs ?? [])],
     hours: hoursFromLocation(loc),
   }
 }
@@ -242,6 +248,8 @@ export function LocationForm({
   const createMut = useCreateLocationMutation()
   const updateMut = useUpdateLocationMutation()
   const uploadStaged = useUploadStagedDocuments()
+  const unitsQuery = useOperatingUnitsList({})
+  const tagsQuery = useLocationTagsList({})
   const isEdit = location != null
   const isFacilities = variant === 'facilities'
   const [staged, setStaged] = useState<StagedDocument[]>([])
@@ -330,9 +338,32 @@ export function LocationForm({
 
   const tenureValue = useWatch({ control: form.control, name: 'tenure' })
   const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' })
+  const tagSlugsWatch = useWatch({ control: form.control, name: 'tagSlugs' })
   const country = useWatch({ control: form.control, name: 'country' })
   const isUs = isUsCountry(country)
   const isOwned = tenureValue === 'owned'
+
+  const practiceSlugForGrouping = isEdit
+    ? (location?.ownerOrgSlug ?? '')
+    : (ownerPracticeSlug?.trim() ?? '')
+
+  const operatingUnitsForPractice = useMemo(() => {
+    const list = unitsQuery.data ?? []
+    const filtered =
+      practiceSlugForGrouping.length > 0
+        ? list.filter((u) => u.ownerOrgSlug === practiceSlugForGrouping)
+        : list
+    return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
+  }, [unitsQuery.data, practiceSlugForGrouping])
+
+  const tagsForPractice = useMemo(() => {
+    const list = tagsQuery.data ?? []
+    const filtered =
+      practiceSlugForGrouping.length > 0
+        ? list.filter((t) => t.ownerOrgSlug === practiceSlugForGrouping)
+        : list
+    return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
+  }, [tagsQuery.data, practiceSlugForGrouping])
 
   useEffect(() => {
     if (open) {
@@ -348,6 +379,20 @@ export function LocationForm({
       form.setValue('hasMortgage', false)
     }
   }, [isOwned, form])
+
+  useEffect(() => {
+    if (isEdit) return
+    const ou = form.getValues('operatingUnitSlug')
+    if (ou != null && ou.length > 0 && !operatingUnitsForPractice.some((u) => u.slug === ou)) {
+      form.setValue('operatingUnitSlug', '')
+    }
+    const tags = form.getValues('tagSlugs') ?? []
+    const allowed = new Set(tagsForPractice.map((t) => t.slug))
+    const next = tags.filter((s) => allowed.has(s))
+    if (next.length !== tags.length) {
+      form.setValue('tagSlugs', next)
+    }
+  }, [isEdit, operatingUnitsForPractice, tagsForPractice, form])
 
   async function onSubmit(values: LocationFormOutput) {
     const hoursPayload: LocationHoursEntry[] = (values.hours ?? emptyHours()).map((h) => ({
@@ -392,6 +437,11 @@ export function LocationForm({
         isOperationalStatusKey,
       ) as OperationalStatusKey | null,
       acquiredDate: trimOrNull(values.acquiredDate),
+      operatingUnitSlug:
+        values.operatingUnitSlug != null && values.operatingUnitSlug.trim().length > 0
+          ? values.operatingUnitSlug.trim()
+          : null,
+      tagSlugs: values.tagSlugs ?? [],
       // Facilities lens does not edit scheduling fields; omit so PATCH leaves them unchanged
       // and CREATE does not invent default hours/opened-on/time-zone.
       ...(isFacilities
@@ -827,6 +877,36 @@ export function LocationForm({
                   </Field>
                 )}
               />
+              <Controller
+                name="operatingUnitSlug"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Operating unit</FieldLabel>
+                    <Select
+                      value={field.value && field.value.length > 0 ? field.value : UNSET}
+                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                      disabled={pending || practiceSlugForGrouping.length === 0}
+                    >
+                      <FieldSelectTrigger className="w-full">
+                        <SelectValue placeholder="Unassigned" />
+                      </FieldSelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNSET}>Unassigned</SelectItem>
+                        {operatingUnitsForPractice.map((u) => (
+                          <SelectItem key={u.slug} value={u.slug}>
+                            {u.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription>
+                      Non-overlapping partition within the practice. Leave unassigned until
+                      membership is decided.
+                    </FieldDescription>
+                  </Field>
+                )}
+              />
               <Field orientation="horizontal" className="items-center pt-6">
                 <Controller
                   name="hasMortgage"
@@ -845,6 +925,55 @@ export function LocationForm({
                 </FieldLabel>
               </Field>
             </div>
+
+            <Field>
+              <FieldLabel>Location tags</FieldLabel>
+              <FieldDescription>
+                Overlapping labels (region, market, pilot). Used for filters only — not a
+                reconciling rollup.
+              </FieldDescription>
+              {tagsForPractice.length === 0 ? (
+                <p className="text-muted-foreground mt-2 text-sm">
+                  {practiceSlugForGrouping.length === 0
+                    ? 'Select a practice to assign tags.'
+                    : 'No tags defined for this practice yet.'}
+                </p>
+              ) : (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {tagsForPractice.map((tag) => {
+                    const checked = (tagSlugsWatch ?? []).includes(tag.slug)
+                    return (
+                      <label
+                        key={tag.slug}
+                        className="flex items-center gap-2 text-sm font-normal"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          disabled={pending}
+                          onCheckedChange={(c) => {
+                            const current = form.getValues('tagSlugs') ?? []
+                            if (c === true) {
+                              if (!current.includes(tag.slug)) {
+                                form.setValue('tagSlugs', [...current, tag.slug], {
+                                  shouldDirty: true,
+                                })
+                              }
+                            } else {
+                              form.setValue(
+                                'tagSlugs',
+                                current.filter((s) => s !== tag.slug),
+                                { shouldDirty: true },
+                              )
+                            }
+                          }}
+                        />
+                        <span>{tag.name}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </Field>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Controller

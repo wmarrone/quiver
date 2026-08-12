@@ -5,7 +5,7 @@ import { testApiBase } from '@/__tests__/test-utils'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 const feeMocks = vi.hoisted(() => ({
@@ -26,7 +26,9 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
   }
 })
 
-function renderAdmin() {
+function renderAdmin(path = '/fee-mappings', routePath = '/fee-mappings') {
+  feeMocks.listFeeMappings.mockReset()
+  feeMocks.putFeeMapping.mockReset()
   feeMocks.listFeeMappings.mockResolvedValue({
     rows: [
       {
@@ -62,10 +64,12 @@ function renderAdmin() {
   })
 
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <ApiClientProvider baseUrl={testApiBase}>
         <QueryClientProvider client={qc}>
-          <FeeMappingAdmin />
+          <Routes>
+            <Route path={routePath} element={<FeeMappingAdmin />} />
+          </Routes>
         </QueryClientProvider>
       </ApiClientProvider>
     </MemoryRouter>,
@@ -89,11 +93,23 @@ describe('FeeMappingAdmin', () => {
     await user.click(await screen.findByRole('option', { name: 'TPA fitting fee' }))
 
     await waitFor(() => {
-      expect(feeMocks.putFeeMapping).toHaveBeenCalledWith({
-        description: 'TH Premium Select Fitting Fee',
-        feeRole: 'tpa_fitting_fee',
-      })
+      expect(feeMocks.putFeeMapping).toHaveBeenCalledWith(
+        {
+          description: 'TH Premium Select Fitting Fee',
+          feeRole: 'tpa_fitting_fee',
+        },
+        undefined,
+      )
     })
+  })
+
+  it('sends X-Org-Context when mounted under the platform org route', async () => {
+    renderAdmin('/admin/orgs/acme-practice/fee-mappings', '/admin/orgs/:slug/fee-mappings')
+
+    await waitFor(() => {
+      expect(screen.getByText('TH Premium Select Fitting Fee')).toBeInTheDocument()
+    })
+    expect(feeMocks.listFeeMappings).toHaveBeenCalledWith('acme-practice')
   })
 
   it('maps multiple selected rows to the same role', async () => {
@@ -111,14 +127,20 @@ describe('FeeMappingAdmin', () => {
     await user.click(await screen.findByRole('option', { name: 'TPA fitting fee' }))
 
     await waitFor(() => {
-      expect(feeMocks.putFeeMapping).toHaveBeenCalledWith({
-        description: 'TH Premium Select Fitting Fee',
-        feeRole: 'tpa_fitting_fee',
-      })
-      expect(feeMocks.putFeeMapping).toHaveBeenCalledWith({
-        description: 'Hear.com Diagnostic Audiogram',
-        feeRole: 'tpa_fitting_fee',
-      })
+      expect(feeMocks.putFeeMapping).toHaveBeenCalledWith(
+        {
+          description: 'TH Premium Select Fitting Fee',
+          feeRole: 'tpa_fitting_fee',
+        },
+        undefined,
+      )
+      expect(feeMocks.putFeeMapping).toHaveBeenCalledWith(
+        {
+          description: 'Hear.com Diagnostic Audiogram',
+          feeRole: 'tpa_fitting_fee',
+        },
+        undefined,
+      )
     })
   })
 })

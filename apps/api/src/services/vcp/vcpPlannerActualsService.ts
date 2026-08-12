@@ -3,6 +3,8 @@ import {
   emptyVcpPlannerFacts,
   type VcpActualsHorizon,
   type VcpPlannerActualsResponse,
+  type VcpPlannerActualsScope,
+  type VcpPlannerActualsScopeKind,
 } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
@@ -27,7 +29,10 @@ import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActu
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
-import { getActualsFromSnapshot } from './vcpPlannerMetricSnapshot'
+import {
+  getActualsFromSnapshot,
+  type SnapshotActualsResult,
+} from './vcpPlannerMetricSnapshot'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -95,16 +100,53 @@ function emptyActualsResponse(
 }
 
 export type GetActualsOptions = {
-  /** Scope results to a single location within the focus org (practice rollup when absent). */
-  locationId?: number
+  /** Scope results to these locations within the focus org (practice rollup when absent). */
+  locationIds?: number[]
   asOf?: Date
+  /**
+   * Scope kind/slug for response metadata. When omitted, inferred from locationIds
+   * (practice when absent; location when a single id; operating_unit when multiple
+   * without an explicit kind — callers should set kind for OU/tag).
+   */
+  scopeKind?: VcpPlannerActualsScopeKind
+  scopeSlug?: string
+}
+
+function buildActualsScope(opts: {
+  locationIds?: number[]
+  scopeKind?: VcpPlannerActualsScopeKind
+  scopeSlug?: string
+}): VcpPlannerActualsScope {
+  const locationIds = opts.locationIds
+  if (locationIds == null) {
+    return {
+      kind: 'practice',
+      locationCount: 0,
+      excludesUnattributed: false,
+    }
+  }
+  const kind: VcpPlannerActualsScopeKind =
+    opts.scopeKind ?? (locationIds.length === 1 ? 'location' : 'operating_unit')
+  const scope: VcpPlannerActualsScope = {
+    kind,
+    locationCount: locationIds.length,
+    // Unit and tag rollups omit the unattributed bucket; disclose that in UI.
+    excludesUnattributed: kind === 'operating_unit' || kind === 'tag',
+  }
+  if (kind === 'location' && locationIds.length === 1) {
+    scope.locationId = locationIds[0]
+  }
+  if ((kind === 'operating_unit' || kind === 'tag') && opts.scopeSlug != null) {
+    scope.slug = opts.scopeSlug
+  }
+  return scope
 }
 
 /**
- * Requested `locationId` does not belong to any org in the caller's practice
+ * A requested location id does not belong to any org in the caller's practice
  * rollup. Every metric query is org-scoped, so an out-of-scope id would
  * otherwise return an all-zero response indistinguishable from a real quiet
- * location. Controllers map this to 404.
+ * location. Controllers map this to 404. `locationId` is the first missing id.
  */
 export class VcpPlannerLocationNotInScopeError extends Error {
   readonly locationId: number
@@ -126,16 +168,19 @@ export class VcpPlannerActualsService {
    * The unattributed sentinel (0) is always valid — it is a bucket, not a row.
    * Deactivated locations stay addressable so historical actuals remain viewable.
    */
-  private async assertLocationInScope(locationId: number, orgIds: number[]): Promise<void> {
-    if (locationId === UNATTRIBUTED_LOCATION_ID) {
+  private async assertLocationsInScope(locationIds: number[], orgIds: number[]): Promise<void> {
+    const toCheck = locationIds.filter((id) => id !== UNATTRIBUTED_LOCATION_ID)
+    if (toCheck.length === 0) {
       return
     }
-    const match = await this.dataSource.getRepository(Location).findOne({
-      where: { id: locationId, orgId: In(orgIds) },
+    const matches = await this.dataSource.getRepository(Location).find({
+      where: { id: In(toCheck), orgId: In(orgIds) },
       select: ['id'],
     })
-    if (match == null) {
-      throw new VcpPlannerLocationNotInScopeError(locationId)
+    const found = new Set(matches.map((row) => row.id))
+    const missing = toCheck.find((id) => !found.has(id))
+    if (missing != null) {
+      throw new VcpPlannerLocationNotInScopeError(missing)
     }
   }
 
@@ -147,7 +192,7 @@ export class VcpPlannerActualsService {
     // Back-compat: third arg used to be `asOf: Date`.
     const opts: GetActualsOptions = options instanceof Date ? { asOf: options } : (options ?? {})
     const asOf = opts.asOf ?? new Date()
-    const locationId = opts.locationId
+    const locationIds = opts.locationIds
 
     const window = trailingMonthWindow(horizon, asOf)
     const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
@@ -157,19 +202,41 @@ export class VcpPlannerActualsService {
       return emptyActualsResponse(horizon, computedAt, window)
     }
 
-    if (locationId != null) {
-      await this.assertLocationInScope(locationId, rollup.orgIds)
+    // Empty set is a caller footgun (invalid SQL IN ()); never run live metrics.
+    if (locationIds != null && locationIds.length === 0) {
+      const scope = buildActualsScope({
+        locationIds,
+        scopeKind: opts.scopeKind,
+        scopeSlug: opts.scopeSlug,
+      })
+      return {
+        ...emptyActualsResponse(horizon, computedAt, window),
+        practiceOrgCount: rollup.orgIds.length,
+        practiceOrgSlugs: rollup.orgSlugs,
+        source: 'live',
+        scope,
+      }
     }
 
-    const snapshotResult = await getActualsFromSnapshot(
+    if (locationIds != null) {
+      await this.assertLocationsInScope(locationIds, rollup.orgIds)
+    }
+
+    const scope = buildActualsScope({
+      locationIds,
+      scopeKind: opts.scopeKind,
+      scopeSlug: opts.scopeSlug,
+    })
+
+    const snapshotResult: SnapshotActualsResult = await getActualsFromSnapshot(
       this.dataSource,
       rollup.orgIds,
       horizon,
       rollup.orgSlugs,
-      { locationId, asOf },
+      { locationIds, asOf },
     )
     if (snapshotResult.ok) {
-      return { ...snapshotResult.actuals, source: 'snapshot' }
+      return { ...snapshotResult.actuals, source: 'snapshot', scope }
     }
     console.warn(
       `[vcp-planner] snapshot miss; falling back to live CDR ` +
@@ -177,12 +244,12 @@ export class VcpPlannerActualsService {
           focusOrgId,
           orgIds: rollup.orgIds,
           horizon,
-          locationId: locationId ?? null,
+          locationIds: locationIds ?? null,
           missReason: snapshotResult.missReason,
         }),
     )
 
-    const windowParams = { orgIds: rollup.orgIds, window, locationId }
+    const windowParams = { orgIds: rollup.orgIds, window, locationIds }
 
     const [
       revenueActuals,
@@ -230,6 +297,7 @@ export class VcpPlannerActualsService {
       periodStart: window.periodStart,
       periodEnd: window.periodEnd,
       source: 'live',
+      scope,
       practiceOrgCount: rollup.orgIds.length,
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,

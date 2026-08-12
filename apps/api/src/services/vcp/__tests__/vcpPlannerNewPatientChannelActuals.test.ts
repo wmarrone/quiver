@@ -189,4 +189,40 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(privateOnly.newPatientTpaCountActual).toBe(0)
     expect(privateOnly.tpaCloseRateActual).toBeNull()
   })
+
+  it('binds locationIds with IN when filtering locations', async () => {
+    const dataSource = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('newPatientTpaCount')) {
+          return Promise.resolve([
+            {
+              newPatientTpaCount: '1',
+              newPatientPrivateCount: '2',
+              bookedTpaSoldPrivateCount: '0',
+              bookedPrivateSoldTpaCount: '0',
+              bookedTpaClosedCount: '0',
+            },
+          ])
+        }
+        return Promise.resolve([])
+      }),
+    }
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+
+    await queryVcpPlannerNewPatientChannelActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [42, 43],
+    })
+
+    expect(dataSource.query).toHaveBeenCalledTimes(2)
+    for (const call of dataSource.query.mock.calls) {
+      const [sql, params] = call as [string, unknown[]]
+      expect(sql).toContain('fht.location_id IN (?)')
+      expect(params).toContainEqual([42, 43])
+    }
+    const [totalsSql, totalsParams] = dataSource.query.mock.calls[0] as [string, unknown[]]
+    expect(totalsSql).toContain('newPatientTpaCount')
+    expect(totalsParams[totalsParams.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+  })
 })

@@ -159,8 +159,11 @@ export {
   DOCUMENT_CONTENT_TYPES,
   DOCUMENT_CONTENT_TYPE_SET,
   DOCUMENT_MAX_BYTES,
+  VIEWABLE_DOCUMENT_CONTENT_TYPES,
   isDocumentContentType,
+  isViewableDocumentContentType,
   type DocumentContentType,
+  type ViewableDocumentContentType,
 } from './documents.js'
 export {
   AUDIOLOGY_EQUIPMENT_TYPES,
@@ -512,6 +515,16 @@ export type {
   LocationResponse,
   PatchLocationRequest,
 } from './api/locations.js'
+export type {
+  CreateOperatingUnitRequest,
+  OperatingUnitResponse,
+  PatchOperatingUnitRequest,
+} from './api/operatingUnits.js'
+export type {
+  CreateLocationTagRequest,
+  LocationTagResponse,
+  PatchLocationTagRequest,
+} from './api/locationTags.js'
 export type { ContactResponse, CreateContactRequest, PatchContactRequest } from './api/contacts.js'
 export { formatContactName, type ContactNameParts } from './contactName.js'
 export type { CreateVendorRequest, PatchVendorRequest, VendorResponse } from './api/vendors.js'
@@ -687,6 +700,8 @@ export type {
   VcpNewPatientChannelMonthlySnapshot,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
+  VcpPlannerActualsScope,
+  VcpPlannerActualsScopeKind,
   VcpPlannerActualsSource,
   VcpRevenueMonthlySnapshot,
 } from './api/vcpPlanner.js'
@@ -809,6 +824,16 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
+export {
+  createOperatingUnitRequestSchema,
+  operatingUnitFormSchema,
+  patchOperatingUnitRequestSchema,
+} from './schemas/operatingUnits.js'
+export {
+  createLocationTagRequestSchema,
+  locationTagFormSchema,
+  patchLocationTagRequestSchema,
+} from './schemas/locationTags.js'
 export {
   IMPORT_ROW_MAX,
   equipmentImportRequestSchema,

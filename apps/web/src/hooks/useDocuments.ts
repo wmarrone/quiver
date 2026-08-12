@@ -193,7 +193,44 @@ export function useDownloadDocument() {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   return async (doc: DocumentResponse) => {
-    const { downloadUrl } = await client.documents.downloadUrl(doc.slug, xOrgContext)
-    window.location.assign(downloadUrl)
+    const { blob, filename } = await client.documents.content(doc.slug, xOrgContext)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.rel = 'noopener'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * Open a browser-viewable document (PDF, JPEG, PNG) in a new tab via a
+ * same-origin blob URL. Bytes are fetched through the authenticated API so
+ * the browser never sees an S3 presigned URL.
+ */
+export function useViewDocument() {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return async (doc: DocumentResponse) => {
+    const tab = window.open('about:blank', '_blank')
+    if (tab == null) {
+      throw new Error('Could not open document. Allow pop-ups for this site.')
+    }
+    tab.opener = null
+    try {
+      const { blob, filename } = await client.documents.content(doc.slug, xOrgContext, {
+        disposition: 'inline',
+      })
+      const file = new File([blob], filename, { type: blob.type || doc.contentType })
+      const url = URL.createObjectURL(file)
+      tab.location.replace(url)
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000)
+    } catch (err) {
+      tab.close()
+      throw err
+    }
   }
 }

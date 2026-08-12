@@ -127,20 +127,21 @@ export type PatientOpportunityWindowActuals = {
   patientOppScheduledCompletedMonthlySeries: VcpPatientCohortMonthlySnapshot[]
 }
 
-function countMembersAtLocation(
+function countMembersAtLocations(
   membership: ScheduledOpportunityMonthMembership,
-  locationId: number | undefined,
+  locationIds: number[] | undefined,
 ): number {
   const members = [...membership.newPatientMembers, ...membership.repurchaseMembers]
-  if (locationId == null) return members.length
-  return members.filter((m) => m.locationId === locationId).length
+  const idSet = locationIds != null ? new Set(locationIds) : null
+  if (idSet == null) return members.length
+  return members.filter((m) => idSet.has(m.locationId)).length
 }
 
 export async function queryScheduledOpportunityCountsForWindow(
   dataSource: DataSource,
   orgIds: readonly number[],
   window: TrailingMonthWindow,
-  locationId?: number,
+  locationIds?: number[],
 ): Promise<PatientOpportunityWindowActuals> {
   const months = eachMonthInWindow(window)
   const emptySeries = months.map(({ year, month }) => {
@@ -167,8 +168,8 @@ export async function queryScheduledOpportunityCountsForWindow(
       queryScheduledOpportunityMembershipForMonth(dataSource, orgIds, year, month),
       queryScheduledCompletedOpportunityMembershipForMonth(dataSource, orgIds, year, month),
     ])
-    const monthCount = countMembersAtLocation(membership, locationId)
-    const completedMonthCount = countMembersAtLocation(completedMembership, locationId)
+    const monthCount = countMembersAtLocations(membership, locationIds)
+    const completedMonthCount = countMembersAtLocations(completedMembership, locationIds)
     patientOppScheduledCount += monthCount
     patientOppScheduledCompletedCount += completedMonthCount
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
@@ -218,7 +219,7 @@ export async function queryOpportunityCountsFromMembership(
   dataSource: DataSource,
   orgIds: readonly number[],
   window: TrailingMonthWindow,
-  locationId?: number,
+  locationIds?: number[],
 ): Promise<PatientOpportunityCountActuals> {
   const months = eachMonthInWindow(window)
   const emptySeries = months.map(({ year, month }) => {
@@ -234,10 +235,10 @@ export async function queryOpportunityCountsFromMembership(
   }
 
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
-  const locationClause = locationId != null ? 'AND location_id = ?' : ''
+  const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   const binds: unknown[] = [orgIds, ...monthParams]
-  if (locationId != null) {
-    binds.push(locationId)
+  if (locationIds != null) {
+    binds.push(locationIds)
   }
   const rows = await dataSource.query<OpportunityCountRow[]>(
     `

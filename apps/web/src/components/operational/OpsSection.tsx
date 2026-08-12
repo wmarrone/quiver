@@ -31,6 +31,8 @@ type OpsSectionProps = {
   actions?: ReactNode
   /** When true, the manage-all collapsible starts open. */
   defaultOpen?: boolean
+  /** When false, children render in the section body (no Manage all). Default true. */
+  collapsible?: boolean
   children?: ReactNode
   className?: string
 }
@@ -45,6 +47,7 @@ export const OpsSection = forwardRef<OpsSectionHandle, OpsSectionProps>(function
     previewItems,
     actions,
     defaultOpen = false,
+    collapsible = true,
     children,
     className,
   },
@@ -91,19 +94,23 @@ export const OpsSection = forwardRef<OpsSectionHandle, OpsSectionProps>(function
           ) : null}
 
           {hasManage ? (
-            <Collapsible open={open} onOpenChange={setOpen}>
-              <CollapsibleTrigger asChild>
-                <Button type="button" variant="outline" size="sm" className="w-fit gap-1.5">
-                  {open ? 'Hide' : 'Manage all'}
-                  {count != null ? ` (${count})` : ''}
-                  <ChevronDown
-                    className={cn('size-3.5 transition-transform', open && 'rotate-180')}
-                    aria-hidden
-                  />
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="mt-4">{children}</CollapsibleContent>
-            </Collapsible>
+            collapsible ? (
+              <Collapsible open={open} onOpenChange={setOpen}>
+                <CollapsibleTrigger asChild>
+                  <Button type="button" variant="outline" size="sm" className="w-fit gap-1.5">
+                    {open ? 'Hide' : 'Manage all'}
+                    {count != null ? ` (${count})` : ''}
+                    <ChevronDown
+                      className={cn('size-3.5 transition-transform', open && 'rotate-180')}
+                      aria-hidden
+                    />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="mt-4">{children}</CollapsibleContent>
+              </Collapsible>
+            ) : (
+              children
+            )
           ) : null}
         </CardContent>
       </Card>

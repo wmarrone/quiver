@@ -17,7 +17,7 @@ export type VcpPlannerHoursAvailableActuals = {
 export type VcpPlannerHoursAvailableParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export async function queryVcpPlannerHoursAvailableActuals(
@@ -37,7 +37,7 @@ export async function queryVcpPlannerHoursAvailableActuals(
 
   const hoursService = createRptProviderHoursService(dataSource)
   const byMonth = await hoursService.sumRollupLocationHoursForMonths(params.orgIds, months, {
-    locationId: params.locationId,
+    locationIds: params.locationIds,
   })
 
   const series: RptLocationMonthlyHoursSnapshot[] = months.map((calendarMonth) => {

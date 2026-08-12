@@ -55,6 +55,22 @@ describe('rollup hours fills', () => {
   const LOC_B = 2
   const MONTHS: CalendarMonth[] = [{ year: 2026, month: 5 }]
 
+  /** Unwrap a TypeORM `In([...])` operator to its list; null for anything else. */
+  function inValues(value: unknown): unknown[] | null {
+    if (value == null || typeof value !== 'object') return null
+    const op = value as { _type?: string; type?: string; _value?: unknown; value?: unknown }
+    if ((op._type ?? op.type) !== 'in') return null
+    const list = op._value ?? op.value
+    return Array.isArray(list) ? list : [list]
+  }
+
+  function matchesField(actual: unknown, expected: unknown): boolean {
+    if (expected == null) return true
+    const list = inValues(expected)
+    if (list != null) return list.includes(actual)
+    return actual === expected
+  }
+
   /**
    * `LOC_A` already has a persisted cell for the month; `LOC_B` does not, so it
    * is the one missing cell each path has to decide whether to fill.
@@ -81,20 +97,16 @@ describe('rollup hours fills', () => {
           case 'Location':
             return {
               find: vi.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
-                const id = where?.id
                 return [
                   { id: LOC_A, orgId: ORG_ID },
                   { id: LOC_B, orgId: ORG_ID },
-                ].filter((row) => id == null || row.id === id)
+                ].filter((row) => matchesField(row.id, where?.id))
               }),
             }
           case 'RptLocationMonthlyHours':
             return {
               find: vi.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
-                const locationId = where?.locationId
-                return persisted.filter(
-                  (row) => locationId == null || row.locationId === locationId,
-                )
+                return persisted.filter((row) => matchesField(row.locationId, where?.locationId))
               }),
               findOne: vi.fn(async () => null),
               create: vi.fn((row: Record<string, unknown>) => row),
@@ -151,10 +163,10 @@ describe('rollup hours fills', () => {
     const { service } = makeService()
 
     const locA = await service.sumRollupLocationHoursForMonths([ORG_ID], MONTHS, {
-      locationId: LOC_A,
+      locationIds: [LOC_A],
     })
     const locB = await service.sumRollupLocationHoursForMonths([ORG_ID], MONTHS, {
-      locationId: LOC_B,
+      locationIds: [LOC_B],
     })
 
     expect(locA.get('2026-5')).toBe(10)

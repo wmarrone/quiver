@@ -16,7 +16,7 @@ const STATUS_SQL = ACTIVE_DATABASE_VISIT_STATUSES.map((s) => `'${s}'`).join(', '
 export type VcpPlannerActiveDatabaseParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerActiveDatabaseActuals = {
@@ -60,10 +60,10 @@ export async function queryActiveDatabaseLocationMonthSeries(
   }
 
   const { sql: snapshotsSql, binds: snapshotBinds } = buildSnapshotsUnionSql(months)
-  const locationFilter = params.locationId != null ? 'AND ranked.location_id = ?' : ''
+  const locationFilter = params.locationIds != null ? 'AND ranked.location_id IN (?)' : ''
   const binds: unknown[] = [...snapshotBinds, params.orgIds]
-  if (params.locationId != null) {
-    binds.push(params.locationId)
+  if (params.locationIds != null) {
+    binds.push(params.locationIds)
   }
 
   const rows = await dataSource.query<

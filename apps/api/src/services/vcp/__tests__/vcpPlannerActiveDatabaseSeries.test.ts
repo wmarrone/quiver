@@ -61,4 +61,23 @@ describe('queryVcpPlannerActiveDatabaseActuals', () => {
     expect(result.activeDatabaseMonthlySeries).toHaveLength(3)
     expect(result.activeDatabaseMonthlySeries.at(-1)?.count).toBe(200)
   })
+
+  it('binds locationIds with IN when filtering locations', async () => {
+    const query = vi.fn().mockResolvedValue([
+      { year: 2026, month: 2, locationId: 42, count: 10 },
+      { year: 2026, month: 3, locationId: 42, count: 20 },
+      { year: 2026, month: 4, locationId: 43, count: 30 },
+    ])
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+
+    await queryVcpPlannerActiveDatabaseActuals({ query } as never, {
+      orgIds: [10],
+      window,
+      locationIds: [42, 43],
+    })
+
+    const [sql, binds] = query.mock.calls[0] as [string, unknown[]]
+    expect(sql).toContain('ranked.location_id IN (?)')
+    expect(binds.at(-1)).toEqual([42, 43])
+  })
 })

@@ -10,7 +10,7 @@ import type { TrailingMonthWindow } from './vcpTrailingWindow'
 export type VcpPlannerPatientOpportunityParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerPatientOpportunityActuals = {
@@ -55,13 +55,13 @@ export async function queryVcpPlannerPatientOpportunityActuals(
       dataSource,
       params.orgIds,
       params.window,
-      params.locationId,
+      params.locationIds,
     ),
     queryOpportunityCountsFromMembership(
       dataSource,
       params.orgIds,
       params.window,
-      params.locationId,
+      params.locationIds,
     ),
   ])
 

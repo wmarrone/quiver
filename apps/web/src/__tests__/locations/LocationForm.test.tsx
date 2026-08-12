@@ -47,6 +47,8 @@ const existing: LocationResponse = {
   acquiredDate: null,
   hours: [],
   openedOn: null,
+  operatingUnitSlug: null,
+  tagSlugs: [],
   deactivatedAt: null,
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
@@ -60,6 +62,8 @@ const server = setupServer(
       operationalScopeOrgCount: 1,
     }),
   ),
+  http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
   http.post(`${testApiBase}/api/locations`, async ({ request }) => {
     postBody = await request.json()
     return HttpResponse.json(
@@ -95,6 +99,8 @@ const server = setupServer(
         acquiredDate: null,
         hours: [],
         openedOn: null,
+        operatingUnitSlug: null,
+        tagSlugs: [],
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
         updatedAt: '2025-01-01T00:00:00.000Z',

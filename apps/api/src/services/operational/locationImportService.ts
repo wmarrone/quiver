@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Response } from 'express'
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type {
   ImportBatchResponse,
@@ -28,6 +28,9 @@ import {
   normalizeUsState,
 } from '@quiver/types'
 import { Location } from '../../entities/Location'
+import { LocationTag } from '../../entities/LocationTag'
+import { LocationTagAssignment } from '../../entities/LocationTagAssignment'
+import { OperatingUnit } from '../../entities/OperatingUnit'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import type { AuditLogEvent } from '../audit/AuditLogWriter'
 import type { Principal } from '../../types/principal'
@@ -70,6 +73,24 @@ export type NormalizedLocationImport = {
   operatingSchedule: string | null
   operationalStatus: string | null
   acquiredDate: string | null
+  /**
+   * Operating unit ref (slug, code, or name). Null when empty/omitted.
+   * Resolved to `operatingUnitId` during prepare against the write-target practice.
+   */
+  operatingUnit: string | null
+  /** True when the paste included the operatingUnit column (even if empty → clear). */
+  operatingUnitProvided: boolean
+  /** Resolved operating unit id; null clears; undefined when not provided. */
+  operatingUnitId: number | null | undefined
+  /**
+   * Raw location-tags cell (comma/semicolon-separated refs). Null when empty/omitted.
+   * Resolved to `locationTagIds` during prepare against the write-target practice.
+   */
+  locationTags: string | null
+  /** True when the paste included the locationTags column (even if empty → clear). */
+  locationTagsProvided: boolean
+  /** Resolved tag ids for replace-semantics; undefined when not provided. */
+  locationTagIds: number[] | undefined
   /** Per-row practice slug hint (not persisted on Location). */
   practice: string | null
   /**
@@ -349,6 +370,11 @@ export function normalizeLocationImportRow(row: LocationImportRow): {
     return { normalized: null, changedFields, issues }
   }
 
+  const operatingUnitProvided = row.operatingUnit !== undefined
+  const operatingUnit = row.operatingUnit ?? null
+  const locationTagsProvided = row.locationTags !== undefined
+  const locationTags = row.locationTags ?? null
+
   const normalized: NormalizedLocationImport = {
     name,
     type: row.type,
@@ -377,6 +403,12 @@ export function normalizeLocationImportRow(row: LocationImportRow): {
     operatingSchedule: row.operatingSchedule ?? null,
     operationalStatus: row.operationalStatus ?? null,
     acquiredDate,
+    operatingUnit,
+    operatingUnitProvided,
+    operatingUnitId: undefined,
+    locationTags,
+    locationTagsProvided,
+    locationTagIds: undefined,
     practice: row.practice ?? null,
     countryProvided,
   }
@@ -427,6 +459,123 @@ export function findLocationDuplicateCandidates(
 }
 
 /**
+ * Resolve an operating-unit ref within a practice.
+ * Priority: exact slug → unique code → unique name. Ambiguous code/name → error.
+ * Empty/null ref clears. Returns undefined when not provided.
+ */
+export async function resolveOperatingUnitRef(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  ref: string | null,
+  provided: boolean,
+): Promise<{ id: number | null | undefined; error: string | null }> {
+  if (!provided) return { id: undefined, error: null }
+  if (ref == null || ref === '') return { id: null, error: null }
+  const trimmed = ref.trim()
+  if (trimmed.length === 0) return { id: null, error: null }
+
+  const repo = dataSource.getRepository(OperatingUnit)
+  const bySlug = await repo.findOne({
+    where: { orgId: ownerOrgId, slug: trimmed, deactivatedAt: IsNull() },
+  })
+  if (bySlug != null) return { id: bySlug.id, error: null }
+
+  const byCode = await repo.find({
+    where: { orgId: ownerOrgId, code: trimmed, deactivatedAt: IsNull() },
+  })
+  if (byCode.length === 1) return { id: byCode[0]!.id, error: null }
+  if (byCode.length > 1) {
+    return {
+      id: undefined,
+      error: `operatingUnit code "${trimmed}" matches multiple active units in the practice`,
+    }
+  }
+
+  const byName = await repo.find({
+    where: { orgId: ownerOrgId, name: trimmed, deactivatedAt: IsNull() },
+  })
+  if (byName.length === 1) return { id: byName[0]!.id, error: null }
+  if (byName.length > 1) {
+    return {
+      id: undefined,
+      error: `operatingUnit name "${trimmed}" matches multiple active units in the practice`,
+    }
+  }
+
+  return {
+    id: undefined,
+    error: 'operatingUnit must match an active operating unit slug, code, or name in the practice',
+  }
+}
+
+function parseTagRefs(raw: string | null): string[] {
+  if (raw == null || raw.trim().length === 0) return []
+  return [
+    ...new Set(
+      raw
+        .split(/[,;]/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0),
+    ),
+  ]
+}
+
+/**
+ * Resolve location-tag refs (slug or name) within a practice. Replace semantics:
+ * empty/null when provided → []. Ambiguous name → error.
+ */
+export async function resolveLocationTagRefs(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  raw: string | null,
+  provided: boolean,
+): Promise<{ ids: number[] | undefined; error: string | null }> {
+  if (!provided) return { ids: undefined, error: null }
+  const refs = parseTagRefs(raw)
+  if (refs.length === 0) return { ids: [], error: null }
+
+  const ids: number[] = []
+  for (const ref of refs) {
+    const bySlug = await dataSource.getRepository(LocationTag).findOne({
+      where: { orgId: ownerOrgId, slug: ref, deactivatedAt: IsNull() },
+    })
+    if (bySlug != null) {
+      ids.push(bySlug.id)
+      continue
+    }
+    const byName = await dataSource.getRepository(LocationTag).find({
+      where: { orgId: ownerOrgId, name: ref, deactivatedAt: IsNull() },
+    })
+    if (byName.length === 1) {
+      ids.push(byName[0]!.id)
+      continue
+    }
+    if (byName.length > 1) {
+      return {
+        ids: undefined,
+        error: `locationTags name "${ref}" matches multiple active tags in the practice`,
+      }
+    }
+    return {
+      ids: undefined,
+      error: `locationTags must match active tag slugs or names in the practice (unknown: ${ref})`,
+    }
+  }
+  return { ids: [...new Set(ids)], error: null }
+}
+
+async function replaceLocationTagAssignments(
+  em: DataSource | EntityManager,
+  locationId: number,
+  tagIds: number[],
+): Promise<void> {
+  await em.getRepository(LocationTagAssignment).delete({ locationId })
+  if (tagIds.length === 0) return
+  const repo = em.getRepository(LocationTagAssignment)
+  await repo.save(tagIds.map((locationTagId) => repo.create({ locationTagId, locationId })))
+}
+
+/**
  * Build patch payload for location update: non-null fields only; country only when
  * the paste provided a non-empty country cell. Exported for unit tests.
  */
@@ -435,7 +584,18 @@ export function patchPayloadFromNormalized(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const maybe = (key: keyof NormalizedLocationImport) => {
-    if (key === 'practice' || key === 'countryProvided') return
+    if (
+      key === 'practice' ||
+      key === 'countryProvided' ||
+      key === 'operatingUnit' ||
+      key === 'operatingUnitProvided' ||
+      key === 'operatingUnitId' ||
+      key === 'locationTags' ||
+      key === 'locationTagsProvided' ||
+      key === 'locationTagIds'
+    ) {
+      return
+    }
     const v = n[key]
     if (v !== null && v !== undefined) {
       out[key] = v
@@ -562,6 +722,28 @@ export async function runLocationImport(
     const { normalized, changedFields, issues } = normalizeLocationImportRow(raw)
     let duplicateCandidates: ImportDuplicateCandidate[] = []
     if (normalized != null) {
+      const ouResolved = await resolveOperatingUnitRef(
+        dataSource,
+        target.ownerOrgId,
+        normalized.operatingUnit,
+        normalized.operatingUnitProvided,
+      )
+      if (ouResolved.error != null) {
+        issues.push({ field: 'operatingUnit', message: ouResolved.error })
+      } else {
+        normalized.operatingUnitId = ouResolved.id
+      }
+      const tagsResolved = await resolveLocationTagRefs(
+        dataSource,
+        target.ownerOrgId,
+        normalized.locationTags,
+        normalized.locationTagsProvided,
+      )
+      if (tagsResolved.error != null) {
+        issues.push({ field: 'locationTags', message: tagsResolved.error })
+      } else {
+        normalized.locationTagIds = tagsResolved.ids
+      }
       const existing = await getLocs(target.ownerOrgId)
       duplicateCandidates = findLocationDuplicateCandidates(normalized, existing)
       if (normalized.internalCode != null) {
@@ -687,10 +869,14 @@ export async function runLocationImport(
             operationalStatus: enumKeyToCode(n.operationalStatus, OPERATIONAL_STATUS_BY_KEY) ?? null,
             acquiredDate: n.acquiredDate ?? null,
             openedOn: n.openedOn ?? null,
+            operatingUnitId: n.operatingUnitId ?? null,
             deactivatedAt: null,
           })
           return repo.save(l)
         })
+        if (n.locationTagsProvided && n.locationTagIds !== undefined) {
+          await replaceLocationTagAssignments(dataSource, saved.id, n.locationTagIds)
+        }
         created++
         // Keep dedup cache current for later rows in the same batch.
         const cache = locsByOrg.get(p.target.ownerOrgId)
@@ -832,7 +1018,17 @@ export async function runLocationImport(
           l.acquiredDate = (patch.acquiredDate as string | null) ?? null
           ch.push('acquiredDate')
         }
+        if (n.operatingUnitProvided && n.operatingUnitId !== undefined) {
+          if (n.operatingUnitId !== l.operatingUnitId) {
+            l.operatingUnitId = n.operatingUnitId
+            ch.push('operatingUnit')
+          }
+        }
         const row = await repo.save(l)
+        if (n.locationTagsProvided && n.locationTagIds !== undefined) {
+          await replaceLocationTagAssignments(em, row.id, n.locationTagIds)
+          ch.push('locationTags')
+        }
         return { row, ch }
       })
 

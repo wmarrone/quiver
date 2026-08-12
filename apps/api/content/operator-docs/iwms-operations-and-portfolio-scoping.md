@@ -1,10 +1,10 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-08-07
+> Last reviewed against code: 2026-08-12
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
-> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention), [IWMS bulk import skill docs](skills/iwms-bulk-import/).
+> Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention), [VCP Planner — data sources and location attribution](vcp-planner-data-and-attribution.md), [IWMS bulk import skill docs](skills/iwms-bulk-import/).
 
 This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio users author and view operational data.
 
@@ -27,6 +27,8 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | Entity                    | Ownership             | Notes                                                                                           |
 | ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------- |
 | **Location**              | Practice org only     | Sites (physical/virtual); network create requires `ownerPracticeSlug`                           |
+| **Operating unit**        | Practice org only     | Non-overlapping partition of that practice’s locations (see §2a)                                |
+| **Location tag**          | Practice org only     | Overlapping labels on locations; filter-only, never a reconciling rollup (see §2a)              |
 | **OrgOperationalProfile** | One per org           | Self profile for practices and practice-group Networks; portfolio uses `ownerPracticeSlug`      |
 | **Contact / Vendor**      | Org-owned master data | Practice-group read-elevation: members can read Network-owned rows                              |
 | **Equipment**             | Practice or network   | Optional allocation to one or more locations (`equipment_location`)                             |
@@ -71,6 +73,23 @@ flowchart TB
 
 Equipment has no scope enum: it is org-scoped. Network-owned equipment may allocate to locations belonging to portfolio practices (validated against the reachable set).
 
+### 2a. Within-practice grouping (operating units & tags)
+
+Portfolio and holding edges group **above** the practice. When one EHR practice org covers multiple operating brands or regions, grouping must also live **below** it. IWMS uses two primitives:
+
+| Primitive | Membership | Rollup |
+| --------- | ---------- | ------ |
+| **Operating unit** | Exclusive — each location belongs to at most one unit (or none) | Reconciling: unit = sum of its locations; practice = sum of its operating units **plus** Unattributed (see [VCP Planner attribution](vcp-planner-data-and-attribution.md)) |
+| **Location tag** | Overlapping — many-to-many (region, market, pilot, etc. are naming conventions, not schema) | **Filter-only** — never presented as parts that sum to a practice total |
+
+Lists for locations, contracts, licenses, and equipment accept operating-unit and tag filters so operators can slice a practice without inventing extra orgs. Practice and operating-unit dashboards sit alongside the existing Practices / Locations Operational nav.
+
+**Needs assignment.** CDR harvest can create Location rows from EHR clinics automatically. Harvest-created sites arrive with **no operating unit**. That surfaces as a **needs assignment** attention signal — operators assign explicitly; Quiver does not default a unit in either direction. **Deactivating** an operating unit clears `location.operating_unit_id` for its members (so needs-assignment fires again), unbinds any active VCP plan units that targeted that unit (they become unbound/virtual), and nulls the unit's `code` so a new unit can reuse it; deactivating a location tag removes its assignments.
+
+**Tags are not a VCP plan-unit binding target.** Plan units may bind to a practice, a location, or an operating unit — never a tag. Plan targets are additive across units; overlapping tags would silently double-count a shared location. Authors who want a tag-shaped plan create one location-bound unit per member under a plan group (hand-maintained membership). Full rationale: [VCP Planner attribution](vcp-planner-data-and-attribution.md).
+
+**Deferred: access subdivision.** Access today is org-scoped (`Principal` has no location dimension). A later change will let operating unit narrow **non-clinical** surfaces only (IWMS, staff, planner actuals, financial dashboards). CDR clinical review and patient records stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with practice-wide chart access could tally another unit’s activity record-by-record (impractical, inside one covered entity, documented rather than discovered).
+
 ---
 
 ## 3. How a practice experiences IWMS
@@ -112,7 +131,7 @@ The portfolio shell exposes facilities-manager dashboards (client-derived signal
 - **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes sites, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Sites / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
 - **Operational → Locations** (`/operational/locations`) — same strip + card grid for sites; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
 
-Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, and coverage gaps (leased site without rent, missing insurance, no licenses). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased site without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created sites). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 

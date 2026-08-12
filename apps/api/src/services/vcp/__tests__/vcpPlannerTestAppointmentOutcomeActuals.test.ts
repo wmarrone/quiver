@@ -89,7 +89,7 @@ describe('queryVcpPlannerTestAppointmentOutcomeActuals', () => {
     ])
   })
 
-  it('scopes practice actuals to a single location when locationId is set', async () => {
+  it('scopes practice actuals to a single location when locationIds is set', async () => {
     const query = vi.fn().mockResolvedValue([
       {
         locationId: 1,
@@ -111,7 +111,7 @@ describe('queryVcpPlannerTestAppointmentOutcomeActuals', () => {
     const result = await queryVcpPlannerTestAppointmentOutcomeActuals({ query } as never, {
       orgIds: [10],
       window,
-      locationId: 2,
+      locationIds: [2],
     })
 
     expect(result).toEqual({

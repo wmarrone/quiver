@@ -5,6 +5,36 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
+vi.mock('@/hooks/useLocations', () => ({
+  useLocationsList: () => ({
+    data: [
+      {
+        id: 11,
+        orgId: 1,
+        name: 'Main Clinic',
+        slug: 'main',
+        ownerName: 'Hub Hearing',
+        ownerOrgSlug: 'hub',
+      },
+    ],
+  }),
+}))
+
+vi.mock('@/hooks/useOperatingUnits', () => ({
+  useOperatingUnitsList: () => ({
+    data: [
+      {
+        id: 7,
+        orgId: 1,
+        name: 'Midwest Region',
+        slug: 'midwest',
+        ownerName: 'Hub Hearing',
+        ownerOrgSlug: 'hub',
+      },
+    ],
+  }),
+}))
+
 const PLAN: VcpPlanDetailResponse = {
   slug: 'plan_demo',
   name: 'Demo plan',
@@ -36,6 +66,9 @@ const PLAN: VcpPlanDetailResponse = {
       locationId: null,
       locationSlug: null,
       locationName: null,
+      operatingUnitId: null,
+      operatingUnitSlug: null,
+      operatingUnitName: null,
       scopeKey: null,
       model: {
         base: {
@@ -281,6 +314,54 @@ describe('VcpPlanStructureTree smoke', () => {
     // (2847696 - 2700000) / 2700000 ≈ +5.5% → rounds to +5% (annual + $/hour)
     expect(within(main).getAllByText('+5%').length).toBeGreaterThanOrEqual(1)
     expect(within(main).queryByText('−3%')).not.toBeInTheDocument()
+  })
+
+  it('preserves practice binding when editing an org-bound unit', async () => {
+    const user = userEvent.setup()
+    const onPatchUnit = vi.fn(async () => PLAN)
+    const orgBoundPlan: VcpPlanDetailResponse = {
+      ...PLAN,
+      units: [
+        {
+          ...PLAN.units[0]!,
+          targetOrgId: 1,
+          targetOrgSlug: 'hub',
+          targetOrgName: 'Hub Hearing',
+          scopeKey: 'org:1',
+        },
+      ],
+    }
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={orgBoundPlan}
+          projection={PROJECTION}
+          onCreateGroup={vi.fn(async () => PLAN)}
+          onCreateUnit={vi.fn(async () => PLAN)}
+          onPatchUnit={onPatchUnit}
+          onDeleteGroup={vi.fn()}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Edit binding for Main/i }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Edit binding' })).toBeInTheDocument()
+    const bindKind = within(dialog).getByRole('combobox', { name: 'Bind to' })
+    expect(bindKind).toHaveTextContent('Practice')
+    await user.click(bindKind)
+    const practiceOption = await screen.findByRole('option', { name: 'Practice' })
+    expect(practiceOption).toBeInTheDocument()
+    await user.click(practiceOption)
+    await user.click(within(dialog).getByRole('button', { name: 'Save binding' }))
+
+    expect(onPatchUnit).toHaveBeenCalledWith('main', {
+      targetOrgId: 1,
+      locationId: null,
+      operatingUnitId: null,
+    })
   })
 
   it('shows a scenario dropdown and patches activeScenarioId when changed', async () => {

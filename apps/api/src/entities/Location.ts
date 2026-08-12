@@ -10,6 +10,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
+import { OperatingUnit } from './OperatingUnit'
 import { Org } from './Org'
 
 @Entity('location')
@@ -24,6 +25,10 @@ export class Location {
 
   @Column({ type: 'int', name: 'org_id' })
   orgId!: number
+
+  /** Non-overlapping operating unit within the owning practice; null when unassigned. */
+  @Column({ type: 'int', nullable: true, name: 'operating_unit_id' })
+  operatingUnitId!: number | null
 
   @Column({ type: 'varchar', length: 255 })
   name!: string
@@ -125,6 +130,10 @@ export class Location {
   @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'org_id' })
   org!: Org
+
+  @ManyToOne(() => OperatingUnit, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'operating_unit_id' })
+  operatingUnit!: OperatingUnit | null
 
   @BeforeInsert()
   setSlugIfEmpty(): void {

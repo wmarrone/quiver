@@ -107,11 +107,11 @@ export async function queryDeclineLocationMonthSeries(
   const { sql: transitionsSql, binds: transitionBinds } = buildTransitionsUnionSql(months)
   // Must reference the outer FROM alias (`pa`); `prior_ranked` is a CTE that is
   // not in scope in the outer WHERE.
-  const locationFilter = params.locationId != null ? 'AND pa.location_id = ?' : ''
+  const locationFilter = params.locationIds != null ? 'AND pa.location_id IN (?)' : ''
   const statuses = [...ACTIVE_DATABASE_VISIT_STATUSES]
   const binds: unknown[] = [...transitionBinds, params.orgIds, params.orgIds, statuses]
-  if (params.locationId != null) {
-    binds.push(params.locationId)
+  if (params.locationIds != null) {
+    binds.push(params.locationIds)
   }
 
   const fellOutRows = await dataSource.query<
@@ -190,7 +190,7 @@ export async function queryDeclineLocationMonthSeries(
   const priorActiveRows = await queryActiveDatabaseLocationMonthSeries(dataSource, {
     orgIds: params.orgIds,
     window: priorWindow,
-    locationId: params.locationId,
+    locationIds: params.locationIds,
   })
 
   const priorActiveByKey = new Map<string, number>()

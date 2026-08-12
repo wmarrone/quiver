@@ -18,6 +18,10 @@ import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-ho
 import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
 import AdminOrgFeeMappingsRoute from '@/routes/admin/orgs/[slug]/fee-mappings'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
+import AdminOrgOperatingUnitsRoute from '@/routes/admin/orgs/[slug]/operating-units'
+import AdminOrgOperatingUnitDetailRoute from '@/routes/admin/orgs/[slug]/operating-units/[unitSlug]'
+import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
+import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
 import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices'
@@ -82,6 +86,10 @@ import OperationalLocationsImportRoute from '@/routes/operational/locations/impo
 import OperationalLocationDetailRoute from '@/routes/operational/locations/[slug]'
 import OperationalPracticesRoute from '@/routes/operational/practices'
 import OperationalPracticeDetailRoute from '@/routes/operational/practices/[slug]'
+import OperationalOperatingUnitsRoute from '@/routes/operational/operating-units'
+import OperationalOperatingUnitDetailRoute from '@/routes/operational/operating-units/[slug]'
+import OperationalLocationTagsRoute from '@/routes/operational/location-tags'
+import OperationalLocationTagDetailRoute from '@/routes/operational/location-tags/[slug]'
 import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import FacilitiesExternalCredentialsRoute from '@/routes/operational/external-credentials'
@@ -198,6 +206,22 @@ export default function App() {
                     path="/operational/practices/:slug"
                     element={<OperationalPracticeDetailRoute />}
                   />
+                  <Route
+                    path="/operational/operating-units"
+                    element={<OperationalOperatingUnitsRoute />}
+                  />
+                  <Route
+                    path="/operational/operating-units/:slug"
+                    element={<OperationalOperatingUnitDetailRoute />}
+                  />
+                  <Route
+                    path="/operational/location-tags"
+                    element={<OperationalLocationTagsRoute />}
+                  />
+                  <Route
+                    path="/operational/location-tags/:slug"
+                    element={<OperationalLocationTagDetailRoute />}
+                  />
                   <Route path="/operational/locations" element={<OperationalLocationsRoute />} />
                   <Route
                     path="/operational/locations/import"
@@ -286,6 +310,16 @@ export default function App() {
                     <Route path="users" element={<AdminOrgUsersRoute />} />
                     <Route path="users/:userSlug" element={<AdminOrgUserDetailRoute />} />
                     <Route path="locations" element={<AdminOrgLocationsRoute />} />
+                    <Route path="operating-units" element={<AdminOrgOperatingUnitsRoute />} />
+                    <Route
+                      path="operating-units/:unitSlug"
+                      element={<AdminOrgOperatingUnitDetailRoute />}
+                    />
+                    <Route path="location-tags" element={<AdminOrgLocationTagsRoute />} />
+                    <Route
+                      path="location-tags/:tagSlug"
+                      element={<AdminOrgLocationTagDetailRoute />}
+                    />
                     <Route path="reporting-hours" element={<AdminOrgReportingHoursRoute />} />
                     <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
                     <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />

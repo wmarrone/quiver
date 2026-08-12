@@ -139,6 +139,8 @@ const createLocationShape = {
   operationalStatus: operationalStatusField.nullable().optional(),
   acquiredDate: isoDateField.nullable().optional(),
   hours: hoursArrayField.optional(),
+  operatingUnitSlug: optionalNullableSlug.default(null),
+  tagSlugs: z.array(slugField).max(100).optional(),
   /** When operating as a Network, target practice in portfolio scope. */
   ownerPracticeSlug: optionalNullableSlug.default(null),
 }
@@ -182,11 +184,14 @@ const patchLocationShape = {
   operationalStatus: operationalStatusField.nullable().optional(),
   acquiredDate: isoDateField.nullable().optional(),
   hours: hoursArrayField.optional(),
+  operatingUnitSlug: optionalNullableSlug,
+  tagSlugs: z.array(slugField).max(100).optional(),
 }
 
 /**
  * PATCH /api/locations — at least one field; strict.
  * When `hours` is present it replaces all child rows; omitted leaves hours unchanged.
+ * When `tagSlugs` is present it replaces all tag assignments; omitted leaves tags unchanged.
  */
 export const patchLocationRequestSchema = withPhoneExtPromotion(
   withUsAddressNormalization(
@@ -239,6 +244,8 @@ export const locationFormSchema = withPhoneExtPromotion(
       acquiredDate: z.string().optional(),
       /** Owning practice slug when creating from a Network portfolio session. */
       ownerPracticeSlug: z.string().optional(),
+      operatingUnitSlug: z.string().optional(),
+      tagSlugs: z.array(z.string()).optional(),
       /** Weekly hours rows (1–3 intervals per day); mapped to API `hours[]` on submit. */
       hours: z
         .array(

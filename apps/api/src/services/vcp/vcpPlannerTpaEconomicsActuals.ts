@@ -104,10 +104,8 @@ export async function queryVcpPlannerTpaEconomicsActuals(
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<VcpPlannerTpaEconomicsActuals> {
   const byLocation = await queryTpaEconomicsByLocation(dataSource, params)
-  const scoped =
-    params.locationId != null
-      ? byLocation.filter((row) => row.locationId === params.locationId)
-      : byLocation
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scoped = byLocation.filter((row) => idSet == null || idSet.has(row.locationId))
   const fitCents = scoped.reduce((sum, row) => sum + row.fitCents, 0)
   const fitCount = scoped.reduce((sum, row) => sum + row.fitCount, 0)
   const addlCents = scoped.reduce((sum, row) => sum + row.addlCents, 0)

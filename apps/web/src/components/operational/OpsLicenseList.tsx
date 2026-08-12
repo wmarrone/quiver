@@ -5,9 +5,12 @@ import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import {
   licenseMatchesOpsContext,
+  mergeOpsListContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
+import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
+import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
 import { LICENSE_STATUS_BY_KEY, LICENSE_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
@@ -33,19 +36,41 @@ function ownerLabel(l: OpsLicenseResponse): string {
 
 export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
+  const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editLicense, setEditLicense] = useState<OpsLicenseResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<OpsLicenseResponse | null>(null)
   const [docsHost, setDocsHost] = useState<OpsLicenseResponse | null>(null)
   const [credsHost, setCredsHost] = useState<OpsLicenseResponse | null>(null)
-  const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
+  const hideOwner =
+    context?.practiceSlug != null ||
+    context?.locationSlug != null ||
+    context?.operatingUnitSlug != null
+  const hideOperatingUnit =
+    context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
+  const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
+
+  const effectiveContext = useMemo(
+    () =>
+      mergeOpsListContext(context, {
+        operatingUnitSlug:
+          !hideOperatingUnit && operatingUnitFilter !== OPS_LENS_ALL
+            ? operatingUnitFilter
+            : undefined,
+        tagSlug: !hideTag && tagFilter !== OPS_LENS_ALL ? tagFilter : undefined,
+      }),
+    [context, hideOperatingUnit, hideTag, operatingUnitFilter, tagFilter],
+  )
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
+  const locationsQuery = useLocationsList({ includeDeactivated: true })
   const rows = useMemo(() => {
+    const locations = locationsQuery.data ?? []
     return (listQuery.data ?? []).filter((l) =>
-      context != null ? licenseMatchesOpsContext(l, context) : true,
+      licenseMatchesOpsContext(l, effectiveContext, locations),
     )
-  }, [listQuery.data, context])
+  }, [listQuery.data, locationsQuery.data, effectiveContext])
 
   const columns = useMemo((): ColumnDef<OpsLicenseResponse>[] => {
     const cols: ColumnDef<OpsLicenseResponse>[] = [
@@ -180,16 +205,27 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
   }
 
   const toolbar = (
-    <div className="flex items-center gap-2">
-      <Switch
-        id="show-deactivated-licenses"
-        checked={showDeactivated}
-        onCheckedChange={setShowDeactivated}
+    <>
+      <OpsOuTagFilters
+        operatingUnitFilter={operatingUnitFilter}
+        onOperatingUnitChange={setOperatingUnitFilter}
+        tagFilter={tagFilter}
+        onTagChange={setTagFilter}
+        hideOperatingUnit={hideOperatingUnit}
+        hideTag={hideTag}
+        practiceSlug={context?.practiceSlug}
       />
-      <Label htmlFor="show-deactivated-licenses" className="cursor-pointer text-sm font-normal">
-        Load deactivated
-      </Label>
-    </div>
+      <div className="flex items-center gap-2">
+        <Switch
+          id="show-deactivated-licenses"
+          checked={showDeactivated}
+          onCheckedChange={setShowDeactivated}
+        />
+        <Label htmlFor="show-deactivated-licenses" className="cursor-pointer text-sm font-normal">
+          Load deactivated
+        </Label>
+      </div>
+    </>
   )
 
   const toolbarEnd = (

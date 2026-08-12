@@ -73,4 +73,27 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
 
     expect(result.repurchaseRateActual).toBeNull()
   })
+
+  it('binds locationIds with IN when filtering locations', async () => {
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+    const cohortMaterializedRepo = {
+      find: vi.fn().mockResolvedValue(materializedRowsForWindow([10], window)),
+      findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
+    }
+    const dataSource = {
+      query: vi.fn().mockResolvedValue([{ repurchaseOppCount: '4', repurchasedCount: '1' }]),
+      getRepository: vi.fn(() => cohortMaterializedRepo),
+    }
+
+    await queryVcpPlannerRepurchaseRateActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [42, 43],
+    })
+
+    const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
+    expect(sql).toContain('location_id IN (?)')
+    expect(params[params.length - 2]).toEqual([42, 43])
+    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+  })
 })

@@ -13,7 +13,7 @@ describe('queryDeclineLocationMonthSeries', () => {
     await queryDeclineLocationMonthSeries({ query } as never, {
       orgIds: [10],
       window,
-      locationId: 77,
+      locationIds: [77],
     })
 
     const call = query.mock.calls.find(([sql]) => sql.includes('WITH transitions'))
@@ -23,15 +23,35 @@ describe('queryDeclineLocationMonthSeries', () => {
     // Everything from the outer FROM onward can only reference `pa` and `t`;
     // MySQL raises 1054 if it names the `prior_ranked` CTE instead.
     const outerQuery = sql.slice(sql.indexOf('FROM prior_active pa'))
-    expect(outerQuery).toContain('pa.location_id = ?')
+    expect(outerQuery).toContain('pa.location_id IN (?)')
     expect(outerQuery).not.toContain('prior_ranked')
-    expect(binds.at(-1)).toBe(77)
+    expect(binds.at(-1)).toEqual([77])
 
     // The prior-active leg has to carry the same scope or the denominator is
     // the whole practice while the numerator is one location.
     const priorCall = query.mock.calls.find(([s]) => s.includes('WITH snapshots'))
     expect(priorCall).toBeDefined()
-    expect(priorCall![1].at(-1)).toBe(77)
+    expect(priorCall![1].at(-1)).toEqual([77])
+  })
+
+  it('binds a multi-location operating-unit set with IN on both legs', async () => {
+    const query = vi.fn(async (_sql: string, _binds: unknown[]) => [] as unknown[])
+    const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
+
+    await queryDeclineLocationMonthSeries({ query } as never, {
+      orgIds: [10],
+      window,
+      locationIds: [77, 88],
+    })
+
+    const fellOut = query.mock.calls.find(([sql]) => sql.includes('WITH transitions'))
+    expect(fellOut).toBeDefined()
+    expect(fellOut![0]).toContain('pa.location_id IN (?)')
+    expect(fellOut![1].at(-1)).toEqual([77, 88])
+
+    const prior = query.mock.calls.find(([s]) => s.includes('WITH snapshots'))
+    expect(prior).toBeDefined()
+    expect(prior![1].at(-1)).toEqual([77, 88])
   })
 })
 

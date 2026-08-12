@@ -10,10 +10,13 @@ For engineering latency, indexes, and the nightly precompute, see [VCP Planner p
 
 Every VCP Planner metric is measured at a **location, per calendar month**.
 
-- A **practice** total is the sum of its locations (for money and units) or a no-double-count rollup of its patients (for patient counts).
+- An **operating unit** total is the sum of its member locations (for money and units) or a no-double-count rollup of its patients (for patient counts). Operating units are a non-overlapping partition of a practice’s sites — see [IWMS operations & portfolio scoping](./iwms-operations-and-portfolio-scoping.md) §2a.
+- A **practice** total is the sum of its operating units **plus** the Unattributed bucket (for money and units), or the corresponding no-double-count patient rollup. Equivalently, practice = sum of all location slices including Unattributed.
 - A **holding group** total is the sum of its practices.
 
-The planner UI may still show practice-level cards today; underneath, the base unit of measurement is location + month so site-level views can be added later without changing the math.
+**Location tags** (overlapping labels such as region or market) may scope a planner actuals read as a filter, but they are **not** a reconciling rung on this ladder: tag totals must never be presented as parts that sum to the practice. Tags are also **not** a plan-unit binding target (see [Operating units, tags, and plan bindings](#operating-units-tags-and-plan-bindings)).
+
+The planner can show practice-, operating-unit-, location-, or tag-scoped actuals; underneath, the base unit of measurement remains location + month so those views compose without changing the math.
 
 ---
 
@@ -143,6 +146,29 @@ For practices modeled in the Calculator (no synced actuals), the share defaults 
 Sometimes a visit or invoice arrives from the EHR **without a location**. Those rows are still included in practice totals so nothing is dropped from the ledger. They are grouped under an **Unattributed** bucket (internally a sentinel location) rather than assigned to a real site.
 
 If Unattributed is large, that usually means upstream location mapping in the EHR sync needs attention—not that the planner is discarding revenue or patients.
+
+**Unit and tag rollups exclude Unattributed.** When the planner scope is an operating unit or a location tag, the Unattributed bucket is left out, so those group totals will **not** sum to the practice total whenever the bucket is non-empty. The actuals response carries scope metadata (kind, location count, unattributed exclusion) so the UI can disclose the delta rather than silently mislead.
+
+Separately, a **real** location may exist with no operating unit yet (common for harvest-created sites). Those sites still contribute to practice and location-scoped views; they simply do not appear in any operating-unit rollup until an operator assigns them. IWMS surfaces that as a **needs assignment** signal — see [IWMS operations & portfolio scoping](./iwms-operations-and-portfolio-scoping.md) §2a.
+
+---
+
+## Operating units, tags, and plan bindings
+
+Operating units and location tags are authored in IWMS; the planner consumes them for actuals scope and (for units only) plan structure.
+
+| Scope | Actuals read | Reconciles to practice? | Plan-unit binding |
+| ----- | ------------ | ----------------------- | ----------------- |
+| Practice | Yes | — (the whole) | Yes (`targetOrgId`) |
+| Operating unit | Yes — merge of member location slices | Yes, once every location is assigned and Unattributed is empty (or after adding Unattributed) | Yes |
+| Location | Yes | Part of the practice sum | Yes |
+| Location tag | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup | **No** |
+
+**Why tags cannot bind a plan unit.** Plan baselines and top levers are additive across units. Because tags may share locations, two units bound to intersecting tags would double-count the shared site’s targets. A unique binding guard can catch a repeated scope key, but it cannot detect two distinct tags that overlap — the error would be silent. The non-overlapping operating unit is the sub-practice planning target.
+
+**Workaround for a tag-shaped plan:** create one location-bound plan unit per member location under a `VcpPlanGroup`, and accept that membership is hand-maintained when the tag changes.
+
+**Deferred access note.** Future operating-unit access narrowing applies to non-clinical surfaces (including planner actuals). CDR clinical review and patient records stay practice-wide. Accepted residual: a unit manager with practice-wide chart access could reconstruct another unit’s activity record-by-record. See [IWMS §2a](./iwms-operations-and-portfolio-scoping.md).
 
 ---
 

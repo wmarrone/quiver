@@ -11,6 +11,7 @@ import {
 } from 'typeorm'
 import { generateSlug, type VcpPlanUnitModel } from '@quiver/types'
 import { Location } from './Location'
+import { OperatingUnit } from './OperatingUnit'
 import { Org } from './Org'
 import { VcpPlan } from './VcpPlan'
 import { VcpPlanGroup } from './VcpPlanGroup'
@@ -40,8 +41,11 @@ export class VcpPlanUnit {
   @Column({ type: 'int', nullable: true, name: 'location_id' })
   locationId!: number | null
 
+  @Column({ type: 'int', nullable: true, name: 'operating_unit_id' })
+  operatingUnitId!: number | null
+
   /**
-   * Bound-unit uniqueness key (`org:{id}` or `org:{id}:loc:{id}`).
+   * Bound-unit uniqueness key (`org:{id}`, `org:{id}:loc:{id}`, or `org:{id}:ou:{id}`).
    * Null for unbound virtual units (MySQL allows multiple NULLs in a unique index).
    */
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'scope_key' })
@@ -77,6 +81,10 @@ export class VcpPlanUnit {
   @ManyToOne(() => Location, { onDelete: 'RESTRICT', nullable: true })
   @JoinColumn({ name: 'location_id' })
   location!: Location | null
+
+  @ManyToOne(() => OperatingUnit, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'operating_unit_id' })
+  operatingUnit!: OperatingUnit | null
 
   @BeforeInsert()
   setSlugIfEmpty(): void {

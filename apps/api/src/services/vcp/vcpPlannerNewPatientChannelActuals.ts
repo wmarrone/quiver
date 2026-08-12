@@ -16,7 +16,7 @@ import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 export type VcpPlannerNewPatientChannelParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerNewPatientChannelActuals = {
@@ -100,8 +100,8 @@ const emptyChannelActuals = (): VcpPlannerNewPatientChannelActuals => ({
  * Booked channel defaults to `private` when appointment_type_id is null or
  * payer_channel is unmapped (AUDG-only / unmapped appointment types).
  */
-function sqlWindowNewPatientsCtes(locationId?: number): string {
-  const locationClause = locationId != null ? 'AND fht.location_id = ?' : ''
+function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
+  const locationClause = locationIds != null ? 'AND fht.location_id IN (?)' : ''
   return `
     WITH hearing_test_events AS (
       ${sqlHearingTestEventsUnion()}
@@ -156,7 +156,7 @@ function channelWindowBinds(
     params.window.startInclusive,
     params.window.endExclusive,
   ]
-  if (params.locationId != null) binds.push(params.locationId)
+  if (params.locationIds != null) binds.push(params.locationIds)
   if (includeCloseDays) binds.push(NEW_PATIENT_TIME_ON_DAYS)
   return binds
 }
@@ -175,7 +175,7 @@ export async function queryVcpPlannerNewPatientChannelActuals(
   }
 
   const managedCareCondition = managedCareInvoiceCondition('invoice')
-  const windowCtes = sqlWindowNewPatientsCtes(params.locationId)
+  const windowCtes = sqlWindowNewPatientsCtes(params.locationIds)
 
   const [totalsRows, monthRows] = await Promise.all([
     dataSource.query<ChannelTotalsRow[]>(

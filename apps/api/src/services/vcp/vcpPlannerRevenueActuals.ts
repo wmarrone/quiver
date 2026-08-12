@@ -12,7 +12,7 @@ import {
 export type VcpPlannerRevenueParams = {
   orgIds: readonly number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerRevenueActuals = {
@@ -101,10 +101,10 @@ export async function queryRevenueMonthlySeries(
   }
 
   const locationRows = await queryRevenueByLocationMonthly(dataSource, params)
-  const scopedRows =
-    params.locationId != null
-      ? locationRows.filter((row) => row.locationId === params.locationId)
-      : locationRows
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scopedRows = locationRows.filter(
+    (row) => idSet == null || idSet.has(row.locationId),
+  )
 
   const byMonth = new Map<string, number>()
   for (const row of scopedRows) {

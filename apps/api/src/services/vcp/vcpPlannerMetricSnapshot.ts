@@ -127,7 +127,12 @@ export async function writeOrgPlannerMetricSnapshot(
 }
 
 export type SnapshotActualsOptions = {
-  locationId?: number
+  /**
+   * Location slices to merge. Omit for practice-slice path (-1).
+   * A single id loads one slice; multiple ids require every member slice
+   * fresh and month-key aligned, then fold with mergePrimitives.
+   */
+  locationIds?: number[]
   asOf?: Date
 }
 
@@ -183,7 +188,8 @@ function classifyMiss(
  * (so the caller falls back to the live path) when coverage is incomplete or
  * stale:
  *   - practice scope requires a fresh practice slice for every rollup org, and
- *   - location scope requires a fresh slice for that location.
+ *   - location-set scope requires a fresh slice for every requested location id
+ *     (merged with mergePrimitives).
  */
 export async function getActualsFromSnapshot(
   dataSource: DataSource,
@@ -207,19 +213,39 @@ export async function getActualsFromSnapshot(
     primitives.monthKeys.length === expectedMonthKeys.length &&
     primitives.monthKeys.every((key, i) => key === expectedMonthKeys[i])
 
-  const locationScoped = opts.locationId != null
-  const targetLocationId = locationScoped ? opts.locationId! : PRACTICE_SLICE_LOCATION_ID
+  const locationScoped = opts.locationIds != null
+  const targetLocationIds = locationScoped ? opts.locationIds! : [PRACTICE_SLICE_LOCATION_ID]
+
+  if (locationScoped && targetLocationIds.length === 0) {
+    return { ok: false, missReason: 'missing' }
+  }
 
   const rows = await repo.find({
-    where: { orgId: In([...orgIds]), locationId: targetLocationId, horizon },
+    where: {
+      orgId: In([...orgIds]),
+      locationId: In([...targetLocationIds]),
+      horizon,
+    },
   })
 
-  // Location scope: exactly one org owns the location; require its slice fresh.
+  // Location-set scope: require a fresh, aligned slice for EVERY requested id.
   if (locationScoped) {
-    const row = rows.find(
-      (r) => isFresh(r) && monthKeysMatch(r.primitives) && primitivesSchemaMatches(r.primitives),
-    )
-    if (row == null) {
+    const usableByLocation = new Map<number, RptOrgPlannerMetricSnapshot>()
+    for (const row of rows) {
+      if (
+        !isFresh(row) ||
+        !monthKeysMatch(row.primitives) ||
+        !primitivesSchemaMatches(row.primitives)
+      ) {
+        continue
+      }
+      // Prefer the freshest row when multiple orgs somehow share a location id.
+      const prev = usableByLocation.get(row.locationId)
+      if (prev == null || row.computedAt > prev.computedAt) {
+        usableByLocation.set(row.locationId, row)
+      }
+    }
+    if (usableByLocation.size !== targetLocationIds.length) {
       const orgIdsPresent = [...new Set(rows.map((r) => r.orgId))]
       return {
         ok: false,
@@ -231,11 +257,20 @@ export async function getActualsFromSnapshot(
         ),
       }
     }
+
+    let merged = usableByLocation.get(targetLocationIds[0]!)!.primitives
+    let freshest = usableByLocation.get(targetLocationIds[0]!)!.computedAt
+    for (let i = 1; i < targetLocationIds.length; i++) {
+      const row = usableByLocation.get(targetLocationIds[i]!)!
+      merged = mergePrimitives(merged, row.primitives)
+      if (row.computedAt > freshest) freshest = row.computedAt
+    }
+
     return {
       ok: true,
-      actuals: assemblePlannerActuals(row.primitives, {
+      actuals: assemblePlannerActuals(merged, {
         horizon,
-        computedAt: row.computedAt.toISOString(),
+        computedAt: freshest.toISOString(),
         window,
         practiceOrgCount: orgIds.length,
         practiceOrgSlugs,

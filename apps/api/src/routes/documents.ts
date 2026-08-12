@@ -23,5 +23,6 @@ export function createDocumentsRouter(
   r.delete('/:slug', c.remove)
   r.post('/:slug/confirm', c.confirm)
   r.get('/:slug/download-url', c.downloadUrl)
+  r.get('/:slug/content', c.content)
   return r
 }

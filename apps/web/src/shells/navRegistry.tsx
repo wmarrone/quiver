@@ -16,6 +16,7 @@ import {
   GitBranch,
   KeyRound,
   Landmark,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   MapPin,
@@ -23,6 +24,7 @@ import {
   Store,
   Stethoscope,
   Table2,
+  Tags,
   Target,
   TrendingUp,
   Users,
@@ -75,6 +77,22 @@ export const OPERATIONAL_LOCATIONS_NAV_LINK: NavLinkDefinition = {
   title: 'Locations',
   url: '/operational/locations',
   icon: <MapPin className="size-4" />,
+  matchEnd: true,
+}
+
+/** Within-practice operating unit dashboards (IWMS lens). */
+export const OPERATIONAL_OPERATING_UNITS_NAV_LINK: NavLinkDefinition = {
+  title: 'Operating units',
+  url: '/operational/operating-units',
+  icon: <Layers className="size-4" />,
+  matchEnd: true,
+}
+
+/** Overlapping location tags for IWMS filters and planner actuals. */
+export const OPERATIONAL_LOCATION_TAGS_NAV_LINK: NavLinkDefinition = {
+  title: 'Location tags',
+  url: '/operational/location-tags',
+  icon: <Tags className="size-4" />,
   matchEnd: true,
 }
 

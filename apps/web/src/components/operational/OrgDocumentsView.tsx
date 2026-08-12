@@ -1,8 +1,9 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
+import { DocumentRowActions } from '@/components/operational/DocumentRowActions'
 import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
 import { UploadDocumentDialog } from '@/components/operational/UploadDocumentDialog'
-import { useDownloadDocument, useOrgDocuments } from '@/hooks/useDocuments'
+import { useOrgDocuments } from '@/hooks/useDocuments'
 import { formatDate } from '@/lib/format'
 import type { DocumentResponse } from '@quiver/types'
 import { DOCUMENT_HOST_TYPE_BY_KEY, DOCUMENT_TYPE_BY_KEY } from '@quiver/types'
@@ -17,7 +18,6 @@ import { Label } from '@quiver/core-ui/components/ui/label'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { FolderOpen } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { toast } from 'sonner'
 
 function formatBytes(n: number | null): string {
   if (n == null) return '—'
@@ -31,7 +31,6 @@ export function OrgDocumentsView() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
   const listQuery = useOrgDocuments(showDeactivated)
-  const download = useDownloadDocument()
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
 
@@ -58,8 +57,7 @@ export function OrgDocumentsView() {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
         cell: ({ row }) => (
           <Badge variant="secondary">
-            {DOCUMENT_TYPE_BY_KEY.get(row.original.documentType)?.name ??
-              row.original.documentType}
+            {DOCUMENT_TYPE_BY_KEY.get(row.original.documentType)?.name ?? row.original.documentType}
           </Badge>
         ),
         meta: { label: 'Type' },
@@ -68,9 +66,7 @@ export function OrgDocumentsView() {
         id: 'host',
         accessorFn: (d) =>
           `${d.hostLabel} ${DOCUMENT_HOST_TYPE_BY_KEY.get(d.hostType)?.name ?? d.hostType}`,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Associated with" />
-        ),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Associated with" />,
         cell: ({ row }) => {
           const d = row.original
           return (
@@ -118,43 +114,13 @@ export function OrgDocumentsView() {
         id: 'actions',
         enableSorting: false,
         header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => {
-          const d = row.original
-          return (
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={d.status !== 'stored' || d.deactivatedAt != null}
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await download(d)
-                    } catch {
-                      toast.error('Could not download document.')
-                    }
-                  })()
-                }}
-              >
-                Download
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={d.deactivatedAt != null}
-                onClick={() => setPendingRemove(d)}
-              >
-                Remove
-              </Button>
-            </div>
-          )
-        },
+        cell: ({ row }) => (
+          <DocumentRowActions document={row.original} onRemove={setPendingRemove} />
+        ),
         meta: { label: 'Actions' },
       },
     ]
-  }, [download])
+  }, [])
 
   if (listQuery.isError) {
     return (

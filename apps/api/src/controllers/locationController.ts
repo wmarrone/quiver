@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource, EntityManager } from 'typeorm'
-import { In } from 'typeorm'
+import { In, IsNull } from 'typeorm'
 import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
 import {
   CLINIC_TYPE_BY_CODE,
@@ -28,6 +28,9 @@ import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { runLocationImport } from '../services/operational/locationImportService'
 import { Location } from '../entities/Location'
 import { LocationHours } from '../entities/LocationHours'
+import { LocationTag } from '../entities/LocationTag'
+import { LocationTagAssignment } from '../entities/LocationTagAssignment'
+import { OperatingUnit } from '../entities/OperatingUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   loadOrgOwnerLabels,
@@ -74,6 +77,8 @@ function locationToResponse(
   hours: LocationHoursEntry[],
   ownerOrgSlug: string,
   ownerName: string,
+  operatingUnitSlug: string | null,
+  tagSlugs: string[],
 ): LocationResponse {
   return {
     id: l.id,
@@ -128,10 +133,130 @@ function locationToResponse(
     acquiredDate: l.acquiredDate,
     hours,
     openedOn: l.openedOn,
+    operatingUnitSlug,
+    tagSlugs,
     deactivatedAt: l.deactivatedAt != null ? l.deactivatedAt.toISOString() : null,
     createdAt: l.createdAt.toISOString(),
     updatedAt: l.updatedAt.toISOString(),
   }
+}
+
+async function loadOperatingUnitSlugByIds(
+  dataSource: DataSource | EntityManager,
+  operatingUnitIds: number[],
+): Promise<Map<number, string>> {
+  const map = new Map<number, string>()
+  const ids = [...new Set(operatingUnitIds.filter((id) => id != null))]
+  if (ids.length === 0) return map
+  const rows = await dataSource.getRepository(OperatingUnit).find({
+    where: { id: In(ids), deactivatedAt: IsNull() },
+    select: ['id', 'slug'],
+  })
+  for (const row of rows) {
+    map.set(row.id, row.slug)
+  }
+  return map
+}
+
+async function loadTagSlugsByLocationIds(
+  dataSource: DataSource | EntityManager,
+  locationIds: number[],
+): Promise<Map<number, string[]>> {
+  const map = new Map<number, string[]>()
+  if (locationIds.length === 0) return map
+  const rows = await dataSource
+    .getRepository(LocationTagAssignment)
+    .createQueryBuilder('a')
+    .innerJoin(LocationTag, 't', 't.id = a.locationTagId')
+    .select('a.locationId', 'locationId')
+    .addSelect('t.slug', 'slug')
+    .where('a.locationId IN (:...ids)', { ids: locationIds })
+    .andWhere('t.deactivatedAt IS NULL')
+    .orderBy('t.name', 'ASC')
+    .getRawMany<{ locationId: number; slug: string }>()
+  for (const row of rows) {
+    const list = map.get(row.locationId)
+    if (list != null) {
+      list.push(row.slug)
+    } else {
+      map.set(row.locationId, [row.slug])
+    }
+  }
+  return map
+}
+
+/**
+ * Resolve an operating unit slug to an id owned by `ownerOrgId`.
+ * Returns null when slug is null (clear). Sends 400 and returns undefined on miss/mismatch.
+ */
+async function resolveOperatingUnitIdForOwner(
+  dataSource: DataSource | EntityManager,
+  ownerOrgId: number,
+  operatingUnitSlug: string | null | undefined,
+  res: Response,
+): Promise<number | null | undefined> {
+  if (operatingUnitSlug === undefined) return undefined
+  if (operatingUnitSlug === null) return null
+  const unit = await dataSource
+    .getRepository(OperatingUnit)
+    .createQueryBuilder('ou')
+    .where('ou.slug = :slug', { slug: operatingUnitSlug })
+    .andWhere('ou.orgId = :orgId', { orgId: ownerOrgId })
+    .andWhere('ou.deactivatedAt IS NULL')
+    .getOne()
+  if (unit == null) {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Invalid request',
+      'operatingUnitSlug must refer to an active operating unit owned by the location practice',
+    )
+    return undefined
+  }
+  return unit.id
+}
+
+/**
+ * Resolve tag slugs to ids owned by `ownerOrgId`. Sends 400 and returns null on miss.
+ */
+async function resolveTagIdsForOwner(
+  dataSource: DataSource | EntityManager,
+  ownerOrgId: number,
+  tagSlugs: string[],
+  res: Response,
+): Promise<number[] | null> {
+  if (tagSlugs.length === 0) return []
+  const unique = [...new Set(tagSlugs)]
+  const tags = await dataSource
+    .getRepository(LocationTag)
+    .createQueryBuilder('t')
+    .where('t.slug IN (:...slugs)', { slugs: unique })
+    .andWhere('t.orgId = :orgId', { orgId: ownerOrgId })
+    .andWhere('t.deactivatedAt IS NULL')
+    .getMany()
+  if (tags.length !== unique.length) {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Invalid request',
+      'tagSlugs must refer to active location tags owned by the location practice',
+    )
+    return null
+  }
+  return tags.map((t) => t.id)
+}
+
+async function replaceTagAssignments(
+  em: EntityManager,
+  locationId: number,
+  tagIds: number[],
+): Promise<void> {
+  await em.getRepository(LocationTagAssignment).delete({ locationId })
+  if (tagIds.length === 0) return
+  const repo = em.getRepository(LocationTagAssignment)
+  await repo.save(tagIds.map((locationTagId) => repo.create({ locationTagId, locationId })))
 }
 
 async function loadHoursByLocationIds(
@@ -258,10 +383,13 @@ export function createLocationController(dataSource: DataSource): {
         qb.andWhere('l.type = :t', { t: req.query.type })
       }
       const rows = await qb.getMany()
-      const hoursMap = await loadHoursByLocationIds(
+      const locationIds = rows.map((r) => r.id)
+      const hoursMap = await loadHoursByLocationIds(dataSource, locationIds)
+      const ouSlugMap = await loadOperatingUnitSlugByIds(
         dataSource,
-        rows.map((r) => r.id),
+        rows.map((r) => r.operatingUnitId).filter((id): id is number => id != null),
       )
+      const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, locationIds)
       const ownerLabels = await loadOrgOwnerLabels(
         dataSource,
         rows.map((r) => r.orgId),
@@ -274,6 +402,8 @@ export function createLocationController(dataSource: DataSource): {
             hoursToEntries(hoursMap.get(l.id) ?? []),
             owner?.slug ?? '',
             owner?.name ?? '',
+            l.operatingUnitId != null ? (ouSlugMap.get(l.operatingUnitId) ?? null) : null,
+            tagSlugMap.get(l.id) ?? [],
           )
         }),
       )
@@ -302,6 +432,11 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [l.id])
+      const ouSlugMap = await loadOperatingUnitSlugByIds(
+        dataSource,
+        l.operatingUnitId != null ? [l.operatingUnitId] : [],
+      )
+      const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, [l.id])
       const ownerLabels = await loadOrgOwnerLabels(dataSource, [l.orgId])
       const owner = ownerLabels.get(l.orgId)
       res.json(
@@ -310,6 +445,8 @@ export function createLocationController(dataSource: DataSource): {
           hoursToEntries(hoursMap.get(l.id) ?? []),
           owner?.slug ?? '',
           owner?.name ?? '',
+          l.operatingUnitId != null ? (ouSlugMap.get(l.operatingUnitId) ?? null) : null,
+          tagSlugMap.get(l.id) ?? [],
         ),
       )
     },
@@ -342,12 +479,25 @@ export function createLocationController(dataSource: DataSource): {
         )
         return
       }
+      const operatingUnitId = await resolveOperatingUnitIdForOwner(
+        dataSource,
+        target.ownerOrgId,
+        v.operatingUnitSlug,
+        res,
+      )
+      if (operatingUnitId === undefined) return
+      const tagIds =
+        v.tagSlugs != null
+          ? await resolveTagIdsForOwner(dataSource, target.ownerOrgId, v.tagSlugs, res)
+          : []
+      if (tagIds == null) return
       let saved: Location
       try {
         saved = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Location)
           const l = repo.create({
             orgId: target.ownerOrgId,
+            operatingUnitId: operatingUnitId ?? null,
             name: v.name,
             type: v.type,
             addressLine1: v.addressLine1,
@@ -383,6 +533,9 @@ export function createLocationController(dataSource: DataSource): {
           if (v.hours != null) {
             await replaceHours(em, row.id, v.hours)
           }
+          if (v.tagSlugs != null) {
+            await replaceTagAssignments(em, row.id, tagIds)
+          }
           return row
         })
       } catch (e) {
@@ -413,22 +566,29 @@ export function createLocationController(dataSource: DataSource): {
               slug: saved.slug,
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
+              operatingUnitSlug: v.operatingUnitSlug ?? null,
+              tagSlugs: v.tagSlugs ?? [],
             },
           },
           p,
         )
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
-      res
-        .status(201)
-        .json(
-          locationToResponse(
-            saved,
-            hoursToEntries(hoursMap.get(saved.id) ?? []),
-            target.ownerOrgSlug,
-            target.ownerName,
-          ),
-        )
+      const ouSlugMap = await loadOperatingUnitSlugByIds(
+        dataSource,
+        saved.operatingUnitId != null ? [saved.operatingUnitId] : [],
+      )
+      const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, [saved.id])
+      res.status(201).json(
+        locationToResponse(
+          saved,
+          hoursToEntries(hoursMap.get(saved.id) ?? []),
+          target.ownerOrgSlug,
+          target.ownerName,
+          saved.operatingUnitId != null ? (ouSlugMap.get(saved.operatingUnitId) ?? null) : null,
+          tagSlugMap.get(saved.id) ?? [],
+        ),
+      )
     },
 
     importBulk: async (req: Request, res: Response) => {
@@ -491,6 +651,19 @@ export function createLocationController(dataSource: DataSource): {
         )
         return
       }
+      const nextOperatingUnitId = await resolveOperatingUnitIdForOwner(
+        dataSource,
+        target.ownerOrgId,
+        v.operatingUnitSlug,
+        res,
+      )
+      // Omitted operatingUnitSlug yields undefined (skip). Invalid slug already sent 400.
+      if (v.operatingUnitSlug !== undefined && nextOperatingUnitId === undefined) return
+      const nextTagIds =
+        v.tagSlugs != null
+          ? await resolveTagIdsForOwner(dataSource, target.ownerOrgId, v.tagSlugs, res)
+          : undefined
+      if (nextTagIds === null) return
       let saved: Location
       let changed: string[] = []
       try {
@@ -556,13 +729,29 @@ export function createLocationController(dataSource: DataSource): {
             l.acquiredDate = v.acquiredDate ?? null
             ch.push('acquiredDate')
           }
+          if (nextOperatingUnitId !== undefined && nextOperatingUnitId !== l.operatingUnitId) {
+            l.operatingUnitId = nextOperatingUnitId
+            ch.push('operatingUnitSlug')
+          }
           const row = await repo.save(l)
           if (v.hours != null) {
             const existingMap = await loadHoursByLocationIds(em, [row.id])
-            const existing = hoursToEntries(existingMap.get(row.id) ?? [])
-            if (!hoursEntriesEqual(existing, v.hours)) {
+            const existingHours = hoursToEntries(existingMap.get(row.id) ?? [])
+            if (!hoursEntriesEqual(existingHours, v.hours)) {
               await replaceHours(em, row.id, v.hours)
               ch.push('hours')
+            }
+          }
+          if (nextTagIds != null) {
+            const existingTags = (await loadTagSlugsByLocationIds(em, [row.id])).get(row.id) ?? []
+            const nextSorted = [...v.tagSlugs!].slice().sort()
+            const existingSorted = existingTags.slice().sort()
+            const same =
+              nextSorted.length === existingSorted.length &&
+              nextSorted.every((s, i) => s === existingSorted[i])
+            if (!same) {
+              await replaceTagAssignments(em, row.id, nextTagIds)
+              ch.push('tagSlugs')
             }
           }
           return { row, ch }
@@ -601,12 +790,19 @@ export function createLocationController(dataSource: DataSource): {
         )
       }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
+      const ouSlugMap = await loadOperatingUnitSlugByIds(
+        dataSource,
+        saved.operatingUnitId != null ? [saved.operatingUnitId] : [],
+      )
+      const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, [saved.id])
       res.json(
         locationToResponse(
           saved,
           hoursToEntries(hoursMap.get(saved.id) ?? []),
           target.ownerOrgSlug,
           target.ownerName,
+          saved.operatingUnitId != null ? (ouSlugMap.get(saved.operatingUnitId) ?? null) : null,
+          tagSlugMap.get(saved.id) ?? [],
         ),
       )
     },

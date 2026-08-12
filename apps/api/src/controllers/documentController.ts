@@ -19,6 +19,7 @@ import {
   confirmDocumentRequestSchema,
   createDocumentRequestSchema,
   generateSlug,
+  isViewableDocumentContentType,
   patchDocumentRequestSchema,
 } from '@quiver/types'
 import { Document } from '../entities/Document'
@@ -384,6 +385,69 @@ async function loadHostsForDocuments(
   return map
 }
 
+function contentDispositionHeader(disposition: 'attachment' | 'inline', fileName: string): string {
+  const safeName = fileName.replace(/["\r\n]/g, '')
+  return `${disposition}; filename="${safeName}"`
+}
+
+function parseDispositionQuery(
+  req: Request,
+  res: Response,
+  contentType: string,
+): 'attachment' | 'inline' | null {
+  const dispositionRaw =
+    req.query.disposition != null ? String(req.query.disposition) : 'attachment'
+  if (dispositionRaw !== 'attachment' && dispositionRaw !== 'inline') {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Invalid disposition',
+      'Use attachment or inline.',
+    )
+    return null
+  }
+  if (dispositionRaw === 'inline' && !isViewableDocumentContentType(contentType)) {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Document cannot be viewed in the browser',
+      'This file type is download-only.',
+    )
+    return null
+  }
+  return dispositionRaw
+}
+
+async function loadStoredDocumentForGet(
+  dataSource: DataSource,
+  req: Request,
+  res: Response,
+  slug: string,
+): Promise<Document | null> {
+  const p = req.principal
+  if (p == null) return null
+  const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
+  if (d == null || d.deactivatedAt != null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
+    return null
+  }
+  const ht = hostTypeKey(d.hostType)
+  if (!(await assertHostFeature(dataSource, p, ht, req, res))) return null
+  if (statusKey(d.status) !== 'stored') {
+    sendProblem(
+      res,
+      409,
+      PROBLEM_TYPES.conflict,
+      'Document not ready',
+      'Confirm the upload before downloading.',
+    )
+    return null
+  }
+  return d
+}
+
 export function createDocumentController(
   dataSource: DataSource,
   storage: DocumentStorageService,
@@ -393,6 +457,7 @@ export function createDocumentController(
   create: RequestHandler
   confirm: RequestHandler
   downloadUrl: RequestHandler
+  content: RequestHandler
   update: RequestHandler
   remove: RequestHandler
 } {
@@ -722,25 +787,16 @@ export function createDocumentController(
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
-      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
-      if (d == null || d.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
-        return
-      }
-      const ht = hostTypeKey(d.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
-      if (statusKey(d.status) !== 'stored') {
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Document not ready',
-          'Confirm the upload before downloading.',
-        )
-        return
-      }
+      const d = await loadStoredDocumentForGet(dataSource, req, res, slug)
+      if (d == null) return
 
-      const downloadUrl = await storage.presignGet(d.storageKey, d.fileName)
+      const disposition = parseDispositionQuery(req, res, d.contentType)
+      if (disposition == null) return
+
+      const downloadUrl = await storage.presignGet(d.storageKey, d.fileName, {
+        disposition,
+        contentType: d.contentType,
+      })
       const body: DownloadUrlResponse = {
         downloadUrl,
         fileName: d.fileName,
@@ -748,6 +804,35 @@ export function createDocumentController(
         expiresInSeconds: storage.getExpiresInSeconds(),
       }
       res.json(body)
+    },
+
+    content: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
+      if (slug == null) return
+
+      const d = await loadStoredDocumentForGet(dataSource, req, res, slug)
+      if (d == null) return
+
+      const disposition = parseDispositionQuery(req, res, d.contentType)
+      if (disposition == null) return
+
+      const obj = await storage.getObjectBytes(d.storageKey)
+      if (obj == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document object not found')
+        return
+      }
+
+      const contentType =
+        d.contentType.length > 0 ? d.contentType : (obj.contentType ?? 'application/octet-stream')
+      res.status(200)
+      res.setHeader('Content-Type', contentType)
+      res.setHeader('Content-Disposition', contentDispositionHeader(disposition, d.fileName))
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Content-Length', String(obj.bytes.byteLength))
+      res.send(Buffer.from(obj.bytes))
     },
 
     update: async (req: Request, res: Response) => {

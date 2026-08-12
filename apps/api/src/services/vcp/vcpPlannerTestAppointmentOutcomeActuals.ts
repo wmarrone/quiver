@@ -21,7 +21,7 @@ export const SCHEDULED_WITH_CANCELED_HEARING_TEST_VISIT_STATUSES = [
 export type VcpPlannerTestAppointmentOutcomeParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerTestAppointmentOutcomeActuals = {
@@ -131,10 +131,8 @@ export async function queryVcpPlannerTestAppointmentOutcomeActuals(
     orgIds: params.orgIds,
     window: params.window,
   })
-  const scoped =
-    params.locationId != null
-      ? byLocation.filter((row) => row.locationId === params.locationId)
-      : byLocation
+  const idSet = params.locationIds != null ? new Set(params.locationIds) : null
+  const scoped = byLocation.filter((row) => idSet == null || idSet.has(row.locationId))
 
   return {
     testApptScheduledCountActual: scoped.reduce((sum, row) => sum + row.scheduledCount, 0),

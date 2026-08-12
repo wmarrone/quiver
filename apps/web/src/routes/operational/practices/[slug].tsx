@@ -1,6 +1,8 @@
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { LocationSummaryCard } from '@/components/operational/LocationSummaryCard'
 import { OperationalLocationList } from '@/components/operational/OperationalLocationList'
+import { OperationalLocationTagsList } from '@/components/operational/OperationalLocationTagsList'
+import { OperationalOperatingUnitsList } from '@/components/operational/OperationalOperatingUnitsList'
 import { OpsAttentionPanel } from '@/components/operational/OpsAttentionPanel'
 import { OpsMetricStrip } from '@/components/operational/OpsMetricStrip'
 import { OpsLicenseList } from '@/components/operational/OpsLicenseList'
@@ -15,7 +17,9 @@ import {
 } from '@/components/operational/opsSignals'
 import { formatUsdCompactFromCents } from '@/lib/format'
 import { useEquipmentList } from '@/hooks/useEquipment'
+import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useLocationsList } from '@/hooks/useLocations'
+import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
@@ -36,6 +40,8 @@ export default function OperationalPracticeDetailRoute() {
   const slug = rawSlug != null ? decodeURIComponent(rawSlug) : ''
   const practicesQuery = useOpsScopePracticesQuery()
   const locationsQuery = useLocationsList({ includeDeactivated: false })
+  const unitsQuery = useOperatingUnitsList({})
+  const tagsQuery = useLocationTagsList({})
   const contractsQuery = useVendorContractsList({})
   const licensesQuery = useOpsLicensesList({})
   const equipmentQuery = useEquipmentList({})
@@ -200,6 +206,26 @@ export default function OperationalPracticeDetailRoute() {
           ))}
         </div>
         <OperationalLocationList context={context} />
+      </OpsSection>
+
+      <OpsSection
+        id="section-operating-units"
+        title="Operating units"
+        description="Non-overlapping partitions of this practice’s locations for IWMS and VCP Planner."
+        count={
+          (unitsQuery.data ?? []).filter((u) => u.ownerOrgSlug === practice.orgSlug).length
+        }
+      >
+        <OperationalOperatingUnitsList ownerPracticeSlug={practice.orgSlug} />
+      </OpsSection>
+
+      <OpsSection
+        id="section-location-tags"
+        title="Location tags"
+        description="Overlapping labels for filtering this practice’s locations. Tags are not reconciling rollups."
+        count={(tagsQuery.data ?? []).filter((t) => t.ownerOrgSlug === practice.orgSlug).length}
+      >
+        <OperationalLocationTagsList ownerPracticeSlug={practice.orgSlug} />
       </OpsSection>
 
       <OpsSection

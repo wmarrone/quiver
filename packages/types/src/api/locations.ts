@@ -51,6 +51,10 @@ export type LocationResponse = {
   acquiredDate: string | null
   hours: LocationHoursEntry[]
   openedOn: string | null
+  /** Non-overlapping operating unit within the owning practice; null when unassigned. */
+  operatingUnitSlug: string | null
+  /** Overlapping location tags assigned to this site (filter-only). */
+  tagSlugs: string[]
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -85,6 +89,10 @@ export type CreateLocationRequest = {
   acquiredDate?: string | null
   hours?: LocationHoursEntry[]
   openedOn?: string | null
+  /** Assign to an operating unit in the owning practice; null clears. */
+  operatingUnitSlug?: string | null
+  /** Replace tag membership (omit leaves unchanged). */
+  tagSlugs?: string[]
   /** When operating as a Network, target practice in portfolio scope. */
   ownerPracticeSlug?: string | null
   orgId?: number
@@ -119,5 +127,9 @@ export type PatchLocationRequest = {
   acquiredDate?: string | null
   hours?: LocationHoursEntry[]
   openedOn?: string | null
+  /** Assign to an operating unit in the owning practice; null clears. */
+  operatingUnitSlug?: string | null
+  /** Replace tag membership (omit leaves unchanged). */
+  tagSlugs?: string[]
   orgId?: never
 }

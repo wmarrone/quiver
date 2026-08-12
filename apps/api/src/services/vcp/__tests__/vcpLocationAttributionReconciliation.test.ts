@@ -249,21 +249,165 @@ describe('location-sum == practice-total reconciliation', () => {
     const loc101 = await queryVcpPlannerRevenueActuals(dataSource as never, {
       orgIds: [10],
       window,
-      locationId: 101,
+      locationIds: [101],
     })
     const loc102 = await queryVcpPlannerRevenueActuals(dataSource as never, {
       orgIds: [10],
       window,
-      locationId: 102,
+      locationIds: [102],
     })
     const unattributed = await queryVcpPlannerRevenueActuals(dataSource as never, {
       orgIds: [10],
       window,
-      locationId: 0,
+      locationIds: [0],
     })
 
     expect(loc101.revenueCents + loc102.revenueCents + unattributed.revenueCents).toBe(
       practice.revenueCents,
+    )
+  })
+
+  it('two-location operating-unit revenue equals member sum; unit + unattributed = practice', async () => {
+    const invoiceQb = {
+      select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValue([
+        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
+        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
+        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
+      ]),
+    }
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+    }
+
+    const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const unit = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [101, 102],
+    })
+    const loc101 = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [101],
+    })
+    const loc102 = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [102],
+    })
+    const unattributed = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [0],
+    })
+
+    expect(unit.revenueCents).toBe(loc101.revenueCents + loc102.revenueCents)
+    expect(unit.revenueCents + unattributed.revenueCents).toBe(practice.revenueCents)
+  })
+
+  it('unassigned location residual: unit + unattributed ≠ practice until every site is assigned', async () => {
+    const invoiceQb = {
+      select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValue([
+        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
+        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
+        { year: 2026, month: 5, locationId: 103, totalCents: '7000' }, // unassigned to any OU
+        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
+      ]),
+    }
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+    }
+
+    const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const unit = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [101, 102],
+    })
+    const unassigned = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [103],
+    })
+    const unattributed = await queryVcpPlannerRevenueActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [0],
+    })
+
+    expect(unit.revenueCents + unattributed.revenueCents).not.toBe(practice.revenueCents)
+    expect(
+      unit.revenueCents + unassigned.revenueCents + unattributed.revenueCents,
+    ).toBe(practice.revenueCents)
+  })
+
+  it('two-location operating-unit units equal member sum; unit + unattributed = practice', async () => {
+    const lineQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      groupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValue([
+        { locationId: 101, totalUnits: '10', tpaUnits: '2' },
+        { locationId: 102, totalUnits: '5', tpaUnits: '1' },
+        { locationId: 0, totalUnits: '3', tpaUnits: '0' },
+      ]),
+    }
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => lineQb }),
+    }
+
+    const practice = await queryVcpPlannerUnitActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const unit = await queryVcpPlannerUnitActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [101, 102],
+    })
+    const loc101 = await queryVcpPlannerUnitActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [101],
+    })
+    const loc102 = await queryVcpPlannerUnitActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [102],
+    })
+    const unattributed = await queryVcpPlannerUnitActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+      locationIds: [0],
+    })
+
+    expect(unit.totalUnitCountActual).toBe(
+      (loc101.totalUnitCountActual ?? 0) + (loc102.totalUnitCountActual ?? 0),
+    )
+    expect(unit.tpaUnitCountActual).toBe(
+      (loc101.tpaUnitCountActual ?? 0) + (loc102.tpaUnitCountActual ?? 0),
+    )
+    expect((unit.totalUnitCountActual ?? 0) + (unattributed.totalUnitCountActual ?? 0)).toBe(
+      practice.totalUnitCountActual,
     )
   })
 

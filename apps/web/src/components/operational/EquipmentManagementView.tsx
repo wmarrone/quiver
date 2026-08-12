@@ -6,10 +6,13 @@ import { ExternalCredentialsPanel } from '@/components/operational/ExternalCrede
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
 import {
   equipmentMatchesOpsContext,
+  mergeOpsListContext,
   type OpsListContext,
 } from '@/components/operational/opsListContext'
+import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useEquipmentList } from '@/hooks/useEquipment'
+import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import type { EquipmentCategoryKey, EquipmentResponse } from '@quiver/types'
 import {
@@ -73,15 +76,35 @@ export function EquipmentManagementView({
   const orgName = useActiveOrgName()
   const lockedCategory = category != null
   const hideChrome = embedded === true || context != null
-  const hideOwner = context?.practiceSlug != null || context?.locationSlug != null
+  const hideOwner =
+    context?.practiceSlug != null ||
+    context?.locationSlug != null ||
+    context?.operatingUnitSlug != null
+  const hideOperatingUnit =
+    context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
+  const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
 
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL)
+  const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
+  const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editEquipment, setEditEquipment] = useState<EquipmentResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<EquipmentResponse | null>(null)
   const [docsHost, setDocsHost] = useState<EquipmentResponse | null>(null)
   const [credsHost, setCredsHost] = useState<EquipmentResponse | null>(null)
+
+  const effectiveContext = useMemo(
+    () =>
+      mergeOpsListContext(context, {
+        operatingUnitSlug:
+          !hideOperatingUnit && operatingUnitFilter !== OPS_LENS_ALL
+            ? operatingUnitFilter
+            : undefined,
+        tagSlug: !hideTag && tagFilter !== OPS_LENS_ALL ? tagFilter : undefined,
+      }),
+    [context, hideOperatingUnit, hideTag, operatingUnitFilter, tagFilter],
+  )
 
   const effectiveCategory = lockedCategory
     ? category
@@ -93,12 +116,14 @@ export function EquipmentManagementView({
     includeDeactivated: showDeactivated,
     ...(effectiveCategory != null ? { category: effectiveCategory } : {}),
   })
+  const locationsQuery = useLocationsList({ includeDeactivated: true })
 
   const rows = useMemo(() => {
+    const locations = locationsQuery.data ?? []
     return (listQuery.data ?? []).filter((e) =>
-      context != null ? equipmentMatchesOpsContext(e, context) : true,
+      equipmentMatchesOpsContext(e, effectiveContext, locations),
     )
-  }, [listQuery.data, context])
+  }, [listQuery.data, locationsQuery.data, effectiveContext])
 
   const columns = useMemo((): ColumnDef<EquipmentResponse>[] => {
     const cols: ColumnDef<EquipmentResponse>[] = [
@@ -284,6 +309,15 @@ export function EquipmentManagementView({
           </Select>
         </div>
       ) : null}
+      <OpsOuTagFilters
+        operatingUnitFilter={operatingUnitFilter}
+        onOperatingUnitChange={setOperatingUnitFilter}
+        tagFilter={tagFilter}
+        onTagChange={setTagFilter}
+        hideOperatingUnit={hideOperatingUnit}
+        hideTag={hideTag}
+        practiceSlug={context?.practiceSlug}
+      />
       <div className="flex items-center gap-2">
         <Switch
           id="show-deactivated-equipment"

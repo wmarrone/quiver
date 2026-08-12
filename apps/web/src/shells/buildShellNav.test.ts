@@ -110,6 +110,7 @@ describe('buildShellNav', () => {
     const practiceTitles = flattenNavTitles(practiceNav)
     expect(practiceTitles).toContain('Practice')
     expect(practiceTitles).toContain('Locations')
+    expect(practiceTitles).toContain('Operating units')
     expect(practiceTitles).toContain('Contracts')
     expect(practiceTitles).toContain('Licenses')
     expect(practiceTitles).toContain('Contacts')
@@ -165,6 +166,7 @@ describe('buildShellNav', () => {
     const portfolioTitles = flattenNavTitles(portfolioNav)
     expect(portfolioTitles).toContain('Practices')
     expect(portfolioTitles).toContain('Locations')
+    expect(portfolioTitles).toContain('Operating units')
     expect(portfolioTitles).toContain('Contracts')
     expect(portfolioTitles).toContain('Licenses')
     expect(portfolioTitles).toContain('Documents')
@@ -180,6 +182,12 @@ describe('buildShellNav', () => {
     ).toBe(true)
     expect(
       portfolioNav.flatMap((g) => g.items).some((i) => i.url === '/operational/locations'),
+    ).toBe(true)
+    expect(
+      portfolioNav.flatMap((g) => g.items).some((i) => i.url === '/operational/operating-units'),
+    ).toBe(true)
+    expect(
+      portfolioNav.flatMap((g) => g.items).some((i) => i.url === '/operational/location-tags'),
     ).toBe(true)
     expect(
       shellDefaultPath('portfolio', principal({ orgType: 1, homeOrgType: 1 }), {

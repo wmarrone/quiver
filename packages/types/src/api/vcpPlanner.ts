@@ -7,7 +7,38 @@ export type VcpPlannerActualsQuery = {
   /**
    * Scope actuals to one practice location. Omit for the whole practice rollup.
    * `0` is the unattributed bucket (rows with no resolvable location).
+   * Mutually exclusive with `operatingUnitSlug` and `tagSlug`.
    */
+  locationId?: number
+  /**
+   * Scope actuals to locations in this operating unit (practice-scoped slug).
+   * Mutually exclusive with `locationId` and `tagSlug`.
+   */
+  operatingUnitSlug?: string
+  /**
+   * Scope actuals to locations carrying this tag (practice-scoped slug).
+   * Filter-only; not a reconciling rollup. Mutually exclusive with `locationId`
+   * and `operatingUnitSlug`.
+   */
+  tagSlug?: string
+}
+
+/** Which dimension scoped a planner actuals response. */
+export type VcpPlannerActualsScopeKind = 'practice' | 'location' | 'operating_unit' | 'tag'
+
+/** Metadata describing how actuals were scoped (for UI honesty disclosures). */
+export type VcpPlannerActualsScope = {
+  kind: VcpPlannerActualsScopeKind
+  /** Number of location slices included in the rollup (0 for practice when using practice slice). */
+  locationCount: number
+  /**
+   * True when unattributed activity (location id 0) is excluded from this rollup.
+   * Unit and tag scopes always exclude unattributed; practice includes it.
+   */
+  excludesUnattributed: boolean
+  /** Present when kind is operating_unit or tag. */
+  slug?: string
+  /** Present when kind is location (including the unattributed sentinel 0). */
   locationId?: number
 }
 
@@ -71,6 +102,8 @@ export type VcpPlannerActualsResponse = {
    * when the request fell back to CDR because a slice was missing/stale.
    */
   source?: VcpPlannerActualsSource
+  /** How this response was scoped (practice / location / operating unit / tag). */
+  scope?: VcpPlannerActualsScope
   practiceOrgCount: number
   practiceOrgSlugs: readonly string[]
   /** Total revenue in cents for the selected window. */

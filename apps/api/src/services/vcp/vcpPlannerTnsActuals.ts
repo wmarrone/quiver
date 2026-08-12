@@ -6,7 +6,7 @@ import { TNS_SALE_FOLLOW_UP_MONTHS } from './vcpVisitDuration'
 export type VcpPlannerTnsParams = {
   orgIds: number[]
   window: TrailingMonthWindow
-  locationId?: number
+  locationIds?: number[]
 }
 
 export type VcpPlannerTnsActuals = {
@@ -36,8 +36,8 @@ function parseTnsCount(value: string | number | null | undefined): number {
   return Number.isFinite(count) ? count : 0
 }
 
-function windowOppsCte(monthsLength: number, locationId?: number): string {
-  const locationClause = locationId != null ? 'AND location_id = ?' : ''
+function windowOppsCte(monthsLength: number, locationIds?: number[]): string {
+  const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH window_opps AS (
       SELECT org_id, patient_id, test_at, location_id
@@ -68,11 +68,11 @@ function windowOppsCte(monthsLength: number, locationId?: number): string {
 function tnsBinds(
   orgIds: number[],
   months: ReturnType<typeof eachMonthInWindow>,
-  locationId: number | undefined,
+  locationIds: number[] | undefined,
 ): unknown[] {
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [orgIds, ...monthParams]
-  if (locationId != null) binds.push(locationId)
+  if (locationIds != null) binds.push(locationIds)
   binds.push(TNS_SALE_FOLLOW_UP_MONTHS)
   return binds
 }
@@ -90,7 +90,7 @@ export async function queryVcpPlannerTnsActuals(
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<TnsCountRow[]>(
     `
-    ${windowOppsCte(months.length, params.locationId)}
+    ${windowOppsCte(months.length, params.locationIds)}
     SELECT COUNT(*) AS tnsCount
     FROM window_opps wo
     LEFT JOIN sold_opps so
@@ -99,7 +99,7 @@ export async function queryVcpPlannerTnsActuals(
       AND so.test_at = wo.test_at
     WHERE so.patient_id IS NULL
     `,
-    tnsBinds(params.orgIds, months, params.locationId),
+    tnsBinds(params.orgIds, months, params.locationIds),
   )
 
   const row = rows[0]
