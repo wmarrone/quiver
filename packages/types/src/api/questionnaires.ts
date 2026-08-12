@@ -85,6 +85,6 @@ export type CreateTestAssignmentRequest = {
 
 export type CreateTestAssignmentResponse = {
   assignmentSlug: string
-  grantToken: string
+  grantToken?: string
   devLinkUrl?: string
 }

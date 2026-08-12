@@ -62,7 +62,7 @@ async function enableFeature(orgId: number, featureKey: string): Promise<void> {
 
 async function makeOrg(
   name: string,
-  opts?: { enableFacilities?: boolean; enablePlanner?: boolean },
+  opts?: { enableFacilities?: boolean; enablePlanner?: boolean; enableEquipment?: boolean },
 ): Promise<Org> {
   const o = new Org()
   o.name = name
@@ -75,6 +75,9 @@ async function makeOrg(
   }
   if (opts?.enablePlanner) {
     await enableFeature(saved.id, 'vcp.planner')
+  }
+  if (opts?.enableEquipment) {
+    await enableFeature(saved.id, 'operational.equipment.manage')
   }
   return saved
 }
@@ -171,6 +174,31 @@ describeOrSkip('operating-units API (set QUIVER_INTEGRATION_DB=1)', () => {
 
     const create = await request(app).post('/api/operating-units').send({ name: 'Should Fail' })
     expect(create.status).toBe(403)
+  })
+
+  it('allows equipment-only principals to list but not create operating units', async () => {
+    const org = await makeOrg('OU Equipment Only', {
+      enableFacilities: false,
+      enableEquipment: true,
+    })
+    const user = await makeUser(org)
+    principal = adminPrincipal(user.id, org)
+    const app = makeTestApp(() => principal)
+
+    const list = await request(app).get('/api/operating-units')
+    expect(list.status).toBe(200)
+    expect(Array.isArray(list.body)).toBe(true)
+
+    const create = await request(app).post('/api/operating-units').send({ name: 'Should Fail' })
+    expect(create.status).toBe(403)
+
+    const patch = await request(app)
+      .patch('/api/operating-units/nosuchslug123456789012')
+      .send({ name: 'Nope' })
+    expect(patch.status).toBe(403)
+
+    const del = await request(app).delete('/api/operating-units/nosuchslug123456789012')
+    expect(del.status).toBe(403)
   })
 
   it('rejects empty create body', async () => {

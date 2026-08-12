@@ -40,13 +40,19 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ canAccessPhi: false }),
       features: {
-        features: ['cdr.clinical-review.read', 'bullseye.viewer', 'financial.dashboard.practice'],
+        features: [
+          'cdr.clinical-review.read',
+          'bullseye.viewer',
+          'financial.dashboard.practice',
+          'guest-workflow-access',
+        ],
       },
       includeLocations: true,
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).not.toContain('Clinical Data Review')
     expect(titles).not.toContain('Bullseye Viewer')
+    expect(titles).not.toContain('Guest workflows')
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 

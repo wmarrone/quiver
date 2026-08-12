@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-05  
 **Scope:** `apps/web`, `packages/core-ui`  
-**Out of scope:** `apps/apex`, `apps/care` (stubs), `apps/api`, `infra/`  
+**Out of scope:** `apps/apex`, `apps/care` (guest delivery SPAs), `apps/api`, `infra/`  
 **Related:** [apps/ztheme](../apps/ztheme) is not audited as a product surface; showcase coverage gaps versus core-ui primitives are recorded as informational (UI-030).  
 **Depth:** Accessibility (WCAG 2.2 AA expectations), visual and interaction consistency, and responsive / edge-case behavior traced end-to-end through auth → shell → clinical review → admin forms.  
 **Method:** Static code-path verification against the live tree. Contrast ratios are computed from OKLCH token values in `packages/core-ui/src/styles/globals.css` via a throwaway local conversion that reproduces the file’s own hex annotations. No runtime axe/Playwright scan was performed. Findings labeled **Needs Verification** were not fully exercised at runtime.

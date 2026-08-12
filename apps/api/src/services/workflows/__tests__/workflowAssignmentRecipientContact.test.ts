@@ -4,6 +4,7 @@ import type { Principal } from '../../../types/principal'
 import type { WorkflowAssignment } from '../../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../../entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../../entities/WorkflowDefinition'
+import { CdrPatient } from '../../../entities/CdrPatient'
 import { createAssignment, patchAssignment } from '../workflowAssignmentService'
 
 function mockPrincipal(): Principal {
@@ -82,6 +83,10 @@ describe('workflowAssignmentService recipient contact normalization', () => {
       recipientEmail: 'a@b.co',
       recipientPhone: null,
       expiresAt: new Date(),
+      verificationPolicy: 'none',
+      subjectPatientId: null,
+      status: 'draft',
+      ownerOrgId: 10,
     } as unknown as WorkflowAssignment
 
     const save = vi.fn(async (row: WorkflowAssignment) => row)
@@ -101,6 +106,10 @@ describe('workflowAssignmentService recipient contact normalization', () => {
       recipientEmail: 'a@b.co',
       recipientPhone: '+16145551234',
       expiresAt: new Date(),
+      verificationPolicy: 'none',
+      subjectPatientId: null,
+      status: 'draft',
+      ownerOrgId: 10,
     } as unknown as WorkflowAssignment
 
     const save = vi.fn(async (row: WorkflowAssignment) => row)
@@ -116,5 +125,66 @@ describe('workflowAssignmentService recipient contact normalization', () => {
     await expect(
       patchAssignment(dataSource, assignment, { recipientEmail: 'not-an-email' }),
     ).rejects.toThrow(/email/i)
+  })
+
+  it('createAssignment rejects knowledge policy without a subject patient', async () => {
+    const saved: Record<string, unknown>[] = []
+    await expect(
+      createAssignment(createSaveDataSource(saved), mockPrincipal(), {
+        recipientName: 'Pat',
+        verificationPolicy: 'knowledge',
+        items: [{ definitionSlug: 'test-all-types' }],
+      }),
+    ).rejects.toThrow(/subject patient/i)
+    expect(saved).toHaveLength(0)
+  })
+
+  it('patchAssignment sets subject patient on draft via slug', async () => {
+    const assignment = {
+      recipientName: 'Pat',
+      recipientEmail: 'a@b.co',
+      recipientPhone: null,
+      expiresAt: new Date(),
+      verificationPolicy: 'knowledge',
+      subjectPatientId: 11,
+      status: 'draft',
+      ownerOrgId: 10,
+    } as unknown as WorkflowAssignment
+
+    const save = vi.fn(async (row: WorkflowAssignment) => row)
+    const findOne = vi.fn().mockResolvedValue({ id: 77, slug: 'patslug123456789012345' })
+    const dataSource = {
+      getRepository: (entity: unknown) => {
+        if (entity === CdrPatient) return { findOne }
+        return { save }
+      },
+    } as unknown as DataSource
+
+    const updated = await patchAssignment(dataSource, assignment, {
+      subjectPatientSlug: 'patslug123456789012345',
+    })
+    expect(findOne).toHaveBeenCalled()
+    expect(updated.subjectPatientId).toBe(77)
+  })
+
+  it('patchAssignment rejects subject patient change when not draft', async () => {
+    const assignment = {
+      recipientName: 'Pat',
+      recipientEmail: 'a@b.co',
+      recipientPhone: null,
+      expiresAt: new Date(),
+      verificationPolicy: 'knowledge',
+      subjectPatientId: 11,
+      status: 'issued',
+      ownerOrgId: 10,
+    } as unknown as WorkflowAssignment
+
+    const dataSource = {
+      getRepository: () => ({ save: vi.fn() }),
+    } as unknown as DataSource
+
+    await expect(
+      patchAssignment(dataSource, assignment, { subjectPatientSlug: 'patslug123456789012345' }),
+    ).rejects.toThrow(/draft/i)
   })
 })

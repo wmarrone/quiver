@@ -16,6 +16,8 @@ export type CreateWorkflowAssignmentRequest = {
   recipientEmail?: string | null
   recipientPhone?: string | null
   subjectPatientId?: number | null
+  /** CDR patient slug; resolved to `subjectPatientId` server-side. Required for knowledge policies. */
+  subjectPatientSlug?: string | null
   deliveryApp?: WorkflowDeliveryApp
   deliveryMethod?: WorkflowDeliveryMethod
   verificationPolicy?: WorkflowVerificationPolicy
@@ -54,6 +56,7 @@ export type WorkflowAssignmentDetail = {
   recipientEmail: string | null
   recipientPhone: string | null
   subjectPatientId: number | null
+  subjectPatientSlug: string | null
   deliveryApp: WorkflowDeliveryApp
   deliveryMethod: WorkflowDeliveryMethod
   verificationPolicy: WorkflowVerificationPolicy
@@ -101,4 +104,12 @@ export type KioskGrantResponse = {
   grantId: number
   expiresAt: string
   handoffUrl: string
+}
+
+export type WorkflowAssignmentItemResponse = {
+  itemId: number
+  status: string
+  isPhi: boolean
+  answers: Record<string, unknown>
+  submittedAt: string | null
 }

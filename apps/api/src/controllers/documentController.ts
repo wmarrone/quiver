@@ -6,7 +6,6 @@ import type {
   DocumentResponse,
   DocumentStatusKey,
   DocumentTypeKey,
-  DownloadUrlResponse,
   FeatureKey,
 } from '@quiver/types'
 import {
@@ -57,6 +56,34 @@ export type ResolvedHost = {
 
 function hostFeatureKey(hostType: DocumentHostTypeKey): FeatureKey {
   return hostType === 'equipment' ? 'operational.equipment.manage' : 'operational.facilities.manage'
+}
+
+const FACILITIES_DOCUMENT_HOST_KEYS: readonly DocumentHostTypeKey[] = [
+  'org',
+  'location',
+  'vendor_contract',
+  'ops_license',
+]
+
+/** `null` means all host types (operators). Empty array means none. */
+async function allowedDocumentHostTypeCodes(
+  dataSource: DataSource,
+  p: Principal,
+): Promise<number[] | null> {
+  if (isOperator(p)) return null
+  const resolver = new FeatureAccessResolver(dataSource, p)
+  const codes: number[] = []
+  if (await resolver.isFeatureEnabled('operational.facilities.manage')) {
+    for (const key of FACILITIES_DOCUMENT_HOST_KEYS) {
+      const def = DOCUMENT_HOST_TYPE_BY_KEY.get(key)
+      if (def != null) codes.push(def.code)
+    }
+  }
+  if (await resolver.isFeatureEnabled('operational.equipment.manage')) {
+    const def = DOCUMENT_HOST_TYPE_BY_KEY.get('equipment')
+    if (def != null) codes.push(def.code)
+  }
+  return codes
 }
 
 async function assertHostFeature(
@@ -456,7 +483,6 @@ export function createDocumentController(
   get: RequestHandler
   create: RequestHandler
   confirm: RequestHandler
-  downloadUrl: RequestHandler
   content: RequestHandler
   update: RequestHandler
   remove: RequestHandler
@@ -507,6 +533,15 @@ export function createDocumentController(
           if (orgHost != null) {
             qb.andWhere('d.hostType = :ht', { ht: orgHost.code })
             qb.andWhere('d.hostId = :hid', { hid: listOrgId })
+          }
+        } else {
+          const allowed = await allowedDocumentHostTypeCodes(dataSource, p)
+          if (allowed != null) {
+            if (allowed.length === 0) {
+              res.json([])
+              return
+            }
+            qb.andWhere('d.hostType IN (:...allowedHostTypes)', { allowedHostTypes: allowed })
           }
         }
       } else {
@@ -781,31 +816,6 @@ export function createDocumentController(
       res.json(documentToResponse(saved, host, null))
     },
 
-    downloadUrl: async (req: Request, res: Response) => {
-      const p = req.principal
-      if (p == null) return
-      const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
-      if (slug == null) return
-
-      const d = await loadStoredDocumentForGet(dataSource, req, res, slug)
-      if (d == null) return
-
-      const disposition = parseDispositionQuery(req, res, d.contentType)
-      if (disposition == null) return
-
-      const downloadUrl = await storage.presignGet(d.storageKey, d.fileName, {
-        disposition,
-        contentType: d.contentType,
-      })
-      const body: DownloadUrlResponse = {
-        downloadUrl,
-        fileName: d.fileName,
-        contentType: d.contentType,
-        expiresInSeconds: storage.getExpiresInSeconds(),
-      }
-      res.json(body)
-    },
-
     content: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
@@ -822,6 +832,23 @@ export function createDocumentController(
       if (obj == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document object not found')
         return
+      }
+
+      const audit = req.audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'DOCUMENT_CONTENT_READ',
+            resourceType: 'document',
+            resourceId: d.id,
+            details: {
+              slug: d.slug,
+              disposition,
+              hostType: hostTypeKey(d.hostType),
+            },
+          },
+          p,
+        )
       }
 
       const contentType =

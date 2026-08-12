@@ -87,6 +87,7 @@ export function createWorkflowsController(dataSource: DataSource) {
       recipientEmail?: unknown
       recipientPhone?: unknown
       subjectPatientId?: unknown
+      subjectPatientSlug?: unknown
       deliveryApp?: unknown
       deliveryMethod?: unknown
       verificationPolicy?: unknown
@@ -122,6 +123,8 @@ export function createWorkflowsController(dataSource: DataSource) {
         recipientEmail: typeof body.recipientEmail === 'string' ? body.recipientEmail : null,
         recipientPhone: typeof body.recipientPhone === 'string' ? body.recipientPhone : null,
         subjectPatientId: typeof body.subjectPatientId === 'number' ? body.subjectPatientId : null,
+        subjectPatientSlug:
+          typeof body.subjectPatientSlug === 'string' ? body.subjectPatientSlug : null,
         deliveryApp:
           body.deliveryApp === 'care' || body.deliveryApp === 'apex' ? body.deliveryApp : undefined,
         deliveryMethod:
@@ -199,6 +202,12 @@ export function createWorkflowsController(dataSource: DataSource) {
             ? (body.recipientPhone as string | null)
             : undefined,
         expiresAt: typeof body.expiresAt === 'string' ? new Date(body.expiresAt) : undefined,
+        subjectPatientId:
+          typeof body.subjectPatientId === 'number' ? body.subjectPatientId : undefined,
+        subjectPatientSlug:
+          typeof body.subjectPatientSlug === 'string' || body.subjectPatientSlug === null
+            ? (body.subjectPatientSlug as string | null)
+            : undefined,
       })
     } catch (e) {
       sendProblem(
@@ -564,6 +573,19 @@ export function createWorkflowsController(dataSource: DataSource) {
     const response = await dataSource.getRepository(WorkflowResponse).findOne({
       where: { workflowAssignmentItemId: item.id },
     })
+    if (response != null) {
+      await req.audit!.log({
+        action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_READ,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+        resourceId: response.id,
+        details: {
+          assignmentSlug: assignment.slug,
+          itemId: item.id,
+          isPhi: item.workflowDefinition.isPhi,
+          definitionSlug: item.workflowDefinition.slug,
+        },
+      })
+    }
     res.json({
       itemId: item.id,
       status: item.status,

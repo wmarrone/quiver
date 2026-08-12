@@ -41,6 +41,7 @@ import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabl
 import { workflowEmailService } from '../services/email/WorkflowEmailService'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
+import { regenerateSession } from '../http/regenerateSession'
 
 function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
   sendProblem(
@@ -108,11 +109,15 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     }
     await dataSource.getRepository(WorkflowAssignment).save(assignment)
 
+    await regenerateSession(req)
     writeGuestSession(req.session, {
       grantId: grant.id,
       assignmentId: assignment.id,
       ownerOrgId: assignment.ownerOrgId,
-      verifiedAt: grant.grantType === 'kiosk' || assignment.isTest ? new Date() : null,
+      verifiedAt:
+        grant.grantType === 'kiosk' || assignment.isTest || assignment.verificationPolicy === 'none'
+          ? new Date()
+          : null,
       kiosk: grant.grantType === 'kiosk',
     })
 
@@ -267,6 +272,17 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.get('/packet', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)
     const packet = await buildPacketResponse(dataSource, principal.assignmentId, principal)
+    await recordGuestAuditEvent(dataSource, req, {
+      action: WORKFLOW_AUDIT_ACTIONS.PACKET_READ,
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignment,
+      resourceId: principal.assignmentId,
+      details: {
+        assignmentSlug: packet.assignmentSlug,
+        isPhi: packet.items.some((i) => i.isPhi),
+      },
+    })
     res.json(packet)
   }) as RequestHandler)
 
@@ -292,6 +308,18 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       )
       return
     }
+    await recordGuestAuditEvent(dataSource, req, {
+      action: WORKFLOW_AUDIT_ACTIONS.ITEM_READ,
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignmentItem,
+      resourceId: itemId,
+      details: {
+        assignmentSlug: detail.item.workflowAssignment?.slug,
+        itemId,
+        isPhi: detail.definition.isPhi,
+      },
+    })
     res.json({
       itemId: detail.item.id,
       status: detail.item.status,

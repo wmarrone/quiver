@@ -1213,6 +1213,7 @@ export type {
   RemindResponse,
   CompleteAssignmentResponse,
   KioskGrantResponse,
+  WorkflowAssignmentItemResponse,
 } from './api/workflows.js'
 export type {
   QuestionnaireCatalogEntry,

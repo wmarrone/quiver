@@ -184,8 +184,14 @@ export async function getQuestionnaireResponseById(
   return qb.getOne()
 }
 
-export async function deleteTestResponse(dataSource: DataSource, id: number): Promise<boolean> {
-  const response = await dataSource.getRepository(WorkflowResponse).findOne({ where: { id } })
+export async function deleteTestResponse(
+  dataSource: DataSource,
+  id: number,
+  opts: { ownerOrgId: number },
+): Promise<boolean> {
+  const response = await getQuestionnaireResponseById(dataSource, id, {
+    ownerOrgId: opts.ownerOrgId,
+  })
   if (response == null || !response.isTest) return false
   await dataSource.getRepository(WorkflowResponse).remove(response)
   return true

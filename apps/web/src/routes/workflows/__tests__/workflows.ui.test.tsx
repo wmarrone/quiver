@@ -13,6 +13,7 @@ const listDefinitions = vi.fn()
 const getAssignment = vi.fn()
 const revokeGrant = vi.fn()
 const patchAssignment = vi.fn()
+const getAssignmentItemResponse = vi.fn()
 
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
@@ -29,7 +30,41 @@ vi.mock('@/providers/ApiClientProvider', () => ({
       kioskGrant: vi.fn(),
       addAssignmentItem: vi.fn(),
       removeAssignmentItem: vi.fn(),
+      getAssignmentItemResponse,
     },
+  }),
+}))
+
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({
+    data: {
+      principal: { canAccessPhi: true, orgSlug: 'org' },
+      impersonation: null,
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useCdrPatients', () => ({
+  useCdrPatients: () => ({
+    data: {
+      pages: [
+        {
+          items: [
+            {
+              slug: 'patslug123456789012345',
+              displayFullName: 'Pat Patient',
+              givenName: 'Pat',
+              familyName: 'Patient',
+            },
+          ],
+        },
+      ],
+    },
+    hasNextPage: false,
+    isFetchingNextPage: false,
+    fetchNextPage: vi.fn(),
   }),
 }))
 
@@ -61,6 +96,7 @@ describe('workflows UI', () => {
     getAssignment.mockReset()
     revokeGrant.mockReset()
     patchAssignment.mockReset()
+    getAssignmentItemResponse.mockReset()
     listAssignments.mockResolvedValue({ assignments: [] })
     listDefinitions.mockResolvedValue({
       definitions: [{ slug: 'intake-v1', version: 1, title: 'Intake', isPhi: true }],
@@ -77,6 +113,7 @@ describe('workflows UI', () => {
     await user.type(screen.getByLabelText('Recipient name'), 'Jane Doe')
     await user.selectOptions(screen.getByLabelText('Questionnaire definition'), 'intake-v1')
     await user.selectOptions(screen.getByLabelText('Verification policy'), 'knowledge_and_otp')
+    await user.selectOptions(screen.getByLabelText('Subject patient'), 'patslug123456789012345')
     await user.click(screen.getByRole('button', { name: 'Create draft assignment' }))
 
     await waitFor(() => expect(createAssignment).toHaveBeenCalled())
@@ -84,6 +121,7 @@ describe('workflows UI', () => {
       recipientName: 'Jane Doe',
       recipientEmail: null,
       verificationPolicy: 'knowledge_and_otp',
+      subjectPatientSlug: 'patslug123456789012345',
       items: [{ definitionSlug: 'intake-v1' }],
     })
   })
@@ -96,6 +134,7 @@ describe('workflows UI', () => {
       recipientEmail: 'j@x.com',
       recipientPhone: null,
       subjectPatientId: null,
+      subjectPatientSlug: null,
       deliveryApp: 'care',
       deliveryMethod: 'email',
       verificationPolicy: 'none',
@@ -131,6 +170,7 @@ describe('workflows UI', () => {
       recipientEmail: 'j@x.com',
       recipientPhone: null,
       subjectPatientId: null,
+      subjectPatientSlug: null,
       deliveryApp: 'care',
       deliveryMethod: 'email',
       verificationPolicy: 'none',
@@ -155,6 +195,42 @@ describe('workflows UI', () => {
       expect.objectContaining({
         recipientName: 'Jane Updated',
         recipientEmail: 'j@x.com',
+      }),
+    )
+  })
+
+  it('patches subject patient on a draft knowledge assignment', async () => {
+    const user = userEvent.setup()
+    getAssignment.mockResolvedValue({
+      slug: 'asg-1',
+      recipientName: 'Jane',
+      recipientEmail: 'j@x.com',
+      recipientPhone: null,
+      subjectPatientId: 9,
+      subjectPatientSlug: 'patslug123456789012345',
+      deliveryApp: 'care',
+      deliveryMethod: 'email',
+      verificationPolicy: 'knowledge',
+      verificationRequired: true,
+      status: 'draft',
+      expiresAt: '2030-01-01T12:00:00.000Z',
+      completedAt: null,
+      createdInOrgId: 1,
+      ownerOrgId: 1,
+      items: [],
+      grants: [],
+    })
+
+    wrap(<WorkflowAssignmentDetailRoute />, '/workflows/asg-1')
+    await screen.findByLabelText('Recipient name')
+    await user.selectOptions(screen.getByLabelText('Subject patient'), 'patslug123456789012345')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patchAssignment).toHaveBeenCalled())
+    expect(patchAssignment).toHaveBeenCalledWith(
+      'asg-1',
+      expect.objectContaining({
+        recipientName: 'Jane',
+        subjectPatientSlug: 'patslug123456789012345',
       }),
     )
   })

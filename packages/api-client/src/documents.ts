@@ -2,7 +2,6 @@ import type {
   CreateDocumentRequest,
   CreateDocumentResponse,
   DocumentResponse,
-  DownloadUrlResponse,
   PatchDocumentRequest,
 } from '@quiver/types'
 import { fetchBinaryDownload, type BinaryDownload } from './binaryDownload.js'
@@ -36,11 +35,6 @@ export type DocumentsApi = {
   create(body: CreateDocumentRequest, xOrgContext?: string): Promise<CreateDocumentResponse>
   confirm(slug: string, xOrgContext?: string): Promise<DocumentResponse>
   get(slug: string, query?: DocumentGetQuery, xOrgContext?: string): Promise<DocumentResponse>
-  downloadUrl(
-    slug: string,
-    xOrgContext?: string,
-    query?: DocumentDownloadUrlQuery,
-  ): Promise<DownloadUrlResponse>
   /** Authenticated bytes (session cookie). Use for view/download instead of presigned S3 URLs. */
   content(
     slug: string,
@@ -93,17 +87,6 @@ export function createDocumentsApi(client: ApiRequester): DocumentsApi {
             ? { includeDeactivated: query.includeDeactivated }
             : undefined,
       })
-    },
-
-    downloadUrl(slug, xOrgContext, query) {
-      return client.request<DownloadUrlResponse>(
-        'GET',
-        `/api/documents/${encodeURIComponent(slug)}/download-url`,
-        {
-          ...ctx(xOrgContext),
-          query: query?.disposition != null ? { disposition: query.disposition } : undefined,
-        },
-      )
     },
 
     content(slug, xOrgContext, query) {

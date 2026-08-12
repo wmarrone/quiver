@@ -23,7 +23,9 @@
 | `knowledge`         | Knowledge factor vs `cdr_patient`        |
 | `knowledge_and_otp` | Both factors (PHI remote intake default) |
 
-**Knowledge factors (PHI slice):** date of birth + last 4 digits of primary phone, matched against `cdr_patient` for the assignment's `subject_patient_id`. Source-agnostic (Suno or NOAH via CDR).
+**`none`:** Link possession only. Claiming the magic link (or kiosk / test grant) sets `verifiedAt` immediately; PHI items are not gated. Care/Apex do not show the verify form.
+
+**Knowledge factors (PHI slice):** date of birth + last 4 digits of primary phone, matched against `cdr_patient` for the assignment's `subject_patient_id`. Source-agnostic (Suno or NOAH via CDR). Staff create/update **must** supply a subject patient (`subjectPatientSlug` or `subjectPatientId`) when the policy is `knowledge` or `knowledge_and_otp`; the API rejects those policies without a resolvable in-org patient.
 
 **`WorkflowAssignment.recipientPhone`:** stored as E.164 when set (normalized in `workflowAssignmentService`). It is **not** used for delivery today (email / kiosk / link only) and is **not** the knowledge-factor source — verification always reads `cdr_patient.phone`. `recipientEmail` is normalized via `emailField` (trim + lowercase) on the same create/patch path.
 

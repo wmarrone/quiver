@@ -7,6 +7,7 @@ import type {
   KioskGrantResponse,
   RemindResponse,
   WorkflowAssignmentDetail,
+  WorkflowAssignmentItemResponse,
   WorkflowDefinitionSummary,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
@@ -54,6 +55,11 @@ export type WorkflowsApi = {
   ): Promise<WorkflowAssignmentDetail>
   kioskGrant(slug: string, opts?: { xOrgContext?: string }): Promise<KioskGrantResponse>
   revokeGrant(slug: string, grantId: number, opts?: { xOrgContext?: string }): Promise<void>
+  getAssignmentItemResponse(
+    slug: string,
+    itemId: number,
+    opts?: { xOrgContext?: string },
+  ): Promise<WorkflowAssignmentItemResponse>
 }
 
 export function createWorkflowsApi(client: ApiRequester): WorkflowsApi {
@@ -78,6 +84,8 @@ export function createWorkflowsApi(client: ApiRequester): WorkflowsApi {
       client.request('DELETE', `/api/workflows/assignments/${slug}/items/${itemId}`, opts),
     kioskGrant: (slug, opts) =>
       client.request('POST', `/api/workflows/assignments/${slug}/kiosk`, opts),
+    getAssignmentItemResponse: (slug, itemId, opts) =>
+      client.request('GET', `/api/workflows/assignments/${slug}/items/${itemId}/response`, opts),
     async revokeGrant(slug, grantId, opts) {
       await client.request('POST', `/api/workflows/assignments/${slug}/grants/${grantId}/revoke`, {
         ...opts,

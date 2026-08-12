@@ -54,16 +54,19 @@ function adminPrincipal(userId: number, org: Org): Principal {
   })
 }
 
-async function enableFacilitiesFeature(orgId: number): Promise<void> {
+async function enableFeature(orgId: number, featureKey: string): Promise<void> {
   const ovr = new OrgFeatureOverride()
   ovr.orgId = orgId
   ovr.roleKey = '*'
-  ovr.featureKey = 'operational.facilities.manage'
+  ovr.featureKey = featureKey
   ovr.enabled = true
   await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
 }
 
-async function makeOrg(name: string, opts?: { enableFacilities?: boolean }): Promise<Org> {
+async function makeOrg(
+  name: string,
+  opts?: { enableFacilities?: boolean; enableEquipment?: boolean },
+): Promise<Org> {
   const o = new Org()
   o.name = name
   o.type = practiceType
@@ -71,7 +74,10 @@ async function makeOrg(name: string, opts?: { enableFacilities?: boolean }): Pro
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (opts?.enableFacilities !== false) {
-    await enableFacilitiesFeature(saved.id)
+    await enableFeature(saved.id, 'operational.facilities.manage')
+  }
+  if (opts?.enableEquipment) {
+    await enableFeature(saved.id, 'operational.equipment.manage')
   }
   return saved
 }
@@ -126,7 +132,9 @@ describeOrSkip('location-tags API (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(getRes.status).toBe(200)
     expect(getRes.body.name).toBe('Ohio')
 
-    const patch = await request(app).patch(`/api/location-tags/${slug}`).send({ name: 'Ohio Region' })
+    const patch = await request(app)
+      .patch(`/api/location-tags/${slug}`)
+      .send({ name: 'Ohio Region' })
     expect(patch.status).toBe(200)
     expect(patch.body.name).toBe('Ohio Region')
 
@@ -145,6 +153,31 @@ describeOrSkip('location-tags API (set QUIVER_INTEGRATION_DB=1)', () => {
 
     const res = await request(app).get('/api/location-tags')
     expect(res.status).toBe(403)
+  })
+
+  it('allows equipment-only principals to list but not create location tags', async () => {
+    const org = await makeOrg('Tag Equipment Only', {
+      enableFacilities: false,
+      enableEquipment: true,
+    })
+    const user = await makeUser(org)
+    principal = adminPrincipal(user.id, org)
+    const app = makeTestApp(() => principal)
+
+    const list = await request(app).get('/api/location-tags')
+    expect(list.status).toBe(200)
+    expect(Array.isArray(list.body)).toBe(true)
+
+    const create = await request(app).post('/api/location-tags').send({ name: 'Should Fail' })
+    expect(create.status).toBe(403)
+
+    const patch = await request(app)
+      .patch('/api/location-tags/nosuchslug123456789012')
+      .send({ name: 'Nope' })
+    expect(patch.status).toBe(403)
+
+    const del = await request(app).delete('/api/location-tags/nosuchslug123456789012')
+    expect(del.status).toBe(403)
   })
 
   it('rejects empty create body', async () => {

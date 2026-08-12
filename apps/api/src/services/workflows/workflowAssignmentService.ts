@@ -36,17 +36,56 @@ import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
+import { CdrPatient } from '../../entities/CdrPatient'
+import { verificationPolicyNeedsKnowledge } from '../guest/guestVerificationService'
 import {
   defaultAssignmentExpiresAt,
   loadAssignmentItemsWithDefinitions,
   verificationRequiredForPolicy,
 } from '../guest/workflowGrantService'
 
+const KNOWLEDGE_PATIENT_REQUIRED = 'Knowledge verification requires a subject patient'
+const SUBJECT_PATIENT_NOT_FOUND = 'Subject patient not found'
+const SUBJECT_PATIENT_DRAFT_ONLY = 'Subject patient can only be changed on draft assignments'
+
+async function resolveSubjectPatientId(
+  dataSource: DataSource,
+  ownerOrgId: number,
+  input: { subjectPatientId?: number | null; subjectPatientSlug?: string | null },
+): Promise<number | null> {
+  const slug = input.subjectPatientSlug?.trim() ?? ''
+  if (slug.length > 0) {
+    const patient = await dataSource.getRepository(CdrPatient).findOne({
+      where: { slug, orgId: ownerOrgId, deactivatedAt: IsNull() },
+    })
+    if (patient == null) throw new Error(SUBJECT_PATIENT_NOT_FOUND)
+    return patient.id
+  }
+  if (typeof input.subjectPatientId === 'number') {
+    const patient = await dataSource.getRepository(CdrPatient).findOne({
+      where: { id: input.subjectPatientId, orgId: ownerOrgId, deactivatedAt: IsNull() },
+    })
+    if (patient == null) throw new Error(SUBJECT_PATIENT_NOT_FOUND)
+    return patient.id
+  }
+  return null
+}
+
+function assertKnowledgeHasPatient(
+  policy: WorkflowVerificationPolicy,
+  subjectPatientId: number | null,
+): void {
+  if (verificationPolicyNeedsKnowledge(policy) && subjectPatientId == null) {
+    throw new Error(KNOWLEDGE_PATIENT_REQUIRED)
+  }
+}
+
 export type CreateAssignmentInput = {
   recipientName: string
   recipientEmail?: string | null
   recipientPhone?: string | null
   subjectPatientId?: number | null
+  subjectPatientSlug?: string | null
   deliveryApp?: WorkflowDeliveryApp
   deliveryMethod?: WorkflowDeliveryMethod
   verificationPolicy?: WorkflowVerificationPolicy
@@ -69,6 +108,12 @@ export async function createAssignment(
   input: CreateAssignmentInput,
 ): Promise<WorkflowAssignment> {
   const ownerOrgId = resolveOwnerOrgId(principal)
+  const verificationPolicy = input.verificationPolicy ?? 'none'
+  const subjectPatientId = await resolveSubjectPatientId(dataSource, ownerOrgId, {
+    subjectPatientId: input.subjectPatientId,
+    subjectPatientSlug: input.subjectPatientSlug,
+  })
+  assertKnowledgeHasPatient(verificationPolicy, subjectPatientId)
   const defRepo = dataSource.getRepository(WorkflowDefinition)
   const assignment = dataSource.getRepository(WorkflowAssignment).create({
     ownerOrgId,
@@ -77,10 +122,10 @@ export async function createAssignment(
     recipientName: input.recipientName,
     recipientEmail: normalizeRecipientEmail(input.recipientEmail ?? null),
     recipientPhone: normalizeRecipientPhone(input.recipientPhone ?? null),
-    subjectPatientId: input.subjectPatientId ?? null,
+    subjectPatientId,
     deliveryApp: input.deliveryApp ?? 'apex',
     deliveryMethod: input.deliveryMethod ?? 'email',
-    verificationPolicy: input.verificationPolicy ?? 'none',
+    verificationPolicy,
     status: 'draft',
     expiresAt: input.expiresAt ?? defaultAssignmentExpiresAt(),
     completedAt: null,
@@ -142,12 +187,21 @@ export async function buildStaffAssignmentDetail(
     where: { workflowAssignmentId: assignment.id, revokedAt: IsNull() },
     order: { id: 'DESC' },
   })
+  let subjectPatientSlug: string | null = null
+  if (assignment.subjectPatientId != null) {
+    const patient = await dataSource.getRepository(CdrPatient).findOne({
+      where: { id: assignment.subjectPatientId },
+      select: { slug: true },
+    })
+    subjectPatientSlug = patient?.slug ?? null
+  }
   return {
     slug: assignment.slug,
     recipientName: assignment.recipientName,
     recipientEmail: assignment.recipientEmail,
     recipientPhone: assignment.recipientPhone,
     subjectPatientId: assignment.subjectPatientId,
+    subjectPatientSlug,
     deliveryApp: assignment.deliveryApp,
     deliveryMethod: assignment.deliveryMethod,
     verificationPolicy: assignment.verificationPolicy,
@@ -186,6 +240,8 @@ export async function patchAssignment(
     recipientEmail?: string | null
     recipientPhone?: string | null
     expiresAt?: Date
+    subjectPatientId?: number | null
+    subjectPatientSlug?: string | null
   },
 ): Promise<WorkflowAssignment> {
   if (patch.recipientName != null) assignment.recipientName = patch.recipientName
@@ -196,6 +252,16 @@ export async function patchAssignment(
     assignment.recipientPhone = normalizeRecipientPhone(patch.recipientPhone)
   }
   if (patch.expiresAt != null) assignment.expiresAt = patch.expiresAt
+  if (patch.subjectPatientSlug !== undefined || patch.subjectPatientId !== undefined) {
+    if (assignment.status !== 'draft') {
+      throw new Error(SUBJECT_PATIENT_DRAFT_ONLY)
+    }
+    assignment.subjectPatientId = await resolveSubjectPatientId(dataSource, assignment.ownerOrgId, {
+      subjectPatientId: patch.subjectPatientId,
+      subjectPatientSlug: patch.subjectPatientSlug,
+    })
+  }
+  assertKnowledgeHasPatient(assignment.verificationPolicy, assignment.subjectPatientId)
   return dataSource.getRepository(WorkflowAssignment).save(assignment)
 }
 
