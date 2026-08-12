@@ -8,11 +8,11 @@
 
 This folder is the **column contract** for IWMS bulk import. Prefer these files over guessing from UI forms.
 
-| Asset | Purpose |
-| ----- | ------- |
-| `locations.template.tsv` / `equipment.template.tsv` | Header + one fake example row (tab-separated; Excel/Sheets paste) |
+| Asset                                                           | Purpose                                                                        |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `locations.template.tsv` / `equipment.template.tsv`             | Header + one fake example row (tab-separated; Excel/Sheets paste)              |
 | `locations.import.schema.json` / `equipment.import.schema.json` | JSON Schema generated from Zod import-row schemas (`pnpm import-schemas:sync`) |
-| This README | Formats, normalization, dedup, dry-run/commit flow |
+| This README                                                     | Formats, normalization, dedup, dry-run/commit flow                             |
 
 **Not imported:** location weekly `hours[]`. Edit hours after import under Admin → Locations & scheduling.
 
@@ -22,33 +22,35 @@ This folder is the **column contract** for IWMS bulk import. Prefer these files 
 
 Required: `name`, `type` (`physical` \| `virtual`).
 
-| Column | Notes |
-| ------ | ----- |
-| `name` | Display name (required) |
-| `type` | `physical` or `virtual` |
-| `addressLine1` / `addressLine2` | Street address |
-| `city` | City |
-| `state` | US: code or full name → 2-letter; non-US: free text when `country` ≠ `US` |
-| `postalCode` | US: ZIP5 or ZIP+4 |
-| `country` | Default treated as `US` when empty; drives state/postal rules |
-| `phone` | US phone; stored E.164. Inline `x` / `ext` / `#` extensions promote into `phoneExt` when that cell is empty |
-| `phoneExt` | Extension digits (max 10) |
-| `phoneType` | Vocab key: `mobile` \| `landline` \| `work` |
-| `email` | Lowercased on normalize |
-| `fax` | Same phone normalizer family as location fax |
-| `website` | Bare host OK; normalized to `https://…` |
-| `taxId` | EIN digits or `XX-XXXXXXX` → 9 digits |
-| `openedOn` / `occupiedSince` / `acquiredDate` | `YYYY-MM-DD` |
-| `clinicType` | `primary` \| `satellite` \| `mobile` |
-| `squareFootage` | Non-negative integer |
-| `treatmentRoomCount` | Non-negative integer (≤ 999) |
-| `internalCode` | Practice-unique upsert key when present |
-| `timeZone` | US IANA id (e.g. `America/New_York`) |
-| `tenure` | `leased` \| `owned` |
-| `hasMortgage` | Boolean cell: `true`/`false`/`yes`/`no`/`1`/`0` |
-| `operatingSchedule` | `full_time` \| `part_time` |
-| `operationalStatus` | `onboarding` \| `active` \| `closed` |
-| `practice` | Optional per-row practice **slug** when the batch spans practices |
+| Column                                        | Notes                                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                        | Display name (required)                                                                                                               |
+| `type`                                        | `physical` or `virtual`                                                                                                               |
+| `addressLine1` / `addressLine2`               | Street address                                                                                                                        |
+| `city`                                        | City                                                                                                                                  |
+| `state`                                       | US: code or full name → 2-letter; non-US: free text when `country` ≠ `US`                                                             |
+| `postalCode`                                  | US: ZIP5 or ZIP+4                                                                                                                     |
+| `country`                                     | Default treated as `US` when empty; drives state/postal rules                                                                         |
+| `phone`                                       | US phone; stored E.164. Inline `x` / `ext` / `#` extensions promote into `phoneExt` when that cell is empty                           |
+| `phoneExt`                                    | Extension digits (max 10)                                                                                                             |
+| `phoneType`                                   | Vocab key: `mobile` \| `landline` \| `work`                                                                                           |
+| `email`                                       | Lowercased on normalize                                                                                                               |
+| `fax`                                         | Same phone normalizer family as location fax                                                                                          |
+| `website`                                     | Bare host OK; normalized to `https://…`                                                                                               |
+| `taxId`                                       | EIN digits or `XX-XXXXXXX` → 9 digits                                                                                                 |
+| `openedOn` / `occupiedSince` / `acquiredDate` | `YYYY-MM-DD`                                                                                                                          |
+| `clinicType`                                  | `primary` \| `satellite` \| `mobile`                                                                                                  |
+| `squareFootage`                               | Non-negative integer                                                                                                                  |
+| `treatmentRoomCount`                          | Non-negative integer (≤ 999)                                                                                                          |
+| `internalCode`                                | Practice-unique upsert key when present                                                                                               |
+| `timeZone`                                    | US IANA id (e.g. `America/New_York`)                                                                                                  |
+| `tenure`                                      | `leased` \| `owned`                                                                                                                   |
+| `hasMortgage`                                 | Boolean cell: `true`/`false`/`yes`/`no`/`1`/`0`                                                                                       |
+| `operatingSchedule`                           | `full_time` \| `part_time`                                                                                                            |
+| `operationalStatus`                           | `onboarding` \| `active` \| `closed`                                                                                                  |
+| `operatingUnit`                               | Operating unit **slug**, **code**, or **name** in the practice. Empty cell when the column is present **clears** assignment on update |
+| `locationTags`                                | Comma- or semicolon-separated tag **slugs** or **names**. Empty cell when the column is present **clears** all tags on update         |
+| `practice`                                    | Optional per-row practice **slug** when the batch spans practices                                                                     |
 
 ---
 
@@ -56,20 +58,20 @@ Required: `name`, `type` (`physical` \| `virtual`).
 
 Required: `category`, `equipmentType`.
 
-| Column | Notes |
-| ------ | ----- |
-| `category` | `audiology` \| `business` |
-| `equipmentType` | Vocab key for that category (e.g. `audiometer`, `sound_booth`) |
-| `make` / `model` / `serialNumber` | Identifiers; serial is trim-only |
-| `purchaseCost` / `currentValue` | **Dollar** strings (`$12,450.00` or `12450`); API stores USD **cents** |
-| `purchaseDate` / `warrantyExpiration` / `calibrationDate` / `calibrationDueDate` | `YYYY-MM-DD` |
-| `condition` | e.g. `new` \| `good` \| `fair` \| `poor` |
-| `isSpare` | Boolean cell |
-| `notes` | Free text |
-| `calibrationDate` / `calibrationDueDate` | Audiology only; reject on `business` |
-| `assignedToUserSlug` | User slug in the owner org |
-| `locations` | Comma- or semicolon-separated refs: location **slug**, **internalCode**, or case-insensitive exact **name** |
-| `practice` | Optional per-row practice slug |
+| Column                                                                           | Notes                                                                                                       |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `category`                                                                       | `audiology` \| `business`                                                                                   |
+| `equipmentType`                                                                  | Vocab key for that category (e.g. `audiometer`, `sound_booth`)                                              |
+| `make` / `model` / `serialNumber`                                                | Identifiers; serial is trim-only                                                                            |
+| `purchaseCost` / `currentValue`                                                  | **Dollar** strings (`$12,450.00` or `12450`); API stores USD **cents**                                      |
+| `purchaseDate` / `warrantyExpiration` / `calibrationDate` / `calibrationDueDate` | `YYYY-MM-DD`                                                                                                |
+| `condition`                                                                      | e.g. `new` \| `good` \| `fair` \| `poor`                                                                    |
+| `isSpare`                                                                        | Boolean cell                                                                                                |
+| `notes`                                                                          | Free text                                                                                                   |
+| `calibrationDate` / `calibrationDueDate`                                         | Audiology only; reject on `business`                                                                        |
+| `assignedToUserSlug`                                                             | User slug in the owner org                                                                                  |
+| `locations`                                                                      | Comma- or semicolon-separated refs: location **slug**, **internalCode**, or case-insensitive exact **name** |
+| `practice`                                                                       | Optional per-row practice slug                                                                              |
 
 ---
 
@@ -77,19 +79,19 @@ Required: `category`, `equipmentType`.
 
 Import services run the same pure normalizers as regular IWMS writes ([`packages/types/src/normalize/`](../../../packages/types/src/normalize/)). Dry-run returns `changedFields: [{ field, original, normalized }]` so the review grid can badge coercions.
 
-| Kind | Accepted input | Stored / normalized |
-| ---- | -------------- | ------------------- |
-| Phone | National / `+1` / punctuation; `x123` / `ext 123` / `#123` | E.164 (`+16145551234`); ext → `phoneExt` |
-| US state | `OH`, `oh`, `Ohio` | `OH` (when country is US) |
-| Postal | `43215`, `43215-1234`, `432151234` | ZIP5 or ZIP+4 |
-| Email | Mixed case | Lowercase trimmed |
-| URL | Bare host or `http(s)` | Absolute `https://…` |
-| Tax ID | Digits or `XX-XXXXXXX` | 9 digits |
-| Money (equipment) | `$1,234.56`, `1234.56` | Integer cents **string** |
-| Dates | Prefer `YYYY-MM-DD` | ISO date string |
-| Booleans | `true`/`yes`/`1`/`y`, `false`/`no`/`0`/`n` | boolean |
-| Names / addresses | Extra spaces | Trim + collapse internal whitespace |
-| Identifiers (`internalCode`, `serialNumber`) | — | Trim only |
+| Kind                                         | Accepted input                                             | Stored / normalized                      |
+| -------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
+| Phone                                        | National / `+1` / punctuation; `x123` / `ext 123` / `#123` | E.164 (`+16145551234`); ext → `phoneExt` |
+| US state                                     | `OH`, `oh`, `Ohio`                                         | `OH` (when country is US)                |
+| Postal                                       | `43215`, `43215-1234`, `432151234`                         | ZIP5 or ZIP+4                            |
+| Email                                        | Mixed case                                                 | Lowercase trimmed                        |
+| URL                                          | Bare host or `http(s)`                                     | Absolute `https://…`                     |
+| Tax ID                                       | Digits or `XX-XXXXXXX`                                     | 9 digits                                 |
+| Money (equipment)                            | `$1,234.56`, `1234.56`                                     | Integer cents **string**                 |
+| Dates                                        | Prefer `YYYY-MM-DD`                                        | ISO date string                          |
+| Booleans                                     | `true`/`yes`/`1`/`y`, `false`/`no`/`0`/`n`                 | boolean                                  |
+| Names / addresses                            | Extra spaces                                               | Trim + collapse internal whitespace      |
+| Identifiers (`internalCode`, `serialNumber`) | —                                                          | Trim only                                |
 
 ---
 
@@ -101,7 +103,7 @@ Import services run the same pure normalizers as regular IWMS writes ([`packages
 2. Else dry-run flags soft candidates on:
    - normalized **name** (case-insensitive), and/or
    - normalized **addressLine1** + **postalCode**
-   Reasons: `name` / `address`. User chooses create / skip / update per row.
+     Reasons: `name` / `address`. User chooses create / skip / update per row.
 
 ### Equipment
 
@@ -122,7 +124,7 @@ Paste TSV → map columns → POST …/import { dryRun: true, rows }
 - `actions` required when `dryRun` is false; each row: `create` \| `skip` \| `update` (`targetSlug` required for update).
 - Per-row results (not all-or-nothing); each committed row is its own transaction.
 - Batch `ownerPracticeSlug` for network sessions; optional per-row `practice` overrides.
-- **Update:** only non-empty pasted cells are applied (empty = leave unchanged). Equipment `locations` is replaced only when the column has at least one ref; an empty locations cell does **not** clear links.
+- **Update:** only non-empty pasted cells are applied (empty = leave unchanged), with two exceptions: location `operatingUnit` and `locationTags` **clear** when those columns are present and the cell is empty. Equipment `locations` is replaced only when the column has at least one ref; an empty locations cell does **not** clear links.
 
 ---
 

@@ -25,10 +25,10 @@ export type QuestionnairesApi = {
   ): Promise<QuestionnaireDetail>
   listResponses(
     slug: string,
-    opts?: { includeTest?: boolean },
+    opts: { orgSlug: string; includeTest?: boolean },
   ): Promise<QuestionnaireResponsesListResponse>
-  getResponse(id: number): Promise<QuestionnaireResponseDetail>
-  deleteTestResponse(id: number): Promise<void>
+  getResponse(id: number, orgSlug: string): Promise<QuestionnaireResponseDetail>
+  deleteTestResponse(id: number, orgSlug: string): Promise<void>
   submitTestResponse(
     slug: string,
     version: number,
@@ -48,11 +48,18 @@ export function createQuestionnairesApi(client: ApiRequester): QuestionnairesApi
       client.request('POST', `/api/questionnaires/${slug}/${version}/deprecate`, { body }),
     listResponses: (slug, opts) =>
       client.request('GET', `/api/questionnaires/${slug}/responses`, {
-        query: opts?.includeTest != null ? { includeTest: opts.includeTest } : undefined,
+        query: {
+          orgSlug: opts.orgSlug,
+          ...(opts.includeTest != null ? { includeTest: opts.includeTest } : {}),
+        },
       }),
-    getResponse: (id) => client.request('GET', `/api/questionnaires/responses/${id}`),
-    deleteTestResponse: (id) =>
-      client.request('DELETE', `/api/questionnaires/responses/${id}`, { parseJson: false }),
+    getResponse: (id, orgSlug) =>
+      client.request('GET', `/api/questionnaires/responses/${id}`, { query: { orgSlug } }),
+    deleteTestResponse: (id, orgSlug) =>
+      client.request('DELETE', `/api/questionnaires/responses/${id}`, {
+        query: { orgSlug },
+        parseJson: false,
+      }),
     submitTestResponse: (slug, version, body) =>
       client.request('POST', `/api/questionnaires/${slug}/${version}/test-response`, { body }),
     createTestAssignment: (body) =>

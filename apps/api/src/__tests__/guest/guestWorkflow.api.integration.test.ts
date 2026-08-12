@@ -6,10 +6,14 @@ import request from 'supertest'
 import { STUB_WORKFLOW_DEFINITION_SLUGS } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
+import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { CdrPatient } from '../../entities/CdrPatient'
+import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Org } from '../../entities/Org'
 import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
 import { User } from '../../entities/User'
 import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
+import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { WORKFLOW_AUDIT_ACTIONS } from '../../audit/workflowAuditActions'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
@@ -75,6 +79,58 @@ async function enableGuestFeature(orgId: number): Promise<void> {
   await AppDataSource.getRepository(OrgFeatureOverride).save(row)
 }
 
+async function makeCdrPatient(
+  orgId: number,
+  opts: { dateOfBirth: string; phone: string },
+): Promise<CdrPatient> {
+  const run = new CdrIngestionRun()
+  run.orgId = orgId
+  run.slug = generateSlug()
+  run.importMechanism = 2
+  run.sourceRef = 'guest-knowledge-test'
+  run.startedAt = new Date()
+  run.status = 'running'
+  await AppDataSource.getRepository(CdrIngestionRun).save(run)
+
+  const cap = new CdrSourceCapture()
+  cap.orgId = orgId
+  cap.slug = generateSlug()
+  cap.firstRunId = run.id
+  cap.lastRunId = run.id
+  cap.ehrSystem = 1
+  cap.ehrRecordKind = 'patient'
+  cap.ehrRecordId = generateSlug()
+  cap.payloadHash = 'd'.repeat(64)
+  cap.hashVersion = 1
+  cap.rawPayload = { id: cap.ehrRecordId }
+  cap.firstSeenAt = new Date()
+  cap.lastSeenAt = new Date()
+  await AppDataSource.getRepository(CdrSourceCapture).save(cap)
+
+  const patient = new CdrPatient()
+  patient.orgId = orgId
+  patient.slug = generateSlug()
+  patient.sourceCaptureId = cap.id
+  patient.ehrSystem = 1
+  patient.ehrId = cap.ehrRecordId
+  patient.givenName = 'Pat'
+  patient.familyName = 'Patient'
+  patient.displayFullName = 'Pat Patient'
+  patient.dateOfBirth = opts.dateOfBirth
+  patient.phone = opts.phone
+  patient.deactivatedAt = null
+  return AppDataSource.getRepository(CdrPatient).save(patient)
+}
+
+function guestSidFromResponse(res: { headers: { [key: string]: unknown } }): string | undefined {
+  const raw = res.headers['set-cookie']
+  if (raw == null) return undefined
+  const cookies = Array.isArray(raw) ? raw : [raw]
+  const name = getGuestSessionCookieName()
+  const row = cookies.find((c) => typeof c === 'string' && c.startsWith(`${name}=`))
+  return typeof row === 'string' ? row.split(';')[0] : undefined
+}
+
 function makeTestApp(getPrincipal: () => Principal | undefined) {
   const app = express()
   app.use(express.json())
@@ -115,6 +171,7 @@ async function createAndIssue(
   opts: {
     verificationPolicy?: string
     definitionSlug?: string
+    subjectPatientSlug?: string
     items?: Array<{ definitionSlug: string; isRequired?: boolean }>
   } = {},
 ): Promise<{ slug: string; rawToken: string; grantId: number; itemIds: number[] }> {
@@ -124,6 +181,7 @@ async function createAndIssue(
       recipientName: 'Test Recipient',
       recipientEmail: 'recipient@example.com',
       verificationPolicy: opts.verificationPolicy ?? 'none',
+      ...(opts.subjectPatientSlug != null ? { subjectPatientSlug: opts.subjectPatientSlug } : {}),
       items: opts.items ?? [
         { definitionSlug: opts.definitionSlug ?? STUB_WORKFLOW_DEFINITION_SLUGS.consulting },
       ],
@@ -218,9 +276,14 @@ describeOrSkip('guest workflow platform', () => {
   })
 
   it('gates PHI items until guest verifies', async () => {
+    const patient = await makeCdrPatient(org.id, {
+      dateOfBirth: '1985-06-01',
+      phone: '+16145559999',
+    })
     const { rawToken, itemIds } = await createAndIssue(agent, {
       verificationPolicy: 'knowledge_and_otp',
       definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.intake,
+      subjectPatientSlug: patient.slug,
     })
     const itemId = itemIds[0]!
     const guestAgent = request.agent(makeTestApp(() => undefined))
@@ -231,6 +294,181 @@ describeOrSkip('guest workflow platform', () => {
 
     const packet = await guestAgent.get('/guest/packet').expect(200)
     expect(packet.body.items[0].gated).toBe(true)
+  })
+
+  it('does not gate PHI items when verification policy is none', async () => {
+    const { rawToken, itemIds } = await createAndIssue(agent, {
+      verificationPolicy: 'none',
+      definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.intake,
+    })
+    const itemId = itemIds[0]!
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: rawToken }).expect(200)
+
+    const packet = await guestAgent.get('/guest/packet').expect(200)
+    expect(packet.body.verified).toBe(true)
+    expect(packet.body.items[0].gated).toBe(false)
+
+    await guestAgent.get(`/guest/items/${itemId}`).expect(200)
+    const submit = await guestAgent.post(`/guest/items/${itemId}/submit`).expect(200)
+    expect(submit.body.submitted).toBe(true)
+
+    const packetReads = await AppDataSource.getRepository(AuditLog).find({
+      where: { action: WORKFLOW_AUDIT_ACTIONS.PACKET_READ },
+      order: { createdAt: 'DESC' },
+      take: 10,
+    })
+    expect(packetReads.some((r) => r.actorOrgId === org.id)).toBe(true)
+    const itemReads = await AppDataSource.getRepository(AuditLog).find({
+      where: { action: WORKFLOW_AUDIT_ACTIONS.ITEM_READ, resourceId: itemId },
+      order: { createdAt: 'DESC' },
+      take: 5,
+    })
+    expect(itemReads.length).toBeGreaterThan(0)
+    const itemRead = itemReads[0]!
+    expect(itemRead.details).toEqual(
+      expect.objectContaining({
+        assignmentSlug: packet.body.assignmentSlug,
+        itemId,
+        isPhi: true,
+      }),
+    )
+  })
+
+  it('audits staff item response reads and denies without PHI access', async () => {
+    const { slug, rawToken, itemIds } = await createAndIssue(agent, {
+      verificationPolicy: 'none',
+      definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.intake,
+    })
+    const itemId = itemIds[0]!
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: rawToken }).expect(200)
+    await guestAgent.post(`/guest/items/${itemId}/submit`).expect(200)
+
+    const ok = await agent.get(`/api/workflows/assignments/${slug}/items/${itemId}/response`)
+    expect(ok.status).toBe(200)
+    expect(ok.body.isPhi).toBe(true)
+
+    const readEvents = await AppDataSource.getRepository(AuditLog).find({
+      where: { action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_READ },
+      order: { createdAt: 'DESC' },
+      take: 10,
+    })
+    expect(readEvents.some((e) => e.details && JSON.stringify(e.details).includes(slug))).toBe(true)
+    const responseRow = await AppDataSource.getRepository(WorkflowResponse).findOne({
+      where: { workflowAssignmentItemId: itemId },
+    })
+    expect(responseRow).not.toBeNull()
+    expect(readEvents.some((e) => e.resourceId === responseRow!.id)).toBe(true)
+
+    const noPhi = adminPrincipal(user.id, org.id, org.slug, org.type)
+    noPhi.canAccessPhi = false
+    const deniedAgent = request.agent(makeTestApp(() => noPhi))
+    const denied = await deniedAgent.get(
+      `/api/workflows/assignments/${slug}/items/${itemId}/response`,
+    )
+    expect(denied.status).toBe(403)
+  })
+
+  it('rejects knowledge verification policy without a subject patient', async () => {
+    const res = await agent
+      .post('/api/workflows/assignments')
+      .send({
+        recipientName: 'No Patient',
+        recipientEmail: 'np@example.com',
+        verificationPolicy: 'knowledge',
+        items: [{ definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.consulting }],
+      })
+      .expect(400)
+    expect(res.body.detail ?? res.body.title).toMatch(/subject patient/i)
+  })
+
+  it('patches subject patient on a draft knowledge assignment', async () => {
+    const first = await makeCdrPatient(org.id, {
+      dateOfBirth: '1991-02-02',
+      phone: '+16145550001',
+    })
+    const second = await makeCdrPatient(org.id, {
+      dateOfBirth: '1992-03-03',
+      phone: '+16145550002',
+    })
+    const createRes = await agent
+      .post('/api/workflows/assignments')
+      .send({
+        recipientName: 'Draft Patient',
+        recipientEmail: 'draft-pat@example.com',
+        verificationPolicy: 'knowledge',
+        subjectPatientSlug: first.slug,
+        items: [{ definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.consulting }],
+      })
+      .expect(201)
+    const slug = createRes.body.slug as string
+    expect(createRes.body.subjectPatientSlug).toBe(first.slug)
+
+    const patched = await agent
+      .patch(`/api/workflows/assignments/${slug}`)
+      .send({ subjectPatientSlug: second.slug })
+      .expect(200)
+    expect(patched.body.subjectPatientSlug).toBe(second.slug)
+
+    const issued = await createAndIssue(agent, {
+      verificationPolicy: 'knowledge',
+      subjectPatientSlug: first.slug,
+    })
+    await agent
+      .patch(`/api/workflows/assignments/${issued.slug}`)
+      .send({ subjectPatientSlug: second.slug })
+      .expect(400)
+  })
+
+  it('verifies knowledge factors against the assignment subject patient', async () => {
+    const patient = await makeCdrPatient(org.id, {
+      dateOfBirth: '1990-01-15',
+      phone: '+16145551234',
+    })
+    const { rawToken, itemIds } = await createAndIssue(agent, {
+      verificationPolicy: 'knowledge',
+      definitionSlug: STUB_WORKFLOW_DEFINITION_SLUGS.intake,
+      subjectPatientSlug: patient.slug,
+    })
+    const itemId = itemIds[0]!
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    await guestAgent.post('/guest/claim').send({ token: rawToken }).expect(200)
+
+    const blocked = await guestAgent.get(`/guest/items/${itemId}`).expect(403)
+    expect(blocked.body.type).toBe('/problems/guest-verification-required')
+
+    await guestAgent
+      .post('/guest/verify')
+      .send({ dateOfBirth: '1990-01-01', phoneLastFour: '1234' })
+      .expect(403)
+
+    await guestAgent
+      .post('/guest/verify')
+      .send({ dateOfBirth: '1990-01-15', phoneLastFour: '1234' })
+      .expect(200)
+
+    const packet = await guestAgent.get('/guest/packet').expect(200)
+    expect(packet.body.verified).toBe(true)
+    expect(packet.body.items[0].gated).toBe(false)
+    await guestAgent.get(`/guest/items/${itemId}`).expect(200)
+  })
+
+  it('regenerates the guest session id on claim', async () => {
+    const first = await createAndIssue(agent)
+    const guestAgent = request.agent(makeTestApp(() => undefined))
+    const claim1 = await guestAgent.post('/guest/claim').send({ token: first.rawToken }).expect(200)
+    const sid1 = guestSidFromResponse(claim1)
+    expect(sid1).toBeTruthy()
+
+    const second = await createAndIssue(agent)
+    const claim2 = await guestAgent
+      .post('/guest/claim')
+      .send({ token: second.rawToken })
+      .expect(200)
+    const sid2 = guestSidFromResponse(claim2)
+    expect(sid2).toBeTruthy()
+    expect(sid2).not.toBe(sid1)
   })
 
   it('returns uniform response for revoked grant', async () => {

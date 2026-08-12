@@ -395,12 +395,12 @@ Findings are ordered by severity, then by category.
 
 - **Severity:** Low
 - **Category:** Security
-- **Location:** [`apps/api/src/controllers/documentController.ts`](../apps/api/src/controllers/documentController.ts) `downloadUrl` (703–734); TTL default 900s in env
-- **Issue:** AuthZ is checked at issuance; the resulting S3 URL works for anyone who obtains it until expiry. Expected for presigns, but relevant if URLs leak via logs, referrer, or screenshots.
+- **Location:** Removed `GET /api/documents/:slug/download-url`. Web uses authenticated `GET /:slug/content` (`DOCUMENT_CONTENT_READ` audit). Upload `presignPut` remains.
+- **Issue:** AuthZ was checked at issuance; the resulting S3 URL worked for anyone who obtained it until expiry.
 - **Impact:** Short-lived unauthorized download of operational (non-PHI) documents if URL is forwarded.
-- **Evidence:** `presignGet` with configurable TTL; no additional token binding.
-- **Reproduction:** Issue download URL; open in private browser without session cookie — object downloads until expiry.
-- **Recommended fix:** Keep TTL short; never log full URLs; consider CloudFront signed cookies for browser downloads if leakage becomes an issue.
+- **Evidence:** Product path now streams bytes through the API; presigned GET is no longer minted for downloads.
+- **Reproduction:** n/a — route removed.
+- **Recommended fix:** Done — remove product download-url; never log storage keys.
 - **Confidence:** Confirmed
 
 ---
@@ -509,12 +509,12 @@ Findings are ordered by severity, then by category.
 
 Paste-import commits (Locations / Equipment) reuse the existing create/update actions and add one summary action per batch:
 
-| Action | When | `details` highlights |
-| ------ | ---- | -------------------- |
-| `LOCATION_CREATED` / `LOCATION_UPDATED` | Per successful location row on commit | `source: 'import'`, `importBatchId`, plus slug/name (create) or `changed` fields (update) |
-| `EQUIPMENT_CREATED` / `EQUIPMENT_UPDATED` | Per successful equipment row on commit | `source: 'import'`, `importBatchId`, plus identifying fields / `changed` |
-| `LOCATION_IMPORT_COMMITTED` | Once after a location commit batch | `source: 'import'`, `importBatchId`, summary counts (`total`, `ok`, `error`, `duplicate`, `created`, `updated`, `skipped`) |
-| `EQUIPMENT_IMPORT_COMMITTED` | Once after an equipment commit batch | Same shape as location summary |
+| Action                                    | When                                   | `details` highlights                                                                                                       |
+| ----------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `LOCATION_CREATED` / `LOCATION_UPDATED`   | Per successful location row on commit  | `source: 'import'`, `importBatchId`, plus slug/name (create) or `changed` fields (update)                                  |
+| `EQUIPMENT_CREATED` / `EQUIPMENT_UPDATED` | Per successful equipment row on commit | `source: 'import'`, `importBatchId`, plus identifying fields / `changed`                                                   |
+| `LOCATION_IMPORT_COMMITTED`               | Once after a location commit batch     | `source: 'import'`, `importBatchId`, summary counts (`total`, `ok`, `error`, `duplicate`, `created`, `updated`, `skipped`) |
+| `EQUIPMENT_IMPORT_COMMITTED`              | Once after an equipment commit batch   | Same shape as location summary                                                                                             |
 
 Dry-run requests do not write audit rows. `importBatchId` is a hex id shared across all events for that POST so operators can reconstruct a paste session. Harvested locations continue to use `source: 'harvest'` on the same create/update vocabulary (see CDR ops docs).
 

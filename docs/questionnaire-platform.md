@@ -148,17 +148,18 @@ Test responses use the same validation and scoring as production responses. Gues
 
 ### Platform catalog (operators only)
 
-| Method | Path                                               | Purpose                                                                     |
-| ------ | -------------------------------------------------- | --------------------------------------------------------------------------- |
-| GET    | `/api/questionnaires`                              | List all versions                                                           |
-| GET    | `/api/questionnaires/:slug/:version`               | Detail + schema                                                             |
-| POST   | `/api/questionnaires`                              | Create draft                                                                |
-| POST   | `/api/questionnaires/:slug/publish`                | Publish draft                                                               |
-| POST   | `/api/questionnaires/:slug/:version/deprecate`     | Retire version                                                              |
-| GET    | `/api/questionnaires/:slug/responses`              | List responses across all versions of a questionnaire (`?includeTest=true`) |
-| GET    | `/api/questionnaires/responses/:id`                | Response detail (answers + scores)                                          |
-| POST   | `/api/questionnaires/:slug/:version/test-response` | Submit test response                                                        |
-| POST   | `/api/questionnaires/test-assignment`              | Create guest test packet + token (`surface` optional)                       |
+| Method | Path                                               | Purpose                                                                        |
+| ------ | -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| GET    | `/api/questionnaires`                              | List all versions                                                              |
+| GET    | `/api/questionnaires/:slug/:version`               | Detail + schema                                                                |
+| POST   | `/api/questionnaires`                              | Create draft                                                                   |
+| POST   | `/api/questionnaires/:slug/publish`                | Publish draft                                                                  |
+| POST   | `/api/questionnaires/:slug/:version/deprecate`     | Retire version                                                                 |
+| GET    | `/api/questionnaires/:slug/responses`              | List responses across all versions (`?orgSlug=` required; `?includeTest=true`) |
+| GET    | `/api/questionnaires/responses/:id`                | Response detail (answers + scores); `?orgSlug=` required                       |
+| DELETE | `/api/questionnaires/responses/:id`                | Delete a test response; `?orgSlug=` required                                   |
+| POST   | `/api/questionnaires/:slug/:version/test-response` | Submit test response                                                           |
+| POST   | `/api/questionnaires/test-assignment`              | Create guest test packet + token (`surface` optional)                          |
 
 ### Guest delivery (INFRA-40, unchanged routes)
 

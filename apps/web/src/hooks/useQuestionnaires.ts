@@ -5,6 +5,7 @@ import type {
   SubmitTestQuestionnaireRequest,
 } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
 
 export function useQuestionnairesList() {
   const client = useApiClient()
@@ -25,19 +26,21 @@ export function useQuestionnaireDetail(slug: string, version: number) {
 
 export function useQuestionnaireResponses(slug: string, includeTest = true) {
   const client = useApiClient()
+  const orgSlug = useActiveOrgSlug()
   return useQuery({
-    queryKey: ['questionnaires', slug, 'responses', { includeTest }],
-    queryFn: () => client.questionnaires.listResponses(slug, { includeTest }),
-    enabled: slug.length > 0,
+    queryKey: ['questionnaires', slug, 'responses', { includeTest, orgSlug }],
+    queryFn: () => client.questionnaires.listResponses(slug, { includeTest, orgSlug: orgSlug! }),
+    enabled: slug.length > 0 && orgSlug != null && orgSlug.length > 0,
   })
 }
 
 export function useQuestionnaireResponse(id: number) {
   const client = useApiClient()
+  const orgSlug = useActiveOrgSlug()
   return useQuery({
-    queryKey: ['questionnaires', 'responses', id],
-    queryFn: () => client.questionnaires.getResponse(id),
-    enabled: id > 0,
+    queryKey: ['questionnaires', 'responses', id, orgSlug],
+    queryFn: () => client.questionnaires.getResponse(id, orgSlug!),
+    enabled: id > 0 && orgSlug != null && orgSlug.length > 0,
   })
 }
 
@@ -86,8 +89,14 @@ export function useSubmitTestQuestionnaire(slug: string, version: number) {
 export function useDeleteTestResponse() {
   const client = useApiClient()
   const qc = useQueryClient()
+  const orgSlug = useActiveOrgSlug()
   return useMutation({
-    mutationFn: (id: number) => client.questionnaires.deleteTestResponse(id),
+    mutationFn: (id: number) => {
+      if (orgSlug == null || orgSlug.length === 0) {
+        return Promise.reject(new Error('Organization context is required'))
+      }
+      return client.questionnaires.deleteTestResponse(id, orgSlug)
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['questionnaires'] }),
   })
 }

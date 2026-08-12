@@ -10,6 +10,10 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import {
+  policyNeedsSubjectPatient,
+  WorkflowSubjectPatientField,
+} from '@/components/workflows/WorkflowSubjectPatientField'
 import { useMemo, useState } from 'react'
 import { formatDate } from '@/lib/format'
 
@@ -29,6 +33,7 @@ export default function WorkflowsAssignmentsRoute() {
     STUB_WORKFLOW_DEFINITION_SLUGS.consulting,
   )
   const [verificationPolicy, setVerificationPolicy] = useState<WorkflowVerificationPolicy>('none')
+  const [subjectPatientSlug, setSubjectPatientSlug] = useState<string | null>(null)
 
   const assignments = useQuery({
     queryKey: ['workflows', 'assignments'],
@@ -54,18 +59,22 @@ export default function WorkflowsAssignmentsRoute() {
     return [...fromApi, ...stubs]
   }, [definitions.data?.definitions])
 
+  const needsPatient = policyNeedsSubjectPatient(verificationPolicy)
+
   const createMutation = useMutation({
     mutationFn: () =>
       client.workflows.createAssignment({
         recipientName: recipientName.trim(),
         recipientEmail: recipientEmail.trim() || null,
         verificationPolicy,
+        ...(needsPatient && subjectPatientSlug != null ? { subjectPatientSlug } : {}),
         items: [{ definitionSlug }],
       }),
     onSuccess: () => {
       toast.success('Assignment created')
       setRecipientName('')
       setRecipientEmail('')
+      setSubjectPatientSlug(null)
       void qc.invalidateQueries({ queryKey: ['workflows', 'assignments'] })
     },
     onError: (e: Error) => toast.error(e.message),
@@ -134,10 +143,17 @@ export default function WorkflowsAssignmentsRoute() {
             ))}
           </select>
         </Field>
+        {needsPatient ? (
+          <WorkflowSubjectPatientField
+            patientSlug={subjectPatientSlug}
+            onPatientSlugChange={setSubjectPatientSlug}
+          />
+        ) : null}
         <Button
           disabled={
             recipientName.trim().length === 0 ||
             definitionSlug.length === 0 ||
+            (needsPatient && subjectPatientSlug == null) ||
             createMutation.isPending
           }
           onClick={() => createMutation.mutate()}

@@ -260,16 +260,20 @@ export default function App() {
                     element={<Navigate to="/operational/equipment/audiology" replace />}
                   />
                   <Route
-                    path="/operational/equipment/import"
-                    element={<OperationalEquipmentImportRoute />}
-                  />
-                  <Route
                     path="/operational/equipment/audiology"
                     element={<AudiologyEquipmentRoute />}
                   />
                   <Route
+                    path="/operational/equipment/audiology/import"
+                    element={<OperationalEquipmentImportRoute category="audiology" />}
+                  />
+                  <Route
                     path="/operational/equipment/business"
                     element={<BusinessEquipmentRoute />}
+                  />
+                  <Route
+                    path="/operational/equipment/business/import"
+                    element={<OperationalEquipmentImportRoute category="business" />}
                   />
                 </Route>
                 <Route element={<RequirePhiAccess />}>
@@ -291,9 +295,11 @@ export default function App() {
                     </Route>
                   </Route>
                 </Route>
-                <Route element={<RequireFeatureLayout feature="guest-workflow-access" />}>
-                  <Route path="/workflows" element={<WorkflowsAssignmentsRoute />} />
-                  <Route path="/workflows/:slug" element={<WorkflowAssignmentDetailRoute />} />
+                <Route element={<RequirePhiAccess />}>
+                  <Route element={<RequireFeatureLayout feature="guest-workflow-access" />}>
+                    <Route path="/workflows" element={<WorkflowsAssignmentsRoute />} />
+                    <Route path="/workflows/:slug" element={<WorkflowAssignmentDetailRoute />} />
+                  </Route>
                 </Route>
                 <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />
@@ -355,14 +361,16 @@ export default function App() {
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
-                  <Route
-                    path="questionnaires/:slug/responses/:responseId"
-                    element={<AdminQuestionnaireResponseDetailRoute />}
-                  />
-                  <Route
-                    path="questionnaires/:slug/responses"
-                    element={<AdminQuestionnaireResponsesRoute />}
-                  />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="questionnaires/:slug/responses/:responseId"
+                      element={<AdminQuestionnaireResponseDetailRoute />}
+                    />
+                    <Route
+                      path="questionnaires/:slug/responses"
+                      element={<AdminQuestionnaireResponsesRoute />}
+                    />
+                  </Route>
                   <Route
                     path="questionnaires/:slug/:version"
                     element={<AdminQuestionnaireDetailRoute />}

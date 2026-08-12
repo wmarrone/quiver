@@ -323,7 +323,25 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid id')
       return
     }
-    const deleted = await deleteTestResponse(dataSource, id)
+    const orgSlug = typeof req.query.orgSlug === 'string' ? req.query.orgSlug.trim() : ''
+    if (orgSlug.length === 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'orgSlug is required',
+        'Pass ?orgSlug=<organization-slug> to scope the test response to one tenant.',
+      )
+      return
+    }
+    const org = await dataSource.getRepository(Org).findOne({
+      where: { slug: orgSlug, deactivatedAt: IsNull() },
+    })
+    if (org == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+      return
+    }
+    const deleted = await deleteTestResponse(dataSource, id, { ownerOrgId: org.id })
     if (!deleted) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Test response not found')
       return
@@ -332,6 +350,7 @@ export function createQuestionnairesController(dataSource: DataSource) {
       action: WORKFLOW_AUDIT_ACTIONS.TEST_RESPONSE_DELETED,
       resourceType: QUESTIONNAIRE_AUDIT_RESOURCE_TYPES.response,
       resourceId: id,
+      details: { ownerOrgId: org.id, orgSlug: org.slug },
     })
     res.status(204).end()
   }
@@ -361,9 +380,11 @@ export function createQuestionnairesController(dataSource: DataSource) {
         process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test'
           ? buildGuestMagicLinkUrl(assignment, rawToken)
           : undefined
+      const grantToken =
+        process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test' ? rawToken : undefined
       res.status(201).json({
         assignmentSlug: assignment.slug,
-        grantToken: rawToken,
+        ...(grantToken != null ? { grantToken } : {}),
         ...(devLinkUrl != null ? { devLinkUrl } : {}),
       })
     } catch (e) {

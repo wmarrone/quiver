@@ -187,10 +187,12 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
 
   it('segregates test responses from default listing', async () => {
     const withoutTest = await agent
-      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses`)
+      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?orgSlug=${org.slug}`)
       .expect(200)
     const withTest = await agent
-      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?includeTest=true`)
+      .get(
+        `/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?includeTest=true&orgSlug=${org.slug}`,
+      )
       .expect(200)
     expect(withTest.body.items.length).toBeGreaterThanOrEqual(withoutTest.body.items.length)
   })
@@ -362,9 +364,11 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
       .expect(201)
 
     const responseId = submitRes.body.responseId as number
-    await agent.get(`/api/questionnaires/responses/${responseId}`).expect(200)
+    await agent.get(`/api/questionnaires/responses/${responseId}?orgSlug=${org.slug}`).expect(200)
     await agent
-      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?includeTest=true`)
+      .get(
+        `/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses?includeTest=true&orgSlug=${org.slug}`,
+      )
       .expect(200)
 
     const auditRepo = AppDataSource.getRepository(AuditLog)
@@ -403,6 +407,9 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
       .post('/api/questionnaires/test-assignment')
       .send({ definitionSlug: slug })
       .expect(201)
+
+    expect(createRes.body.grantToken).toBeTruthy()
+    expect(createRes.body.devLinkUrl).toBeTruthy()
 
     const guestAgent = request.agent(makeTestApp(() => undefined))
     await guestAgent.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
@@ -448,6 +455,23 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     await guestAgent.get(`/guest/items/${itemId}`).expect(200)
   })
 
+  it('omits grantToken from test-assignment when not in dev or test', async () => {
+    const prev = process.env.QUIVER_ENV
+    process.env.QUIVER_ENV = 'production'
+    try {
+      const { slug } = await createDraftQuestionnaire(agent)
+      const createRes = await agent
+        .post('/api/questionnaires/test-assignment')
+        .send({ definitionSlug: slug })
+        .expect(201)
+      expect(createRes.body.grantToken).toBeUndefined()
+      expect(createRes.body.devLinkUrl).toBeUndefined()
+      expect(createRes.body.assignmentSlug).toBeTruthy()
+    } finally {
+      process.env.QUIVER_ENV = prev
+    }
+  })
+
   it('rejects real workflow assignment with a draft definition', async () => {
     const { slug, version } = await createDraftQuestionnaire(agent)
     await agent
@@ -457,5 +481,40 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
         items: [{ definitionSlug: slug, definitionVersion: version }],
       })
       .expect(400)
+  })
+
+  it('requires orgSlug on questionnaire response list and detail', async () => {
+    await agent
+      .get(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/responses`)
+      .expect(400)
+    const submitRes = await agent
+      .post(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/1/test-response`)
+      .send({ answers: validAnswers })
+      .expect(201)
+    await agent.get(`/api/questionnaires/responses/${submitRes.body.responseId}`).expect(400)
+    await agent
+      .get(`/api/questionnaires/responses/${submitRes.body.responseId}?orgSlug=no-such-org`)
+      .expect(404)
+  })
+
+  it('scopes test response delete to the requested org', async () => {
+    const submitRes = await agent
+      .post(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/1/test-response`)
+      .send({ answers: validAnswers })
+      .expect(201)
+    const responseId = submitRes.body.responseId as number
+
+    await agent.delete(`/api/questionnaires/responses/${responseId}`).expect(400)
+
+    const otherOrg = await makePlatformOrg()
+    await agent
+      .delete(`/api/questionnaires/responses/${responseId}?orgSlug=${otherOrg.slug}`)
+      .expect(404)
+
+    await agent
+      .delete(`/api/questionnaires/responses/${responseId}?orgSlug=${org.slug}`)
+      .expect(204)
+
+    await agent.get(`/api/questionnaires/responses/${responseId}?orgSlug=${org.slug}`).expect(404)
   })
 })

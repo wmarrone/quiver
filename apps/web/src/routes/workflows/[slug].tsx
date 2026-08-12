@@ -4,9 +4,20 @@ import { toast } from 'sonner'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
-import type { IssueGrantResponse, KioskGrantResponse } from '@quiver/types'
+import type {
+  IssueGrantResponse,
+  KioskGrantResponse,
+  WorkflowAssignmentItemResponse,
+} from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { formatDateTime } from '@/lib/format'
+import { useSessionQuery } from '@/hooks/useSession'
+import { sessionCanAccessPhi } from '@/lib/phiAccess'
+import {
+  policyNeedsSubjectPatient,
+  WorkflowSubjectPatientField,
+} from '@/components/workflows/WorkflowSubjectPatientField'
+import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
 import { useEffect, useMemo, useState } from 'react'
 
 function toDatetimeLocalValue(iso: string): string {
@@ -24,6 +35,10 @@ export default function WorkflowAssignmentDetailRoute() {
   const [editName, setEditName] = useState('')
   const [editEmail, setEditEmail] = useState('')
   const [editExpiresLocal, setEditExpiresLocal] = useState('')
+  const [subjectPatientSlug, setSubjectPatientSlug] = useState<string | null>(null)
+  const [viewingItemId, setViewingItemId] = useState<number | null>(null)
+  const { data: session } = useSessionQuery()
+  const canAccessPhi = sessionCanAccessPhi(session?.principal)
 
   const detail = useQuery({
     queryKey: ['workflows', 'assignment', slug],
@@ -42,6 +57,7 @@ export default function WorkflowAssignmentDetailRoute() {
     setEditName(a.recipientName)
     setEditEmail(a.recipientEmail ?? '')
     setEditExpiresLocal(toDatetimeLocalValue(a.expiresAt))
+    setSubjectPatientSlug(a.subjectPatientSlug)
   }, [detail.data])
 
   const addableDefinitions = useMemo(() => {
@@ -121,17 +137,26 @@ export default function WorkflowAssignmentDetailRoute() {
   })
 
   const patchAssignment = useMutation({
-    mutationFn: () =>
-      client.workflows.patchAssignment(slug!, {
+    mutationFn: () => {
+      const needsPatient = policyNeedsSubjectPatient(detail.data!.verificationPolicy)
+      return client.workflows.patchAssignment(slug!, {
         recipientName: editName.trim(),
         recipientEmail: editEmail.trim() || null,
         expiresAt: new Date(editExpiresLocal).toISOString(),
-      }),
+        ...(detail.data?.status === 'draft' && needsPatient ? { subjectPatientSlug } : {}),
+      })
+    },
     onSuccess: () => {
       toast.success('Assignment updated')
       invalidate()
     },
     onError: (e: Error) => toast.error(e.message),
+  })
+
+  const itemResponse = useQuery({
+    queryKey: ['workflows', 'assignment', slug, 'item-response', viewingItemId],
+    queryFn: () => client.workflows.getAssignmentItemResponse(slug!, viewingItemId!),
+    enabled: slug != null && viewingItemId != null,
   })
 
   if (detail.isLoading || detail.data == null) {
@@ -141,6 +166,7 @@ export default function WorkflowAssignmentDetailRoute() {
   const a = detail.data
   const isDraft = a.status === 'draft'
   const canEdit = a.status !== 'completed' && a.status !== 'revoked'
+  const needsPatient = policyNeedsSubjectPatient(a.verificationPolicy)
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
@@ -160,6 +186,12 @@ export default function WorkflowAssignmentDetailRoute() {
         <dd>{formatDateTime(a.expiresAt)}</dd>
         <dt className="text-muted-foreground">Verification</dt>
         <dd>{a.verificationPolicy}</dd>
+        {a.subjectPatientSlug != null || needsPatient ? (
+          <>
+            <dt className="text-muted-foreground">Subject patient</dt>
+            <dd>{a.subjectPatientSlug ?? '—'}</dd>
+          </>
+        ) : null}
       </dl>
 
       {canEdit ? (
@@ -191,10 +223,17 @@ export default function WorkflowAssignmentDetailRoute() {
               onChange={(e) => setEditExpiresLocal(e.target.value)}
             />
           </Field>
+          {isDraft && needsPatient ? (
+            <WorkflowSubjectPatientField
+              patientSlug={subjectPatientSlug}
+              onPatientSlugChange={setSubjectPatientSlug}
+            />
+          ) : null}
           <Button
             disabled={
               editName.trim().length === 0 ||
               editExpiresLocal.length === 0 ||
+              (isDraft && needsPatient && subjectPatientSlug == null) ||
               patchAssignment.isPending
             }
             onClick={() => patchAssignment.mutate()}
@@ -268,6 +307,17 @@ export default function WorkflowAssignmentDetailRoute() {
               </span>
               <span className="flex items-center gap-2">
                 <span className="text-muted-foreground">{item.status}</span>
+                {item.isPhi && !canAccessPhi ? null : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setViewingItemId((current) => (current === item.id ? null : item.id))
+                    }
+                  >
+                    {viewingItemId === item.id ? 'Hide responses' : 'View responses'}
+                  </Button>
+                )}
                 {isDraft ? (
                   <Button
                     variant="ghost"
@@ -282,6 +332,25 @@ export default function WorkflowAssignmentDetailRoute() {
             </li>
           ))}
         </ul>
+        {viewingItemId != null ? (
+          <div className="mt-3 rounded-lg border p-4">
+            <h3 className="mb-2 text-sm font-medium">Item responses</h3>
+            {itemResponse.isLoading ? (
+              <p className="text-muted-foreground text-sm">Loading…</p>
+            ) : itemResponse.isError ? (
+              <p className="text-destructive text-sm">Unable to load responses.</p>
+            ) : itemResponse.data != null ? (
+              <JsonCodeBlock
+                value={
+                  {
+                    answers: itemResponse.data.answers,
+                    submittedAt: itemResponse.data.submittedAt,
+                  } satisfies Pick<WorkflowAssignmentItemResponse, 'answers' | 'submittedAt'>
+                }
+              />
+            ) : null}
+          </div>
+        ) : null}
         {isDraft ? (
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <Field className="min-w-[16rem] flex-1">

@@ -50,7 +50,7 @@ export async function loadGuestItemDetail(
 ) {
   const item = await dataSource.getRepository(WorkflowAssignmentItem).findOne({
     where: { id: itemId, workflowAssignmentId: principal.assignmentId },
-    relations: { workflowDefinition: true },
+    relations: { workflowDefinition: true, workflowAssignment: true },
   })
   if (item == null) return null
   const definition = item.workflowDefinition

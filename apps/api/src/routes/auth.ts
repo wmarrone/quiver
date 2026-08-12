@@ -58,6 +58,7 @@ import {
   respondCustomAuthOtp,
 } from '../services/cognito/cognitoOtpAuth'
 import { decryptRefreshToken, encryptRefreshToken } from '../services/auth/refreshTokenCipher'
+import { regenerateSession } from '../http/regenerateSession'
 
 const OTP_ATTEMPT_TTL_MS = 15 * 60 * 1000
 
@@ -70,19 +71,6 @@ export type AuthRoutesDeps = {
   cognitoAppClient: CognitoAppClientCredentials
   callbackRedirectUri: string
   spaBaseUrl: string
-}
-
-function regenerateSession(req: Request): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (typeof req.session.regenerate !== 'function') {
-      resolve()
-      return
-    }
-    req.session.regenerate((err) => {
-      if (err) reject(err)
-      else resolve()
-    })
-  })
 }
 
 function appendQuery(u: string, p: Record<string, string>): string {

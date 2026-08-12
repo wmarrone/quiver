@@ -1,7 +1,10 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createLocationTagController } from '../controllers/locationTagController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import {
+  requireAnyFeatureOrOperator,
+  requireFeatureOrOperator,
+} from '../services/authz/featureGuards'
 
 export function createLocationTagsRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
@@ -11,10 +14,7 @@ export function createLocationTagsRouter(dataSource: DataSource): ReturnType<typ
     'operational.equipment.manage',
     'vcp.planner',
   ])
-  const write = requireAnyFeatureOrOperator(dataSource, [
-    'operational.facilities.manage',
-    'operational.equipment.manage',
-  ])
+  const write = requireFeatureOrOperator(dataSource, 'operational.facilities.manage')
   r.get('/', read, c.list)
   r.post('/', write, c.create)
   r.get('/:slug', read, c.get)

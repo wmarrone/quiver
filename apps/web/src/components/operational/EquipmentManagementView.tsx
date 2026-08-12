@@ -333,17 +333,9 @@ export function EquipmentManagementView({
 
   const toolbarEnd = (
     <>
-      {!hideChrome ? (
+      {!hideChrome && category != null ? (
         <Button type="button" variant="outline" asChild>
-          <Link
-            to={
-              lockedCategory
-                ? `/operational/equipment/import?category=${category}`
-                : '/operational/equipment/import'
-            }
-          >
-            Import
-          </Link>
+          <Link to={`/operational/equipment/${category}/import`}>Import</Link>
         </Button>
       ) : null}
       <Button

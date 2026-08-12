@@ -1,4 +1,6 @@
 import type { Request, Response } from 'express'
+import express from 'express'
+import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DOCUMENT_HOST_TYPE_BY_KEY,
@@ -7,12 +9,21 @@ import {
   PLATFORM_ORG_TYPE_CODE,
 } from '@quiver/types'
 import { createDocumentController } from '../../controllers/documentController'
+import { createDocumentsRouter } from '../../routes/documents'
 import type { DocumentStorageService } from '../../services/documents/DocumentStorageService'
 import type { Principal } from '../../types/principal'
 
 vi.mock('../../services/operational/resolveOpsScope', () => ({
   resolveOpsScope: vi.fn(),
   resolveOpsScopeOrgIds: vi.fn(async () => [1, 10]),
+}))
+
+const mockIsFeatureEnabled = vi.fn(async (key: string) => key !== 'never')
+
+vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
+  FeatureAccessResolver: vi.fn().mockImplementation(() => ({
+    isFeatureEnabled: (key: string) => mockIsFeatureEnabled(key),
+  })),
 }))
 
 import { resolveOpsScope } from '../../services/operational/resolveOpsScope'
@@ -136,6 +147,7 @@ describe('documentController', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mockIsFeatureEnabled.mockImplementation(async (key: string) => key !== 'never')
     orgRepo = makeRepo({
       findOne: vi.fn().mockResolvedValue({
         id: 5,
@@ -408,34 +420,24 @@ describe('documentController', () => {
     expect(documentRepo.createQueryBuilder).not.toHaveBeenCalled()
   })
 
-  it('downloadUrl defaults to attachment disposition', async () => {
-    documentRepo.findOne = vi.fn().mockResolvedValue({
-      id: 7,
-      slug: 'docabcdefghijklmnopqrs12',
-      orgId: 5,
-      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
-      hostId: 20,
-      documentType: DOCUMENT_TYPE_BY_KEY.get('contract')!.code,
-      title: 'Lease',
-      fileName: 'lease.pdf',
-      contentType: 'application/pdf',
-      byteSize: '1024',
-      storageKey: 'org/practice/contract/location/loc/doc__lease.pdf',
-      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
-      uploadedByUserId: 10,
-      notes: null,
-      deactivatedAt: null,
-      createdAt: new Date('2026-01-01T00:00:00.000Z'),
-      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-    })
+  it('list org-wide omits equipment hosts for facilities-only principals', async () => {
+    mockIsFeatureEnabled.mockImplementation(
+      async (key: string) => key === 'operational.facilities.manage',
+    )
+    const qb = {
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([]),
+    }
+    documentRepo.createQueryBuilder = vi.fn().mockReturnValue(qb)
 
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
-    await c.downloadUrl(
+    await c.list(
       {
-        principal: operatorPrincipal(),
-        params: { slug: 'docabcdefghijklmnopqrs12' },
-        query: {},
+        principal: practicePrincipal(),
+        query: { scope: 'org' },
         audit: { log: vi.fn() },
       } as unknown as Request,
       res,
@@ -443,60 +445,16 @@ describe('documentController', () => {
     )
 
     expect(res.statusCode).toBe(200)
-    expect(res.body).toMatchObject({
-      downloadUrl: 'https://s3.example/get',
-      fileName: 'lease.pdf',
-      contentType: 'application/pdf',
-    })
-    expect(storage.presignGet).toHaveBeenCalledWith(
-      'org/practice/contract/location/loc/doc__lease.pdf',
-      'lease.pdf',
-      { disposition: 'attachment', contentType: 'application/pdf' },
+    const hostFilter = qb.andWhere.mock.calls.find(
+      (call: unknown[]) => call[0] === 'd.hostType IN (:...allowedHostTypes)',
     )
+    expect(hostFilter).toBeTruthy()
+    const codes = (hostFilter![1] as { allowedHostTypes: number[] }).allowedHostTypes
+    expect(codes).toContain(DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code)
+    expect(codes).not.toContain(DOCUMENT_HOST_TYPE_BY_KEY.get('equipment')!.code)
   })
 
-  it('downloadUrl with disposition=inline presigns for browser viewing', async () => {
-    documentRepo.findOne = vi.fn().mockResolvedValue({
-      id: 7,
-      slug: 'docabcdefghijklmnopqrs12',
-      orgId: 5,
-      hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
-      hostId: 20,
-      documentType: DOCUMENT_TYPE_BY_KEY.get('photo')!.code,
-      title: 'Floor plan',
-      fileName: 'floor.png',
-      contentType: 'image/png',
-      byteSize: '2048',
-      storageKey: 'k',
-      status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
-      uploadedByUserId: null,
-      notes: null,
-      deactivatedAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-
-    const c = createDocumentController(dataSource as never, storage)
-    const res = mockRes()
-    await c.downloadUrl(
-      {
-        principal: operatorPrincipal(),
-        params: { slug: 'docabcdefghijklmnopqrs12' },
-        query: { disposition: 'inline' },
-        audit: { log: vi.fn() },
-      } as unknown as Request,
-      res,
-      vi.fn(),
-    )
-
-    expect(res.statusCode).toBe(200)
-    expect(storage.presignGet).toHaveBeenCalledWith('k', 'floor.png', {
-      disposition: 'inline',
-      contentType: 'image/png',
-    })
-  })
-
-  it('downloadUrl rejects inline for Word documents', async () => {
+  it('content rejects inline for Word documents', async () => {
     documentRepo.findOne = vi.fn().mockResolvedValue({
       id: 7,
       slug: 'docabcdefghijklmnopqrs12',
@@ -519,7 +477,7 @@ describe('documentController', () => {
 
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
-    await c.downloadUrl(
+    await c.content(
       {
         principal: operatorPrincipal(),
         params: { slug: 'docabcdefghijklmnopqrs12' },
@@ -531,7 +489,7 @@ describe('documentController', () => {
     )
 
     expect(res.statusCode).toBe(400)
-    expect(storage.presignGet).not.toHaveBeenCalled()
+    expect(storage.getObjectBytes).not.toHaveBeenCalled()
   })
 
   it('content streams object bytes with inline disposition and no-store cache', async () => {
@@ -555,6 +513,7 @@ describe('documentController', () => {
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     })
 
+    const auditLog = vi.fn()
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
     await c.content(
@@ -562,7 +521,7 @@ describe('documentController', () => {
         principal: operatorPrincipal(),
         params: { slug: 'docabcdefghijklmnopqrs12' },
         query: { disposition: 'inline' },
-        audit: { log: vi.fn() },
+        audit: { log: auditLog },
       } as unknown as Request,
       res,
       vi.fn(),
@@ -577,6 +536,19 @@ describe('documentController', () => {
       'org/practice/contract/location/loc/doc__lease.pdf',
     )
     expect(storage.presignGet).not.toHaveBeenCalled()
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DOCUMENT_CONTENT_READ',
+        resourceType: 'document',
+        resourceId: 7,
+        details: expect.objectContaining({
+          slug: 'docabcdefghijklmnopqrs12',
+          disposition: 'inline',
+          hostType: 'location',
+        }),
+      }),
+      expect.anything(),
+    )
   })
 
   it('content 404s when the S3 object is missing', async () => {
@@ -615,5 +587,16 @@ describe('documentController', () => {
     )
 
     expect(res.statusCode).toBe(404)
+  })
+
+  it('GET /:slug/download-url is gone (404)', async () => {
+    const app = express()
+    app.use((req, _res, next) => {
+      ;(req as express.Request & { principal?: Principal }).principal = operatorPrincipal()
+      next()
+    })
+    app.use('/api/documents', createDocumentsRouter(dataSource as never, storage))
+    const res = await request(app).get('/api/documents/docabcdefghijklmnopqrs12/download-url')
+    expect(res.status).toBe(404)
   })
 })

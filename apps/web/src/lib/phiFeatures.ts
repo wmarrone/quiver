@@ -5,6 +5,7 @@ export const PHI_FEATURE_KEYS = [
   'cdr.clinical-review.read',
   'bullseye.viewer',
   'bullseye.simulator',
+  'guest-workflow-access',
 ] as const satisfies readonly FeatureKey[]
 
 export function isPhiFeatureKey(key: FeatureKey): boolean {

@@ -170,7 +170,8 @@ function PacketPage() {
     return <CompletedPacket packet={packet} />
   }
 
-  const needsVerify = packet.items.some((i) => i.gated) && !packet.verified
+  const needsVerify =
+    packet.verificationPolicy !== 'none' && packet.items.some((i) => i.gated) && !packet.verified
 
   return (
     <main className="mx-auto max-w-lg space-y-4 p-8">
