@@ -8,8 +8,11 @@ import type { Principal } from '../../types/principal'
 const ORG_WIDE_ROLE = '*'
 
 /**
- * Resolves enabled features for a principal in their effective organization context.
- * @see docs for precedence (per-org overrides, then defaults).
+ * Resolves enabled features for a principal.
+ * When `isCrossOrg`, defaults and grants come from the acting user's **home** org
+ * (`orgId` / `orgType`), not the X-Org-Context target. Target-org overrides are a
+ * deny-only kill switch. Do not use Passport `homeOrg*` (that is the operator while
+ * impersonating).
  * Operators (platform home, not impersonating) receive only `platformStandalone` features here.
  */
 export class FeatureAccessResolver {
@@ -49,9 +52,29 @@ export class FeatureAccessResolver {
   }
 
   private async computeFeature(featureKey: FeatureKey): Promise<boolean> {
+    const crossOrg = this.principal.isCrossOrg
+    const overrideOrgId = crossOrg ? this.principal.orgId : this.principal.effectiveOrgId
+    const defaultOrgType = crossOrg ? this.principal.orgType : this.principal.effectiveOrgType
+
+    if (crossOrg && this.principal.effectiveOrgId !== this.principal.orgId) {
+      const targetOvr = await this.dataSource.getRepository(OrgFeatureOverride).find({
+        where: {
+          orgId: this.principal.effectiveOrgId,
+          featureKey,
+          roleKey: In([...this.principal.roleKeys, ORG_WIDE_ROLE]),
+        },
+      })
+      const targetMerged = this.mergeOverrides(
+        targetOvr.map((r) => ({ roleKey: r.roleKey, enabled: r.enabled })),
+      )
+      if (targetMerged === false) {
+        return false
+      }
+    }
+
     const ovr = await this.dataSource.getRepository(OrgFeatureOverride).find({
       where: {
-        orgId: this.principal.effectiveOrgId,
+        orgId: overrideOrgId,
         featureKey,
         roleKey: In([...this.principal.roleKeys, ORG_WIDE_ROLE]),
       },
@@ -65,7 +88,7 @@ export class FeatureAccessResolver {
 
     const defs = await this.dataSource.getRepository(FeatureDefault).find({
       where: {
-        orgType: this.principal.effectiveOrgType,
+        orgType: defaultOrgType,
         featureKey,
         roleKey: In([...this.principal.roleKeys]),
         enabled: true,

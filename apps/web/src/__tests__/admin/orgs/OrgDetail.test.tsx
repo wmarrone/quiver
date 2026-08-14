@@ -87,9 +87,7 @@ describe('Admin org detail section routes', () => {
     )
     expect(document.querySelector('#org-relationships')).not.toBeNull()
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Set portfolio network (ownership)' }),
-      ).toBeInTheDocument(),
+      expect(screen.getAllByRole('button', { name: 'Set parent network' }).length).toBeGreaterThan(0),
     )
   })
 

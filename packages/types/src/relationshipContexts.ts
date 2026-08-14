@@ -26,7 +26,7 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     key: 'portfolio',
     name: 'Portfolio',
     description:
-      'Equity or legal control: a network organization holds a practice in its portfolio (typically an MSO or holding structure over a clinic).',
+      'Equity or legal control: a parent network holds a practice in its portfolio.',
     isHierarchical: true,
     roles: {
       source: {
@@ -46,7 +46,7 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     key: 'support_service',
     name: 'Support Service',
     description:
-      'Delegated back-office (RCM, IT, billing, etc.) under contract, without equity or brand authority over the client organization.',
+      'Delegated back-office (RCM, IT, billing, or MSO-style operations) under contract, without equity or brand authority over the client organization.',
     isHierarchical: true,
     roles: {
       source: {

@@ -124,6 +124,9 @@ function shouldIncludeFeature(
   if (isPhiFeatureKey(featureKey) && !canAccessPhi) {
     return false
   }
+  if (productFamilyForFeature(featureKey) === 'clinical' && shell !== 'practice') {
+    return false
+  }
   return canAccessFeature(ac, featureKey)
 }
 

@@ -1,11 +1,13 @@
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from '@quiver/core-ui/components/ui/empty'
 import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 type EmptyStateProps = {
   title: string
@@ -16,6 +18,7 @@ type EmptyStateProps = {
    * Callers should still pass explicit title/description copy for each case.
    */
   noFilterMatches?: boolean
+  children?: ReactNode
 }
 
 export function EmptyState({
@@ -23,6 +26,7 @@ export function EmptyState({
   description,
   icon: Icon,
   noFilterMatches = false,
+  children,
 }: EmptyStateProps) {
   return (
     <Empty
@@ -38,6 +42,7 @@ export function EmptyState({
         <EmptyTitle>{title}</EmptyTitle>
         {description != null ? <EmptyDescription>{description}</EmptyDescription> : null}
       </EmptyHeader>
+      {children != null ? <EmptyContent>{children}</EmptyContent> : null}
     </Empty>
   )
 }

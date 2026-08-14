@@ -53,7 +53,7 @@ An **organization** ("org") is the basic tenancy unit. Every user, location, and
 
 ### 2.2 Clinical foundation (HIPAA covered entities)
 
-**Audiology Practice** and **ENT Practice** are the core of the system: HIPAA covered entities where patient care happens and PHI originates. In the admin UI, practice orgs always have **HIPAA covered entity** set (see [`OrgForm.tsx`](../apps/web/src/components/admin/orgs/OrgForm.tsx)).
+**Audiology Practice** and **ENT Practice** are the core of the system: HIPAA covered entities where patient care happens and PHI originates. In the admin UI, practice orgs always have **HIPAA covered entity** set (see [`OrgForm.tsx`](../apps/web/src/components/admin/orgs/OrgForm.tsx)). A **practice-group Network** (`is_practice_group`) is the same legal practice on multiple EHR instances, so it is also a covered entity — the flag is required and locked, same as a practice org.
 
 **Practice (org) ↔ EHR practice instance (1:1).** A Quiver practice org corresponds **one-to-one** to a **practice instance in an EHR vendor system of record** (vendors such as Suno, Sycle, Blueprint, and Auditdata are discussed in [`planning/context/substrates.md`](../planning/context/substrates.md)). A real-world **business** "Practice" may map to **several** Quiver practice orgs when:
 
@@ -68,9 +68,9 @@ The `org` row stores optional **`ehr_system`** (numeric code from `EHR_SYSTEMS` 
 
 The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
 
-- **MSO / holding / brand grouping** — multiple legally distinct practices under shared governance.
-- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one. These Networks may be flagged as a **practice group** (the `is_practice_group` field) to indicate to the admin UI and reporting layer that this Network should be treated like a single practice entity rather than a multi-clinic group.
-- **Regional or national tiers** — a parent Network can hold a child Network using a **Holding** relationship (see relationship types below), enabling structures like mega-holding → national → regional → wrapper network → practices. Cross-org access traverses these chains up to five hops (see §4).
+- **Ownership grouping** — multiple legally distinct **practice orgs** under shared governance (Portfolio to practices; Holding only when the child is also a Network of practices).
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Operating units stay on each member practice; a unit cannot span two EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)).
+- **Holding child for a set of practices** — only when someone needs a **home org** that reaches those practice orgs (e.g. a regional president). Do **not** create Holding children for region, brand, or prior-ownership slices **inside one practice** — use operating units (exclusive + grants) or location tags (filter-only).
 
 Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
 
@@ -94,12 +94,12 @@ Each relationship has a **type** and a direction: one org is the **leading** par
 
 | Relationship type | Roles (leading → receiving)              | Typical example                                                                                                                                                                        |
 | ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (MSO) holds Acme Audiology in its portfolio.                                                                                                                              |
+| Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (parent) holds Acme Audiology in its portfolio.                                                                                                                           |
 | Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network.                                                                                                       |
 | Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note).                                                                                                       |
 | Holding           | Parent network → Child network           | Acme National holds Northeast Region Network, which holds Acme Audiology Network. Enables regional tiers and national roll-ups. Cycles (A holds B holds A) are rejected at write time. |
 
-**Portfolio vs support service:** **Portfolio** is equity / legal control of a **practice** by a **network** (MSO / holding). **Support service** is delegated operations under contract (RCM, IT, billing) without equity authority.
+**Portfolio vs support service:** **Portfolio** is equity / legal control of a **practice** by a **parent network**. **Support service** is delegated operations under contract (RCM, IT, billing, or an MSO that operates practices without owning them) without equity authority.
 
 ### Org types — quick reference
 
@@ -107,7 +107,7 @@ Each relationship has a **type** and a direction: one org is the **leading** par
 | ------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
 | Platform            | Platform                         | Quiver operator org; platform administrators.                                                |
 | Practice            | Audiology Practice, ENT Practice | HIPAA CE; clinical foundation; optional `ehr_system` / `ehr_practice_id` for vendor binding. |
-| Network             | Network                          | Administrative grouping of practices (MSO, multi-instance business, etc.).                   |
+| Network             | Network                          | Administrative grouping of practices (ownership parent, multi-instance business, etc.).      |
 | Financial structure | Investor                         | Investment stake over a network (or stakeholder to a practice).                              |
 | Operations partner  | Support Service                  | Support service may target a network or practice.                                            |
 
@@ -392,13 +392,13 @@ UI route: open the new org via [`/admin/orgs`](../apps/web/src/routes/admin/orgs
 
 Decide what other orgs touch this one. Common patterns:
 
-- A new audiology practice held by an existing **network** (holding / MSO) → add a **Portfolio** relationship from the network (portfolio parent) to the new practice (practice in portfolio). (**Not** HIPAA BA — portfolio parents aren't BAs of practices in their portfolio.)
+- A new audiology practice held by an existing **parent network** → add a **Portfolio** relationship from the network (portfolio parent) to the new practice (practice in portfolio). (**Not** HIPAA BA — portfolio parents aren't BAs of practices in their portfolio.)
 - A new practice that receives RCM from a support-service org → add a **Support service** relationship from the RCM org to the new practice (or to the practice's parent **Network**). Mark **HIPAA BA = true** if the support service handles PHI under a Business-Associate Agreement.
 - An investor needs portfolio read into a network or practice → create an **Investor**-typed org if needed, then add a **Stakeholder** relationship from that investor to each network or practice they should see. Stakeholder relationships **cannot** be HIPAA BA and always imply **read-only** cross-organization access with **health-information views limited** when viewing downstream orgs.
 
 | Real-world situation                         | Relationship to create                                                             |
 | -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| MSO / parent holds clinics in portfolio      | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                    |
+| Parent holds clinics in portfolio            | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                    |
 | RCM / billing vendor (operates in your data) | **Support service:** `support_service` org → practice or `network`                 |
 | Fund / investor visibility                   | **Stakeholder:** `investor` org → `network`, `aud_practice`, or `ent_practice`     |
 
@@ -820,20 +820,21 @@ Use this table when you know the **business intent** but not which org types and
 
 | Intent                          | Create                                                                    | Relate                                                                                        | Memberships                                                                                                                         |
 | ------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Own a new clinic                | Aud/ENT practice                                                          | **Portfolio** from owning Network → practice                                                  | Clinic staff in the practice; regional lead on the Network                                                                          |
-| Multi-EHR one legal practice    | Network via **Practice group (multi-EHR)** scenario (`is_practice_group`) | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network                                                                                                    |
-| Regional structure              | Child Network                                                             | **Holding** from parent Network → child                                                       | Regional president on the child Network                                                                                             |
-| RCM / HR / facilities vendor    | Support service org                                                       | **Support service** → Network or practice; set **HIPAA BA** only when the partner handles PHI | Vendor users in the Support service org only — not practice memberships                                                             |
-| PE / investor visibility        | Investor org                                                              | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only                                                                                             |
-| Earnout / custom reporting pack | Read-only Network (preferred) holding the set                             | Read-only structural edges from the rollup Network                                            | Grantee membership on the rollup Network; do **not** create a fake ownership Network                                                |
+| Own a new clinic                | Aud/ENT practice via **Single EHR instance** from the owning Network (or list-create, then **Set parent**) | **Portfolio** from owning Network → practice (`parentOrgSlug` when created from the parent) | Clinic staff in the practice; network users per the families chosen at create                                                       |
+| Multi-EHR one legal practice    | Network via **Multiple EHR instances** (`is_practice_group`)              | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network. Create units on each member practice — not one unit across EHRs                                   |
+| Region / brand inside one practice | — (do not create a Network)                                            | —                                                                                             | Operating units or location tags on that practice after locations exist                                                             |
+| Region of practice orgs         | Child Network only if those practices need their own home org             | **Holding** from parent; **Portfolio** to the practices                                       | Regional president on the child Network                                                                                             |
+| RCM / HR / facilities vendor    | Support service org                                                       | **Support service** → Network or practice; **HIPAA BA required if the clinical family is on** | Vendor users in the Support service org only — not practice memberships                                                             |
+| PE / investor visibility        | Investor org                                                              | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only. Financial visibility only                                                                  |
 | Same email, two hats            | — (shared auth domain co-tenants first)                                   | Auth domain: every Arrow org that shares the email domain as owner or co-tenant               | Two+ `user_org_membership` rows via admin **Memberships** UI or `POST /api/users/:slug/memberships`; set Admin/Provider **per hat** |
 
 **Admin UI entry points**
 
 | Step                         | Route                                                                             |
 | ---------------------------- | --------------------------------------------------------------------------------- |
-| Create org (scenario wizard) | [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx)                    |
-| Relationships                | Org detail → Relationships                                                        |
+| Create org (scenario wizard) | [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx) — list launch has no parent |
+| Create child from parent     | Org Overview / Relationships / Network — **Create practice** / **Create practice group** |
+| Relationships                | Org detail → Relationships (link existing; **Set parent** for list-created orphans) |
 | Multi-hat memberships        | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`) |
 | Auth domain co-tenants       | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)               |
 
@@ -844,19 +845,20 @@ Use this table when you know the **business intent** but not which org types and
 Answer in order; stop at the first match.
 
 1. **Is this Quiver itself (platform operators)?** → **Platform** (seeded; not creatable in admin).
-2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**.
-3. **Is this a group of clinics (MSO, region, brand, multi-EHR wrapper, or read-only rollup)?** → **Network**. Use Holding for parent→child Network tiers; Portfolio for Network→practice ownership.
-4. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide.
-5. **Is this a PE/VC fund that needs read-only visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
+2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**. After create, slice locations with operating units or tags — do not add a Network for region/brand.
+3. **Is this one legal practice on multiple EHR instances?** → **Practice-group Network** (`is_practice_group`). Units stay per member practice.
+4. **Are these separate practice orgs that need a shared home org / ownership parent?** → **Network**. Holding only when the child is also a Network of practices.
+5. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide. Clinical family requires HIPAA BA.
+6. **Is this a PE/VC fund that needs read-only financial visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
 
 **Use when / don’t use when (short)**
 
 | Type            | Use when                                                              | Don’t use when                                         |
 | --------------- | --------------------------------------------------------------------- | ------------------------------------------------------ |
-| Practice        | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org         |
-| Network         | Ownership, region, multi-EHR group, or temporary **read-only** rollup | Encoding earnout math or deal stage on the org         |
+| Practice        | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org; using a Network for in-practice region/brand |
+| Network         | Ownership of **separate practice orgs**, or a multi-EHR practice group | Region/brand/prior ownership **inside one practice** (use units/tags); PE financial-only packs (use Investor) |
 | Support Service | External partner access                                               | Giving partners practice memberships “for convenience” |
-| Investor        | Fund visibility                                                       | Expecting clinical / PHI tools via Stakeholder         |
+| Investor        | Fund visibility                                                       | Expecting clinical / PHI tools or IWMS writes via Stakeholder         |
 
 ---
 

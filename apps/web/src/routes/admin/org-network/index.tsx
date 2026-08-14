@@ -1,3 +1,5 @@
+import { OrgChildCreateButtons } from '@/components/admin/orgs/OrgChildCreateButtons'
+import { OrgCreateFromParentDialog } from '@/components/admin/orgs/OrgCreateFromParentDialog'
 import {
   orgNetworkUrlStateToQuery,
   useOrgNetworkUrlState,
@@ -14,13 +16,18 @@ import {
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useNavigate } from 'react-router-dom'
-import type { OrgResponse } from '@quiver/types'
+import { useState } from 'react'
+import type { OrgCreationScenarioId, OrgResponse } from '@quiver/types'
 
 export default function AdminOrgNetworkRoute() {
   const navigate = useNavigate()
   const [urlState, setUrlState] = useOrgNetworkUrlState()
   const apiQuery = orgNetworkUrlStateToQuery(urlState)
   const networkQuery = useWholeOrgNetwork(apiQuery)
+  const [createFrom, setCreateFrom] = useState<{
+    parent: OrgResponse
+    scenarioId: Extract<OrgCreationScenarioId, 'owned_clinic' | 'practice_group'>
+  } | null>(null)
 
   const handleOpenOrg = (org: OrgResponse) => {
     navigate(`/admin/orgs/${encodeURIComponent(org.slug)}`)
@@ -88,6 +95,12 @@ export default function AdminOrgNetworkRoute() {
         hipaaBaOnly={urlState.hipaaBaOnly}
         showDepthControl={false}
         onSelectOrg={handleOpenOrg}
+        renderDrawerActions={(node) => (
+          <OrgChildCreateButtons
+            org={node}
+            onCreate={(id) => setCreateFrom({ parent: node, scenarioId: id })}
+          />
+        )}
         onFiltersChange={(f) =>
           setUrlState({
             contexts: f.contexts,
@@ -98,6 +111,22 @@ export default function AdminOrgNetworkRoute() {
           })
         }
       />
+      {createFrom != null ? (
+        <OrgCreateFromParentDialog
+          parent={createFrom.parent}
+          open
+          initialScenarioId={createFrom.scenarioId}
+          onOpenChange={(open) => {
+            if (!open) {
+              setCreateFrom(null)
+            }
+          }}
+          onCreated={(child) => {
+            setCreateFrom(null)
+            navigate(`/admin/orgs/${encodeURIComponent(child.slug)}`)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

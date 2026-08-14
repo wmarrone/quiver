@@ -267,7 +267,7 @@ The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain th
 
 | Code | Key               | Hierarchical | Description                                                                                                                                             |
 | ---- | ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)                                                                       |
+| 0    | `portfolio`       | yes          | Equity / legal control: a parent network holds a practice in its portfolio                                                                              |
 | 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network                                                                        |
 | 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path                                                                          |
 | 7    | `holding`         | yes          | Parent-network governance: `network` → `network` only. Enables regional tiers and multi-EHR wrapper networks. Cycles rejected at write time (see §6.4). |
@@ -598,12 +598,22 @@ The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetim
 
 ### 6.5 Feature access (customer capabilities)
 
-Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **effective** org type and **role keys** (derived from the **effective** user's org type plus `is_admin` / `is_provider`):
+Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **role keys** (derived from the **effective** user's home org type plus `is_admin` / `is_provider`):
 
-1. Per-org override rows scoped to a matching `role_key`, if any.
+When **not** cross-org (`effectiveOrgId` is the user's home org):
+
+1. Per-org override rows on `effectiveOrgId` scoped to a matching `role_key`, if any.
 2. Org-wide override rows (wildcard role key `*` in the API layer).
-3. Global default rows for `(org_type, role_key, feature_key)`.
+3. Global default rows for `(effectiveOrgType, role_key, feature_key)`.
 4. Otherwise **disabled**.
+
+When **cross-org** (`X-Org-Context` is another reachable org):
+
+1. Target-org overrides on `effectiveOrgId` are a **deny-only kill switch**.
+2. Then override / default lookup uses the acting user's **home** org (`principal.orgId` / `principal.orgType`) — not the practice they opened, and not Passport `homeOrg*` (that is the operator while impersonating).
+3. Otherwise **disabled**.
+
+The New organization wizard writes `*` family overrides (clinical / financial / operational) on created orgs. Investor creates are locked to financial-only. List-launched creates do not attach an upward parent; children created from a parent org send `parentOrgSlug` on `POST /api/orgs/from-scenario`.
 
 There is **no persisted "app" layer** — capabilities are feature keys only. **Platform operators** (`home` platform admin, not impersonating) get **no** customer features from this resolver (empty list). The SPA calls `GET /api/me/feature-access` (see §9) for `{ features: string[] }`. Operators edit defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides` behind `requireOperator`. Business-oriented documentation: [features-roles-and-shells.md](features-roles-and-shells.md).
 

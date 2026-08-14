@@ -26,14 +26,14 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
     key: 'network',
     name: 'Network',
     description:
-      'Administrative grouping of practices (MSO, multi-EHR business entity, or similar).',
+      'Administrative grouping of practices (ownership parent, multi-EHR practice group, or similar).',
   },
   {
     code: 5,
     key: 'support_service',
     name: 'Support Service',
     description:
-      'Delegated RCM, IT, or billing org; may support a Network or an individual practice under contract.',
+      'Delegated RCM, IT, billing, or MSO-style operations; may support a Network or an individual practice under contract without owning it.',
   },
   {
     code: 2,

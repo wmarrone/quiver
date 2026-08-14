@@ -255,7 +255,11 @@ Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio s
 Ownership/funding stakeholder; **view-only**, does not operate in the system. Portfolio shell.
 
 **Access posture:** Business-read only. Clinical tooling is **off by default** and PHI is blocked
-whenever access is via a Stakeholder relationship (`canAccessPhi = false`).
+whenever access is via a Stakeholder relationship (`canAccessPhi = false`). The New organization
+wizard locks Investor access families to financial-only (no clinical, no operational).
+
+Network users (not this persona) can receive clinical features when their Network’s access families
+include Clinical and they open an owned practice (`X-Org-Context`); Investor paths never do.
 
 | Capability                       | Status            | Notes                                                               |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------- |

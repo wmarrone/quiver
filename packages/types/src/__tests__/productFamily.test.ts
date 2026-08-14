@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { FEATURE_KEYS, productFamilyForFeature, productFamiliesOrdered } from '../featureCatalog.js'
+import {
+  FEATURE_KEYS,
+  accessFamilyForFeature,
+  productFamilyForFeature,
+  productFamiliesOrdered,
+} from '../featureCatalog.js'
 import { buildFeatureDefaultRows } from '../featureAccessDefaults.js'
 import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
 
@@ -24,6 +29,22 @@ describe('productFamilyForFeature', () => {
 
   it('orders families clinical then business', () => {
     expect(productFamiliesOrdered().map((f) => f.key)).toEqual(['clinical', 'business'])
+  })
+})
+
+describe('accessFamilyForFeature', () => {
+  it('maps nav categories to access families', () => {
+    expect(accessFamilyForFeature('cdr.clinical-review.read')).toBe('clinical')
+    expect(accessFamilyForFeature('financial.dashboard.portfolio')).toBe('financial')
+    expect(accessFamilyForFeature('operational.facilities.manage')).toBe('operational')
+    expect(accessFamilyForFeature('org-admin.users.manage')).toBe('admin')
+    expect(accessFamilyForFeature('org-admin.locations.manage')).toBe('admin')
+  })
+
+  it('covers every catalog feature', () => {
+    for (const key of FEATURE_KEYS) {
+      expect(['clinical', 'financial', 'operational', 'admin']).toContain(accessFamilyForFeature(key))
+    }
   })
 })
 

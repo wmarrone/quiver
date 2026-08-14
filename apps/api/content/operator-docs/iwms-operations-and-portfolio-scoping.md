@@ -75,7 +75,7 @@ Equipment has no scope enum: it is org-scoped. Network-owned equipment may alloc
 
 ### 2a. Within-practice grouping (operating units & tags)
 
-Portfolio and holding edges group **above** the practice. When one EHR practice org covers multiple operating brands or regions, grouping must also live **below** it. IWMS uses two primitives:
+Portfolio and holding edges group **above** the practice. When one EHR practice org covers multiple operating brands or regions, grouping must also live **below** it. The New organization wizard steers those in-practice slices here — do not create extra Networks for region or brand. IWMS uses two primitives:
 
 | Primitive | Membership | Rollup |
 | --------- | ---------- | ------ |
@@ -83,6 +83,8 @@ Portfolio and holding edges group **above** the practice. When one EHR practice 
 | **Location tag** | Overlapping — many-to-many (region, market, pilot, etc. are naming conventions, not schema) | **Filter-only** — never presented as parts that sum to a practice total |
 
 Lists for locations, contracts, licenses, and equipment accept operating-unit and tag filters so operators can slice a practice without inventing extra orgs. Practice and operating-unit dashboards sit alongside the existing Practices / Locations Operational nav.
+
+**Practice groups.** A practice-group Network (`is_practice_group`) wraps member practices (one per EHR). Operating units are **practice-owned** and never live on that Network. Working as the group lists units from every member; each row still names its owning practice. There is no group-level unit that can include locations from two member practices (e.g. Waterloo on Suno and CounselEAR). Workaround today: one unit per member practice (optionally the same `code` as a convention) or tags for filter-only visibility. A future workstream may add a cross-member primitive; until then the wizard and this doc must not imply one exists.
 
 **Needs assignment.** CDR harvest can create Location rows from EHR clinics automatically. Harvest-created sites arrive with **no operating unit**. That surfaces as a **needs assignment** attention signal — operators assign explicitly; Quiver does not default a unit in either direction. **Deactivating** an operating unit clears `location.operating_unit_id` for its members (so needs-assignment fires again), unbinds any active VCP plan units that targeted that unit (they become unbound/virtual), and nulls the unit's `code` so a new unit can reuse it; deactivating a location tag removes its assignments.
 

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { EHR_SYSTEM_BY_CODE } from '../ehrSystems.js'
 import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
+import { ORG_CREATION_SCENARIO_IDS, ORG_WIZARD_RELATED_ROLES } from '../orgWizard.js'
 import { nameField, orgTypeField, slugField } from './_fields.js'
 
 const PLATFORM_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('platform')!.code
@@ -127,3 +128,92 @@ export const patchOrgRequestSchema = z
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
+
+export const accessFamiliesSchema = z
+  .object({
+    clinical: z.boolean(),
+    financial: z.boolean(),
+    operational: z.boolean(),
+  })
+  .strict()
+
+const nestedCreateOrgSchema = createOrgRequestSchema
+  .extend({
+    accessFamilies: accessFamiliesSchema.optional(),
+  })
+  .strict()
+
+const relatedExistingSchema = z
+  .object({
+    role: z.enum(ORG_WIZARD_RELATED_ROLES),
+    orgSlug: slugField,
+  })
+  .strict()
+
+const relatedCreateSchema = z
+  .object({
+    role: z.enum(ORG_WIZARD_RELATED_ROLES),
+    create: nestedCreateOrgSchema,
+  })
+  .strict()
+
+export const createOrgFromScenarioRelatedSchema = z.union([
+  relatedExistingSchema,
+  relatedCreateSchema,
+])
+
+/**
+ * POST /api/orgs/from-scenario — transactional wizard create.
+ * Investor cannot request clinical or operational families.
+ * Support Service + clinical requires isHipaaBa.
+ */
+export const createOrgFromScenarioRequestSchema = z
+  .object({
+    scenarioId: z.enum(ORG_CREATION_SCENARIO_IDS),
+    org: createOrgRequestSchema,
+    accessFamilies: accessFamiliesSchema.optional(),
+    related: z.array(createOrgFromScenarioRelatedSchema).max(50).optional(),
+    isHipaaBa: z.boolean().optional(),
+    parentOrgSlug: slugField.optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.scenarioId === 'investor') {
+      if (v.accessFamilies?.clinical === true || v.accessFamilies?.operational === true) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Investor orgs cannot request clinical or operational access families.',
+          path: ['accessFamilies'],
+        })
+      }
+      if (v.isHipaaBa === true) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Stakeholder relationships cannot be marked as HIPAA business associate edges.',
+          path: ['isHipaaBa'],
+        })
+      }
+    }
+    const clinicalOn =
+      v.scenarioId === 'partner_vendor' && v.accessFamilies?.clinical === true
+    if (clinicalOn && v.isHipaaBa !== true) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'HIPAA BA is required when a Support Service org is granted clinical access.',
+        path: ['isHipaaBa'],
+      })
+    }
+    const upward = (v.related ?? []).some(
+      (r) => r.role === 'owning_network' || r.role === 'parent_network',
+    )
+    if (upward) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'A parent is attached with parentOrgSlug, not related owning_network or parent_network.',
+        path: ['related'],
+      })
+    }
+  })
+
+export type CreateOrgFromScenarioRequestValues = z.infer<typeof createOrgFromScenarioRequestSchema>

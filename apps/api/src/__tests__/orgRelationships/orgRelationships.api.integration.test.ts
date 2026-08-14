@@ -5,6 +5,7 @@ import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { Org } from '../../entities/Org'
+import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
@@ -110,6 +111,7 @@ describeOrSkip(
     let platformOrgSlug: string
     let otherAdminPrincipal: Principal
     const portfolioContext = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+    const holdingContext = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
     const stakeholderContext = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
     const networkType = ORG_TYPE_BY_KEY.get('network')!.code
     const audType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -307,6 +309,18 @@ describeOrSkip(
       expect(own3.status).toBe(201)
     })
 
+    it('POST /api/orgs network with isPracticeGroup true coerces isHipaaCe true', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+      const r = await request(app)
+        .post('/api/orgs')
+        .send({ name: `PG ${generateSlug()}`, type: networkType, isPracticeGroup: true, isHipaaCe: false })
+      expect(r.status).toBe(201)
+      expect(r.body.isPracticeGroup).toBe(true)
+      expect(r.body.isHipaaCe).toBe(true)
+    })
+
     it('POST /api/orgs aud_practice with isHipaaCe false returns 201 with isHipaaCe true', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
@@ -353,6 +367,129 @@ describeOrSkip(
       })
       expect(r.status).toBe(400)
       expect(String(r.body.detail ?? '')).toContain('Portfolio')
+    })
+
+    it('POST /api/orgs/from-scenario creates practice with family overrides and no parent', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'owned_clinic',
+          org: { name: `Clinic ${generateSlug()}`, type: audType },
+          accessFamilies: { clinical: true, financial: true, operational: false },
+        })
+      expect(r.status).toBe(201)
+      expect(r.body.org.type).toBe(audType)
+      expect(r.body.relatedOrgs).toHaveLength(0)
+      const rels = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { targetOrgId: r.body.org.id as number, context: portfolioContext },
+      })
+      expect(rels).toHaveLength(0)
+      const ovrs = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'operational.facilities.manage' },
+      })
+      expect(ovrs[0]?.enabled).toBe(false)
+      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
+      })
+      expect(clinical[0]?.enabled).toBe(true)
+    })
+
+    it('POST /api/orgs/from-scenario attaches parentOrgSlug as portfolio', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'owned_clinic',
+          org: { name: `Clinic ${generateSlug()}`, type: audType },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(201)
+      const rels = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { targetOrgId: r.body.org.id as number, context: portfolioContext },
+      })
+      expect(rels).toHaveLength(1)
+      expect(rels[0]?.sourceOrgId).toBe(parent.id)
+    })
+
+    it('POST /api/orgs/from-scenario attaches parentOrgSlug as holding for a practice group', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'practice_group',
+          org: { name: `Group ${generateSlug()}`, type: networkType, isPracticeGroup: true },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(201)
+      expect(r.body.org.isPracticeGroup).toBe(true)
+      const rels = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { targetOrgId: r.body.org.id as number, context: holdingContext },
+      })
+      expect(rels).toHaveLength(1)
+      expect(rels[0]?.sourceOrgId).toBe(parent.id)
+    })
+
+    it('POST /api/orgs/from-scenario rejects parentOrgSlug on a deactivated parent', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
+      await AppDataSource.getRepository(Org).update({ id: parent.id }, { deactivatedAt: new Date() })
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'owned_clinic',
+          org: { name: `Clinic ${generateSlug()}`, type: audType },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects a practice group parenting another practice group', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Group ${generateSlug()}`, networkType)
+      await AppDataSource.getRepository(Org).update({ id: parent.id }, { isPracticeGroup: true })
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'practice_group',
+          org: { name: `Child ${generateSlug()}`, type: networkType, isPracticeGroup: true },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects investor clinical families', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app).post('/api/orgs/from-scenario').send({
+        scenarioId: 'investor',
+        org: { name: `Fund ${generateSlug()}`, type: investorType },
+        accessFamilies: { clinical: true, financial: true, operational: false },
+      })
+      expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects pairing failure and does not leave the primary org', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const name = `Bad ${generateSlug()}`
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'network_region',
+          org: { name, type: networkType },
+          related: [{ role: 'owned_practice', create: { name: `NotPractice ${generateSlug()}`, type: networkType } }],
+        })
+      expect(r.status).toBe(400)
+      const leftover = await AppDataSource.getRepository(Org).findOne({ where: { name } })
+      expect(leftover).toBeNull()
     })
 
     it('POST stakeholder with isHipaaBa true returns 400', async () => {

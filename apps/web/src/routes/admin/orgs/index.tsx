@@ -1,5 +1,6 @@
 import { OrgCreateWizard } from '@/components/admin/orgs/OrgCreateWizard'
 import { OrgList } from '@/components/admin/orgs/OrgList'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -7,10 +8,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 export default function AdminOrgsListRoute() {
   const [createOpen, setCreateOpen] = useState(false)
+  const [canChangeScenario, setCanChangeScenario] = useState(false)
+  const resetScenarioRef = useRef<(() => void) | null>(null)
+  const navigate = useNavigate()
+
+  const onChangeScenarioReady = useCallback((fn: (() => void) | null) => {
+    resetScenarioRef.current = fn
+    setCanChangeScenario(fn != null)
+  }, [])
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -21,16 +31,42 @@ export default function AdminOrgsListRoute() {
         </p>
       </div>
       <OrgList onCreateClick={() => setCreateOpen(true)} />
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[min(90vh,920px)] max-w-[min(96vw,960px)] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>New organization</DialogTitle>
-            <DialogDescription>
-              Create an organization and configure its type, slug, and related settings.
-            </DialogDescription>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open)
+          if (!open) {
+            setCanChangeScenario(false)
+            resetScenarioRef.current = null
+          }
+        }}
+      >
+        <DialogContent className="max-h-[min(90vh,920px)] max-w-[min(96vw,1100px)] overflow-y-auto sm:max-w-5xl">
+          <DialogHeader className="flex flex-row items-start justify-between gap-4 pr-10">
+            <div className="space-y-1.5">
+              <DialogTitle>New organization</DialogTitle>
+              <DialogDescription>
+                Create an organization and how it will interact with other orgs.
+              </DialogDescription>
+            </div>
+            {canChangeScenario ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => resetScenarioRef.current?.()}
+              >
+                Change scenario
+              </Button>
+            ) : null}
           </DialogHeader>
           <OrgCreateWizard
-            onSuccess={() => setCreateOpen(false)}
+            hideChangeScenarioButton
+            onChangeScenarioReady={onChangeScenarioReady}
+            onSuccess={(org) => {
+              setCreateOpen(false)
+              navigate(`/admin/orgs/${org.slug}`)
+            }}
             onCancel={() => setCreateOpen(false)}
           />
         </DialogContent>

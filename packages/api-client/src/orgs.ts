@@ -1,4 +1,6 @@
 import type {
+  CreateOrgFromScenarioRequest,
+  CreateOrgFromScenarioResponse,
   CreateOrgRequest,
   OrgFeatureAccessOverridesPayload,
   OrgNetworkResponse,
@@ -76,6 +78,10 @@ export type OrgsApi = {
     xOrgContext?: string,
   ): Promise<OrgNetworkResponse>
   create(body: CreateOrgRequest, xOrgContext?: string): Promise<OrgResponse>
+  createFromScenario(
+    body: CreateOrgFromScenarioRequest,
+    xOrgContext?: string,
+  ): Promise<CreateOrgFromScenarioResponse>
   update(slug: string, body: PatchOrgRequest, xOrgContext?: string): Promise<OrgResponse>
   deactivate(slug: string, xOrgContext?: string): Promise<void>
   getFeatureAccessOverrides(
@@ -147,6 +153,13 @@ export function createOrgsApi(client: ApiRequester): OrgsApi {
 
     create(body, xOrgContext) {
       return client.request<OrgResponse>('POST', '/api/orgs', { ...orgOpts(xOrgContext), body })
+    },
+
+    createFromScenario(body, xOrgContext) {
+      return client.request<CreateOrgFromScenarioResponse>('POST', '/api/orgs/from-scenario', {
+        ...orgOpts(xOrgContext),
+        body,
+      })
     },
 
     update(slug, body, xOrgContext) {

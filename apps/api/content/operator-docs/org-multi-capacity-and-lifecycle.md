@@ -56,7 +56,7 @@ These are mostly **modeling and product-surface** problems on top of the existin
 
 1. **One human identity, many hats.** A Quiver `user` (globally unique email / Cognito sub) may hold multiple `user_org_membership` rows. Capacity = **active membership** (and optionally relationship-based org context), not a single mega-org with toggles.
 2. **Practice org = PHI / EHR boundary.** Keep Audiology/ENT practice orgs 1:1 with EHR practice instances. Never merge retail + ENT + consulting into one CE org for convenience.
-3. **Network = governance and rollup.** Use Network + Portfolio + Holding for ownership and regional structure. Do not invent new org types for temporary reporting cuts.
+3. **Network = governance and rollup of practice orgs.** Use Network + Portfolio + Holding when grouping **separate practices** (each still an EHR / PHI boundary) under shared ownership. Do **not** create Network/Holding layers for region, brand, or prior-ownership slices **inside one practice** — those are [operating units and location tags](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags). Do not invent new org types for temporary reporting cuts.
 4. **Relationships = structural access.** Portfolio, Holding, Support Service, Stakeholder answer “who may act in whose tenancy.” They are not CRM deal records.
 5. **Overlay grouping = last-resort access; edges first.** Ad hoc reporting / management sets (earnout baskets, PE packs, brand groupings) should **first be attempted as read-only graph structure** (a lightweight Network that holds the set) so they reuse the resolver, hop limit, `canAccessPhi`, and audit for free. Only when the set is a genuinely **arbitrary cross-tree cut** that edges cannot express do we introduce a **collection** overlay—and even then it resolves **through `CrossOrgAccessResolver`**, read-only and non-PHI by construction, not as a parallel access path bolted onto reporting controllers.
 6. **Lifecycle data hangs off the graph.** Earnouts, integration checklists, leases, and assets live in CRM/IWMS entities keyed to orgs/locations—not in `org_relationship.metadata`.
@@ -436,27 +436,29 @@ Suggested cookbook rows (expand in ops when implementing UX):
 
 | Intent                       | Create                                                        | Relate                                           | Memberships                                                                                               |
 | ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Own a new clinic             | Aud/ENT practice                                              | Portfolio from owning Network                    | Clinic staff in practice; regional lead on Network                                                        |
-| Multi-EHR one legal practice | Network via **Practice group** scenario (`is_practice_group`) | Portfolio from that Network                      | Owners on Network                                                                                         |
-| Regional structure           | Child Network                                                 | Holding from parent Network                      | Regional president on child Network                                                                       |
-| RCM / HR / facilities vendor | Support service org                                           | Support service → Network or practice; BA if PHI | Vendor users in Support service org only                                                                  |
-| PE visibility                | Investor org                                                  | Stakeholder → Network                            | Investor users in Investor org only                                                                       |
-| Earnout / custom pack        | Read-only Network (preferred) or _(Collection — when built)_  | Read-only edges from the rollup Network          | Grantee membership on the rollup Network / collection; no fake ownership Network                          |
+| Own a new clinic             | Aud/ENT practice via **Single EHR instance** from the owning Network’s Overview (or list-create the practice, then **Set parent**) | **Portfolio** from that Network → practice (`parentOrgSlug` when created from the parent) | Clinic staff in practice; network users per access families                                               |
+| Multi-EHR one legal practice | Network via **Multiple EHR instances** (`is_practice_group`)  | Portfolio from that Network → each practice               | Owners on Network. Units are created **on each member practice** — a unit cannot span two EHRs            |
+| Region / brand **inside one practice** | — (do not create a Network)                            | —                                                         | Operating units (exclusive + grants) or location tags (filter-only) after locations exist                 |
+| Region of **practice orgs**  | Child Network only if those practices need their own home org | Holding from parent Network; Portfolio to those practices | Regional president on the child Network                                                                   |
+| RCM / HR / facilities vendor | Support service org                                           | Support service → Network or practice; **BA required if clinical family is on** | Vendor users in Support service org only                                                      |
+| PE visibility                | Investor org                                                  | Stakeholder → Network                            | Investor users in Investor org only. Financial family only; no clinical, no IWMS writes                   |
+| Earnout / custom pack        | **Investor** for financial-only packs; do not use a Network as a PE folder | Stakeholder to the set                           | Investor users in the Investor org                                                                        |
 | Same email, two hats         | —                                                             | Shared auth domain co-tenants (prereq)           | Two `user_org_membership` rows via `POST /api/users/:slug/memberships` (§4.4); set Admin/Provider per hat |
 
 ### 12.2 In-product UX enhancements (priority order)
 
 **P0 — Guided org creation**
 
-- Replace or wrap bare type dropdown with a **scenario-first wizard**:
-  1. “What are you setting up?” (Single practice (one EHR) / Practice group (multi-EHR) / Network or region / Partner vendor / Investor)
-  2. Recommend org type + required follow-up steps (relationships, auth domain, users)
-  3. Still allow **Advanced** (footer button, not a scenario card) for power users who already know the exact type
-- Inline help under each type: one sentence from `ORG_TYPES[].description` plus “Use when / Don’t use when.”
+- Scenario-first wizard (shipped, interaction-model):
+  1. Sectioned picker: **Practices** (single vs multiple EHR) / **Ownership network** / **Financial visibility** / **Support services**. Advanced stays a footer button.
+  2. Access families (clinical / financial / operational) except Investor (locked financial-only).
+  3. List launch creates a standalone org (no upward parent). Optional **downward** related orgs (members, owned practices) can still be picked or created in the same `POST /api/orgs/from-scenario`.
+  4. Create a child from the parent org’s Overview / Relationships / Network. The wizard sends `parentOrgSlug` and attaches Portfolio or Holding automatically.
+  5. Ownership-network copy steers region/brand **inside a practice** to operating units and location tags — not extra Networks.
 
 **P0 — Relationship creation guidance**
 
-- Keep rule-derived actions from [relationshipCreationActions.ts](../apps/web/src/components/admin/orgs/relationshipCreationActions.ts), but add **plain-language intent** (“Hold this clinic in portfolio”, “Grant investor read-only visibility”).
+- Keep rule-derived actions from [relationshipCreationActions.ts](../apps/web/src/components/admin/orgs/relationshipCreationActions.ts), labeled as **link existing** (“Link existing practice”, “Set parent network”) so they are distinct from **Create practice** / **Create practice group**.
 - HIPAA BA: explain in-dialog when the toggle appears; block BA on Stakeholder (already forbidden).
 
 **P1 — Multi-org / hat UX**
@@ -539,7 +541,7 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | **Structural access** | Authorization from membership + relationship graph walk (via `CrossOrgAccessResolver`)                                                                       |
 | **Rollup Network**    | A read-only Network created to group orgs for reporting; the **preferred** overlay (edges-first)                                                             |
 | **Collection**        | Named set of orgs with read-only grantees; last-resort overlay for arbitrary cross-tree cuts, resolved through `CrossOrgAccessResolver` (non-PHI, non-write) |
-| **Practice group**    | Network flagged `is_practice_group` for one legal practice on multiple EHR instances                                                                         |
+| **Practice group**    | Network flagged `is_practice_group` for one legal practice on multiple EHR instances; also a HIPAA covered entity (`is_hipaa_ce`)                            |
 | **Product family**    | Clinical vs business grouping **derived** from a feature's nav category (admin/defaults lens only)                                                           |
 | **Lifecycle CRM**     | Deal/integration records hanging off Network/practice orgs                                                                                                   |
 | **IWMS**              | Facilities / leases / assets product (`a:IWMS`), location-scoped                                                                                             |
@@ -554,3 +556,5 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | 2026-07-08 | Refinement: overlay is edges-first with a last-resort `collection` resolved **through** `CrossOrgAccessResolver` (read-only/non-PHI); feature families **derived** from nav category (no stored `productFamily`); decisive consulting stance + function/department caveat; typed `support_service_subtype`; relationship soft-delete cleanup; CRM `crm_segment` red-herring note + stub orgs. Admin docs & UX (§12) preserved. |
 | 2026-08-14 | Parked consulting-client org creation: removed the New org wizard scenario and current-path cookbook/graph edges. §4.2 is now deferred assessment (illegal Network→Support Service follow-up; later create-or-associate workflow). Staff-hat function Networks stay. |
 | 2026-08-14 | Removed franchisor / franchise and buying_group org type and relationship from current-path catalogs, wizard, and docs. Codes left unused. |
+| 2026-08-14 | New org wizard is interaction-first (four sections + access families + pick-or-create related orgs). Network vs operating unit vs location tag: region/brand inside one practice is not a Network. Operating units still cannot span practice-group member practices (deferred). |
+| 2026-08-14 | List-launched org create has no upward parent. Children are created from the parent org (Overview / Relationships / Network) via `parentOrgSlug`. |
