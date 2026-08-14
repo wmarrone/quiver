@@ -869,7 +869,6 @@ Use this table when you know the **business intent** but not which org types and
 | PE / investor visibility        | Investor org                                                              | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only                                                                                             |
 | Earnout / custom reporting pack | Read-only Network (preferred) holding the set                             | Read-only structural edges from the rollup Network                                            | Grantee membership on the rollup Network; do **not** create a fake ownership Network                                                |
 | Same email, two hats            | — (shared auth domain co-tenants first)                                   | Auth domain: every Arrow org that shares the email domain as owner or co-tenant               | Two+ `user_org_membership` rows via admin **Memberships** UI or `POST /api/users/:slug/memberships`; set Admin/Provider **per hat** |
-| Consulting engagement           | Client practice/network + Arrow Consulting (internal Network)             | **Support service** from Consulting → client (BA only if PHI)                                 | Analysts on the Consulting org; work in the client via **X-Org-Context**                                                            |
 
 **Admin UI entry points**
 
@@ -912,7 +911,7 @@ Operator / config work (no product code). Complete before relying on multi-hat s
 
 - [ ] **Holding / Division tree** — parent Networks + Holding edges for regional / brand structure.
 - [ ] **Owned clinics** — each Aud/ENT practice under its owning Network via **Portfolio**.
-- [ ] **Internal Networks** — Arrow Consulting, Arrow Corporate Ops (and other function Networks as needed); prefer separate Networks per function rather than one mega-org with toggles.
+- [ ] **Internal Networks** — Arrow Corporate Ops (and other function Networks as needed) as **staff-hat homes**; prefer separate Networks per function rather than one mega-org with toggles. Do not attach consulting-client practices to these Networks (see [org-multi-capacity §4.2](org-multi-capacity-and-lifecycle.md#42-consulting-clients-deferred)).
 - [ ] **Entra auth domain** — one shared `@arrow…` domain; every Arrow org that should accept those emails is owner or **co-tenant**.
 - [ ] **Multi-hat memberships** — staff who need multiple capacities get one membership per org (Admin/Provider per hat); default org = day-to-day hat.
 - [ ] **Partners** — Support Service orgs + Support Service edges (BA only with a real BAA); no practice memberships for vendors.

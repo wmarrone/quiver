@@ -1,6 +1,6 @@
 # Organization multi-capacity, collections, and lifecycle — design & implementation guide
 
-> Status: **design guidance** (not fully implemented). Last updated: 2026-07-08.
+> Status: **design guidance** (not fully implemented). Last updated: 2026-08-14.
 >
 > Audience: platform admins, product, and engineers extending tenancy, access, CRM, and IWMS.
 >
@@ -108,7 +108,7 @@ Illustrative Arrow shape:
 | Arrow Audiology Network           | Network            | Owned retail (and shared governance)                                                                                                  |
 | Regional / brand Holding children | Network            | Regional presidents, brand rollups                                                                                                    |
 | Clinic A, Clinic B, …             | Aud / ENT practice | PHI + EHR instances                                                                                                                   |
-| Arrow Consulting                  | Network (internal) | Third-party analysis / reporting; reaches client orgs via Support Service edges + `X-Org-Context` (not a CE unless BA scope is taken) |
+| Arrow Consulting                  | Network (internal) | Staff-hat home for consulting analysts (membership only). Client-practice access is deferred — see §4.2.                              |
 | Arrow Corporate Ops               | Network (internal) | HR / finance / integration staff without a clinic home; one internal Network per function                                             |
 | Partner HR Co, Facilities Co, …   | Support service    | External vendors                                                                                                                      |
 | Fund / PE vehicle                 | Investor           | Stakeholder visibility                                                                                                                |
@@ -121,14 +121,24 @@ A person who is clinic manager Monday and consulting analyst Tuesday:
 
 > **Caveat — "capacity = membership" assumes distinct tenancy.** The role vocabulary is small and fixed (`roleKeysForUser` in [userRoles.ts](../packages/types/src/userRoles.ts)): practice orgs get `practice_manager` / `practice_provider` / `practice_pcc`; every other type gets the `org_admin` / `org_user` binary. There is **no functional/department dimension** inside a single org, and feature defaults key on `org_type × role`. This is clean when each hat is a **separate org** (retail clinic vs ENT department vs Consulting), but it strains the moment corporate staff need multiple _functional_ hats **inside one corporate org** (e.g. HR **and** integration analyst in "Arrow Corporate"). Prefer **separate internal Networks per function** (Arrow Corporate, Arrow Consulting, Arrow Integration) so each hat is its own membership—do **not** invent a department axis or overload the admin/user binary to fake one.
 
-### 4.2 Consulting clients
+### 4.2 Consulting clients (deferred)
 
-Be decisive here:
+**Not current product.** The New organization wizard no longer offers a Consulting client scenario. A later dedicated workflow should let a consulting or Support Service org **create or associate** the practices they are working with. Relationship type and BA rules are **not decided** — design them then, not by stretching today’s pairings.
 
-- **Arrow Consulting is its own internal Network org**; analysts hold a membership in it.
-- **Each client practice is its own org** (practice or network), **never a location under an Arrow CE practice**—that would collapse the PHI / BA boundary.
-- Link Arrow Consulting to a client via a **Support Service** edge (BA-flagged **only** when the engagement actually touches PHI), and analysts work in the client's tenancy via **`X-Org-Context`**.
-- **Pre-engagement / pre-org** intake uses the guest **Arrow Apex** flow; promote to an authenticated org context once the client is a real org.
+**What we tried:** a one-shot New org card that created a standalone client practice (or Network) and asked the admin to attach Arrow Consulting afterward. That card created **no relationship**.
+
+**Why it was wrong:**
+
+- The written follow-up — Arrow Consulting as an internal **Network**, then a **Support Service** edge to the client — is illegal. Support Service edges must start from a Support Service org ([relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts)).
+- A Network can only attach a practice via **Portfolio**, which reads as ownership, not an engagement.
+- Reusing Support Service for consulting also collides with the vendor/partner access matrix we actually enforce today.
+
+**Constraints that still hold** (keep these when we redo the feature):
+
+- A client practice is its **own org** — never a location under an Arrow CE practice. Collapsing that boundary collapses PHI / BA.
+- Do **not** reuse Portfolio to mean “we are consulting them.”
+- Arrow Consulting (or any function Network) remains a valid **staff-hat** home; that is membership, not client-org access.
+- Guest **Arrow Apex** intake can still gather pre-org / pre-engagement questionnaires; it is not a substitute for the create-or-associate workflow, and it does not mint the client org.
 
 ### 4.3 UX requirement
 
@@ -323,14 +333,12 @@ flowchart TB
     region[Region East Network]
     clinicA[Clinic A practice]
     clinicB[Clinic B practice]
-    consult[Arrow Consulting]
     hr[Partner HR Support Service]
     fund[PE Fund Investor]
 
     net -->|Holding| region
     region -->|Portfolio| clinicA
     region -->|Portfolio| clinicB
-    consult -->|Support service| clinicA
     hr -->|Support service| net
     fund -->|Stakeholder| net
   end
@@ -437,16 +445,15 @@ Suggested cookbook rows (expand in ops when implementing UX):
 | PE visibility                | Investor org                                                  | Stakeholder → Network                            | Investor users in Investor org only                                                                       |
 | Earnout / custom pack        | Read-only Network (preferred) or _(Collection — when built)_  | Read-only edges from the rollup Network          | Grantee membership on the rollup Network / collection; no fake ownership Network                          |
 | Same email, two hats         | —                                                             | Shared auth domain co-tenants (prereq)           | Two `user_org_membership` rows via `POST /api/users/:slug/memberships` (§4.4); set Admin/Provider per hat |
-| Consulting engagement        | Client practice/network + Arrow Consulting                    | Support service (or guest Apex pre-org)          | Analysts on Consulting org                                                                                |
 
 ### 12.2 In-product UX enhancements (priority order)
 
 **P0 — Guided org creation**
 
 - Replace or wrap bare type dropdown with a **scenario-first wizard**:
-  1. “What are you setting up?” (Owned clinic / Network or region / Partner vendor / Investor / Franchise program / Consulting client)
+  1. “What are you setting up?” (Single practice (one EHR) / Practice group (multi-EHR) / Network or region / Partner vendor / Investor / Franchise program)
   2. Recommend org type + required follow-up steps (relationships, auth domain, users)
-  3. Still allow “Advanced: pick type manually” for power users
+  3. Still allow **Advanced** (footer button, not a scenario card) for power users who already know the exact type
 - Inline help under each type: one sentence from `ORG_TYPES[].description` plus “Use when / Don’t use when.”
 
 **P0 — Relationship creation guidance**
@@ -499,7 +506,7 @@ A new platform admin can, without asking an engineer:
 
 | Phase | Scope                                                                | Outcome                                                                                                                                                                                                                    |
 | ----- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0** | Docs + Arrow graph configuration (config-only)                       | This doc; ops cookbook stub; real Arrow Holding/Division tree, Consulting + Corporate Networks, Entra co-tenant auth domain, multi-hat memberships. Solves #1 and most of the structural half of #2–#4 with **zero code**. |
+| **0** | Docs + Arrow graph configuration (config-only)                       | This doc; ops cookbook stub; real Arrow Holding/Division tree, Corporate (and other function) Networks as **staff-hat** homes, Entra co-tenant auth domain, multi-hat memberships. Solves #1 and most of the structural half of #2–#4 with **zero code**. Consulting-client create-or-associate is **deferred** (§4.2) — not a Phase 0 config gate. |
 | **1** | Admin UX P0/P1                                                       | Scenario org wizard; richer relationship copy/warnings; Memberships admin UI (shipped); Working-as switcher                                                                                                                |
 | **2** | Feature families (small)                                             | **Derived** `productFamilyForFeature()`; Feature Access UI regroup; default review                                                                                                                                         |
 | **3** | Overlay primitive                                                    | Edges-first (read-only rollup Networks); **collection v1 only if** arbitrary cross-tree cuts remain—resolved through `CrossOrgAccessResolver`, read-only/non-PHI, soft-delete/time-bound                                   |
@@ -548,3 +555,4 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 2026-07-08 | Initial design: multi-capacity, overlay collections, partners/investors, feature families, CRM/IWMS, admin UX/docs plan                                                                                                                                                                                                                                                                                                        |
 | 2026-07-08 | Refinement: overlay is edges-first with a last-resort `collection` resolved **through** `CrossOrgAccessResolver` (read-only/non-PHI); feature families **derived** from nav category (no stored `productFamily`); decisive consulting stance + function/department caveat; typed `support_service_subtype`; relationship soft-delete cleanup; CRM `crm_segment` red-herring note + stub orgs. Admin docs & UX (§12) preserved. |
+| 2026-08-14 | Parked consulting-client org creation: removed the New org wizard scenario and current-path cookbook/graph edges. §4.2 is now deferred assessment (illegal Network→Support Service follow-up; later create-or-associate workflow). Staff-hat function Networks stay. |

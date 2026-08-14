@@ -1,5 +1,6 @@
 import { OrgForm } from '@/components/admin/orgs/OrgForm'
 import {
+  ADVANCED_ORG_CREATION_SCENARIO,
   allowedTypesForScenario,
   ORG_CREATION_SCENARIOS,
   recommendedTypeCode,
@@ -45,13 +46,20 @@ export function OrgCreateWizard({ onSuccess, onCancel }: OrgCreateWizardProps) {
             )
           })}
         </div>
-        {onCancel != null ? (
-          <div className="flex justify-end">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setScenario(ADVANCED_ORG_CREATION_SCENARIO)}
+          >
+            Advanced
+          </Button>
+          {onCancel != null ? (
             <Button type="button" variant="outline" onClick={onCancel}>
               Cancel
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     )
   }

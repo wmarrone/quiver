@@ -12,7 +12,6 @@ export type OrgCreationScenarioId =
   | 'partner_vendor'
   | 'investor'
   | 'franchise_program'
-  | 'consulting_client'
   | 'advanced'
 
 export type OrgCreationScenario = {
@@ -36,17 +35,17 @@ export type OrgCreationScenario = {
 export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
   {
     id: 'owned_clinic',
-    title: 'Owned clinic',
-    summary: 'An Audiology or ENT practice under a Network portfolio.',
+    title: 'Single practice (one EHR)',
+    summary: 'A single Audiology or ENT practice.',
     allowedTypeKeys: ['aud_practice', 'ent_practice'],
     recommendedTypeKey: 'aud_practice',
     followUps: [
-      'Add a Portfolio relationship from the owning Network to this practice.',
       'Bind EHR system / practice id when ready.',
-      'Invite clinic staff; regional leads stay on the Network.',
+      'Invite clinic staff.',
     ],
-    useWhen: 'One EHR practice instance that delivers care and holds PHI.',
-    dontUseWhen: 'Merging retail, ENT, and consulting into one org for convenience.',
+    useWhen: 'One practice that delivers care, holds PHI, and maps to a single EHR connection.',
+    dontUseWhen:
+      'One legal practice on multiple EHR instances — use Practice group (multi-EHR). Also don’t merge retail, ENT, and consulting into one org.',
   },
   {
     id: 'practice_group',
@@ -123,31 +122,19 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
     useWhen: 'Contractual brand oversight over a franchised network.',
     dontUseWhen: 'Pointing Franchise at an individual practice row.',
   },
-  {
-    id: 'consulting_client',
-    title: 'Consulting client',
-    summary: 'Client practice or network engaged by an internal Consulting Network.',
-    allowedTypeKeys: ['aud_practice', 'ent_practice', 'network'],
-    recommendedTypeKey: 'aud_practice',
-    followUps: [
-      'Create or reuse Arrow Consulting as its own internal Network.',
-      'Link Consulting → client with Support Service (BA only if PHI).',
-      'Analysts hold memberships on Consulting; act in the client via X-Org-Context.',
-    ],
-    useWhen: 'A client engagement needs a real org boundary (not a location under Arrow CE).',
-    dontUseWhen: 'Collapsing the client into an Arrow practice location.',
-  },
-  {
-    id: 'advanced',
-    title: 'Advanced: pick type manually',
-    summary: 'Skip the scenario and choose any creatable org type.',
-    allowedTypeKeys: ORG_TYPES_CREATABLE.map((t) => t.key),
-    recommendedTypeKey: null,
-    followUps: [],
-    useWhen: 'You already know the exact org type and follow-up edges.',
-    dontUseWhen: 'You are unsure — pick a scenario above instead.',
-  },
 ] as const
+
+/** Footer escape hatch — not shown as a scenario card. */
+export const ADVANCED_ORG_CREATION_SCENARIO: OrgCreationScenario = {
+  id: 'advanced',
+  title: 'Advanced: pick type manually',
+  summary: 'Skip the scenario and choose any creatable org type.',
+  allowedTypeKeys: ORG_TYPES_CREATABLE.map((t) => t.key),
+  recommendedTypeKey: null,
+  followUps: [],
+  useWhen: 'You already know the exact org type and follow-up edges.',
+  dontUseWhen: 'You are unsure — pick a scenario above instead.',
+}
 
 export function allowedTypesForScenario(
   scenario: OrgCreationScenario,
