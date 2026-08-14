@@ -57,7 +57,7 @@ These are mostly **modeling and product-surface** problems on top of the existin
 1. **One human identity, many hats.** A Quiver `user` (globally unique email / Cognito sub) may hold multiple `user_org_membership` rows. Capacity = **active membership** (and optionally relationship-based org context), not a single mega-org with toggles.
 2. **Practice org = PHI / EHR boundary.** Keep Audiology/ENT practice orgs 1:1 with EHR practice instances. Never merge retail + ENT + consulting into one CE org for convenience.
 3. **Network = governance and rollup.** Use Network + Portfolio + Holding for ownership and regional structure. Do not invent new org types for temporary reporting cuts.
-4. **Relationships = structural access.** Portfolio, Holding, Support Service, Stakeholder, Franchise, Buying Group answer “who may act in whose tenancy.” They are not CRM deal records.
+4. **Relationships = structural access.** Portfolio, Holding, Support Service, Stakeholder answer “who may act in whose tenancy.” They are not CRM deal records.
 5. **Overlay grouping = last-resort access; edges first.** Ad hoc reporting / management sets (earnout baskets, PE packs, brand groupings) should **first be attempted as read-only graph structure** (a lightweight Network that holds the set) so they reuse the resolver, hop limit, `canAccessPhi`, and audit for free. Only when the set is a genuinely **arbitrary cross-tree cut** that edges cannot express do we introduce a **collection** overlay—and even then it resolves **through `CrossOrgAccessResolver`**, read-only and non-PHI by construction, not as a parallel access path bolted onto reporting controllers.
 6. **Lifecycle data hangs off the graph.** Earnouts, integration checklists, leases, and assets live in CRM/IWMS entities keyed to orgs/locations—not in `org_relationship.metadata`.
 7. **Partners and investors stay outside practice memberships.** Prefer Support Service / Investor orgs + relationships (and, if needed, collections) so BA posture, shells, and audit stay honest.
@@ -88,8 +88,6 @@ Use this as the spine; extend rather than replace.
 | --------------- | ----------------------------------------------- |
 | Portfolio       | Network → Aud/ENT practice                      |
 | Holding         | Network → Network                               |
-| Franchise       | Franchisor → Network                            |
-| Buying group    | Buying group → Network                          |
 | Support service | Support service → Network or practice           |
 | Stakeholder     | Investor → Network or practice (never HIPAA BA) |
 
@@ -222,7 +220,7 @@ effective_scope = CrossOrgAccessResolver(
 )   // one traversal, one canAccessPhi, one audit path
 ```
 
-Related documented gap: **per-practice exclusion** under network-level franchise / buying-group edges ([identity-and-auth-operations.md](identity-and-auth-operations.md) §2.5). It is the **same family of problem**: prefer an exclusion on the edge, or a collection of the _included_ practices—do not create a shadow Network per carve-out.
+Related documented gap: **per-practice exclusion** under network-level support-service edges ([identity-and-auth-operations.md](identity-and-auth-operations.md) §2.5). It is the **same family of problem**: prefer an exclusion on the edge, or a collection of the _included_ practices—do not create a shadow Network per carve-out.
 
 ---
 
@@ -389,7 +387,7 @@ flowchart TB
 ### 11.3 Relationship metadata / exclusions / delete model
 
 - Add a typed **`support_service_subtype`** enum (§6) on relationship create/edit UI + API validation—not `metadata`.
-- Plan **`exclude_org_ids`** (or an include-only collection) for network-targeted Support / Franchise / Buying Group edges—document in ops when shipped.
+- Plan **`exclude_org_ids`** (or an include-only collection) for network-targeted Support Service edges—document in ops when shipped.
 - Keep `metadata` JSON for non-authz annotations only; do not put earnout formulas there.
 - **Align _all_ relationship deletes to soft-delete.** `OrgRelationship` has a `deactivated_at` column ([OrgRelationship.ts](../apps/api/src/entities/OrgRelationship.ts)), and the controller **already soft-deletes `portfolio` edges** but still **hard-deletes every other context** ([identity-and-auth-architecture.md](identity-and-auth-architecture.md) §2.8). Audit-snapshot-only recovery is too weak for anything earnout- or lifecycle-linked; extend the existing portfolio soft-delete behavior to the remaining contexts and filter `deactivated_at` in the resolver, matching the collection overlay's soft-delete stance.
 
@@ -430,7 +428,7 @@ Platform admins today can create orgs and relationships, but choosing the **righ
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **This document**                                        | Design + implementation north star                                                                                                            |
 | **Scenario cookbook** (section in ops or linked runbook) | “I need X → create these orgs/edges/memberships” tables                                                                                       |
-| **Decision tree**                                        | Org type picker: CE clinic? → practice; group of clinics? → network; vendor? → support service; fund? → investor; brand program? → franchisor |
+| **Decision tree**                                        | Org type picker: CE clinic? → practice; group of clinics? → network; vendor? → support service; fund? → investor |
 | **Arrow reference graph**                                | Named example (anonymized or internal) matching §10                                                                                           |
 | **Cross-links**                                          | Ops §8 onboarding → this doc; Feature Access UI help → clinical/business families                                                             |
 
@@ -451,7 +449,7 @@ Suggested cookbook rows (expand in ops when implementing UX):
 **P0 — Guided org creation**
 
 - Replace or wrap bare type dropdown with a **scenario-first wizard**:
-  1. “What are you setting up?” (Single practice (one EHR) / Practice group (multi-EHR) / Network or region / Partner vendor / Investor / Franchise program)
+  1. “What are you setting up?” (Single practice (one EHR) / Practice group (multi-EHR) / Network or region / Partner vendor / Investor)
   2. Recommend org type + required follow-up steps (relationships, auth domain, users)
   3. Still allow **Advanced** (footer button, not a scenario card) for power users who already know the exact type
 - Inline help under each type: one sentence from `ORG_TYPES[].description` plus “Use when / Don’t use when.”
@@ -459,7 +457,6 @@ Suggested cookbook rows (expand in ops when implementing UX):
 **P0 — Relationship creation guidance**
 
 - Keep rule-derived actions from [relationshipCreationActions.ts](../apps/web/src/components/admin/orgs/relationshipCreationActions.ts), but add **plain-language intent** (“Hold this clinic in portfolio”, “Grant investor read-only visibility”).
-- Warn when user tries Franchise/Buying Group without a Network wrapper; offer “Create wrapper Network” CTA.
 - HIPAA BA: explain in-dialog when the toggle appears; block BA on Stakeholder (already forbidden).
 
 **P1 — Multi-org / hat UX**
@@ -556,3 +553,4 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | 2026-07-08 | Initial design: multi-capacity, overlay collections, partners/investors, feature families, CRM/IWMS, admin UX/docs plan                                                                                                                                                                                                                                                                                                        |
 | 2026-07-08 | Refinement: overlay is edges-first with a last-resort `collection` resolved **through** `CrossOrgAccessResolver` (read-only/non-PHI); feature families **derived** from nav category (no stored `productFamily`); decisive consulting stance + function/department caveat; typed `support_service_subtype`; relationship soft-delete cleanup; CRM `crm_segment` red-herring note + stub orgs. Admin docs & UX (§12) preserved. |
 | 2026-08-14 | Parked consulting-client org creation: removed the New org wizard scenario and current-path cookbook/graph edges. §4.2 is now deferred assessment (illegal Network→Support Service follow-up; later create-or-associate workflow). Staff-hat function Networks stay. |
+| 2026-08-14 | Removed franchisor / franchise and buying_group org type and relationship from current-path catalogs, wizard, and docs. Codes left unused. |

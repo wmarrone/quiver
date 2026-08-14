@@ -5,17 +5,9 @@ const LABELS: Record<string, { outgoing?: string; incoming?: string }> = {
     outgoing: 'Hold this clinic in portfolio',
     incoming: 'Set portfolio network (ownership)',
   },
-  franchise: {
-    outgoing: 'Franchise this network',
-    incoming: 'Link franchisor brand program',
-  },
   support_service: {
     outgoing: 'Add client under support contract',
     incoming: 'Link support service provider',
-  },
-  buying_group: {
-    outgoing: 'Cover this network for purchasing',
-    incoming: 'Link buying group',
   },
   stakeholder: {
     outgoing: 'Grant investor read-only visibility',

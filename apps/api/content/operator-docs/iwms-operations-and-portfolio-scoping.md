@@ -179,7 +179,7 @@ API surface for the picker: `GET /api/ops-scope/practices` (gated by facilities 
 | Practice leaves portfolio (portfolio edge soft-deleted) | Practice-owned IWMS rows stay on the practice. Network-scoped applies-to-practices join rows that pointed at that practice remain until cleaned; empty applies-to means “all **current** portfolio practices,” so the departed practice is excluded from “all” coverage automatically. Explicit join rows may still reference the departed org until edited. |
 | Practice org hard-deleted                               | `ON DELETE CASCADE` on `vendor_contract_practice` / `ops_license_practice` removes coverage join rows.                                                                                                                                                                                                                                                       |
 
-Re-parenting / automatic prune of stale applies-to-practice rows when a portfolio edge is soft-deleted is a known follow-up (same family as per-practice exclusion under network-level franchise/buying-group edges in the identity docs).
+Re-parenting / automatic prune of stale applies-to-practice rows when a portfolio edge is soft-deleted is a known follow-up (same family as per-practice exclusion under network-level support-service edges in the identity docs).
 
 ---
 

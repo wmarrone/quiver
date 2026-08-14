@@ -6,7 +6,7 @@ import { OrgRelationship } from '../../../entities/OrgRelationship'
 import { resolveMasterDataScopeOrgIds } from '../resolveMasterDataScope'
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
-const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
+const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
 type RelRow = {
   sourceOrgId: number
@@ -133,7 +133,7 @@ describe('resolveMasterDataScopeOrgIds', () => {
         {
           sourceOrgId: 1,
           targetOrgId: 10,
-          context: franchise,
+          context: supportService,
           deactivatedAt: null,
         },
       ],

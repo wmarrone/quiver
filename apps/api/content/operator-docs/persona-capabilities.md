@@ -76,8 +76,8 @@ The groundwork that makes every persona capability possible.
 
 - **Multi-organization tenancy & relationship graph.** Every user, location, and clinical record
   belongs to an organization with a type (Platform, Audiology Practice, ENT Practice, Network,
-  Investor, Franchisor, Buying Group, Support Service). Orgs connect via typed relationships
-  (Portfolio, Franchise, Support Service, Buying Group, Stakeholder, Holding) that drive who can see
+  Investor, Support Service). Orgs connect via typed relationships
+  (Portfolio, Support Service, Stakeholder, Holding) that drive who can see
   and do what — traversed up to five hops for network-of-networks roll-ups.
 - **One login, many hats.** A single identity can hold memberships in multiple orgs with different
   roles; access is the union of features across those roles, with an in-session org switcher.
@@ -88,7 +88,7 @@ The groundwork that makes every persona capability possible.
   **defaults** and optional **per-org overrides** (precedence: role override → org-wide override →
   default → off).
 - **Three web shells.** The UI reframes itself by org type: **Operator** (Quiver staff), **Practice**
-  (audiology/ENT), and **Portfolio** (networks, buying groups, investors, etc.).
+  (audiology/ENT), and **Portfolio** (networks, investors, support services, etc.).
 - **Cross-org access with PHI safety.** Access levels resolve to `full` / `read` / `restricted`;
   any path that reaches an org only through a **Stakeholder** (investor) edge forces
   `canAccessPhi = false`, so investors get financials but never clinical data.
@@ -245,7 +245,7 @@ Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio s
 | P&L summary & parameters/detail        | Shipped                   | Valuation P&L views with tunable parameters                                              |
 | Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                              |
 | VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                                  |
-| Model the org graph for M&A            | Shipped                   | Networks, holdings, portfolio/franchise/support edges, overlay collections (edges-first) |
+| Model the org graph for M&A            | Shipped                   | Networks, holdings, portfolio/support edges, overlay collections (edges-first) |
 | Read-only investor packs / collections | Shipped/(planned overlay) | Overlay grouping for reporting is a last-resort primitive                                |
 
 ---
@@ -323,7 +323,7 @@ are gated as platform-operator in the API (not feature-flagged).
 | Capability                                 | Status  | Notes                                                                                          |
 | ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
 | Create/edit/deactivate organizations       | Shipped | Full org lifecycle                                                                             |
-| Manage org relationships (the graph)       | Shipped | Portfolio/Franchise/Support/Buying/Stakeholder/Holding; cycle detection                        |
+| Manage org relationships (the graph)       | Shipped | Portfolio/Support/Stakeholder/Holding; cycle detection                                         |
 | Manage auth domains & identity providers   | Shipped | Create/verify/edit; enable JIT; trigger Cognito reconciliation                                 |
 | Feature Access administration              | Shipped | Edit per-org-type/role defaults and per-org overrides; grouped by clinical vs. business family |
 | EHR connection management                  | Shipped | Bearer tokens, test connection, run syncs, watermarks, data-file imports                       |

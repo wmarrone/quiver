@@ -37,7 +37,7 @@ This document explains what Quiver's identity system does, how it is operated da
 Quiver's identity system delivers four capabilities:
 
 - **Customer-branded sign-in.** When a customer sends their staff to log in, those staff see their own employer's identity provider — Google Workspace, Microsoft Entra, Okta, an in-house SAML/OIDC system, or a Quiver-hosted username/password — without Quiver needing per-customer URLs or per-customer code.
-- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same network. Relationships between them — portfolio (equity / legal control), franchise (at the **network** level), support service, buying group (at the **network** level), stakeholder (investor visibility) — are first-class data and drive who can see what.
+- **A shared map of who works with whom.** Every customer (and Quiver itself) is an "organization" in the same network. Relationships between them — portfolio (equity / legal control), support service, stakeholder (investor visibility) — are first-class data and drive who can see what.
 - **Two clear administrative tiers.** Quiver staff can administer the platform; customer staff with the admin flag can administer their own organization. They use the same tools; the system enforces the boundary.
 - **A complete audit trail.** Every authenticated action — login, login failure, role change, user creation, cross-organization access denial, identity-provider provisioning — is recorded with who, what, when, where, and which request, suitable for HIPAA review.
 
@@ -45,7 +45,7 @@ Quiver's identity system delivers four capabilities:
 
 ## 2. The network of organizations
 
-An **organization** ("org") is the basic tenancy unit. Every user, location, and identity-provider mapping belongs to exactly one org. Orgs are tagged with a **type** (eight values today). Types fall into a few **product categories** below; the compact reference table at the end of this section lists every type with its code role.
+An **organization** ("org") is the basic tenancy unit. Every user, location, and identity-provider mapping belongs to exactly one org. Orgs are tagged with a **type**. Types fall into a few **product categories** below; the compact reference table at the end of this section lists every type with its code role.
 
 ### 2.1 Platform
 
@@ -72,21 +72,19 @@ The **Network** org type is a generic way to **group practice orgs for administr
 - **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Unless they are part of a broader owned network, the Network allows practice owners to administer them as one. These Networks may be flagged as a **practice group** (the `is_practice_group` field) to indicate to the admin UI and reporting layer that this Network should be treated like a single practice entity rather than a multi-clinic group.
 - **Regional or national tiers** — a parent Network can hold a child Network using a **Holding** relationship (see relationship types below), enabling structures like mega-holding → national → regional → wrapper network → practices. Cross-org access traverses these chains up to five hops (see §4).
 
-Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, franchise, buying group, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
+Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
 
 ### 2.4 Administrative org types — financial investment in a network or practice
 
 - **Investor** — direct ownership stake; **Stakeholder** relationships provide portfolio visibility (read-only in cross-org terms; paths that include only Stakeholder force `canAccessPhi: false`).
-- **Franchisor** — typically **no** equity stake; **Franchise** relationships express brand and contract oversight. **Franchise edges always target a Network org**, not an individual practice. At first approximation franchisors resemble investors (no clinical access), but they may also bundle operational services like §2.5; how PHI is surfaced will firm up as franchisor features ship (see §4).
 
 ### 2.5 Administrative org types — care delivery / RCM participation (no ownership authority)
 
-- **Buying Group** — group purchasing for a network's member practices. **Buying group edges always target a Network org**, not an individual practice.
 - **Support Service** — RCM, IT, billing, or other delegated back office. May target a **Network** or an individual **practice**.
 
-Financial and clinical access levels for buying groups and support services will be refined as those features are built. Today they use the same hierarchical cross-org model as other non-stakeholder contexts (`full` for org admins, `read` for non-admins, **`restricted`** when the relationship is marked **HIPAA BA**).
+Financial and clinical access levels for support services will be refined as those features are built. Today they use the same hierarchical cross-org model as other non-stakeholder contexts (`full` for org admins, `read` for non-admins, **`restricted`** when the relationship is marked **HIPAA BA**).
 
-**Forward-looking:** real customers sometimes need **per-practice exclusion** inside a network-level franchise or buying-group relationship (e.g. one clinic has a conflicting pre-existing contract). That is **not modeled yet**; see §4.
+**Forward-looking:** real customers sometimes need **per-practice exclusion** inside a network-level support-service relationship (e.g. one clinic has a conflicting pre-existing contract). That is **not modeled yet**; see §4.
 
 Orgs connect through **relationships** (next subsection). The admin UI and API enforce **which org types may use which relationship type** via [`relationshipTypeRules.ts`](../packages/types/src/relationshipTypeRules.ts).
 
@@ -97,13 +95,11 @@ Each relationship has a **type** and a direction: one org is the **leading** par
 | Relationship type | Roles (leading → receiving)              | Typical example                                                                                                                                                                        |
 | ----------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Portfolio         | Portfolio parent → Practice in portfolio | Acme Network (MSO) holds Acme Audiology in its portfolio.                                                                                                                              |
-| Franchise         | Franchisor → Franchised network          | Acme Franchisor franchises North Hills Network (brand + contract oversight).                                                                                                           |
 | Support Service   | Service provider → Client                | Acme RCM provides delegated back-office to North Hills Practice or Acme Network.                                                                                                       |
-| Buying Group      | Buying group → Covered network           | Acme Buying Group covers North Hills Network for purchasing.                                                                                                                           |
 | Stakeholder       | Investor → Portfolio company             | Acme Capital invests in Acme Network or a practice (read-only; see §4 PHI note).                                                                                                       |
 | Holding           | Parent network → Child network           | Acme National holds Northeast Region Network, which holds Acme Audiology Network. Enables regional tiers and national roll-ups. Cycles (A holds B holds A) are rejected at write time. |
 
-**Portfolio vs franchise vs support service:** **Portfolio** is equity / legal control of a **practice** by a **network** (MSO / holding). **Franchise** is contractual / brand control of a **network** (the franchisor does not own the underlying clinics). **Support service** is delegated operations under contract (RCM, IT, billing) without brand or equity authority.
+**Portfolio vs support service:** **Portfolio** is equity / legal control of a **practice** by a **network** (MSO / holding). **Support service** is delegated operations under contract (RCM, IT, billing) without equity authority.
 
 ### Org types — quick reference
 
@@ -112,12 +108,12 @@ Each relationship has a **type** and a direction: one org is the **leading** par
 | Platform            | Platform                         | Quiver operator org; platform administrators.                                                |
 | Practice            | Audiology Practice, ENT Practice | HIPAA CE; clinical foundation; optional `ehr_system` / `ehr_practice_id` for vendor binding. |
 | Network             | Network                          | Administrative grouping of practices (MSO, multi-instance business, etc.).                   |
-| Financial structure | Investor, Franchisor             | Investment or franchise brand / contract over a network (or stakeholder to a practice).      |
-| Operations partner  | Buying Group, Support Service    | Buying group targets a **Network** only; support service may target a network or practice.   |
+| Financial structure | Investor                         | Investment stake over a network (or stakeholder to a practice).                              |
+| Operations partner  | Support Service                  | Support service may target a network or practice.                                            |
 
 ### Diagram — org-type taxonomy
 
-Figures use a **top-to-bottom** layout so they stay readable on letter paper in **portrait** (narrow column). The last box lists **Investor** and **Franchisor** (financial structure, §2.4), then **Buying Group** and **Support Service** (operations partners, §2.5).
+Figures use a **top-to-bottom** layout so they stay readable on letter paper in **portrait** (narrow column). The last box lists **Investor** (financial structure, §2.4) and **Support Service** (operations partner, §2.5).
 
 ```mermaid
 flowchart TB
@@ -137,19 +133,15 @@ flowchart TB
   subgraph otherOrgTypes [Financial and operations org types]
     direction TB
     investor[Investor]
-    franchisor[Franchisor]
-    buyingGroup[Buying Group]
     supportService[Support Service]
   end
 ```
 
 ### Diagram — example ecosystem (Acme), portrait layout
 
-Arrows show **relationship direction for cross-org access traversal** (leading → receiving), not legal ownership for every type. Practice nodes name the **EHR vendor** for illustration; that link is **not** stored on `org` rows today (see §2.2).
+Arrows show **relationship direction for cross-org access traversal** (leading → receiving), not legal ownership for every type. Practice nodes name the **EHR vendor** for illustration; the binding is the optional `ehr_system` / `ehr_practice_id` on `org` (see §2.2).
 
-The full example is split into **two stacked figures** so each fits a narrow print column without sideways scrolling.
-
-**Figure 2a — Acme Hearing (investor, holding, practices, RCM)**
+**Figure 2a — Acme Hearing (investor, practices, RCM)**
 
 ```mermaid
 flowchart TB
@@ -166,33 +158,15 @@ flowchart TB
   acmeRcm -->|Support service| acmeNetwork
 ```
 
-**Figure 2b — North Hills franchise (franchisor, buying group, practices)**
-
-```mermaid
-flowchart TB
-  acmeFranchisor["Acme Franchisor"]
-  northHillsNet["North Hills Network franchisee"]
-  northHillsA["North Hills Audiology practice EHR Blueprint"]
-  northHillsB["North Hills South practice EHR Blueprint"]
-  acmeBuying["Acme Buying Group"]
-
-  acmeFranchisor -->|Franchise| northHillsNet
-  northHillsNet -->|Portfolio| northHillsA
-  northHillsNet -->|Portfolio| northHillsB
-  acmeBuying -->|Buying group| northHillsNet
-```
-
 ### A worked example
 
-> Acme Network owns Acme Audiology (portfolio). Acme RCM provides revenue-cycle support to Acme Audiology. Acme Capital holds a financial stake and needs read-only visibility across the portfolio. Acme Franchisor franchises North Hills Network; Acme Buying Group attaches purchasing to North Hills Network.
+> Acme Network owns Acme Audiology (portfolio). Acme RCM provides revenue-cycle support to Acme Audiology. Acme Capital holds a financial stake and needs read-only visibility across the portfolio.
 
 Representative relationships:
 
 - **Portfolio:** Acme Network (portfolio parent) → Acme Audiology (practice in portfolio).
 - **Support service:** Acme RCM (service provider) → Acme Audiology (client).
 - **Stakeholder:** Acme Capital (investor) → Acme Network (portfolio company); read-only cross-organization access, with health-information views limited when access is only through this relationship.
-- **Franchise:** Acme Franchisor → North Hills Network.
-- **Buying group:** Acme Buying Group → North Hills Network.
 
 These relationships are what the system uses when an admin from one org tries to see, or operate on, data in another org. See §4.
 
@@ -231,7 +205,7 @@ Regular users today have a session, can refresh and log out, and can read their 
 
 ## 4. Cross-organization access
 
-Cross-org **access levels** (`full`, `read`, `restricted`) are computed from **relationship contexts** (Portfolio, Franchise, etc.). Which contexts may exist between two org types is enforced separately by **org-type pairing rules** in [`relationshipTypeRules.ts`](../packages/types/src/relationshipTypeRules.ts) — that is why, for example, **Franchise** and **Buying group** relationships always target a **Network**, not a lone practice row.
+Cross-org **access levels** (`full`, `read`, `restricted`) are computed from **relationship contexts** (Portfolio, Support service, Stakeholder, Holding). Which contexts may exist between two org types is enforced separately by **org-type pairing rules** in [`relationshipTypeRules.ts`](../packages/types/src/relationshipTypeRules.ts) — that is why, for example, **Portfolio** relationships always target a practice, not a Network row.
 
 When an admin from one org tries to act in another org, the system computes how much access the **network of relationships** allows. There are three levels:
 
@@ -245,31 +219,19 @@ The system walks the chain of relationships from your org to the other org. It o
 
 **PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
-#### Product stance vs implementation (franchisors)
-
-**Franchise** contexts use the same hierarchical rules as Portfolio for `canAccessPhi`: unless a specific edge is marked **HIPAA BA** (which caps access at **`restricted`**), franchise paths **do not** automatically suppress PHI the way Stakeholder-only paths do. Product expects franchisors to look like **investors** (ownership / portfolio-style visibility, **no clinical access**) in many workflows, but a franchisor may later bundle **support-service-style** work where controlled PHI access is appropriate.
-
-Until franchisor-specific features ship, use the **HIPAA BA** flag on individual franchise relationships as the main lever, treat new franchisor-facing clinical surfaces as **opt-in via feature access**, and revisit whether the resolver needs a dedicated rule (or a per-edge `restricts_phi`-style field) once requirements are clear.
-
 #### Known limitations (forward-looking)
 
-**Per-practice exclusion** under a network-level **Franchise** or **Buying group** (e.g. one member practice opts out because of a legacy vendor contract) is a known real-world case and is **not represented in data yet**. A future design might use an exclusion join table, JSON on `org_relationship`, or another mechanism; coordinate with engineering when the first workflow needs it.
+**Per-practice exclusion** under a network-level **Support service** (e.g. one clinic has a conflicting pre-existing vendor contract) is a known real-world case and is **not represented in data yet**. A future design might use an exclusion join table, JSON on `org_relationship`, or another mechanism; coordinate with engineering when the first workflow needs it.
 
 ### Example scenarios
 
-**Scenario 1 — A franchisor reviewing a franchised network.**
-
-Setup: Acme Franchisor has a **Franchise** relationship to **North Hills Network** (franchisor → franchised network). The relationship is **not** marked HIPAA BA.
-
-Result: An admin at Acme Franchisor can act in North Hills Network's context with **full** access (when admin) or **read** access (when a regular user). North Hills Network's admin cannot reciprocally read Acme Franchisor's data — access only goes one way along that relationship. To reach **individual practices** under that network, cross-org traversal continues along **Portfolio** (or other) edges from the network to each practice, subject to the same hop limits as any other path.
-
-**Scenario 2 — A support-service org with a HIPAA BA agreement.**
+**Scenario 1 — A support-service org with a HIPAA BA agreement.**
 
 Setup: Acme RCM has a **Support service** relationship to North Hills Practice (service provider → client), marked HIPAA BA = true.
 
 Result: An admin at Acme RCM gets **restricted** access in North Hills Practice — enough to do their support job but no more. Acme RCM's admin cannot, e.g., delete users in North Hills via the cross-organization channel.
 
-**Scenario 3 — An investor viewing a portfolio (ownership / portfolio visibility, no clinical need).**
+**Scenario 2 — An investor viewing a portfolio (ownership / portfolio visibility, no clinical need).**
 
 Setup: Acme Capital has a **Stakeholder** relationship to Acme Network, and Acme Network has a **Portfolio** relationship to North Hills Practice.
 
@@ -359,7 +321,7 @@ Turning `allowJitProvisioning` off on an auth domain does not affect users alrea
 
 ### 6.7 Shared domains and multiple organizations
 
-Some customers operate more than one Quiver org under the same email domain (for example a franchisor org and a buying-group org). Each auth domain still has **one owning org** (DNS + Cognito lifecycle). Additional orgs are **co-tenants** linked in the **Eligible organizations** section on the auth-domain admin page.
+Some customers operate more than one Quiver org under the same email domain (for example a support-service org and an investor org). Each auth domain still has **one owning org** (DNS + Cognito lifecycle). Additional orgs are **co-tenants** linked in the **Eligible organizations** section on the auth-domain admin page.
 
 | Concept            | Meaning                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -431,17 +393,13 @@ UI route: open the new org via [`/admin/orgs`](../apps/web/src/routes/admin/orgs
 Decide what other orgs touch this one. Common patterns:
 
 - A new audiology practice held by an existing **network** (holding / MSO) → add a **Portfolio** relationship from the network (portfolio parent) to the new practice (practice in portfolio). (**Not** HIPAA BA — portfolio parents aren't BAs of practices in their portfolio.)
-- A **franchisor** relationship always targets a **Network** org. If the new site is a single practice, create (or reuse) a **Network** whose portfolio includes that practice, then add **Franchise** from the franchisor to that network — do **not** point Franchise at the practice row directly.
 - A new practice that receives RCM from a support-service org → add a **Support service** relationship from the RCM org to the new practice (or to the practice's parent **Network**). Mark **HIPAA BA = true** if the support service handles PHI under a Business-Associate Agreement.
-- **Buying group** relationships target a **Network** org (same pattern as franchise: ensure a network wraps the member practices, then attach the buying group to the network).
 - An investor needs portfolio read into a network or practice → create an **Investor**-typed org if needed, then add a **Stakeholder** relationship from that investor to each network or practice they should see. Stakeholder relationships **cannot** be HIPAA BA and always imply **read-only** cross-organization access with **health-information views limited** when viewing downstream orgs.
 
 | Real-world situation                         | Relationship to create                                                             |
 | -------------------------------------------- | ---------------------------------------------------------------------------------- |
 | MSO / parent holds clinics in portfolio      | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                    |
-| Franchise program                            | **Franchise:** `franchisor` org → `network` (network holds practices in portfolio) |
 | RCM / billing vendor (operates in your data) | **Support service:** `support_service` org → practice or `network`                 |
-| Group purchasing                             | **Buying group:** `buying_group` org → `network`                                   |
 | Fund / investor visibility                   | **Stakeholder:** `investor` org → `network`, `aud_practice`, or `ent_practice`     |
 
 Each relationship is created via `POST /api/org-relationships`. Audit row: `RELATIONSHIP_CREATED`.
@@ -577,7 +535,7 @@ A Waterloo manager can be Organization admin without seeing AudHQ. Network hats 
 
 ### 9.4 Deleting a relationship
 
-`DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, franchise, support service, buying group, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
+`DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, support service, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
 
 ### 9.5 Reconciling Cognito drift
 
@@ -842,11 +800,11 @@ A **Holding** relationship between two Networks is rejected at write time if it 
 - **Home org** — The org the user actually belongs to (their `User.orgId`). Immutable for the duration of a request.
 - **JIT provisioning** — Just-in-time user provisioning. When enabled on an auth domain, Quiver creates a local user row the first time a federated SSO user logs in, without requiring an admin invitation.
 - **Managed Login** — AWS Cognito's hosted login experience (the renamed Hosted UI). Quiver redirects users into it and back out via OAuth2 Authorization Code.
-- **Organization network** — All organizations and the directed relationships between them (portfolio, franchise, support service, buying group, stakeholder). The word **Network** is overloaded: it also names the **`network` org type** used to group practices administratively (see §2).
-- **Org type** — The tag that describes what kind of business an org is. Types are grouped in §2 into **Platform**, **Practice** (clinical foundation), **Network**, **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). The `Platform` type is special and grants its admins platform-wide privileges.
+- **Organization network** — All organizations and the directed relationships between them (portfolio, support service, stakeholder, holding). The word **Network** is overloaded: it also names the **`network` org type** used to group practices administratively (see §2).
+- **Org type** — The tag that describes what kind of business an org is. Types are grouped in §2 into **Platform**, **Practice** (clinical foundation), **Network**, **Financial structure** (Investor), and **Operations partner** (Support Service). The `Platform` type is special and grants its admins platform-wide privileges.
 - **Practice (business entity)** — A real-world hearing-care or ENT business; may correspond to one or more **Practice (org)** rows; when more than one, usually grouped under a **Network** with Portfolio relationships.
 - **Practice (org)** — A Quiver org of type Audiology Practice or ENT Practice; HIPAA covered entity; models one EHR practice instance (1:1 by convention), with optional `ehr_system` / `ehr_practice_id` on the org row when bound to a vendor.
-- **Relationship type** — The business meaning of a link between two orgs (Portfolio, Franchise, Support service, Buying group, Stakeholder). Each type defines a leading role and a receiving role.
+- **Relationship type** — The business meaning of a link between two orgs (Portfolio, Support service, Stakeholder, Holding). Each type defines a leading role and a receiving role.
 - **Platform admin** — A user in the Platform-typed org with `is_admin = true`. Can administer everything.
 - **Principal** — The server-side object the API builds from the session on each request: who you are, what org you're in (home and effective), whether you're an admin, whether you're operating cross-organization.
 - **Problem JSON** — RFC 7807 error format, used for every structured error response. Type URIs look like `/problems/auth-required`.
@@ -890,18 +848,15 @@ Answer in order; stop at the first match.
 3. **Is this a group of clinics (MSO, region, brand, multi-EHR wrapper, or read-only rollup)?** → **Network**. Use Holding for parent→child Network tiers; Portfolio for Network→practice ownership.
 4. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide.
 5. **Is this a PE/VC fund that needs read-only visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
-6. **Is this a franchise brand / program?** → **Franchisor**. Franchise edges always target a **Network**, not a lone practice.
-7. **Is this a group purchasing organization?** → **Buying Group**. Edges always target a **Network**.
 
 **Use when / don’t use when (short)**
 
-| Type                      | Use when                                                              | Don’t use when                                           |
-| ------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
-| Practice                  | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org           |
-| Network                   | Ownership, region, multi-EHR group, or temporary **read-only** rollup | Encoding earnout math or deal stage on the org           |
-| Support Service           | External partner access                                               | Giving partners practice memberships “for convenience”   |
-| Investor                  | Fund visibility                                                       | Expecting clinical / PHI tools via Stakeholder           |
-| Franchisor / Buying Group | Brand or GPO over a **Network**                                       | Pointing Franchise/Buying Group at a single practice row |
+| Type            | Use when                                                              | Don’t use when                                         |
+| --------------- | --------------------------------------------------------------------- | ------------------------------------------------------ |
+| Practice        | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org         |
+| Network         | Ownership, region, multi-EHR group, or temporary **read-only** rollup | Encoding earnout math or deal stage on the org         |
+| Support Service | External partner access                                               | Giving partners practice memberships “for convenience” |
+| Investor        | Fund visibility                                                       | Expecting clinical / PHI tools via Stakeholder         |
 
 ---
 

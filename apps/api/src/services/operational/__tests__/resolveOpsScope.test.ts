@@ -7,7 +7,7 @@ import { resolveOpsScope, resolveOpsScopeOrgIds } from '../resolveOpsScope'
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const holding = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
-const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
+const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 const network = ORG_TYPE_BY_KEY.get('network')!.code
 const aud = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ent = ORG_TYPE_BY_KEY.get('ent_practice')!.code
@@ -129,7 +129,7 @@ describe('resolveOpsScope', () => {
   it('ignores non-portfolio/holding edges and deactivated edges', async () => {
     const ds = makeDataSource(
       [
-        { sourceOrgId: 1, targetOrgId: 10, context: franchise, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 10, context: supportService, deactivatedAt: null },
         { sourceOrgId: 1, targetOrgId: 11, context: portfolio, deactivatedAt: new Date() },
       ],
       [

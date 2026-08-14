@@ -25,17 +25,13 @@ import {
 } from '@quiver/core-ui/components/ui/dialog'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
-import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import type { RelationshipCreationPreset } from './relationshipCreationActions'
 
 const STAKEHOLDER_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
-const FRANCHISE_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
-const BUYING_GROUP_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('buying_group')!.code
 const AUD_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -140,16 +136,6 @@ export function AddRelationshipDialog({
   }, [counterpartId, pairingEligible])
 
   const showHipaaBaCheckbox = !isStakeholder && counterpartOrg != null
-
-  const needsNetworkWrapperWarning = useMemo(() => {
-    if (preset == null) {
-      return false
-    }
-    return (
-      preset.contextCode === FRANCHISE_CONTEXT_CODE ||
-      preset.contextCode === BUYING_GROUP_CONTEXT_CODE
-    )
-  }, [preset])
 
   const hipaaBaLabel = useMemo(() => {
     if (counterpartOrg == null || preset == null) {
@@ -375,22 +361,6 @@ export function AddRelationshipDialog({
                   be HIPAA BA.
                 </p>
               </div>
-            ) : null}
-            {needsNetworkWrapperWarning ? (
-              <Alert variant="warning">
-                <AlertTitle>Network wrapper required</AlertTitle>
-                <AlertDescription>
-                  <p>
-                    Franchise and Buying Group relationships always target a{' '}
-                    <span className="font-medium">Network</span>, not a lone practice. Create (or
-                    reuse) a Network whose portfolio includes the practices, then attach the
-                    franchisor or buying group to that Network.
-                  </p>
-                  <Button type="button" variant="outline" size="sm" className="mt-2" asChild>
-                    <Link to="/admin/orgs/new">Create wrapper Network</Link>
-                  </Button>
-                </AlertDescription>
-              </Alert>
             ) : null}
             {clientSideCycle || cycleError ? (
               <p className="text-destructive bg-destructive/10 rounded-md px-3 py-2 text-sm">

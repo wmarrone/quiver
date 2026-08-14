@@ -30,7 +30,7 @@ type GraphScenario = 'all' | 'ownership' | 'partners' | 'investors'
 const GRAPH_SCENARIO_CONTEXTS: Record<GraphScenario, string[] | undefined> = {
   all: undefined,
   ownership: ['portfolio', 'holding'],
-  partners: ['support_service', 'franchise', 'buying_group'],
+  partners: ['support_service'],
   investors: ['stakeholder'],
 }
 

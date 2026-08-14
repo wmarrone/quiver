@@ -11,7 +11,7 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 
 1. **Who someone is in their organization** — the **Organization admin** and **Clinical provider** flags on the user record (see §3).
 2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; **defaults** and optional **per-org overrides** live in the database.
-3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, buying group, support service, franchisor, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
+3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, support service, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
 Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
 
@@ -21,7 +21,7 @@ Engineering also defines **feature sets** in the catalog (legacy key groupings).
 
 ## 2. Organizations and org types
 
-Every user belongs to exactly one **home organization**. That org has a **type** (Platform, Network, Audiology Practice, ENT Practice, Buying Group, Support Service, Franchisor, Investor). Types drive relationship rules, cross-organization access, and **default** product access.
+Every user belongs to exactly one **home organization**. That org has a **type** (Platform, Network, Audiology Practice, ENT Practice, Support Service, Investor). Types drive relationship rules, cross-organization access, and **default** product access.
 
 **Locations** are practice-owned sites with two UI lenses:
 
@@ -127,7 +127,7 @@ Changes to defaults and overrides emit audit rows with structured **feature** di
 | ------------- | ------------------------------------------------------------------ |
 | **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
 | **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
-| **Portfolio** | Other customer org types (network, buying group, etc.).            |
+| **Portfolio** | Other customer org types (network, support service, investor).     |
 
 Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 
@@ -152,7 +152,7 @@ Confirm Organization admin, then **Manage users** in defaults or overrides for t
 **A platform operator needs to debug a customer issue.**  
 Use **Impersonate user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access.
 
-**A buying group wants an extra capability.**  
+**A support-service partner wants an extra capability.**  
 Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it).
 
 ---

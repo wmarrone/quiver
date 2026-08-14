@@ -85,8 +85,7 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 - [ ] Retry UX for failed Cognito IdP writes
 - [ ] Per-relationship soft delete for org relationships
 - [ ] Backfill `AttributeMapping` on IdPs created before migration `1745644800005`
-- [ ] Franchisor-specific PHI/access rules and product surfaces
-- [ ] Per-practice exclusion under network/franchise relationships (data model TBD)
+- [ ] Per-practice exclusion under network-level support-service relationships (data model TBD)
 
 ## Financial dashboards
 

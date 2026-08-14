@@ -47,7 +47,7 @@ Examples of **Operational Support** roles might include:
 
 ### Business Entities
 
-While practices can be independently owned and operated, they are often aligned with one or more partner or parent organizations who provide decreased costs and better operational support. A aligned organization's connection with a practice can be through ownership or contractual obligation (e.g. franchise arrangement, MSO contract, buying group etc). Typically aligned organizations do not deliver clinical roles for the practice.
+While practices can be independently owned and operated, they are often aligned with one or more partner or parent organizations who provide decreased costs and better operational support. A aligned organization's connection with a practice can be through ownership or contractual obligation (e.g. MSO contract, support-service agreement). Typically aligned organizations do not deliver clinical roles for the practice.
 
 ## Our Technical Substrates
 

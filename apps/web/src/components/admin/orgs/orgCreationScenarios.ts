@@ -11,7 +11,6 @@ export type OrgCreationScenarioId =
   | 'network_region'
   | 'partner_vendor'
   | 'investor'
-  | 'franchise_program'
   | 'advanced'
 
 export type OrgCreationScenario = {
@@ -108,19 +107,6 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
     ],
     useWhen: 'A fund needs financial rollup visibility without operating clinics.',
     dontUseWhen: 'Expecting write admin or clinical access through Stakeholder.',
-  },
-  {
-    id: 'franchise_program',
-    title: 'Franchise program',
-    summary: 'Brand / franchise oversight; edges always target a Network.',
-    allowedTypeKeys: ['franchisor'],
-    recommendedTypeKey: 'franchisor',
-    followUps: [
-      'Ensure a Network wraps member practices (Portfolio).',
-      'Add Franchise from this Franchisor to that Network — never to a lone practice.',
-    ],
-    useWhen: 'Contractual brand oversight over a franchised network.',
-    dontUseWhen: 'Pointing Franchise at an individual practice row.',
   },
 ] as const
 

@@ -5,17 +5,13 @@ import { allowedContextCodesForOrgTypes, validatePairing } from '../relationship
 
 const network = ORG_TYPE_BY_KEY.get('network')!.code
 const aud = ORG_TYPE_BY_KEY.get('aud_practice')!.code
-const franchisor = ORG_TYPE_BY_KEY.get('franchisor')!.code
 const support = ORG_TYPE_BY_KEY.get('support_service')!.code
-const buying = ORG_TYPE_BY_KEY.get('buying_group')!.code
 const investor = ORG_TYPE_BY_KEY.get('investor')!.code
 const platform = ORG_TYPE_BY_KEY.get('platform')!.code
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
-const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 const supportCtx = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
-const buyingGroupCtx = RELATIONSHIP_CONTEXT_BY_KEY.get('buying_group')!.code
 
 describe('validatePairing', () => {
   it('accepts portfolio network → practice', () => {
@@ -27,30 +23,6 @@ describe('validatePairing', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) {
       expect(r.message).toContain('Portfolio')
-    }
-  })
-
-  it('accepts franchise franchisor → network', () => {
-    expect(validatePairing(franchisor, franchise, network)).toEqual({ ok: true })
-  })
-
-  it('rejects franchise franchisor → practice', () => {
-    const r = validatePairing(franchisor, franchise, aud)
-    expect(r.ok).toBe(false)
-    if (!r.ok) {
-      expect(r.message).toContain('Franchise')
-    }
-  })
-
-  it('accepts buying_group → network', () => {
-    expect(validatePairing(buying, buyingGroupCtx, network)).toEqual({ ok: true })
-  })
-
-  it('rejects buying_group → practice', () => {
-    const r = validatePairing(buying, buyingGroupCtx, aud)
-    expect(r.ok).toBe(false)
-    if (!r.ok) {
-      expect(r.message).toContain('Buying group')
     }
   })
 
@@ -72,6 +44,32 @@ describe('validatePairing', () => {
     expect(validatePairing(999, portfolio, aud).ok).toBe(false)
   })
 
+  it('rejects retired franchise and buying_group contexts', () => {
+    const franchise = validatePairing(network, 1, aud)
+    expect(franchise.ok).toBe(false)
+    if (!franchise.ok) {
+      expect(franchise.message).toContain('relationship context is not valid')
+    }
+    const buyingGroup = validatePairing(network, 3, aud)
+    expect(buyingGroup.ok).toBe(false)
+    if (!buyingGroup.ok) {
+      expect(buyingGroup.message).toContain('relationship context is not valid')
+    }
+  })
+
+  it('rejects retired buying_group and franchisor org types', () => {
+    const asSource = validatePairing(4, portfolio, aud)
+    expect(asSource.ok).toBe(false)
+    if (!asSource.ok) {
+      expect(asSource.message).toContain('invalid organization type')
+    }
+    const asTarget = validatePairing(network, portfolio, 6)
+    expect(asTarget.ok).toBe(false)
+    if (!asTarget.ok) {
+      expect(asTarget.message).toContain('invalid organization type')
+    }
+  })
+
   it('rejects platform as portfolio source', () => {
     const r = validatePairing(platform, portfolio, aud)
     expect(r.ok).toBe(false)
@@ -87,15 +85,7 @@ describe('allowedContextCodesForOrgTypes', () => {
     expect(allowedContextCodesForOrgTypes(investor, network)).toContain(stakeholder)
   })
 
-  it('returns franchise for franchisor→network', () => {
-    expect(allowedContextCodesForOrgTypes(franchisor, network)).toContain(franchise)
-  })
-
-  it('returns buying_group for buying_group→network', () => {
-    expect(allowedContextCodesForOrgTypes(buying, network)).toContain(buyingGroupCtx)
-  })
-
   it('returns empty for unrelated pair', () => {
-    expect(allowedContextCodesForOrgTypes(buying, investor)).toEqual([])
+    expect(allowedContextCodesForOrgTypes(support, investor)).toEqual([])
   })
 })
