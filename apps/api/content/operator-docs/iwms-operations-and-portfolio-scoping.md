@@ -6,7 +6,7 @@
 >
 > Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Operational documents storage](operational-documents-storage.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md), [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md) (money convention), [VCP Planner — data sources and location attribution](vcp-planner-data-and-attribution.md), [IWMS bulk import skill docs](skills/iwms-bulk-import/).
 
-This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio users author and view operational data.
+This document describes Quiver's **IWMS** (integrated workplace / facilities management) data layer: what it stores, how records relate to **practices** vs **networks**, and how portfolio and Support Service users author and view operational data.
 
 ---
 
@@ -106,7 +106,7 @@ Lists for locations, contracts, licenses, and equipment accept operating-unit an
 
 **Tags are not a VCP plan-unit binding target.** Plan units may bind to a practice, a location, or an operating unit — never a tag. Plan targets are additive across units; overlapping tags would silently double-count a shared location. Authors who want a tag-shaped plan create one location-bound unit per member under a plan group (hand-maintained membership). Full rationale: [VCP Planner attribution](vcp-planner-data-and-attribution.md).
 
-**Access subdivision (operating-unit grants).** Non-clinical surfaces (IWMS, user admin, VCP planner actuals, reporting hours, financial nav) are row-filtered by an explicit grant on each practice membership (`user_org_membership.nonclinical_scope` plus `user_operating_unit_grant`). Empty grant (`none`) denies business access (fail-closed). **Entire practice** is an explicit grant covering current and future units, including Unattributed / needs-assignment locations. **Selected units** limits lists and writes to locations in those units (unassigned locations are excluded). Tags stay filter-only and are not an access grant. Network / portfolio users and platform operators stay unrestricted when acting cross-org (`X-Org-Context`, ops-scope rollup, operator shell). Clinical surfaces (CDR, Bullseye, charts, guest workflows) stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with `cdr.clinical-review.read` can reconstruct another unit’s activity record-by-record inside one covered entity. See [Identity operations](identity-and-auth-operations.md) for how to grant unit vs practice-wide access and the go-live checklist.
+**Access subdivision (operating-unit grants).** Non-clinical surfaces (IWMS, user admin, VCP planner actuals, reporting hours, financial nav) are row-filtered by an explicit grant on each practice membership (`user_org_membership.nonclinical_scope` plus `user_operating_unit_grant`). Empty grant (`none`) denies business access (fail-closed). **Entire practice** is an explicit grant covering current and future units, including Unattributed / needs-assignment locations. **Selected units** limits lists and writes to locations in those units (unassigned locations are excluded). Tags stay filter-only and are not an access grant. Network / portfolio / Support Service users and platform operators stay unrestricted when acting cross-org (`X-Org-Context`, ops-scope rollup, operator shell). Clinical surfaces (CDR, Bullseye, charts, guest workflows) stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with `cdr.clinical-review.read` can reconstruct another unit’s activity record-by-record inside one covered entity. See [Identity operations](identity-and-auth-operations.md) for how to grant unit vs practice-wide access and the go-live checklist.
 
 ---
 
@@ -160,7 +160,17 @@ On create/edit, a leading **Owner** control offers:
 - Choosing **Network-wide** authors a **network-scoped** row (`scope = network`, `org_id` = the Network) with optional applies-to-practices.
 - **Locations** never use Network-wide ownership; create requires a practice owner (`ownerPracticeSlug` when the session is a Network).
 
-Cross-org writes into a practice require **full** access along the portfolio path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
+Cross-org writes into a practice from a **Network** require **full** access along the portfolio / holding path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
+
+### Support Service partners
+
+When the active org is a **Support Service** with a forward Support Service edge to a practice or to a client Network:
+
+- `resolveOpsScope` includes those practices (direct target, or the Network’s portfolio / holding descendants). Coverage Networks are included in `scopeOrgIds` so network-owned contracts, licenses, and equipment are visible.
+- The portfolio Operational shell lights up the same way (`operationalScopeOrgCount` is the practice count). Facilities partners stay in the Support Service org — they do **not** receive practice memberships.
+- Practice-owned writes (`ownerPracticeSlug`) need the practice in ops scope, the IWMS feature, and **any** cross-org grant. HIPAA BA (`restricted`) and non-admin (`read`) still write — IWMS is non-PHI.
+- **Network-wide** create/update is allowed only when there is **exactly one** coverage Network; the row is owned by that Network, never by the Support Service org. Multiple client Networks: practice-owned writes only (no owner-network picker).
+- Stakeholder (investor) edges are not an IWMS parent path.
 
 ### Practice profiles
 
@@ -170,9 +180,9 @@ Cross-org writes into a practice require **full** access along the portfolio pat
 
 ### Nav gating
 
-`SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network has **no** portfolio practices). `SessionPrincipal.isPracticeGroup` is true when the effective org is a practice-group Network.
+`SessionPrincipal.operationalScopeOrgCount` is the number of practice orgs in IWMS scope (1 when the effective org is itself a practice; 0 when a Network or Support Service has **no** reachable practices). `SessionPrincipal.isPracticeGroup` is true when the effective org is a practice-group Network.
 
-When the count is **0**, the SPA hides the Operational groups (Practices/Practice, Locations, Agreements, Equipment, Directory). A Network with an empty portfolio does not see the operational feature set.
+When the count is **0**, the SPA hides the Operational groups (Practices/Practice, Locations, Agreements, Equipment, Directory). A Network with an empty portfolio, or a Support Service with no client edges, does not see the operational feature set.
 
 Both **practice** and **portfolio** shells build Operational via the same grouped layout in `buildFeatureNavGroups`; only the leading Practice(s) anchor differs. The operator shell keeps the legacy flat facilities links.
 
@@ -183,6 +193,7 @@ Both **practice** and **portfolio** shells build Operational via the same groupe
 Implementation: [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts).
 
 - Walks **forward** `portfolio` and `holding` edges (source → target), depth ≤ 5 (same ceiling as cross-org access).
+- Also walks **forward** `support_service` edges from the effective org: a practice target is included directly; a Network target is a coverage Network and continues through portfolio/holding (remaining depth). Stakeholder is ignored.
 - Collects practice-typed orgs; continues through Network→Network holdings.
 - Mirror of upward [`resolveMasterDataScopeOrgIds`](../apps/api/src/services/masterData/resolveMasterDataScope.ts) (practice-group contact/vendor elevation).
 
@@ -274,10 +285,10 @@ Column contract, templates, and generated JSON Schema: [`docs/skills/iwms-bulk-i
 
 ## 10. Operator / support checklist
 
-1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active.
-2. Confirm the network user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
-3. Confirm feature grants `operational.facilities.manage` / `operational.equipment.manage` for the network org type / roles.
-4. For network-wide contracts: create with Owner = Network-wide, scope = Network, optional applies-to practices.
+1. Confirm Network ↔ practice **Portfolio** (or Holding → Network → Portfolio) edges are active. For a facilities partner, confirm a **Support Service** edge from the partner org to the practice or its Network.
+2. Confirm the parent user’s session shows `operationalScopeOrgCount > 0` (`GET /auth/session` / `GET /api/me`).
+3. Confirm feature grants `operational.facilities.manage` / `operational.equipment.manage` for the Network or Support Service org type / roles.
+4. For network-wide contracts: create with Owner = Network-wide, scope = Network, optional applies-to practices (Network caller, or Support Service covering exactly one Network).
 5. For a single clinic’s lease: Owner = that practice, scope = Location or Practice.
 
 ---

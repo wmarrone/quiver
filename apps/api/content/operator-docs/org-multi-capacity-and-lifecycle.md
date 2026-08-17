@@ -295,7 +295,7 @@ Guest Apex / questionnaires fit **pre-org** consulting intake; post-close work m
 
 ### 9.2 IWMS
 
-`a:IWMS` / `p:OpsSupport`: assets, leases, utilities attach to **locations** (and thus practice orgs). This is the more finished half—features `operational.facilities.manage` / `operational.equipment.manage` already exist. External facilities firms get Support Service access into those orgs/locations—not practice memberships.
+`a:IWMS` / `p:OpsSupport`: assets, leases, utilities attach to **locations** (and thus practice orgs). Features `operational.facilities.manage` / `operational.equipment.manage` already exist. External facilities firms work from their Support Service org: `resolveOpsScope` follows Support Service edges into client practices (and a client Network’s portfolio), and IWMS writes require any cross-org grant (not `full`) because the data is non-PHI. Partners do not receive practice memberships. See [IWMS operations & portfolio scoping](iwms-operations-and-portfolio-scoping.md).
 
 ---
 
@@ -558,3 +558,4 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | 2026-08-14 | Removed franchisor / franchise and buying_group org type and relationship from current-path catalogs, wizard, and docs. Codes left unused. |
 | 2026-08-14 | New org wizard is interaction-first (four sections + access families + pick-or-create related orgs). Network vs operating unit vs location tag: region/brand inside one practice is not a Network. Operating units still cannot span practice-group member practices (deferred). |
 | 2026-08-14 | List-launched org create has no upward parent. Children are created from the parent org (Overview / Relationships / Network) via `parentOrgSlug`. |
+| 2026-08-17 | §9.2: Support Service IWMS access is implemented (`resolveOpsScope` follows SS edges; writes need any grant, not `full`). |

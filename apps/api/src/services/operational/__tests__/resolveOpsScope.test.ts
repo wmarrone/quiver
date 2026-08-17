@@ -8,7 +8,9 @@ import { resolveOpsScope, resolveOpsScopeOrgIds } from '../resolveOpsScope'
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const holding = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
 const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const network = ORG_TYPE_BY_KEY.get('network')!.code
+const support = ORG_TYPE_BY_KEY.get('support_service')!.code
 const aud = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ent = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
@@ -86,6 +88,7 @@ describe('resolveOpsScope', () => {
     expect(r!.scopeOrgIds).toEqual([10])
     expect(r!.practices).toEqual([])
     expect(r!.canOwnNetworkScope).toBe(false)
+    expect(r!.coverageNetworks).toEqual([])
     expect(r!.operationalScopeOrgCount).toBe(1)
   })
 
@@ -103,6 +106,7 @@ describe('resolveOpsScope', () => {
     )
     const r = await resolveOpsScope(ds, 1)
     expect(r!.canOwnNetworkScope).toBe(true)
+    expect(r!.coverageNetworks).toEqual([])
     expect(r!.operationalScopeOrgCount).toBe(2)
     expect(r!.scopeOrgIds).toEqual([1, 10, 11])
     expect(r!.practices.map((p) => p.slug)).toEqual(['a', 'b'])
@@ -126,10 +130,25 @@ describe('resolveOpsScope', () => {
     expect(r!.operationalScopeOrgCount).toBe(1)
   })
 
-  it('ignores non-portfolio/holding edges and deactivated edges', async () => {
+  it('does not follow Support Service edges from a Network (only Support Service orgs)', async () => {
+    const ds = makeDataSource(
+      [{ sourceOrgId: 1, targetOrgId: 10, context: supportService, deactivatedAt: null }],
+      [
+        { id: 1, slug: 'net', name: 'Network', type: network, deactivatedAt: null },
+        { id: 10, slug: 'a', name: 'A', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 1)
+    expect(r!.practices).toEqual([])
+    expect(r!.coverageNetworks).toEqual([])
+    expect(r!.operationalScopeOrgCount).toBe(0)
+    expect(r!.scopeOrgIds).toEqual([1])
+  })
+
+  it('ignores stakeholder edges and deactivated portfolio edges', async () => {
     const ds = makeDataSource(
       [
-        { sourceOrgId: 1, targetOrgId: 10, context: supportService, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 10, context: stakeholder, deactivatedAt: null },
         { sourceOrgId: 1, targetOrgId: 11, context: portfolio, deactivatedAt: new Date() },
       ],
       [
@@ -140,8 +159,110 @@ describe('resolveOpsScope', () => {
     )
     const r = await resolveOpsScope(ds, 1)
     expect(r!.practices).toEqual([])
+    expect(r!.coverageNetworks).toEqual([])
     expect(r!.operationalScopeOrgCount).toBe(0)
     expect(r!.scopeOrgIds).toEqual([1])
+  })
+
+  it('collects a practice that is a direct Support Service target', async () => {
+    const ds = makeDataSource(
+      [{ sourceOrgId: 5, targetOrgId: 10, context: supportService, deactivatedAt: null }],
+      [
+        { id: 5, slug: 'facilities', name: 'Facilities Co', type: support, deactivatedAt: null },
+        { id: 10, slug: 'clinic', name: 'Clinic', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 5)
+    expect(r!.canOwnNetworkScope).toBe(false)
+    expect(r!.coverageNetworks).toEqual([])
+    expect(r!.operationalScopeOrgCount).toBe(1)
+    expect(r!.practices.map((p) => p.id)).toEqual([10])
+    expect(r!.scopeOrgIds).toEqual([5, 10])
+  })
+
+  it('walks Support Service → Network → portfolio/holding practices', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 5, targetOrgId: 1, context: supportService, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 2, context: holding, deactivatedAt: null },
+        { sourceOrgId: 2, targetOrgId: 20, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 5, slug: 'facilities', name: 'Facilities Co', type: support, deactivatedAt: null },
+        { id: 1, slug: 'national', name: 'National', type: network, deactivatedAt: null },
+        { id: 2, slug: 'regional', name: 'Regional', type: network, deactivatedAt: null },
+        { id: 20, slug: 'clinic', name: 'Clinic', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 5)
+    expect(r!.canOwnNetworkScope).toBe(true)
+    expect(r!.coverageNetworks.map((n) => n.id)).toEqual([1])
+    expect(r!.practices.map((p) => p.id)).toEqual([20])
+    expect(r!.scopeOrgIds).toEqual([5, 1, 20])
+    expect(r!.operationalScopeOrgCount).toBe(1)
+  })
+
+  it('unions Support Service → Network practices with a direct extra practice', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 5, targetOrgId: 1, context: supportService, deactivatedAt: null },
+        { sourceOrgId: 5, targetOrgId: 30, context: supportService, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 10, context: portfolio, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 11, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 5, slug: 'facilities', name: 'Facilities Co', type: support, deactivatedAt: null },
+        { id: 1, slug: 'net', name: 'Network', type: network, deactivatedAt: null },
+        { id: 10, slug: 'a', name: 'Alpha', type: aud, deactivatedAt: null },
+        { id: 11, slug: 'b', name: 'Beta', type: ent, deactivatedAt: null },
+        { id: 30, slug: 'carveout', name: 'Carve-out', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 5)
+    expect(r!.canOwnNetworkScope).toBe(true)
+    expect(r!.coverageNetworks.map((n) => n.id)).toEqual([1])
+    expect(r!.practices.map((p) => p.slug)).toEqual(['a', 'b', 'carveout'])
+    expect(r!.scopeOrgIds).toEqual([5, 1, 10, 11, 30])
+    expect(r!.operationalScopeOrgCount).toBe(3)
+  })
+
+  it('excludes deactivated Support Service edges', async () => {
+    const ds = makeDataSource(
+      [{ sourceOrgId: 5, targetOrgId: 10, context: supportService, deactivatedAt: new Date() }],
+      [
+        { id: 5, slug: 'facilities', name: 'Facilities Co', type: support, deactivatedAt: null },
+        { id: 10, slug: 'clinic', name: 'Clinic', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 5)
+    expect(r!.practices).toEqual([])
+    expect(r!.coverageNetworks).toEqual([])
+    expect(r!.canOwnNetworkScope).toBe(false)
+    expect(r!.operationalScopeOrgCount).toBe(0)
+    expect(r!.scopeOrgIds).toEqual([5])
+  })
+
+  it('does not enable network-wide when covering multiple Networks', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 5, targetOrgId: 1, context: supportService, deactivatedAt: null },
+        { sourceOrgId: 5, targetOrgId: 2, context: supportService, deactivatedAt: null },
+        { sourceOrgId: 1, targetOrgId: 10, context: portfolio, deactivatedAt: null },
+        { sourceOrgId: 2, targetOrgId: 20, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 5, slug: 'facilities', name: 'Facilities Co', type: support, deactivatedAt: null },
+        { id: 1, slug: 'net-a', name: 'Network A', type: network, deactivatedAt: null },
+        { id: 2, slug: 'net-b', name: 'Network B', type: network, deactivatedAt: null },
+        { id: 10, slug: 'a', name: 'Alpha', type: aud, deactivatedAt: null },
+        { id: 20, slug: 'b', name: 'Beta', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 5)
+    expect(r!.canOwnNetworkScope).toBe(false)
+    expect(r!.coverageNetworks.map((n) => n.id).sort()).toEqual([1, 2])
+    expect(r!.practices.map((p) => p.id).sort()).toEqual([10, 20])
+    expect(r!.scopeOrgIds).toEqual([5, 1, 2, 10, 20])
   })
 
   it('returns null when effective org is missing', async () => {

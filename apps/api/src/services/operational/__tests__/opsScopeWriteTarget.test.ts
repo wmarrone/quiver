@@ -1,0 +1,245 @@
+import type { Response } from 'express'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
+import { testPrincipal } from '../../../__tests__/testPrincipal'
+import type { OpsScopeOrg, OpsScopeResolution } from '../resolveOpsScope'
+
+const resolveAccess = vi.fn()
+
+vi.mock('../../authz/CrossOrgAccessResolver', () => ({
+  CrossOrgAccessResolver: vi.fn().mockImplementation(() => ({
+    resolveAccess,
+  })),
+}))
+
+vi.mock('../resolveOpsScope', () => ({
+  resolveOpsScope: vi.fn(),
+}))
+
+import { resolveOpsScope } from '../resolveOpsScope'
+import { resolveOpsWriteTarget } from '../opsScopeWriteTarget'
+
+const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+const aud = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+
+const ssSelf: OpsScopeOrg = {
+  id: 5,
+  slug: 'facilities',
+  name: 'Facilities Co',
+  type: supportType,
+}
+const net: OpsScopeOrg = { id: 1, slug: 'net', name: 'Network', type: networkType }
+const practice: OpsScopeOrg = { id: 10, slug: 'clinic', name: 'Clinic', type: aud }
+
+function ssScope(overrides: Partial<OpsScopeResolution> = {}): OpsScopeResolution {
+  return {
+    self: ssSelf,
+    practices: [practice],
+    coverageNetworks: [net],
+    scopeOrgIds: [5, 1, 10],
+    canOwnNetworkScope: true,
+    operationalScopeOrgCount: 1,
+    ...overrides,
+  }
+}
+
+function networkScope(): OpsScopeResolution {
+  return {
+    self: net,
+    practices: [practice],
+    coverageNetworks: [],
+    scopeOrgIds: [1, 10],
+    canOwnNetworkScope: true,
+    operationalScopeOrgCount: 1,
+  }
+}
+
+function mockRes() {
+  const res = {
+    statusCode: 200,
+    body: null as unknown,
+    status(code: number) {
+      this.statusCode = code
+      return this
+    },
+    json(payload: unknown) {
+      this.body = payload
+      return this
+    },
+    type() {
+      return this
+    },
+  }
+  return res as unknown as Response & { statusCode: number; body: unknown }
+}
+
+describe('resolveOpsWriteTarget', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(ssScope())
+    resolveAccess.mockResolvedValue([
+      {
+        targetOrgId: 10,
+        targetOrgSlug: 'clinic',
+        accessLevel: 'full',
+        relationshipContext: 2,
+        canAccessPhi: true,
+      },
+    ])
+  })
+
+  it('allows a Support Service admin with BA (restricted) to write a practice-owned row', async () => {
+    resolveAccess.mockResolvedValue([
+      {
+        targetOrgId: 10,
+        targetOrgSlug: 'clinic',
+        accessLevel: 'restricted',
+        relationshipContext: 2,
+        canAccessPhi: true,
+      },
+    ])
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: 5,
+      orgSlug: 'facilities',
+      isAdmin: true,
+      orgType: supportType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, {
+      ownerPracticeSlug: 'clinic',
+      res,
+    })
+    expect(target).not.toBeNull()
+    expect(target!.ownerOrgId).toBe(10)
+    expect(target!.isPractice).toBe(true)
+    expect(res.statusCode).toBe(200)
+  })
+
+  it('allows a Support Service non-admin (read) to write a practice-owned row', async () => {
+    resolveAccess.mockResolvedValue([
+      {
+        targetOrgId: 10,
+        targetOrgSlug: 'clinic',
+        accessLevel: 'read',
+        relationshipContext: 2,
+        canAccessPhi: true,
+      },
+    ])
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: 5,
+      orgSlug: 'facilities',
+      isAdmin: false,
+      orgType: supportType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, {
+      ownerPracticeSlug: 'clinic',
+      res,
+    })
+    expect(target).not.toBeNull()
+    expect(target!.ownerOrgId).toBe(10)
+    expect(res.statusCode).toBe(200)
+  })
+
+  it('denies a Network non-admin writing a practice-owned row (still requires full)', async () => {
+    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(networkScope())
+    resolveAccess.mockResolvedValue([
+      {
+        targetOrgId: 10,
+        targetOrgSlug: 'clinic',
+        accessLevel: 'read',
+        relationshipContext: 0,
+        canAccessPhi: true,
+      },
+    ])
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: 1,
+      orgSlug: 'net',
+      isAdmin: false,
+      orgType: networkType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, {
+      ownerPracticeSlug: 'clinic',
+      res,
+    })
+    expect(target).toBeNull()
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('targets the single coverage Network for Support Service networkWide writes', async () => {
+    resolveAccess.mockResolvedValue([
+      {
+        targetOrgId: 1,
+        targetOrgSlug: 'net',
+        accessLevel: 'restricted',
+        relationshipContext: 2,
+        canAccessPhi: true,
+      },
+    ])
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: 5,
+      orgSlug: 'facilities',
+      isAdmin: true,
+      orgType: supportType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, {
+      networkWide: true,
+      res,
+    })
+    expect(target).not.toBeNull()
+    expect(target!.ownerOrgId).toBe(1)
+    expect(target!.isPractice).toBe(false)
+    expect(res.statusCode).toBe(200)
+  })
+
+  it('rejects networkWide when a Support Service covers multiple Networks', async () => {
+    const netB: OpsScopeOrg = { id: 2, slug: 'net-b', name: 'Network B', type: networkType }
+    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(
+      ssScope({
+        coverageNetworks: [net, netB],
+        canOwnNetworkScope: false,
+        scopeOrgIds: [5, 1, 2, 10],
+      }),
+    )
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: 5,
+      orgSlug: 'facilities',
+      isAdmin: true,
+      orgType: supportType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, {
+      networkWide: true,
+      res,
+    })
+    expect(target).toBeNull()
+    expect(res.statusCode).toBe(400)
+    expect(resolveAccess).not.toHaveBeenCalled()
+  })
+
+  it('denies Support Service writes when the resolver returns no grant', async () => {
+    resolveAccess.mockResolvedValue([])
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: 5,
+      orgSlug: 'facilities',
+      isAdmin: true,
+      orgType: supportType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, {
+      ownerPracticeSlug: 'clinic',
+      res,
+    })
+    expect(target).toBeNull()
+    expect(res.statusCode).toBe(403)
+  })
+})

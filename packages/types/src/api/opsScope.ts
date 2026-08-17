@@ -14,7 +14,10 @@ export type OpsScopePracticesResponse = {
   selfOrgId: number
   selfOrgSlug: string
   selfName: string
-  /** True when the effective org is a Network (can author network-scoped rows). */
+  /**
+   * True when the caller may author network-scoped rows: effective org is a Network,
+   * or a Support Service with exactly one coverage Network.
+   */
   canOwnNetworkScope: boolean
   /**
    * Count used for nav gating: practices in scope, or 1 when the effective org itself

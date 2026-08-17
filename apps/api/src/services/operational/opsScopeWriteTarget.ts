@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm'
 import type { Response } from 'express'
 import { In, IsNull } from 'typeorm'
-import { isPracticeOrgTypeCode } from '@quiver/types'
+import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
@@ -9,6 +9,9 @@ import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
 import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
+
+const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
+const NETWORK_ORG_TYPE = ORG_TYPE_BY_KEY.get('network')!.code
 
 export type OpsWriteTarget = {
   ownerOrgId: number
@@ -23,11 +26,14 @@ export type OpsWriteTarget = {
 /**
  * Resolves the owning org for an IWMS create/patch.
  *
- * - `ownerPracticeSlug` set → that practice must be in the reachable portfolio (or self).
- * - `networkWide` true → owner is the effective org; it must be a Network.
+ * - `ownerPracticeSlug` set → that practice must be in the reachable portfolio / SS
+ *   coverage (or self).
+ * - `networkWide` true → owner is the effective Network, or the single Support Service
+ *   coverage Network. The Support Service org never owns the row.
  * - otherwise → owner is the effective org (practice home, or network for network-scope).
  *
- * When the target differs from the effective org, requires cross-org `full` access.
+ * When the target differs from the effective org: Support Service callers need any
+ * cross-org grant (IWMS is non-PHI); portfolio / holding callers need `full`.
  */
 export async function resolveOpsWriteTarget(
   dataSource: DataSource,
@@ -48,7 +54,8 @@ export async function resolveOpsWriteTarget(
   let owner: OpsScopeOrg
 
   if (opts.networkWide === true) {
-    if (!scope.canOwnNetworkScope) {
+    const networkOwner = resolveNetworkWideOwner(scope)
+    if (networkOwner == null) {
       sendProblem(
         opts.res,
         400,
@@ -58,7 +65,7 @@ export async function resolveOpsWriteTarget(
       )
       return null
     }
-    owner = scope.self
+    owner = networkOwner
   } else if (opts.ownerPracticeSlug != null && opts.ownerPracticeSlug !== '') {
     const slug = opts.ownerPracticeSlug
     if (scope.self.slug === slug) {
@@ -86,7 +93,7 @@ export async function resolveOpsWriteTarget(
   }
 
   if (owner.id !== principal.effectiveOrgId) {
-    const allowed = await assertFullCrossOrgAccess(dataSource, principal, owner.id, opts.res)
+    const allowed = await assertCrossOrgWriteAccess(dataSource, principal, owner.id, opts.res)
     if (!allowed) {
       return null
     }
@@ -102,7 +109,18 @@ export async function resolveOpsWriteTarget(
   }
 }
 
-async function assertFullCrossOrgAccess(
+/** Network-scoped owner: self when it is a Network, else the single SS coverage Network. */
+function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null {
+  if (scope.self.type === NETWORK_ORG_TYPE) {
+    return scope.self
+  }
+  if (scope.coverageNetworks.length === 1) {
+    return scope.coverageNetworks[0]!
+  }
+  return null
+}
+
+async function assertCrossOrgWriteAccess(
   dataSource: DataSource,
   principal: Principal,
   targetOrgId: number,
@@ -117,13 +135,16 @@ async function assertFullCrossOrgAccess(
     isPlatformAdmin: false,
   })
   const grant = grants[0]
-  if (grant == null || grant.accessLevel !== 'full') {
+  const supportServiceCaller = principal.effectiveOrgType === SUPPORT_SERVICE_ORG_TYPE
+  if (grant == null || (!supportServiceCaller && grant.accessLevel !== 'full')) {
     sendProblem(
       res,
       403,
       PROBLEM_TYPES.crossOrgDenied,
       'Cross-organization access denied',
-      'Full access to the target practice is required to create or update operational records there',
+      supportServiceCaller
+        ? 'Access to the target practice is required to create or update operational records there'
+        : 'Full access to the target practice is required to create or update operational records there',
     )
     return false
   }
