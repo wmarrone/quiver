@@ -1,4 +1,10 @@
 import { FEATURE_KEYS, accessFamilyForFeature, type FeatureKey } from './featureCatalog.js'
+import { ORG_TYPE_BY_KEY } from './orgTypes.js'
+import { isPracticeOrgTypeCode } from './userRoles.js'
+
+const NETWORK_CODE = ORG_TYPE_BY_KEY.get('network')!.code
+const SUPPORT_CODE = ORG_TYPE_BY_KEY.get('support_service')!.code
+const INVESTOR_CODE = ORG_TYPE_BY_KEY.get('investor')!.code
 
 export const ORG_CREATION_SCENARIO_IDS = [
   'owned_clinic',
@@ -47,14 +53,32 @@ export const SUPPORT_SERVICE_DEFAULT_FAMILIES: AccessFamilies = {
   operational: true,
 }
 
+/** Ownership Network (non-CE): clinical off so PHI tools do not travel into clinics by default. */
+export const NETWORK_DEFAULT_FAMILIES: AccessFamilies = {
+  clinical: false,
+  financial: true,
+  operational: true,
+}
+
 export function defaultAccessFamiliesForScenario(
   scenarioId: OrgCreationScenarioId,
+  orgType?: number,
+  isPracticeGroup?: boolean,
 ): AccessFamilies | null {
-  if (scenarioId === 'investor') {
+  if (scenarioId === 'investor' || orgType === INVESTOR_CODE) {
     return null
   }
-  if (scenarioId === 'partner_vendor') {
+  if (scenarioId === 'partner_vendor' || orgType === SUPPORT_CODE) {
     return { ...SUPPORT_SERVICE_DEFAULT_FAMILIES }
+  }
+  if (orgType != null && isPracticeOrgTypeCode(orgType)) {
+    return { ...ALL_ACCESS_FAMILIES }
+  }
+  if (isPracticeGroup === true || scenarioId === 'practice_group') {
+    return { ...ALL_ACCESS_FAMILIES }
+  }
+  if (scenarioId === 'network_region' || orgType === NETWORK_CODE) {
+    return { ...NETWORK_DEFAULT_FAMILIES }
   }
   return { ...ALL_ACCESS_FAMILIES }
 }

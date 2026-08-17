@@ -114,7 +114,7 @@ When the user is acting **cross-org** (`X-Org-Context` is another org they can r
 2. Then the same override / default lookup runs against the acting user’s **home** org (`orgId` / `orgType` — the Network, Investor, or Support Service they belong to), not the practice they opened.
 3. Do not use Passport `homeOrg*` here; that is the operator while impersonating.
 
-The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families (Investor is locked financial-only). Existing orgs without those overrides keep type defaults. Clinical nav items only appear in the **practice** shell — a Network user sees Clinical after opening a practice, not on the portfolio home sidebar.
+The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA). Existing orgs without those overrides keep type defaults. Clinical nav items only appear in the **practice** shell — a Network or practice-group CE user sees Clinical after opening a member practice, not on the portfolio home sidebar.
 
 There is **no parent “app”** gate — only features matter for customers.
 
@@ -135,7 +135,7 @@ Changes to defaults and overrides emit audit rows with structured **feature** di
 | ------------- | ------------------------------------------------------------------ |
 | **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
 | **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
-| **Portfolio** | Other customer org types (network, support service, investor).     |
+| **Portfolio** | Other customer org types (network — including practice-group CEs — support service, investor). |
 
 Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 

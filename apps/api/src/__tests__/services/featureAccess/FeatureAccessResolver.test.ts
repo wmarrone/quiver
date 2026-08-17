@@ -397,6 +397,32 @@ describe('FeatureAccessResolver', () => {
     expect(await r.isFeatureEnabled('cdr.clinical-review.read')).toBe(true)
   })
 
+  it('cross-org home-org wildcard deny keeps clinical off for network admin', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: networkType,
+          roleKey: 'org_admin',
+          featureKey: 'cdr.clinical-review.read',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [
+        { orgId: 10, roleKey: '*', featureKey: 'cdr.clinical-review.read', enabled: false },
+      ],
+    })
+    const p = basePrincipal({
+      orgId: 10,
+      orgType: networkType,
+      roleKeys: ['org_admin'],
+      effectiveOrgId: 20,
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('cdr.clinical-review.read')).toBe(false)
+  })
+
   it('cross-org home-org wildcard override enables clinical for network admin', async () => {
     const ds = makeDataSource({
       featureDefaults: [],

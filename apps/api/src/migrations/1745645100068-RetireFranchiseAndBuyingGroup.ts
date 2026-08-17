@@ -1,7 +1,7 @@
 /**
  * Retire franchise / buying-group vocabularies:
  *   org type 4 = buying_group, 6 = franchisor  → remap leftover orgs to Network (1)
- *   context 1 = franchise, 3 = buying_group    → delete those relationship rows
+ *   context 1 = franchise, 3 = buying_group    → soft-delete those relationship rows
  *
  * Codes 4 and 6 stay unused (must not be reused). Historical seed migrations are
  * left as-is; this migration deletes the feature_default rows they inserted.
@@ -20,9 +20,14 @@ export class RetireFranchiseAndBuyingGroup1745645100068 implements MigrationInte
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`DELETE FROM \`feature_default\` WHERE \`org_type\` IN (4, 6)`)
-    await queryRunner.query(`DELETE FROM \`org_relationship\` WHERE \`context\` IN (1, 3)`)
+    await queryRunner.query(
+      `UPDATE \`org_relationship\` SET \`deactivated_at\` = CURRENT_TIMESTAMP(3), \`updated_at\` = CURRENT_TIMESTAMP(3) WHERE \`context\` IN (1, 3) AND \`deactivated_at\` IS NULL`,
+    )
     await queryRunner.query(
       `UPDATE \`org\` SET \`type\` = 1, \`updated_at\` = CURRENT_TIMESTAMP(3) WHERE \`type\` IN (4, 6)`,
+    )
+    await queryRunner.query(
+      `UPDATE \`org\` SET \`is_hipaa_ce\` = 1, \`updated_at\` = CURRENT_TIMESTAMP(3) WHERE \`is_practice_group\` = 1 AND \`is_hipaa_ce\` = 0`,
     )
   }
 

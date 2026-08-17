@@ -5,6 +5,7 @@ import { ORG_CREATION_SCENARIO_IDS, ORG_WIZARD_RELATED_ROLES } from '../orgWizar
 import { nameField, orgTypeField, slugField } from './_fields.js'
 
 const PLATFORM_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('platform')!.code
+const SUPPORT_SERVICE_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('support_service')!.code
 
 const creatableOrgTypeField = orgTypeField.refine((n) => n !== PLATFORM_ORG_TYPE_CODE, {
   message: 'platform organization type is reserved and cannot be created this way',
@@ -195,7 +196,7 @@ export const createOrgFromScenarioRequestSchema = z
       }
     }
     const clinicalOn =
-      v.scenarioId === 'partner_vendor' && v.accessFamilies?.clinical === true
+      v.org.type === SUPPORT_SERVICE_ORG_TYPE_CODE && v.accessFamilies?.clinical === true
     if (clinicalOn && v.isHipaaBa !== true) {
       ctx.addIssue({
         code: 'custom',

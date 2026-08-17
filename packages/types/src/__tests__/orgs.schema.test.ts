@@ -116,4 +116,24 @@ describe('createOrgFromScenarioRequestSchema', () => {
     })
     expect(r.success).toBe(true)
   })
+
+  it('rejects advanced Support Service clinical without HIPAA BA', () => {
+    const r = createOrgFromScenarioRequestSchema.safeParse({
+      scenarioId: 'advanced',
+      org: { name: 'RCM Co', type: 5 },
+      accessFamilies: { clinical: true, financial: false, operational: true },
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('accepts advanced Support Service clinical with HIPAA BA', () => {
+    const r = createOrgFromScenarioRequestSchema.safeParse({
+      scenarioId: 'advanced',
+      org: { name: 'RCM Co', type: 5 },
+      accessFamilies: { clinical: true, financial: false, operational: true },
+      isHipaaBa: true,
+      related: [{ role: 'support_client', create: { name: 'Client Net', type: 1 } }],
+    })
+    expect(r.success).toBe(true)
+  })
 })

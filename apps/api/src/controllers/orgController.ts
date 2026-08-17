@@ -199,6 +199,7 @@ export function createOrgController(dataSource: DataSource): {
       res.json(orgToResponse(o))
     },
 
+    /** Operator-only. Family grants (`*` overrides) are written by `POST /api/orgs/from-scenario` only. */
     create: async (req: Request, res: Response) => {
       const parsed = parseBody(req.body, createOrgRequestSchema)
       if (!parsed.ok) {

@@ -252,6 +252,25 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 
+  it('hides clinical nav in the portfolio shell for a practice-group CE', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'portfolio',
+      principal: principal({
+        orgType: 1,
+        homeOrgType: 1,
+        isPracticeGroup: true,
+        canAccessPhi: true,
+      }),
+      features: {
+        features: ['cdr.clinical-review.read', 'bullseye.viewer'],
+      },
+      includeLocations: false,
+    })
+    const titles = groups.flatMap((g) => g.items.map((i) => i.title))
+    expect(titles).not.toContain('Clinical Data Review')
+    expect(titles).not.toContain('Bullseye Viewer')
+  })
+
   it('hides clinical nav in the portfolio shell even when features are granted', () => {
     const groups = buildFeatureNavGroups({
       shell: 'portfolio',

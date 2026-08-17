@@ -120,6 +120,7 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
   return null
 }
 
+/** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
 async function assertCrossOrgWriteAccess(
   dataSource: DataSource,
   principal: Principal,

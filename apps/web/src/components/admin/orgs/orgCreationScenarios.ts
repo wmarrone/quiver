@@ -265,8 +265,12 @@ export function relatedSlotsForScenario(
   return []
 }
 
-export function familiesForScenario(scenarioId: OrgCreationScenarioId): AccessFamilies | null {
-  return defaultAccessFamiliesForScenario(scenarioId)
+export function familiesForScenario(
+  scenarioId: OrgCreationScenarioId,
+  orgType?: number,
+  isPracticeGroup?: boolean,
+): AccessFamilies | null {
+  return defaultAccessFamiliesForScenario(scenarioId, orgType, isPracticeGroup)
 }
 
 export function allowedTypesForScenario(

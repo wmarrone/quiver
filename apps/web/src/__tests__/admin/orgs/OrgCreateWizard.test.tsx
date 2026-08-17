@@ -131,14 +131,14 @@ describe('OrgCreateWizard', () => {
     expect(screen.queryByText('HIPAA covered entity')).not.toBeInTheDocument()
   })
 
-  it('skips access families for a practice group', async () => {
+  it('shows access families for a practice group with clinical on', async () => {
     const user = userEvent.setup()
     renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /multiple ehr instances/i }))
     await user.type(screen.getByLabelText(/^name$/i), 'Acme Group')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.queryByText(/what data will this org/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Member practices' })).toBeInTheDocument()
+    expect(screen.getByText(/what data will this org/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('Clinical')).toBeChecked()
   })
 
   it('does not offer an owning network on Single EHR instance', async () => {
@@ -159,6 +159,7 @@ describe('OrgCreateWizard', () => {
     await user.click(screen.getByRole('button', { name: /multiple ehr instances/i }))
     await user.type(screen.getByLabelText(/^name$/i), 'Acme Group')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('heading', { name: 'Member practices' })).toBeInTheDocument()
     expect(screen.queryByText(/parent ownership network/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/^parent$/i)).not.toBeInTheDocument()
@@ -169,6 +170,7 @@ describe('OrgCreateWizard', () => {
     renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /multiple ehr instances/i }))
     await user.type(screen.getByLabelText(/^name$/i), 'Acme Group')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.click(screen.getAllByRole('button', { name: 'Pick existing' })[0]!)
     expect(screen.getByRole('combobox')).toBeInTheDocument()
@@ -184,6 +186,33 @@ describe('OrgCreateWizard', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.queryByText(/what data will this org/i)).not.toBeInTheDocument()
     expect(screen.getByText(/how does it connect/i)).toBeInTheDocument()
+  })
+
+  it('requires HIPAA BA when Advanced Support Service clinical is on', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Advanced' }))
+    await user.click(screen.getAllByRole('combobox')[0]!)
+    await user.click(screen.getByRole('option', { name: 'Support Service' }))
+    await user.type(screen.getByLabelText(/^name$/i), 'RCM Advanced')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText(/what data will this org/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('HIPAA business associate')).toBeInTheDocument()
+    expect(screen.getByLabelText('Clinical')).not.toBeChecked()
+    await user.click(screen.getByLabelText('Clinical'))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText(/hipaa ba is required/i)).toBeInTheDocument()
+  })
+
+  it('starts ownership Network clinical off', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /ownership network \(parent\)/i }))
+    await user.type(screen.getByLabelText(/^name$/i), 'Acme Holdings')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByLabelText('Clinical')).not.toBeChecked()
+    expect(screen.getByLabelText('Financial')).toBeChecked()
+    expect(screen.getByLabelText('Operational')).toBeChecked()
   })
 
   it('requires HIPAA BA when Support Service clinical is on', async () => {

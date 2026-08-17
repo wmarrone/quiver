@@ -259,6 +259,7 @@ async function persistRelationshipEdge(
       sourceOrgId: savedRel.sourceOrgId,
       targetOrgId: savedRel.targetOrgId,
       context: savedRel.context,
+      isHipaaBa: savedRel.isHipaaBa,
     },
   })
 }
@@ -395,7 +396,7 @@ async function persistOrg(
   }
 }
 
-async function applyFamilies(em: EntityManager, orgId: number, families: AccessFamilies): Promise<void> {
+async function applyFamilies(em: EntityManager, orgId: number, families: AccessFamilies): Promise<number> {
   const rows = featureOverridesForAccessFamilies(families).map((r) =>
     em.getRepository(OrgFeatureOverride).create({
       orgId,
@@ -406,6 +407,21 @@ async function applyFamilies(em: EntityManager, orgId: number, families: AccessF
   )
   if (rows.length > 0) {
     await em.getRepository(OrgFeatureOverride).save(rows)
+  }
+  return rows.length
+}
+
+function assertSupportClinicalRequiresBa(
+  orgType: number,
+  families: AccessFamilies | null,
+  isHipaaBa: boolean | undefined,
+): void {
+  if (orgType === SUPPORT_CODE && families?.clinical === true && isHipaaBa !== true) {
+    throw new OrgFromScenarioError(
+      400,
+      'Invalid request',
+      'HIPAA BA is required when a Support Service org is granted clinical access.',
+    )
   }
 }
 
@@ -440,9 +456,8 @@ export async function createOrgFromScenario(
   const { primary, relatedOrgs } = await dataSource.transaction(async (em) => {
     const primary = await persistOrg(em, body.org, { isPracticeGroup: primaryForcedPg })
     const families = resolveFamilies(body, primary.type)
-    if (families != null) {
-      await applyFamilies(em, primary.id, families)
-    }
+    assertSupportClinicalRequiresBa(primary.type, families, body.isHipaaBa)
+    const featureOverrideCount = families != null ? await applyFamilies(em, primary.id, families) : 0
     audits.push({
       action: 'ORG_CREATED',
       resourceType: 'org',
@@ -453,6 +468,8 @@ export async function createOrgFromScenario(
         type: primary.type,
         isHipaaCe: primary.isHipaaCe,
         scenarioId: body.scenarioId,
+        accessFamilies: families,
+        featureOverrideCount,
       },
     })
 
@@ -493,9 +510,8 @@ export async function createOrgFromScenario(
           other.type === INVESTOR_CODE
             ? INVESTOR_ACCESS_FAMILIES
             : (item.create.accessFamilies ?? null)
-        if (nestedFamilies != null) {
-          await applyFamilies(em, other.id, nestedFamilies)
-        }
+        const nestedOverrideCount =
+          nestedFamilies != null ? await applyFamilies(em, other.id, nestedFamilies) : 0
         relatedOrgs.push(other)
         audits.push({
           action: 'ORG_CREATED',
@@ -507,6 +523,8 @@ export async function createOrgFromScenario(
             type: other.type,
             isHipaaCe: other.isHipaaCe,
             nestedFor: item.role,
+            accessFamilies: nestedFamilies,
+            featureOverrideCount: nestedOverrideCount,
           },
         })
       }

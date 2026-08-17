@@ -279,6 +279,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
               sourceOrgId: rel.sourceOrgId,
               targetOrgId: rel.targetOrgId,
               context: rel.context,
+              isHipaaBa: rel.isHipaaBa,
             },
           },
           p,

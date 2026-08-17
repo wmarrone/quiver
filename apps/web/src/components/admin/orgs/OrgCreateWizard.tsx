@@ -61,6 +61,7 @@ const AUD_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 const NETWORK_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 const INVESTOR_CODE = ORG_TYPE_BY_KEY.get('investor')!.code
+const SUPPORT_CODE = ORG_TYPE_BY_KEY.get('support_service')!.code
 const EHR_NONE = '__none__'
 
 type WizardStep = 'scenario' | 'org' | 'families' | 'related' | 'review'
@@ -139,9 +140,6 @@ function showsFamilies(scenario: OrgCreationScenario, type: number): boolean {
   if (scenario.id === 'investor' || type === INVESTOR_CODE) {
     return false
   }
-  if (scenario.id === 'practice_group') {
-    return false
-  }
   return true
 }
 
@@ -185,7 +183,13 @@ export function OrgCreateWizard({
     if (initialScenario == null) {
       return { ...ALL_ACCESS_FAMILIES }
     }
-    return familiesForScenario(initialScenario.id) ?? { ...INVESTOR_ACCESS_FAMILIES }
+    return (
+      familiesForScenario(
+        initialScenario.id,
+        recommendedTypeCode(initialScenario) ?? AUD_CODE,
+        initialScenario.isPracticeGroup === true,
+      ) ?? { ...INVESTOR_ACCESS_FAMILIES }
+    )
   })
   const [related, setRelated] = useState<RelatedDraft[]>([])
   const [isHipaaBa, setIsHipaaBa] = useState(false)
@@ -244,7 +248,7 @@ export function OrgCreateWizard({
     const pg = s.isPracticeGroup === true
     setScenario(s)
     setOrg(emptyDraft(type, pg))
-    const defs = familiesForScenario(s.id)
+    const defs = familiesForScenario(s.id, type, pg)
     setFamilies(defs ?? { ...INVESTOR_ACCESS_FAMILIES })
     setRelated([])
     setIsHipaaBa(false)
@@ -295,7 +299,7 @@ export function OrgCreateWizard({
   }
 
   function continueFromFamilies() {
-    if (scenario?.id === 'partner_vendor' && families.clinical && !isHipaaBa) {
+    if (org.type === SUPPORT_CODE && families.clinical && !isHipaaBa) {
       setFieldError('HIPAA BA is required when this Support Service is granted clinical access.')
       return
     }
@@ -347,7 +351,7 @@ export function OrgCreateWizard({
     if (scenario.id !== 'investor' && org.type !== INVESTOR_CODE) {
       body.accessFamilies = families
     }
-    if (scenario.id === 'partner_vendor') {
+    if (org.type === SUPPORT_CODE) {
       body.isHipaaBa = isHipaaBa
     }
     return body
@@ -498,6 +502,10 @@ export function OrgCreateWizard({
                 : next.type === NETWORK_CODE
                   ? next.isPracticeGroup
                   : false
+            if (next.type !== org.type || isPracticeGroup !== org.isPracticeGroup) {
+              const defs = familiesForScenario(scenario.id, next.type, isPracticeGroup)
+              setFamilies(defs ?? { ...INVESTOR_ACCESS_FAMILIES })
+            }
             setOrg({
               ...next,
               isPracticeGroup,
@@ -512,7 +520,7 @@ export function OrgCreateWizard({
         <FamiliesStep
           families={families}
           onChange={setFamilies}
-          showBa={scenario.id === 'partner_vendor'}
+          showBa={org.type === SUPPORT_CODE}
           isHipaaBa={isHipaaBa}
           onBaChange={setIsHipaaBa}
           error={fieldError}
@@ -536,7 +544,7 @@ export function OrgCreateWizard({
           families={families}
           related={related}
           directory={directory}
-          isHipaaBa={scenario.id === 'partner_vendor' ? isHipaaBa : null}
+          isHipaaBa={org.type === SUPPORT_CODE ? isHipaaBa : null}
           followUps={followUpsForLaunch(scenario, parentLaunch != null ? 'parent' : 'list')}
         />
       ) : null}

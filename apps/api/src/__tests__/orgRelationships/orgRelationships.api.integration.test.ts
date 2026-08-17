@@ -172,6 +172,10 @@ describeOrSkip(
       expect(audit?.actorUserId).toBe(platformUserId)
       expect(audit?.resourceType).toBe('org')
       expect(audit?.effectiveOrgId).toBe(platformOrgId)
+      const overrides = await AppDataSource.getRepository(OrgFeatureOverride).count({
+        where: { orgId: createdId },
+      })
+      expect(overrides).toBe(0)
 
       const r2 = await request(app)
         .post('/api/orgs')
@@ -463,6 +467,89 @@ describeOrSkip(
           parentOrgSlug: parent.slug,
         })
       expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects advanced Support Service clinical without BA', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+      const name = `RCM ${generateSlug()}`
+      const r = await request(app).post('/api/orgs/from-scenario').send({
+        scenarioId: 'advanced',
+        org: { name, type: supportType },
+        accessFamilies: { clinical: true, financial: false, operational: true },
+      })
+      expect(r.status).toBe(400)
+      expect(await AppDataSource.getRepository(Org).findOne({ where: { name } })).toBeNull()
+    })
+
+    it('POST /api/orgs/from-scenario audits families and BA on partner create', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+      const client = await makeOrg(`Client ${generateSlug()}`, networkType)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'partner_vendor',
+          org: { name: `RCM ${generateSlug()}`, type: supportType },
+          accessFamilies: { clinical: true, financial: false, operational: true },
+          isHipaaBa: true,
+          related: [{ role: 'support_client', orgSlug: client.slug }],
+        })
+      expect(r.status).toBe(201)
+      const orgId = r.body.org.id as number
+      const orgAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_CREATED', resourceId: orgId },
+        order: { id: 'DESC' },
+      })
+      expect(orgAudit?.details).toMatchObject({
+        accessFamilies: { clinical: true, financial: false, operational: true },
+      })
+      expect((orgAudit?.details.featureOverrideCount as number) > 0).toBe(true)
+      const rel = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { sourceOrgId: orgId, targetOrgId: client.id },
+      })
+      expect(rel?.isHipaaBa).toBe(true)
+      const relAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'RELATIONSHIP_CREATED', resourceId: rel!.id },
+        order: { id: 'DESC' },
+      })
+      expect(relAudit?.details).toMatchObject({ isHipaaBa: true })
+    })
+
+    it('POST /api/orgs/from-scenario network_region defaults deny clinical travel', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'network_region',
+          org: { name: `Net ${generateSlug()}`, type: networkType },
+          accessFamilies: { clinical: false, financial: true, operational: true },
+        })
+      expect(r.status).toBe(201)
+      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
+      })
+      expect(clinical[0]?.enabled).toBe(false)
+    })
+
+    it('POST /api/orgs/from-scenario network clinical true writes the grant', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'network_region',
+          org: { name: `Net ${generateSlug()}`, type: networkType },
+          accessFamilies: { clinical: true, financial: true, operational: true },
+        })
+      expect(r.status).toBe(201)
+      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
+      })
+      expect(clinical[0]?.enabled).toBe(true)
     })
 
     it('POST /api/orgs/from-scenario rejects investor clinical families', async () => {
