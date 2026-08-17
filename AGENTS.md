@@ -2,7 +2,7 @@
 
 This file is the entry point for Cursor agents, cloud agents, and humans who launch them. The pages it points at are the **contract**. Do not re-derive authorization, public slugs, the organization graph, or shells from code archaeology, from a chat transcript, or from a parallel “agent-only” architecture.
 
-These same pages are operator and developer documentation. Allowlisted files under `docs/` are copied into `apps/api/content/operator-docs/` and served in-product at `/admin/docs` (`pnpm updocs`). Keep one architecture. Do not fork a second copy for agents.
+These same pages are operator and developer documentation. Allowlisted files under `docs/` are copied into `apps/api/content/operator-docs/` and served in-product at `/admin/docs`. Keep one architecture. Do not fork a second copy for agents.
 
 **Implement from architecture, not from operations or from the findings log.**
 
@@ -18,7 +18,8 @@ Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cl
 2. If the change is authz, session, org graph, guards, audit, `X-Org-Context`, or impersonation, implement from `docs/identity-and-auth-architecture.md` — not from `docs/identity-and-auth-operations.md` and not from `docs/audit.md`.
 3. Keep the public identifier an opaque slug in `@quiver/types`. Feature keys live there; org type is not a permission.
 4. Wire the stack in order: types → route + guard → `packages/api-client` → UI import (or an explicit API-only note) → docs / `pnpm updocs` → PHI audit → a denial test that would fail if the guard, client, or UI call were missing.
-5. Stop when the done bar is true. Do not announce done after a helper unit test alone.
+5. Work on a **feature branch** and **open a PR**. Do not push to `master`. Do not merge your own PR. Mark reviews locally and merges.
+6. Stop when the done bar is true. Do not announce done after a helper unit test alone.
 
 ## Pointer table
 
@@ -43,7 +44,7 @@ Do not call a change done until all of the following are true. “The helper wor
 2. **API route** with the correct guard (decision tree below).
 3. **`packages/api-client` method** that the UI actually imports — or an explicit note that this change is API-only and has no UI.
 4. **UI wired**, including loading / empty / error for user-visible flows — or the same API-only note.
-5. **Operator or feature doc updated** if behavior changed. If this repo uses `pnpm updocs` to copy into `apps/api/content/operator-docs`, run it when you change a doc that is copied.
+5. **Operator or feature doc updated** if behavior changed. Root `pnpm updocs` is the alias for `pnpm --filter @quiver/api docs:sync`. Either name is fine; do not invent a third pipeline. Run it when you change a doc that is copied into `apps/api/content/operator-docs`.
 6. **PHI read or write** emits `req.audit.log` (actor home user, effective org, resource, action, timestamp). No PHI in `details`.
 7. **A test that would fail** if the guard, client, or UI call were missing — not only a unit test of a helper you just wrote. Include a denial case (missing feature, wrong org, `canAccessPhi=false`, retired type rejected) where relevant.
 
@@ -65,14 +66,23 @@ These are not style preferences. Violating them creates a HIPAA or tenancy defec
 - **Guest is a separate cookie** (`quiver.guest.sid`), a separate router (`/guest`), and has no staff principal. Do not reuse guest tokens for staff or product-agent paths. Do not mount guest under `/api`.
 - **Soft-delete** org graph, grants, and audit-adjacent rows. No hard-delete unless a named exception already exists in the identity doc.
 - **Do not initiate impersonation from an agent path.** Act-as is break-glass; `canAccessPhi` is elevated and must stay audited.
+- **`canAccessPhi === false` means no PHI in the response** (redact or 403). Hiding a nav item is not enough. Do not copy impersonation’s `canAccessPhi = true` elevation onto any other path (including a future product-agent path).
+- **No PHI in client logs, audit `details`, error payloads, or CRM copies.** Minimum necessary. Link to CDR rather than duplicating clinical payloads.
+- **Stale React Query is a PHI display bug.** Org switch and logout must reset the cache (`resetAllQueries` / the existing reset path). Honor this whenever you touch session or org context, including API-only work that changes those surfaces.
 - **When AI ships (not current e1 scope):** the agent path is that human user — same permissions and logging, no privilege escalation. Inference stays in HIPAA-eligible Bedrock; nothing leaves that boundary. Do not invent a platform service role for a product agent.
-- **Do not reintroduce retired franchise / buying-group vocab** if the catalog has dropped those codes. If `master` still lists them, do not add new dependencies on them.
+- **Retired org-type codes.** If the live catalog has dropped a type, do not reintroduce it. Do not add new dependencies on codes a parallel cleanup is retiring.
 
 ## Dual-purpose docs
 
 Write complete sentences in the existing architecture and operations pages. Operators read the same files in `/admin/docs`. Agents read the same files when this contract tells them to. A second “agent-only” architecture is a defect: it will drift, and operators will not see it.
 
-When you change a page that the operator-docs manifest lists, run `pnpm updocs` so the in-product copy matches. Do not invent a new docs pipeline. Do not add `AGENTS.md` itself to operator-docs unless a human explicitly asks.
+Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `planning/*`, `.cursor/*`, and other repo-only paths). Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
+
+When you change a page that the operator-docs manifest lists, run `pnpm updocs` (alias for `pnpm --filter @quiver/api docs:sync`) so the in-product copy matches. Either name is fine. Do not invent a third docs pipeline.
+
+## Training vs operator-docs
+
+Staff, clinic, and end-user training belongs under `docs/training/` (or a similar training tree). That material is **not** the `/admin/docs` pipeline. Operator docs are the plan-versus-implementation checksum for platform users. Do not mix clinic training into operator-docs. Do not add `AGENTS.md` to the operator-docs manifest.
 
 ## What this file is not
 

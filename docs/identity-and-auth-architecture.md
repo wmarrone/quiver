@@ -261,7 +261,7 @@ The platform org type is special: members with `is_admin = true` in a platform-t
 
 For onboarding and policy discussions, org types are grouped into **Platform** (operator), **Practice** (Audiology / ENT — HIPAA covered entities and clinical foundation), **Network** (administrative grouping of practices), **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). **Franchise** and **Buying group** relationship edges always target a **`network` org**, not a practice row; **Support service** may target a network or a practice. A **Practice (org)** is modeled **one-to-one** with an **EHR practice instance** by convention; optional **`ehr_system`** and **`ehr_practice_id`** columns on [`org`](../apps/api/src/entities/Org.ts) record the vendor binding when configured (see [identity-and-auth-operations.md §2.2](./identity-and-auth-operations.md)).
 
-The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations). A prelaunch branch may retire `buying_group` / franchise-related codes from the catalog; do not add new dependencies on those codes in this tree if they are dropped elsewhere.
+The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations). If the live catalog has dropped an org type, do not reintroduce it. Do not add new dependencies on codes a parallel cleanup is retiring.
 
 **Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/operatorAccess.ts](../apps/api/src/services/authz/operatorAccess.ts).
 
@@ -410,7 +410,7 @@ Guest / kiosk / Apex traffic is **not** this staff principal stack. It uses a se
 
 ### 4.6 When AI / product agents ship
 
-Product agents are **not in current e1 certification scope**. If they are built later, the agent path is that human user: same authz, same logging, no platform service-role bypass, and inference only in HIPAA-eligible Bedrock. Extra audit fields (for example `on_behalf_of`, model version, tool name) belong on those rows. Do not initiate impersonation from an agent path. See [AGENTS.md](../AGENTS.md).
+Product agents are **not in current e1 certification scope**. If they are built later, the agent path is that human user: same authz, same logging, no platform service-role bypass, and inference only in HIPAA-eligible Bedrock. Extra audit fields (for example `on_behalf_of`, model version, tool name) belong on those rows. Do not initiate impersonation from an agent path. Do not copy impersonation’s `canAccessPhi = true` elevation onto an agent path (see §6.1).
 
 ---
 
@@ -557,13 +557,15 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 **Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. `/api/users` and `/api/locations` use [requireFeatureOrOperator](../apps/api/src/services/authz/featureGuards.ts) so customer orgs still need the feature while **non-impersonating** platform operators can administer with `X-Org-Context` despite an empty resolved feature set.
 
-**Decision tree for new routes** (same contract as [AGENTS.md](../AGENTS.md)):
+**Decision tree for new routes:**
 
 - **Customer capability** → `requireFeature`. Use `requireFeatureOrOperator` **only** if a non-impersonating platform operator must administer this resource via `X-Org-Context`. Do **not** default new customer routes to `requireFeatureOrOperator`.
 - **Platform-only** (orgs, relationships, feature-access admin, internal) → `requireOperator`.
 - **Response or side effect includes PHI** → also `requirePhiAccess()`.
 - **Never invent a third guard.** Never “trust the SPA.”
 - **Do not use `requireOrgType` as authz.** Features and the relationship graph win. Org type is not a permission.
+
+`canAccessPhi === false` is a **data** rule, not only a nav rule: the JSON must not contain PHI (redact or `403`). Hiding a sidebar item is not enough. Impersonation’s `canAccessPhi = true` elevation is break-glass and must stay audited; do not copy it onto any other path.
 
 ### 6.2 Two-tier admin model
 
@@ -614,7 +616,7 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 `stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
 
-**`Principal.canAccessPhi`:** After org-context resolution, set from the winning grant. Financial-only experiences should mount `requirePhiAccess()` on PHI routes; aggregate revenue endpoints intended for investors omit it.
+**`Principal.canAccessPhi`:** After org-context resolution, set from the winning grant. Financial-only experiences should mount `requirePhiAccess()` on PHI routes; aggregate revenue endpoints intended for investors omit it. When `canAccessPhi === false`, do not return PHI in the response body — this is a data rule, not only a nav hide. Impersonation’s elevation to `canAccessPhi = true` is break-glass and must stay audited; do not copy that elevation onto other paths (including a future product-agent path). See §6.1.
 
 The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetime of the resolver instance (which is per-request via the org-context middleware).
 

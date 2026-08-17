@@ -6,6 +6,8 @@
 >
 > Related: [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md), [Features, roles & shells — access control for support](features-roles-and-shells.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (design — hats, collections, CRM/IWMS, admin UX), [IWMS operations & portfolio scoping](iwms-operations-and-portfolio-scoping.md), [../README.md](../README.md), [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md).
 
+This page is the **admin and operations guide**. Implement new identity, session, guard, and audit behavior from [identity-and-auth-architecture.md](identity-and-auth-architecture.md), not from this page.
+
 This document explains what Quiver's identity system does, how it is operated day-to-day, and what to do when something looks wrong. If you need byte-level detail (table columns, middleware order, exact env variable list), follow the link to the architectural reference above. Everything below describes the system as it is built today.
 
 ---
@@ -315,7 +317,7 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 | `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
 | `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
 | `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
-| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false, **non-clinical access `none`**) |
+| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false, **non-clinical access `none`**)                           |
 | `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
 
 ### 6.3 Enabling JIT for an auth domain
@@ -557,10 +559,10 @@ To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 On the user create/edit dialog and the memberships panel, **Non-clinical access** is separate from the Locations checklist:
 
-| Grant | Effect |
-| ----- | ------ |
-| **None** (default) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
-| **Entire practice** | Unrestricted within that practice, including future units and Unattributed / needs-assignment sites. |
+| Grant                        | Effect                                                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **None** (default)           | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`.    |
+| **Entire practice**          | Unrestricted within that practice, including future units and Unattributed / needs-assignment sites.                                                                                  |
 | **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. Unassigned sites are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay practice-wide only. |
 
 Who may write grants on a practice membership:

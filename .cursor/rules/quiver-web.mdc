@@ -4,12 +4,13 @@ globs:
   - apps/web/src/**
   - apps/care/src/**
   - apps/apex/src/**
+  - packages/api-client/**
 alwaysApply: false
 ---
 
-# Web, Care, and Apex
+# Web, Care, Apex, and api-client
 
-Read [docs/features-roles-and-shells.md](../../docs/features-roles-and-shells.md) and [docs/persona-capabilities.md](../../docs/persona-capabilities.md), plus [AGENTS.md](../../AGENTS.md), before changing product UI.
+Read [docs/features-roles-and-shells.md](../../docs/features-roles-and-shells.md) and [docs/persona-capabilities.md](../../docs/persona-capabilities.md), plus [AGENTS.md](../../AGENTS.md), before changing product UI or `packages/api-client`.
 
 - Call the API through **`packages/api-client`**. The UI must import the client method (or the change is explicitly API-only with no UI).
 - User-visible flows need **loading, empty, and error** states. Do not ship a happy-path-only screen.

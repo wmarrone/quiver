@@ -141,6 +141,7 @@ Migrations live in [`apps/api/src/migrations/`](apps/api/src/migrations/). `sync
 
 ## Identity & authentication
 
+- Cursor / cloud agents start at [AGENTS.md](AGENTS.md).
 - [docs/identity-and-auth-architecture.md](docs/identity-and-auth-architecture.md) — engineer / architect reference for the principals, auth-domain, and audit subsystems.
 - [docs/identity-and-auth-operations.md](docs/identity-and-auth-operations.md) — admin / ops guide covering customer onboarding, day-2 operations, and configuration.
 - [docs/features-roles-and-shells.md](docs/features-roles-and-shells.md) — features, practice personas, shells, and operator impersonation.

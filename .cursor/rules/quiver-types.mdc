@@ -12,4 +12,4 @@ Read **Public identifiers** and the feature catalog notes in [planning/context/s
 - Client handles are **opaque lowercase alphanumeric slugs**. Never expose a numeric primary key as the public handle, and do not accept a client-supplied numeric id as the only locator for a protected resource.
 - **Feature keys live here** (`FEATURE_KEYS`, `FEATURE_SETS`). Customer capabilities are features, not org types.
 - **Do not add new org-type-as-authz.** Org type is taxonomy and pairing, not a permission. Features and the relationship graph win.
-- Do not reintroduce retired franchise / buying-group codes if the catalog has dropped them. If `master` still lists them, do not add new dependencies on them.
+- If the live catalog has dropped an org type, do not reintroduce it. Do not add new dependencies on codes a parallel cleanup is retiring.

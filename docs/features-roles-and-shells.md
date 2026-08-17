@@ -85,7 +85,7 @@ Capabilities are **feature keys** only (examples):
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
-New **customer** APIs default to `requireFeature`, not `requireFeatureOrOperator`. The `OrOperator` bypass is intentional only when a non-impersonating platform operator must administer that resource via `X-Org-Context` (today: users and locations) despite an empty resolved feature set. Do not copy that bypass onto every new customer route; platform-only surfaces (orgs, relationships, feature-access admin, internal) use `requireOperator` instead. Route-guard selection is specified in [identity-and-auth-architecture.md](identity-and-auth-architecture.md) §6.1 and in [AGENTS.md](../AGENTS.md).
+New **customer** APIs default to `requireFeature`, not `requireFeatureOrOperator`. The `OrOperator` bypass is intentional only when a non-impersonating platform operator must administer that resource via `X-Org-Context` (today: users and locations) despite an empty resolved feature set. Do not copy that bypass onto every new customer route; platform-only surfaces (orgs, relationships, feature-access admin, internal) use `requireOperator` instead. Route-guard selection is specified in [identity-and-auth-architecture.md](identity-and-auth-architecture.md) §6.1.
 
 Some features are marked **`platformStandalone`** in the catalog (`acquisitions.*`, `vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and can appear under **Tools** in the operator-shell nav when enabled for `platform_admin` / `platform_user`.
 
