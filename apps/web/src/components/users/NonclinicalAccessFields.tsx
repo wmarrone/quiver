@@ -102,7 +102,7 @@ export function NonclinicalAccessFields({
                 Entire practice
               </Label>
               <p className="text-muted-foreground text-xs">
-                Current and future operating units, including unassigned sites.
+                Current and future operating units, including unassigned locations.
               </p>
             </div>
           </div>
@@ -114,7 +114,7 @@ export function NonclinicalAccessFields({
               Selected operating units
             </Label>
             <p className="text-muted-foreground text-xs">
-              Only the units checked below. Unassigned sites are excluded.
+              Only the units checked below. Unassigned locations are excluded.
             </p>
           </div>
         </div>

@@ -183,12 +183,14 @@ export default function OperationalPracticeDetailRoute() {
       <OpsSection
         ref={locationsSectionRef}
         id="section-locations"
-        title="Sites"
+        title="Locations"
         description="Locations owned by this practice."
         count={signals.counts.locations}
         stats={
           <>
-            <span>{signals.counts.locations} sites</span>
+            <span>
+              {signals.counts.locations} location{signals.counts.locations === 1 ? '' : 's'}
+            </span>
             <span>{siteCards.filter((c) => c.signals.worst != null).length} with open items</span>
           </>
         }

@@ -1,6 +1,6 @@
 # Clinical Data Repository (CDR) — Operations & Admin Guide
 
-> Last reviewed against code: 2026-05-12
+> Last reviewed against code: 2026-08-17
 >
 > Audience: business analysts, customer success, platform administrators, and deployment engineers.
 >
@@ -12,7 +12,7 @@ This guide explains **what** the CDR stores, **who** may have clinical data, and
 
 Two structural notes that often come up in scoping:
 
-- **Clinics are stored in the same `location` table everyone else uses.** Suno-harvested practice sites land in `location` with `ehr_system` / `ehr_id` set; manually created sites have those columns null. There is no separate `cdr_clinic` table.
+- **Clinics land on the same `location` table everyone else uses.** Suno-harvested clinics attach through `location_ehr_link` (`ehr_system` / `ehr_id` on the link, not on `location`). Manually created Locations have no link until an EHR clinic is mapped. There is no separate `cdr_clinic` table. See [IWMS operations §1a](iwms-operations-and-portfolio-scoping.md#1a-location-vs-ehr-clinic).
 - **Quiver users and vendor staff are kept separate, and can be linked.** Quiver `user` is the platform login (Cognito-backed, globally unique email). `cdr_ehr_user` is the per-org vendor staff roster pulled from the EHR. When a Quiver login also exists in the vendor roster, the per-org `user_org_membership` row can carry an optional pointer to that vendor staff record.
 
 ---
@@ -33,10 +33,10 @@ Two structural notes that often come up in scoping:
 
 ## 1. What the CDR gives the business
 
-- **Single tenant-scoped home** for clinic sites, vendor staff, patients, visits, invoices, line items, hearing devices, insurance policies, and structured audiologic measurements — all tied to an **organization** (practice).
+- **Single tenant-scoped home** for clinic locations, vendor staff, patients, visits, invoices, line items, hearing devices, insurance policies, and structured audiologic measurements — all tied to an **organization** (practice).
 - **Provenance:** every import session is tracked (`cdr_ingestion_run`), and every distinct version of a vendor payload is tracked (`cdr_source_capture`) with optional long-term archive hooks.
 - **Stable public identifiers (`slug`)** so URLs and support tickets never expose database row numbers.
-- **One identity story per concept:** clinics live in `location` (shared with manually created sites); Quiver logins live in `user`; vendor staff live in `cdr_ehr_user`. The CDR never duplicates a Quiver concept just because the EHR also names it.
+- **One identity story per concept:** clinics live in `location` (shared with manually created locations; EHR identity on `location_ehr_link`); Quiver logins live in `user`; vendor staff live in `cdr_ehr_user`. The CDR never duplicates a Quiver concept just because the EHR also names it.
 
 ---
 
@@ -102,7 +102,7 @@ Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see 
 | **REIG**                | Real-ear insertion gain — target or measured gain provided by the aid (Noah `TargetGain`; not SPL). Bullseye: [clinical](./bullseye-clinical.md), [engineering](./bullseye-engineering.md). |
 | **Quiver user**         | A login on the platform (`user` table). One per human; not tied to a single org.                                                                                                            |
 | **Vendor staff**        | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                                                                          |
-| **Hybrid `location`**   | The single `location` table holds both manually entered sites and EHR-harvested clinics; harvested rows are recognizable by a non-null `ehr_id`.                                            |
+| **Hybrid `location`**   | The single `location` table holds both manually entered locations and EHR-harvested clinics. Vendor clinic identity lives on `location_ehr_link` (`ehr_system` / `ehr_id`), not on `location`. |
 | **`batch_file` run**    | An ingestion run created by operator file upload (e.g. Suno Line Items CSV). Distinct from **`api_harvest`** (bearer-token sync).                                                           |
 
 ---
@@ -143,7 +143,7 @@ Only when the future archival worker uploads to S3 and nulls `raw_payload` per p
 Same PHI rules as the rest of the chart — role-gated in the application layer (not yet implemented in this slice).
 
 **Where do clinics from the EHR end up?**  
-In the same `location` table the admin UI uses. Harvested rows carry `ehr_system`, `ehr_id`, and a pointer to the capture that produced them; manually created rows have those columns null. Patient detail resolves “preferred clinic” by looking up `(org_id, ehr_system, preferred_clinic_ehr_id)` in `location`.
+In the same `location` table the admin UI uses. Harvest creates or reuses a Location and upserts a `location_ehr_link` with `ehr_system`, `ehr_id`, and a pointer to the capture. Manually created Locations have no link until an EHR clinic is mapped. Patient detail resolves “preferred clinic” by looking up `(org_id, ehr_system, preferred_clinic_ehr_id)` on `location_ehr_link`, then the linked Location.
 
 **Can a Quiver user be linked to their EHR staff record?**  
 Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched.

@@ -518,8 +518,8 @@ On the user create/edit dialog and the memberships panel, **Non-clinical access*
 | Grant | Effect |
 | ----- | ------ |
 | **None** (default) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
-| **Entire practice** | Unrestricted within that practice, including future units and Unattributed / needs-assignment sites. |
-| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. Unassigned sites are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay practice-wide only. |
+| **Entire practice** | Unrestricted within that practice, including future units and Unattributed / needs-assignment locations. |
+| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. Unassigned locations are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay practice-wide only. |
 
 Who may write grants on a practice membership:
 

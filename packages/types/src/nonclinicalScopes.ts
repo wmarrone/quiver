@@ -23,7 +23,7 @@ export const NONCLINICAL_SCOPES = [
     key: 'practice' as const,
     name: 'Entire practice',
     description:
-      'Unrestricted within this practice, including current and future operating units and unassigned sites.',
+      'Unrestricted within this practice, including current and future operating units and unassigned locations.',
   },
   {
     code: 2,

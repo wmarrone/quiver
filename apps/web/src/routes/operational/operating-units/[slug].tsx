@@ -264,7 +264,7 @@ export default function OperationalOperatingUnitDetailRoute({
       <OpsSection
         ref={locationsSectionRef}
         id="section-locations"
-        title="Sites"
+        title="Locations"
         description="Locations assigned to this operating unit."
         count={signals.counts.locations}
         collapsible={false}
@@ -275,7 +275,9 @@ export default function OperationalOperatingUnitDetailRoute({
         }
         stats={
           <>
-            <span>{signals.counts.locations} sites</span>
+            <span>
+              {signals.counts.locations} location{signals.counts.locations === 1 ? '' : 's'}
+            </span>
             <span>{siteCards.filter((c) => c.signals.worst != null).length} with open items</span>
           </>
         }
@@ -283,7 +285,7 @@ export default function OperationalOperatingUnitDetailRoute({
         <AssignedLocationsList
           locations={siteCards.map((c) => c.loc)}
           loading={locationsQuery.isLoading}
-          emptyDescription="No locations assigned. Use Assign locations to add sites to this unit."
+          emptyDescription="No locations assigned. Use Assign locations to add locations to this unit."
           onRemove={(loc) => void removeFromUnit(loc)}
           pendingSlug={removingSlug}
         />
@@ -293,7 +295,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={contractsSectionRef}
         id="section-contracts"
         title="Contracts"
-        description="Vendor agreements tied to sites in this operating unit."
+        description="Vendor agreements tied to locations in this operating unit."
         count={signals.counts.contracts}
         stats={
           <>
@@ -318,7 +320,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={licensesSectionRef}
         id="section-licenses"
         title="Licenses"
-        description="Licenses tied to sites in this operating unit."
+        description="Licenses tied to locations in this operating unit."
         count={signals.counts.licenses}
         stats={
           <>
@@ -345,7 +347,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={equipmentSectionRef}
         id="section-equipment"
         title="Equipment"
-        description="Equipment at sites in this operating unit."
+        description="Equipment at locations in this operating unit."
         count={signals.counts.equipment}
         stats={
           <>

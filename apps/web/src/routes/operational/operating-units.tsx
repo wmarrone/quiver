@@ -20,7 +20,7 @@ export default function OperationalOperatingUnitsRoute() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Operating units</h1>
         <p className="text-muted-foreground text-sm">
-          Within-practice partitions of locations. Open a unit to manage its sites, contracts,
+          Within-practice partitions of locations. Open a unit to manage its locations, contracts,
           licenses, and equipment.
         </p>
       </div>

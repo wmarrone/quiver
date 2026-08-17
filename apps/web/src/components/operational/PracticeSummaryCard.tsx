@@ -64,8 +64,8 @@ export function PracticeSummaryCard({
   const href = `/operational/practices/${encodeURIComponent(orgSlug)}`
   const footprint =
     states.length > 0
-      ? `${signals.counts.locations} site${signals.counts.locations === 1 ? '' : 's'} · ${states.join(', ')}`
-      : `${signals.counts.locations} site${signals.counts.locations === 1 ? '' : 's'}`
+      ? `${signals.counts.locations} location${signals.counts.locations === 1 ? '' : 's'} · ${states.join(', ')}`
+      : `${signals.counts.locations} location${signals.counts.locations === 1 ? '' : 's'}`
 
   return (
     <Card
@@ -89,7 +89,7 @@ export function PracticeSummaryCard({
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 pb-3">
         <div className="grid grid-cols-4 gap-2 text-center">
-          <MetricCell label="Sites" value={signals.counts.locations} loading={loading} />
+          <MetricCell label="Locations" value={signals.counts.locations} loading={loading} />
           <MetricCell label="Contracts" value={signals.counts.contracts} loading={loading} />
           <MetricCell label="Licenses" value={signals.counts.licenses} loading={loading} />
           <MetricCell label="Equipment" value={signals.counts.equipment} loading={loading} />

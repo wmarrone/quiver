@@ -45,7 +45,7 @@ export function OpsMetricStrip({ signals, leading = null, loading = false }: Ops
         </SignatureCard>
       ) : (
         <SignatureCard variant="steel" contentClassName="pb-3.5">
-          <MetricCardLabel>Sites</MetricCardLabel>
+          <MetricCardLabel>Locations</MetricCardLabel>
           <MetricCardValue>{loading ? '…' : signals.counts.locations}</MetricCardValue>
           <MetricCardDelta tone="flat">
             {signals.counts.contracts} contracts · {signals.counts.licenses} licenses

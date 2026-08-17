@@ -23,7 +23,7 @@ Engineering also defines **feature sets** in the catalog (legacy key groupings).
 
 Every user belongs to exactly one **home organization**. That org has a **type** (Platform, Network, Audiology Practice, ENT Practice, Support Service, Investor). Types drive relationship rules, cross-organization access, and **default** product access.
 
-**Locations** are practice-owned sites with two UI lenses:
+**Locations** are practice-owned physical locations with two UI lenses:
 
 - **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
 - **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.

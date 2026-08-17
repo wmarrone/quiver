@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-08-12
+> Last reviewed against code: 2026-08-17
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -26,7 +26,7 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 
 | Entity                    | Ownership             | Notes                                                                                           |
 | ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------- |
-| **Location**              | Practice org only     | Sites (physical/virtual); network create requires `ownerPracticeSlug`                           |
+| **Location**              | Practice org only     | Physical facility in IWMS UI; network create requires `ownerPracticeSlug`. See §1a.             |
 | **Operating unit**        | Practice org only     | Non-overlapping partition of that practice’s locations (see §2a)                                |
 | **Location tag**          | Practice org only     | Overlapping labels on locations; filter-only, never a reconciling rollup (see §2a)              |
 | **OrgOperationalProfile** | One per org           | Self profile for practices and practice-group Networks; portfolio uses `ownerPracticeSlug`      |
@@ -36,6 +36,22 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **OpsLicense**            | Practice or network   | Same scope pattern as contracts                                                                 |
 | **Document**              | Polymorphic host      | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
 | **ExternalCredential**    | Polymorphic host      | Portal username/password; secret in Secrets Manager; see [external-credentials.md](external-credentials.md) |
+
+### 1a. Location vs EHR clinic
+
+IWMS **Locations** are physical places (building or suite) used for facilities, leases, licenses, and equipment. Admin → Locations & scheduling can still mark a row `type = virtual` for service areas; IWMS copy treats Locations as physical.
+
+EHR clinics are **not** a second location table. Harvest maps vendor clinic records onto Locations through [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts):
+
+- **Location 1 ← N EHR clinics.** One physical Location can absorb several vendor clinic ids (duplicates, a rename, a second EHR).
+- **One EHR clinic → exactly one Location.** `UNIQUE (org_id, ehr_system, ehr_id)` — that clinic id cannot appear on a second Location in the same org.
+- Harvest seeds descriptive Location fields on first create only (name, address, phone, email); operators own those fields after that. Re-harvest updates the **link** snapshot (`ehr_name`, timestamps, `source_capture_id`), not the Location. Weekly hours stay on Admin → Locations & scheduling and are not overwritten by harvest.
+- Soft-deactivating a link (`location_ehr_link.deactivated_at`) retires that vendor clinic mapping. It does not deactivate the Location.
+- CDR visits, billing, and preferred-clinic lookup resolve the vendor clinic id through the link to a single `location_id`.
+
+This does **not** model one vendor clinic that is really several buildings. Extra physical Locations can still be created by hand (leases, equipment, hours, operating units); they will not share that EHR clinic id. Clinical facts for that clinic stay on the one linked Location.
+
+The Operational Locations page documents this for operators (help next to the heading). Practice and operating-unit dashboards use a **Locations** section (not Sites).
 
 ---
 
@@ -86,11 +102,11 @@ Lists for locations, contracts, licenses, and equipment accept operating-unit an
 
 **Practice groups.** A practice-group Network (`is_practice_group`) wraps member practices (one per EHR). Operating units are **practice-owned** and never live on that Network. Working as the group lists units from every member; each row still names its owning practice. There is no group-level unit that can include locations from two member practices (e.g. Waterloo on Suno and CounselEAR). Workaround today: one unit per member practice (optionally the same `code` as a convention) or tags for filter-only visibility. A future workstream may add a cross-member primitive; until then the wizard and this doc must not imply one exists.
 
-**Needs assignment.** CDR harvest can create Location rows from EHR clinics automatically. Harvest-created sites arrive with **no operating unit**. That surfaces as a **needs assignment** attention signal — operators assign explicitly; Quiver does not default a unit in either direction. **Deactivating** an operating unit clears `location.operating_unit_id` for its members (so needs-assignment fires again), unbinds any active VCP plan units that targeted that unit (they become unbound/virtual), and nulls the unit's `code` so a new unit can reuse it; deactivating a location tag removes its assignments.
+**Needs assignment.** CDR harvest can create Location rows from EHR clinics automatically. Harvest-created locations arrive with **no operating unit**. That surfaces as a **needs assignment** attention signal — operators assign explicitly; Quiver does not default a unit in either direction. **Deactivating** an operating unit clears `location.operating_unit_id` for its members (so needs-assignment fires again), unbinds any active VCP plan units that targeted that unit (they become unbound/virtual), and nulls the unit's `code` so a new unit can reuse it; deactivating a location tag removes its assignments.
 
 **Tags are not a VCP plan-unit binding target.** Plan units may bind to a practice, a location, or an operating unit — never a tag. Plan targets are additive across units; overlapping tags would silently double-count a shared location. Authors who want a tag-shaped plan create one location-bound unit per member under a plan group (hand-maintained membership). Full rationale: [VCP Planner attribution](vcp-planner-data-and-attribution.md).
 
-**Access subdivision (operating-unit grants).** Non-clinical surfaces (IWMS, user admin, VCP planner actuals, reporting hours, financial nav) are row-filtered by an explicit grant on each practice membership (`user_org_membership.nonclinical_scope` plus `user_operating_unit_grant`). Empty grant (`none`) denies business access (fail-closed). **Entire practice** is an explicit grant covering current and future units, including Unattributed / needs-assignment sites. **Selected units** limits lists and writes to locations in those units (unassigned sites are excluded). Tags stay filter-only and are not an access grant. Network / portfolio users and platform operators stay unrestricted when acting cross-org (`X-Org-Context`, ops-scope rollup, operator shell). Clinical surfaces (CDR, Bullseye, charts, guest workflows) stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with `cdr.clinical-review.read` can reconstruct another unit’s activity record-by-record inside one covered entity. See [Identity operations](identity-and-auth-operations.md) for how to grant unit vs practice-wide access and the go-live checklist.
+**Access subdivision (operating-unit grants).** Non-clinical surfaces (IWMS, user admin, VCP planner actuals, reporting hours, financial nav) are row-filtered by an explicit grant on each practice membership (`user_org_membership.nonclinical_scope` plus `user_operating_unit_grant`). Empty grant (`none`) denies business access (fail-closed). **Entire practice** is an explicit grant covering current and future units, including Unattributed / needs-assignment locations. **Selected units** limits lists and writes to locations in those units (unassigned locations are excluded). Tags stay filter-only and are not an access grant. Network / portfolio users and platform operators stay unrestricted when acting cross-org (`X-Org-Context`, ops-scope rollup, operator shell). Clinical surfaces (CDR, Bullseye, charts, guest workflows) stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with `cdr.clinical-review.read` can reconstruct another unit’s activity record-by-record inside one covered entity. See [Identity operations](identity-and-auth-operations.md) for how to grant unit vs practice-wide access and the go-live checklist.
 
 ---
 
@@ -110,8 +126,8 @@ Behavior matches the original single-org model: `resolveOpsScope` returns `scope
 
 The practice shell uses the same Operational grouping as portfolio (Agreements / Equipment / Directory), with practice-specific anchors:
 
-- **Operational → Practice** (`/operational/practices/:selfSlug`) — the practice’s own facilities dashboard (metric strip, needs-attention, Sites / Contracts / Licenses / Equipment / Documents, collapsed Practice profile). No Practices list; the breadcrumb back to `/operational/practices` is omitted when `isSelf`.
-- **Operational → Locations** (`/operational/locations`) — facilities card grid for the practice’s sites (same page as portfolio; owner links hidden when scope is a single practice).
+- **Operational → Practice** (`/operational/practices/:selfSlug`) — the practice’s own facilities dashboard (metric strip, needs-attention, Locations / Contracts / Licenses / Equipment / Documents, collapsed Practice profile). No Practices list; the breadcrumb back to `/operational/practices` is omitted when `isSelf`.
+- **Operational → Locations** (`/operational/locations`) — facilities card grid for the practice’s locations (same page as portfolio; owner links hidden when scope is a single practice).
 - **Admin → Locations & scheduling** (`/locations`) — remains the scheduling / provider-hours / appointment-types lens; not replaced by the facilities Locations entry.
 
 There is no standalone **Practice profile** nav link for practice users; profile editing lives on the practice dashboard.
@@ -130,10 +146,10 @@ Contracts, licenses, equipment, and locations list across the effective org **an
 
 The portfolio shell exposes facilities-manager dashboards (client-derived signals from the unpaginated list endpoints — no extra APIs):
 
-- **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes sites, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Sites / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
-- **Operational → Locations** (`/operational/locations`) — same strip + card grid for sites; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
+- **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Locations / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
+- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
 
-Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased site without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created sites). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created locations). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 

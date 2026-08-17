@@ -70,7 +70,7 @@ export function OperatingUnitSummaryCard({
   href: hrefProp,
 }: OperatingUnitSummaryCardProps) {
   const href = hrefProp ?? `/operational/operating-units/${encodeURIComponent(slug)}`
-  const footprint = `${signals.counts.locations} site${signals.counts.locations === 1 ? '' : 's'}`
+  const footprint = `${signals.counts.locations} location${signals.counts.locations === 1 ? '' : 's'}`
 
   return (
     <Card
@@ -111,7 +111,7 @@ export function OperatingUnitSummaryCard({
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 pb-3">
         <div className="grid grid-cols-4 gap-2 text-center">
-          <MetricCell label="Sites" value={signals.counts.locations} loading={loading} />
+          <MetricCell label="Locations" value={signals.counts.locations} loading={loading} />
           <MetricCell label="Contracts" value={signals.counts.contracts} loading={loading} />
           <MetricCell label="Licenses" value={signals.counts.licenses} loading={loading} />
           <MetricCell label="Equipment" value={signals.counts.equipment} loading={loading} />

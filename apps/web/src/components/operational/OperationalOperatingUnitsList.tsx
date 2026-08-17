@@ -99,7 +99,7 @@ export function OperationalOperatingUnitsList({
               leading={{
                 label: 'Operating units',
                 value: cards.length,
-                hint: `${portfolioSignals.counts.locations} sites across portfolio`,
+                hint: `${portfolioSignals.counts.locations} locations across portfolio`,
               }}
               loading={rollupsLoading}
             />

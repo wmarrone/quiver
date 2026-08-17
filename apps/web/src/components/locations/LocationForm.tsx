@@ -498,8 +498,8 @@ export function LocationForm({
           <DialogTitle>{isEdit ? 'Edit location' : 'Add location'}</DialogTitle>
           <DialogDescription>
             {isFacilities
-              ? 'Practice sites for facilities, leases, and equipment. Scheduling fields are managed by the practice.'
-              : 'Physical sites and virtual service areas can be assigned to users.'}
+              ? 'Physical location for facilities, leases, and equipment. Scheduling fields are managed by the practice.'
+              : 'Physical locations and virtual service areas can be assigned to users.'}
           </DialogDescription>
         </DialogHeader>
         <form
