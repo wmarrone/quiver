@@ -7,6 +7,10 @@ export type OpsListContext = {
   practiceSlug?: string
   locationSlug?: string
   operatingUnitSlug?: string
+  /** Leaf unit slugs that belong to a group unit (for group-unit filters). */
+  operatingUnitMemberLeafSlugs?: readonly string[]
+  /** Direct location slugs on a group unit. */
+  operatingUnitMemberLocationSlugs?: readonly string[]
   tagSlug?: string
 }
 
@@ -19,6 +23,18 @@ export type OpsLocationLens = {
 
 function hasSlug(value: string | null | undefined): value is string {
   return value != null && value.length > 0
+}
+
+function locationMatchesOperatingUnit(
+  loc: { slug: string; operatingUnitSlug: string | null },
+  ctx: OpsListContext,
+): boolean {
+  if (!hasSlug(ctx.operatingUnitSlug)) return true
+  if (loc.operatingUnitSlug === ctx.operatingUnitSlug) return true
+  const leafs = ctx.operatingUnitMemberLeafSlugs ?? []
+  if (loc.operatingUnitSlug != null && leafs.includes(loc.operatingUnitSlug)) return true
+  const directs = ctx.operatingUnitMemberLocationSlugs ?? []
+  return directs.includes(loc.slug)
 }
 
 function associatedLocationSlugs(row: {
@@ -51,7 +67,7 @@ export function matchesOperatingUnitOrTag(
   for (const slug of associatedSlugs) {
     const loc = bySlug.get(slug)
     if (loc == null) continue
-    if (needsOu && loc.operatingUnitSlug !== ctx.operatingUnitSlug) continue
+    if (needsOu && !locationMatchesOperatingUnit(loc, ctx)) continue
     if (needsTag && !loc.tagSlugs.includes(ctx.tagSlug!)) continue
     return true
   }
@@ -129,7 +145,13 @@ export function locationMatchesOpsContext(
   if (hasSlug(ctx.practiceSlug) && row.ownerOrgSlug !== ctx.practiceSlug) {
     return false
   }
-  if (hasSlug(ctx.operatingUnitSlug) && row.operatingUnitSlug !== ctx.operatingUnitSlug) {
+  if (
+    hasSlug(ctx.operatingUnitSlug) &&
+    !locationMatchesOperatingUnit(
+      { slug: row.slug, operatingUnitSlug: row.operatingUnitSlug ?? null },
+      ctx,
+    )
+  ) {
     return false
   }
   if (hasSlug(ctx.tagSlug) && !(row.tagSlugs ?? []).includes(ctx.tagSlug)) {

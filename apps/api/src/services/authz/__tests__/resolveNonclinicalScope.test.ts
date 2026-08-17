@@ -3,10 +3,13 @@ import type { DataSource } from 'typeorm'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { Location } from '../../../entities/Location'
 import { OperatingUnit } from '../../../entities/OperatingUnit'
+import { OperatingUnitMemberUnit } from '../../../entities/OperatingUnitMemberUnit'
+import { Org } from '../../../entities/Org'
 import { UserOperatingUnitGrant } from '../../../entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../../entities/UserOrgMembership'
 import {
   inScopeLocationIds,
+  intersectNonclinicalScopeWithOrg,
   resolveNonclinicalScopeForIdentity,
 } from '../resolveNonclinicalScope'
 
@@ -27,19 +30,39 @@ type LocRow = {
   operatingUnitId: number | null
   deactivatedAt: Date | null
 }
+type OrgRow = { id: number; type: number; isPracticeGroup: boolean; deactivatedAt: Date | null }
+type LeafLink = { groupUnitId: number; leafUnitId: number }
 
 function ds(opts: {
   membership?: MemRow | null
   grants?: GrantRow[]
   units?: UnitRow[]
   locations?: LocRow[]
+  orgs?: OrgRow[]
+  leafLinks?: LeafLink[]
 }): DataSource {
   const membership = opts.membership ?? null
   const grants = opts.grants ?? []
   const units = opts.units ?? []
   const locations = opts.locations ?? []
+  const orgs = opts.orgs ?? []
+  const leafLinks = opts.leafLinks ?? []
   return {
     getRepository: (e: object) => {
+      if (e === Org) {
+        return {
+          findOne: async ({ where }: { where: { id: number } }) =>
+            orgs.find((o) => o.id === where.id && o.deactivatedAt == null) ?? null,
+        }
+      }
+      if (e === OperatingUnitMemberUnit) {
+        return {
+          find: async ({ where }: { where: { groupUnitId?: number } }) =>
+            leafLinks.filter((r) =>
+              where.groupUnitId == null ? true : r.groupUnitId === where.groupUnitId,
+            ),
+        }
+      }
       if (e === UserOrgMembership) {
         return {
           findOne: async ({ where }: { where: { userId: number; orgId: number } }) => {
@@ -63,7 +86,9 @@ function ds(opts: {
       }
       if (e === OperatingUnit) {
         return {
-          find: async ({ where }: { where: { id: unknown; orgId: number } }) => {
+          findOne: async ({ where }: { where: { id: number } }) =>
+            units.find((u) => u.id === where.id && u.deactivatedAt == null) ?? null,
+          find: async ({ where }: { where: { id: unknown; orgId?: number } }) => {
             const ids =
               where.id != null &&
               typeof where.id === 'object' &&
@@ -72,28 +97,46 @@ function ds(opts: {
                 ? ((where.id as { value: number[] }).value)
                 : []
             return units.filter(
-              (u) => ids.includes(u.id) && u.orgId === where.orgId && u.deactivatedAt == null,
+              (u) =>
+                ids.includes(u.id) &&
+                (where.orgId == null || u.orgId === where.orgId) &&
+                u.deactivatedAt == null,
             )
           },
         }
       }
       if (e === Location) {
         return {
-          find: async ({ where }: { where: { orgId: number; operatingUnitId: unknown } }) => {
-            const ids =
+          find: async ({
+            where,
+          }: {
+            where: { orgId?: number; id?: unknown; operatingUnitId?: unknown }
+          }) => {
+            const ouIds =
               where.operatingUnitId != null &&
               typeof where.operatingUnitId === 'object' &&
               'value' in where.operatingUnitId &&
               Array.isArray((where.operatingUnitId as { value: unknown }).value)
                 ? ((where.operatingUnitId as { value: number[] }).value)
+                : typeof where.operatingUnitId === 'number'
+                  ? [where.operatingUnitId]
+                  : []
+            const locIds =
+              where.id != null &&
+              typeof where.id === 'object' &&
+              'value' in where.id &&
+              Array.isArray((where.id as { value: unknown }).value)
+                ? ((where.id as { value: number[] }).value)
                 : []
-            return locations.filter(
-              (l) =>
-                l.orgId === where.orgId &&
-                l.operatingUnitId != null &&
-                ids.includes(l.operatingUnitId) &&
-                l.deactivatedAt == null,
-            )
+            return locations.filter((l) => {
+              if (l.deactivatedAt != null) return false
+              if (where.orgId != null && l.orgId !== where.orgId) return false
+              if (locIds.length > 0 && !locIds.includes(l.id)) return false
+              if (ouIds.length > 0 && (l.operatingUnitId == null || !ouIds.includes(l.operatingUnitId))) {
+                return false
+              }
+              return locIds.length > 0 || ouIds.length > 0 || where.orgId != null
+            })
           },
         }
       }
@@ -103,7 +146,7 @@ function ds(opts: {
 }
 
 describe('resolveNonclinicalScopeForIdentity', () => {
-  it('operators and cross-org are unrestricted', async () => {
+  it('operators not impersonating are unrestricted', async () => {
     const a = await resolveNonclinicalScopeForIdentity(ds({}), {
       userId: 1,
       orgId: 10,
@@ -112,6 +155,9 @@ describe('resolveNonclinicalScopeForIdentity', () => {
       operatorNotImpersonating: true,
     })
     expect(a).toEqual({ kind: 'unrestricted' })
+  })
+
+  it('cross-org does not by itself become unrestricted', async () => {
     const b = await resolveNonclinicalScopeForIdentity(ds({}), {
       userId: 1,
       orgId: 10,
@@ -119,7 +165,7 @@ describe('resolveNonclinicalScopeForIdentity', () => {
       isCrossOrg: true,
       operatorNotImpersonating: false,
     })
-    expect(b).toEqual({ kind: 'unrestricted' })
+    expect(b).toEqual({ kind: 'none' })
   })
 
   it('non-practice home is unrestricted', async () => {
@@ -223,5 +269,82 @@ describe('resolveNonclinicalScopeForIdentity', () => {
     expect(s).toEqual({ kind: 'none' })
     expect(inScopeLocationIds(s)).toEqual([])
     expect(inScopeLocationIds({ kind: 'unrestricted' })).toBeNull()
+  })
+
+  it('practice-group units grant expands to member locations and includes leaf ids', async () => {
+    const s = await resolveNonclinicalScopeForIdentity(
+      ds({
+        orgs: [{ id: 50, type: NETWORK, isPracticeGroup: true, deactivatedAt: null }],
+        membership: { userId: 1, orgId: 50, nonclinicalScope: 2, deactivatedAt: null },
+        grants: [{ userId: 1, orgId: 50, operatingUnitId: 9 }],
+        units: [
+          { id: 9, orgId: 50, slug: 'waterloo', deactivatedAt: null },
+          { id: 21, orgId: 10, slug: 'waterloo-a', deactivatedAt: null },
+          { id: 22, orgId: 11, slug: 'waterloo-b', deactivatedAt: null },
+        ],
+        leafLinks: [
+          { groupUnitId: 9, leafUnitId: 21 },
+          { groupUnitId: 9, leafUnitId: 22 },
+        ],
+        locations: [
+          { id: 301, orgId: 10, operatingUnitId: 21, deactivatedAt: null },
+          { id: 401, orgId: 11, operatingUnitId: 22, deactivatedAt: null },
+          { id: 302, orgId: 10, operatingUnitId: null, deactivatedAt: null },
+        ],
+      }),
+      {
+        userId: 1,
+        orgId: 50,
+        orgType: NETWORK,
+        isCrossOrg: false,
+        operatorNotImpersonating: false,
+      },
+    )
+    expect(s.kind).toBe('units')
+    if (s.kind === 'units') {
+      expect(s.operatingUnitSlugs).toEqual(['waterloo'])
+      expect(s.operatingUnitIds.sort((a, b) => a - b)).toEqual([9, 21, 22])
+      expect(s.locationIds.sort((a, b) => a - b)).toEqual([301, 401])
+    }
+  })
+
+  it('practice-group none is none', async () => {
+    const s = await resolveNonclinicalScopeForIdentity(
+      ds({
+        orgs: [{ id: 50, type: NETWORK, isPracticeGroup: true, deactivatedAt: null }],
+        membership: { userId: 1, orgId: 50, nonclinicalScope: 0, deactivatedAt: null },
+      }),
+      {
+        userId: 1,
+        orgId: 50,
+        orgType: NETWORK,
+        isCrossOrg: false,
+        operatorNotImpersonating: false,
+      },
+    )
+    expect(s).toEqual({ kind: 'none' })
+  })
+
+  it('intersectNonclinicalScopeWithOrg keeps only the target practice locations', async () => {
+    const narrowed = await intersectNonclinicalScopeWithOrg(
+      ds({
+        locations: [
+          { id: 301, orgId: 10, operatingUnitId: 21, deactivatedAt: null },
+          { id: 401, orgId: 11, operatingUnitId: 22, deactivatedAt: null },
+        ],
+      }),
+      {
+        kind: 'units',
+        operatingUnitIds: [9, 21, 22],
+        operatingUnitSlugs: ['waterloo'],
+        locationIds: [301, 401],
+      },
+      10,
+    )
+    expect(narrowed.kind).toBe('units')
+    if (narrowed.kind === 'units') {
+      expect(narrowed.locationIds).toEqual([301])
+      expect(narrowed.operatingUnitSlugs).toEqual(['waterloo'])
+    }
   })
 })

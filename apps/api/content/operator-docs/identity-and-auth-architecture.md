@@ -363,8 +363,10 @@ type Principal = {
   /**
    * Non-clinical row filter for IWMS / user admin / planner actuals / reporting hours.
    * `unrestricted` | `none` | `{ kind: 'units', operatingUnitIds, locationIds, … }`.
-   * Loaded in principal middleware, reloaded on impersonation (target’s grants),
-   * overridden to `unrestricted` when org-context sets `isCrossOrg`.
+   * Loaded in principal middleware, reloaded on impersonation (target’s grants).
+   * Practice and practice-group hats apply grants. Regular Networks stay unrestricted.
+   * Downward `X-Org-Context` from a unit-scoped home grant **intersects** with the
+   * target org’s locations (not auto-unrestricted). Operators not impersonating stay unrestricted.
    */
   nonclinicalScope: NonclinicalScope
 }
@@ -389,7 +391,7 @@ When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContex
 1. Looking up the target org by slug (must be active).
 2. If the target equals home, no-op.
 3. Otherwise, calling [CrossOrgAccessResolver.resolveAccess](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) — platform admins always pass; other principals must have a relationship-graph path. The winning grant supplies `canAccessPhi` (see §6.4).
-4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, setting `principal.canAccessPhi` from the grant, and setting `principal.nonclinicalScope` to **unrestricted** (unit restriction is a practice-membership concern; Network / operator cross-org sessions are not unit-scoped).
+4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, setting `principal.canAccessPhi` from the grant. Operators not impersonating become **unrestricted**. A unit-scoped home grant (practice or practice-group) is **intersected** with the target org’s locations — not replaced with unrestricted. Regular Network homes stay unrestricted.
 5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
 
 ### 4.4 Audit context middleware
@@ -561,7 +563,7 @@ Controllers use `principal.effectiveOrgId` for "list mine / get mine / create he
 - `GET /api/locations` → `WHERE l.org_id = principal.effectiveOrgId`, then `location_id IN` the granted set when `nonclinicalScope.kind === 'units'`.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
 
-This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Cross-org sessions are **unrestricted** at the operating-unit layer.
+This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Operator cross-org sessions are **unrestricted** at the operating-unit layer. A unit-scoped practice-group (or practice) home grant is intersected with the target org’s locations so downward drill-in cannot reveal sites outside the grant.
 
 **Non-clinical row filter.** Practice memberships carry an explicit operating-unit grant (`resolveNonclinicalScope`). IWMS, user admin, VCP planner actuals, Archimedes hydrate, and reporting hours consult `principal.nonclinicalScope`. Empty grant → `403 /problems/operating-unit-scope-required`. Writes to a location outside the set → **404**, not 403 (do not confirm the other unit’s sites). **CDR / charts / Bullseye / guest workflows stay practice-wide** and ignore this capability. `user_location` is not used as an access boundary.
 

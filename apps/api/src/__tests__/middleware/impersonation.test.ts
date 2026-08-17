@@ -157,6 +157,8 @@ function makeDataSource(opts: {
       }
       if (e === OperatingUnit) {
         return {
+          findOne: async ({ where }: { where: { id: number } }) =>
+            units.find((u) => u.id === where.id && u.deactivatedAt == null) ?? null,
           find: async ({ where }: { where: { id: unknown; orgId: number } }) => {
             const ids =
               where.id != null &&
@@ -173,17 +175,23 @@ function makeDataSource(opts: {
       }
       if (e === Location) {
         return {
-          find: async ({ where }: { where: { orgId: number; operatingUnitId: unknown } }) => {
+          find: async ({
+            where,
+          }: {
+            where: { orgId?: number; operatingUnitId?: unknown }
+          }) => {
             const ids =
               where.operatingUnitId != null &&
               typeof where.operatingUnitId === 'object' &&
               'value' in where.operatingUnitId &&
               Array.isArray((where.operatingUnitId as { value: unknown }).value)
                 ? ((where.operatingUnitId as { value: number[] }).value)
-                : []
+                : typeof where.operatingUnitId === 'number'
+                  ? [where.operatingUnitId]
+                  : []
             return locations.filter(
               (l) =>
-                l.orgId === where.orgId &&
+                (where.orgId == null || l.orgId === where.orgId) &&
                 l.operatingUnitId != null &&
                 ids.includes(l.operatingUnitId) &&
                 l.deactivatedAt == null,

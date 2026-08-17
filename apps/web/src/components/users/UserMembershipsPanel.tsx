@@ -59,6 +59,7 @@ function MembershipRoleFlags({
   const client = useApiClient()
   const { data: session } = useSessionQuery()
   const practiceOrg = isPracticeOrgTypeCode(membership.orgType)
+  const usesGrants = practiceOrg || membership.isPracticeGroup
   const inactive = membership.deactivatedAt != null
   const callerKind = session?.principal.nonclinicalScopeKind ?? 'unrestricted'
   const grantsReadOnly =
@@ -67,10 +68,11 @@ function MembershipRoleFlags({
   const unitsQuery = useQuery({
     queryKey: ['operatingUnits', { xOrgContext: membership.orgSlug }],
     queryFn: () => client.operatingUnits.list({}, membership.orgSlug),
-    enabled: practiceOrg && !inactive,
+    enabled: usesGrants && !inactive,
   })
   const units = (unitsQuery.data ?? [])
     .filter((u) => u.deactivatedAt == null)
+    .filter((u) => (membership.isPracticeGroup ? u.kind === 'group' : true))
     .map((u) => ({ slug: u.slug, name: u.name }))
 
   async function toggle(field: 'isAdmin' | 'isProvider', next: boolean) {
@@ -127,10 +129,13 @@ function MembershipRoleFlags({
           </label>
         ) : null}
       </div>
-      {practiceOrg && !inactive ? (
+      {usesGrants && !inactive ? (
         <NonclinicalAccessFields
           idPrefix={`membership-${membership.orgSlug}`}
           disabled={grantsReadOnly || patchMut.isPending}
+          entirePracticeLabel={
+            membership.isPracticeGroup ? 'Entire practice group' : 'Entire practice'
+          }
           units={units}
           value={{
             nonclinicalScope: membership.nonclinicalScope,

@@ -16,12 +16,15 @@ import { useMemo, useState } from 'react'
 type OperationalOperatingUnitsListProps = {
   /** When set, only units owned by this practice; create prefills that owner. */
   ownerPracticeSlug?: string
+  /** Admin / operator viewing a practice-group Network (session home may not be the group). */
+  isPracticeGroup?: boolean
   /** Detail href for a unit card. Defaults to `/operational/operating-units/:slug`. */
   unitHref?: (unitSlug: string) => string
 }
 
 export function OperationalOperatingUnitsList({
   ownerPracticeSlug,
+  isPracticeGroup = false,
   unitHref,
 }: OperationalOperatingUnitsListProps = {}) {
   const [formOpen, setFormOpen] = useState(false)
@@ -50,8 +53,10 @@ export function OperationalOperatingUnitsList({
       .sort((a, b) => a.name.localeCompare(b.name))
     return units.map((unit) => {
       const signals = buildOpsSignals(input, {
-        practiceSlug: unit.ownerOrgSlug,
+        practiceSlug: unit.kind === 'group' ? undefined : unit.ownerOrgSlug,
         operatingUnitSlug: unit.slug,
+        operatingUnitMemberLeafSlugs: (unit.memberLeafUnits ?? []).map((m) => m.slug),
+        operatingUnitMemberLocationSlugs: (unit.memberLocations ?? []).map((m) => m.slug),
       })
       return { unit, signals }
     })
@@ -116,6 +121,7 @@ export function OperationalOperatingUnitsList({
                 signals={signals}
                 loading={rollupsLoading}
                 hideOwnerLink={scoped}
+                kind={unit.kind}
                 href={unitHref?.(unit.slug)}
               />
             ))}
@@ -127,7 +133,8 @@ export function OperationalOperatingUnitsList({
         open={formOpen}
         onOpenChange={setFormOpen}
         unit={null}
-        initialOwnerPracticeSlug={ownerPracticeSlug}
+        initialOwnerPracticeSlug={isPracticeGroup ? undefined : ownerPracticeSlug}
+        allowPracticeGroupOwner={isPracticeGroup}
       />
     </div>
   )

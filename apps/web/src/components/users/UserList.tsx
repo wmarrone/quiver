@@ -65,6 +65,8 @@ type UserListProps = {
    * When omitted, the signed-in user's home org type from session is used.
    */
   effectiveOrgTypeForUsers?: number
+  /** When managing a practice-group Network (admin org context or home hat). */
+  isPracticeGroupForUsers?: boolean
   /**
    * When true (admin org users route), platform operators can impersonate listed users from the grid.
    */
@@ -158,6 +160,7 @@ function UserMembershipsNavButton({ user, href }: { user: UserResponse; href: st
 export function UserList({
   contextLabel,
   effectiveOrgTypeForUsers,
+  isPracticeGroupForUsers = false,
   showOperatorImpersonate = false,
 }: UserListProps) {
   const { slug: orgSlugParam } = useParams<{ slug?: string }>()
@@ -178,6 +181,10 @@ export function UserList({
   const { data: session } = useSessionQuery()
   const effectiveOrgType = effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined
   const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
+  const showNonclinicalGrants =
+    practiceOrg ||
+    isPracticeGroupForUsers ||
+    session?.principal.isPracticeGroup === true
 
   const listQuery = useUsersList({
     includeDeactivated: showDeactivated,
@@ -513,6 +520,7 @@ export function UserList({
         onOpenChange={setAddOpen}
         locationOptions={locationsQuery.data ?? []}
         showPracticeProvider={practiceOrg}
+        showNonclinicalGrants={showNonclinicalGrants}
       />
       {editRow?.quiverUser != null ? (
         <EditUserDialog
@@ -526,6 +534,7 @@ export function UserList({
           }}
           locationOptions={locationsQuery.data ?? []}
           showPracticeProvider={practiceOrg}
+          showNonclinicalGrants={showNonclinicalGrants}
         />
       ) : null}
       {editRow?.quiverUser == null && editRow?.ehrUser != null ? (

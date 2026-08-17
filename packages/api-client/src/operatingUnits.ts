@@ -2,6 +2,7 @@ import type {
   CreateOperatingUnitRequest,
   OperatingUnitResponse,
   PatchOperatingUnitRequest,
+  PutOperatingUnitMembersRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -28,6 +29,11 @@ export type OperatingUnitsApi = {
   update(
     slug: string,
     body: PatchOperatingUnitRequest,
+    xOrgContext?: string,
+  ): Promise<OperatingUnitResponse>
+  replaceMembers(
+    slug: string,
+    body: PutOperatingUnitMembersRequest,
     xOrgContext?: string,
   ): Promise<OperatingUnitResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
@@ -71,6 +77,14 @@ export function createOperatingUnitsApi(client: ApiRequester): OperatingUnitsApi
       return client.request<OperatingUnitResponse>(
         'PATCH',
         `/api/operating-units/${encodeURIComponent(slug)}`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+
+    replaceMembers(slug, body, xOrgContext) {
+      return client.request<OperatingUnitResponse>(
+        'PUT',
+        `/api/operating-units/${encodeURIComponent(slug)}/members`,
         { ...ctx(xOrgContext), body },
       )
     },

@@ -271,6 +271,7 @@ export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
   isPracticeOrgTypeCode,
+  orgUsesNonclinicalGrants,
   roleKeyDisplayLabel,
   roleKeysForUser,
   type RoleKey,
@@ -552,8 +553,12 @@ export type {
 } from './api/locations.js'
 export type {
   CreateOperatingUnitRequest,
+  OperatingUnitKind,
+  OperatingUnitMemberLeaf,
+  OperatingUnitMemberLocation,
   OperatingUnitResponse,
   PatchOperatingUnitRequest,
+  PutOperatingUnitMembersRequest,
 } from './api/operatingUnits.js'
 export type {
   CreateLocationTagRequest,
@@ -865,6 +870,7 @@ export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,
   patchOperatingUnitRequestSchema,
+  putOperatingUnitMembersRequestSchema,
 } from './schemas/operatingUnits.js'
 export {
   createLocationTagRequestSchema,

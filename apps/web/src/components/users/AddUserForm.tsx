@@ -58,6 +58,8 @@ type AddUserFormProps = {
   locationOptions: LocationResponse[]
   /** When true, show clinical provider checkbox (Audiology / ENT practice orgs). */
   showPracticeProvider: boolean
+  /** When true, show non-clinical operating-unit grants (practice or practice group). */
+  showNonclinicalGrants?: boolean
 }
 
 function isDomainNotAllowed(err: unknown): boolean {
@@ -85,6 +87,7 @@ export function AddUserForm({
   onOpenChange,
   locationOptions,
   showPracticeProvider,
+  showNonclinicalGrants = showPracticeProvider,
 }: AddUserFormProps) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
@@ -383,16 +386,22 @@ export function AddUserForm({
             </FieldSet>
             <div
               className={
-                showPracticeProvider ? 'grid items-start gap-6 sm:grid-cols-2' : undefined
+                showPracticeProvider || showNonclinicalGrants
+                  ? 'grid items-start gap-6 sm:grid-cols-2'
+                  : undefined
               }
             >
-              {showPracticeProvider ? (
+              {showNonclinicalGrants ? (
                 <Controller
                   name="nonclinicalScope"
                   control={form.control}
                   render={({ field }) => (
                     <NonclinicalAccessFields
                       idPrefix="add-user-nonclinical"
+                      entirePracticeLabel={
+                        showPracticeProvider ? 'Entire practice' : 'Entire practice group'
+                      }
+                      onlyKind={showPracticeProvider ? undefined : 'group'}
                       value={{
                         nonclinicalScope: field.value,
                         operatingUnitSlugs: form.watch('operatingUnitSlugs'),

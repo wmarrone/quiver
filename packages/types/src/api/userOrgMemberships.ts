@@ -5,6 +5,7 @@ export type UserOrgMembershipResponse = {
   orgSlug: string
   orgName: string
   orgType: number
+  isPracticeGroup: boolean
   isAdmin: boolean
   isProvider: boolean
   nonclinicalScope: NonclinicalScopeKey

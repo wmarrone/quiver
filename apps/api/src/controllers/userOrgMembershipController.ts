@@ -4,6 +4,7 @@ import type { UserOrgMembershipListResponse, UserOrgMembershipResponse } from '@
 import {
   createUserOrgMembershipRequestSchema,
   isPracticeOrgTypeCode,
+  orgUsesNonclinicalGrants,
   patchUserOrgMembershipRequestSchema,
 } from '@quiver/types'
 import { Org } from '../entities/Org'
@@ -50,6 +51,7 @@ function toResponse(
     orgSlug: org.slug,
     orgName: org.name,
     orgType: org.type,
+    isPracticeGroup: org.isPracticeGroup,
     isAdmin: m.isAdmin,
     isProvider: m.isProvider,
     nonclinicalScope: grant.nonclinicalScope,
@@ -177,6 +179,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       const isAdmin = parsed.value.isAdmin ?? false
       const isProvider = parsed.value.isProvider ?? false
       const orgIsPractice = isPracticeOrgTypeCode(org.type)
+      const orgUsesGrants = orgUsesNonclinicalGrants(org.type, org.isPracticeGroup)
       if (isProvider && !orgIsPractice) {
         problems.invalidRole(res)
         return
@@ -185,7 +188,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         nonclinicalScope: parsed.value.nonclinicalScope ?? 'none',
         operatingUnitSlugs: parsed.value.operatingUnitSlugs ?? [],
       }
-      const prepared = await prepareGrantWrite(dataSource, p, org.id, orgIsPractice, grantInput)
+      const prepared = await prepareGrantWrite(dataSource, p, org.id, orgUsesGrants, grantInput)
       if (!prepared.ok) {
         await sendGrantPrepareFailure(req, res, p, prepared)
         return
@@ -300,6 +303,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         }
       }
       const orgIsPractice = isPracticeOrgTypeCode(org.type)
+      const orgUsesGrants = orgUsesNonclinicalGrants(org.type, org.isPracticeGroup)
       if (parsed.value.isProvider === true && !orgIsPractice) {
         problems.invalidRole(res)
         return
@@ -310,7 +314,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           nonclinicalScope: parsed.value.nonclinicalScope ?? currentGrant.nonclinicalScope,
           operatingUnitSlugs: parsed.value.operatingUnitSlugs ?? currentGrant.operatingUnitSlugs,
         }
-        const prepared = await prepareGrantWrite(dataSource, p, org.id, orgIsPractice, desired)
+        const prepared = await prepareGrantWrite(dataSource, p, org.id, orgUsesGrants, desired)
         if (!prepared.ok) {
           await sendGrantPrepareFailure(req, res, p, prepared)
           return

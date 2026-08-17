@@ -22,6 +22,7 @@ type OperatingUnitSummaryCardProps = {
   signals: OpsSignals
   loading?: boolean
   hideOwnerLink?: boolean
+  kind?: 'leaf' | 'group'
   /** Detail page for this unit. Defaults to the Operational IWMS route. */
   href?: string
 }
@@ -67,6 +68,7 @@ export function OperatingUnitSummaryCard({
   signals,
   loading = false,
   hideOwnerLink = false,
+  kind = 'leaf',
   href: hrefProp,
 }: OperatingUnitSummaryCardProps) {
   const href = hrefProp ?? `/operational/operating-units/${encodeURIComponent(slug)}`
@@ -105,7 +107,14 @@ export function OperatingUnitSummaryCard({
               )}
             </p>
           </div>
-          {severityBadge(signals.worst)}
+          <div className="flex flex-col items-end gap-1">
+            {kind === 'group' ? (
+              <Badge variant="outline" className="text-muted-foreground">
+                Group
+              </Badge>
+            ) : null}
+            {severityBadge(signals.worst)}
+          </div>
         </div>
         <p className="text-muted-foreground text-sm">{loading ? '…' : footprint}</p>
       </CardHeader>

@@ -13,6 +13,7 @@ import {
   PLATFORM_ORG_TYPE_CODE,
 } from '@quiver/types'
 import { Location } from '../entities/Location'
+import { OperatingUnit } from '../entities/OperatingUnit'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
@@ -363,8 +364,32 @@ export function createOrgController(dataSource: DataSource): {
         o.deactivatedAt = null
       }
       const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
+      const nextIsPracticeGroup =
+        parsed.value.isPracticeGroup != null
+          ? effectiveType === networkTypeCode
+            ? parsed.value.isPracticeGroup
+            : false
+          : effectiveType !== networkTypeCode
+            ? false
+            : o.isPracticeGroup
+      if (o.isPracticeGroup && !nextIsPracticeGroup) {
+        const groupUnit = await dataSource.getRepository(OperatingUnit).findOne({
+          where: { orgId: o.id, deactivatedAt: IsNull() },
+          select: ['id'],
+        })
+        if (groupUnit != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Clear practice-group operating units before turning off the practice group flag.',
+          )
+          return
+        }
+      }
       if (parsed.value.isPracticeGroup != null) {
-        o.isPracticeGroup = effectiveType === networkTypeCode ? parsed.value.isPracticeGroup : false
+        o.isPracticeGroup = nextIsPracticeGroup
       } else if (effectiveType !== networkTypeCode) {
         o.isPracticeGroup = false
       }

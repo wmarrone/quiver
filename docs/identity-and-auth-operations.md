@@ -69,7 +69,7 @@ The `org` row stores optional **`ehr_system`** (numeric code from `EHR_SYSTEMS` 
 The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
 
 - **Ownership grouping** — multiple legally distinct **practice orgs** under shared governance (Portfolio to practices; Holding only when the child is also a Network of practices).
-- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Operating units stay on each member practice; a unit cannot span two EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)).
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Leaf operating units stay on each member practice; **group units** on that Network compose leaf units across EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)).
 - **Holding child for a set of practices** — only when someone needs a **home org** that reaches those practice orgs (e.g. a regional president). Do **not** create Holding children for region, brand, or prior-ownership slices **inside one practice** — use operating units (exclusive + grants) or location tags (filter-only).
 
 Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
@@ -513,21 +513,21 @@ To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.2.1 Granting non-clinical (operating-unit) access
 
-On the user create/edit dialog and the memberships panel, **Non-clinical access** is separate from the Locations checklist:
+On the user create/edit dialog and the memberships panel, **Non-clinical access** is separate from the Locations checklist. Grants apply on **practice** hats and **practice-group Network** hats. Regular (non-group) Networks stay unrestricted.
 
 | Grant | Effect |
 | ----- | ------ |
-| **None** (default) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
-| **Entire practice** | Unrestricted within that practice, including future units and Unattributed / needs-assignment locations. |
-| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. Unassigned locations are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay practice-wide only. |
+| **None** (default; new invites) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
+| **Entire practice** / **Entire practice group** | Unrestricted within that hat, including future units and Unattributed / needs-assignment locations. Same stored enum (`practice`); UI label only. |
+| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. On a practice-group hat the checklist is **group units** only (expanded to member leaf locations). Unassigned locations are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay unrestricted-only. |
 
-Who may write grants on a practice membership:
+Who may write grants on a practice or practice-group membership:
 
-- Operators and practice-wide admins of that org: any value.
-- Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide user.
+- Operators and practice-wide (or entire-group) admins of that org: any value.
+- Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide / entire-group user.
 - Non-admins: cannot write grants.
 
-A Waterloo manager can be Organization admin without seeing AudHQ. Network hats and `X-Org-Context` stay unrestricted while that Network (or other parent) is the active org.
+A Waterloo manager can be Organization admin without seeing AudHQ. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Waterloo group grant does not reveal AudHQ. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out.
 
 ### 9.3 Deactivating a location
 

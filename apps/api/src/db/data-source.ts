@@ -45,6 +45,8 @@ import {
   LocationTag,
   LocationTagAssignment,
   OperatingUnit,
+  OperatingUnitMemberLocation,
+  OperatingUnitMemberUnit,
   Org,
   OrgFeatureOverride,
   OrgOperationalProfile,
@@ -116,6 +118,7 @@ import { OperatingUnitAndLocationTag1745645100065 } from '../migrations/17456451
 import { OperatingUnitOrgCodeUnique1745645100066 } from '../migrations/1745645100066-OperatingUnitOrgCodeUnique'
 import { UserOperatingUnitGrant1745645100067 } from '../migrations/1745645100067-UserOperatingUnitGrant'
 import { RetireFranchiseAndBuyingGroup1745645100068 } from '../migrations/1745645100068-RetireFranchiseAndBuyingGroup'
+import { OperatingUnitGroupMembers1745645100069 } from '../migrations/1745645100069-OperatingUnitGroupMembers'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -206,6 +209,8 @@ export const AppDataSource = new DataSource({
     LocationTag,
     LocationTagAssignment,
     OperatingUnit,
+    OperatingUnitMemberLocation,
+    OperatingUnitMemberUnit,
     Vendor,
     VendorContract,
     VendorContractLocation,
@@ -317,6 +322,7 @@ export const AppDataSource = new DataSource({
     OperatingUnitOrgCodeUnique1745645100066,
     UserOperatingUnitGrant1745645100067,
     RetireFranchiseAndBuyingGroup1745645100068,
+    OperatingUnitGroupMembers1745645100069,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

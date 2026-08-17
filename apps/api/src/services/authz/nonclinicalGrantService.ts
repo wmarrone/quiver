@@ -153,16 +153,16 @@ export async function prepareGrantWrite(
   dataSource: DataSource | EntityManager,
   caller: Principal,
   orgId: number,
-  orgIsPractice: boolean,
+  orgUsesGrants: boolean,
   desired: GrantWriteInput,
 ): Promise<
   | { ok: true; write: GrantWriteInput; unitIds: number[] }
   | { ok: false; status: 400 | 403; message: string }
 > {
-  const write: GrantWriteInput = orgIsPractice
+  const write: GrantWriteInput = orgUsesGrants
     ? desired
     : { nonclinicalScope: 'none', operatingUnitSlugs: [] }
-  const allowed = grantWriteAllowed(caller, write, orgIsPractice)
+  const allowed = grantWriteAllowed(caller, write, orgUsesGrants)
   if (!allowed.ok) {
     return { ok: false, status: 403, message: allowed.message }
   }
@@ -183,11 +183,14 @@ export async function prepareGrantWrite(
 export function grantWriteAllowed(
   caller: Principal,
   desired: GrantWriteInput,
-  orgIsPractice: boolean,
+  orgUsesGrants: boolean,
 ): { ok: true } | { ok: false; message: string } {
-  if (!orgIsPractice) {
+  if (!orgUsesGrants) {
     if (desired.nonclinicalScope !== 'none' && desired.operatingUnitSlugs.length > 0) {
-      return { ok: false, message: 'Operating-unit grants are only valid on practice organizations' }
+      return {
+        ok: false,
+        message: 'Operating-unit grants are only valid on practice or practice-group organizations',
+      }
     }
     return { ok: true }
   }

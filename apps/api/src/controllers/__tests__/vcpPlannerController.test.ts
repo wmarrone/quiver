@@ -6,6 +6,7 @@ import { testPrincipal } from '../../__tests__/testPrincipal'
 
 const getActuals = vi.fn()
 const resolvePracticeOrgs = vi.fn()
+const expandOperatingUnitToLocationIds = vi.fn()
 
 vi.mock('../../services/vcp/vcpPlannerActualsService', () => ({
   createVcpPlannerActualsService: () => ({ getActuals }),
@@ -16,6 +17,11 @@ vi.mock('../../services/vcp/vcpOrgRollupService', () => ({
   VcpOrgRollupService: class {
     resolvePracticeOrgs = resolvePracticeOrgs
   },
+}))
+
+vi.mock('../../services/operational/expandOperatingUnit', () => ({
+  expandOperatingUnitToLocationIds: (...args: unknown[]) =>
+    expandOperatingUnitToLocationIds(...args),
 }))
 
 import { createVcpPlannerController } from '../vcpPlannerController'
@@ -75,6 +81,7 @@ function chainQb(raw: unknown[]) {
 describe('vcpPlannerController scope params', () => {
   const principal = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 })
   let ouFindOne: ReturnType<typeof vi.fn>
+  let orgFindOne: ReturnType<typeof vi.fn>
   let locationFind: ReturnType<typeof vi.fn>
   let tagFindOne: ReturnType<typeof vi.fn>
   let assignmentQb: ReturnType<typeof chainQb>
@@ -88,7 +95,9 @@ describe('vcpPlannerController scope params', () => {
       orgIds: [10],
       orgSlugs: ['practice-a'],
     })
+    expandOperatingUnitToLocationIds.mockResolvedValue([101, 102])
     ouFindOne = vi.fn()
+    orgFindOne = vi.fn().mockResolvedValue({ id: 10, isPracticeGroup: false })
     locationFind = vi.fn()
     tagFindOne = vi.fn()
     assignmentQb = chainQb([{ id: 101 }, { id: 102 }])
@@ -98,6 +107,8 @@ describe('vcpPlannerController scope params', () => {
         switch (entity.name) {
           case 'OperatingUnit':
             return { findOne: ouFindOne }
+          case 'Org':
+            return { findOne: orgFindOne }
           case 'Location':
             return { find: locationFind }
           case 'LocationTag':
@@ -115,7 +126,10 @@ describe('vcpPlannerController scope params', () => {
 
   it('resolves operatingUnitSlug to a location id set', async () => {
     ouFindOne.mockResolvedValue({ id: 7, slug: 'midwest', orgId: 10, deactivatedAt: null })
-    locationFind.mockResolvedValue([{ id: 101 }, { id: 102 }])
+    locationFind.mockResolvedValue([
+      { id: 101, orgId: 10 },
+      { id: 102, orgId: 10 },
+    ])
     const { res, bag } = makeRes()
 
     await controller.getActuals(
@@ -195,6 +209,7 @@ describe('vcpPlannerController scope params', () => {
 
   it('returns 404 when operatingUnitSlug resolves to zero locations', async () => {
     ouFindOne.mockResolvedValue({ id: 7, slug: 'empty', orgId: 10, deactivatedAt: null })
+    expandOperatingUnitToLocationIds.mockResolvedValue([])
     locationFind.mockResolvedValue([])
     const { res, bag } = makeRes()
 
@@ -233,6 +248,8 @@ describe('vcpPlannerController scope params', () => {
         switch (entity.name) {
           case 'OperatingUnit':
             return { findOne: ouFindOne }
+          case 'Org':
+            return { findOne: orgFindOne }
           case 'Location':
             return { find: locationFind }
           case 'LocationTag':
@@ -310,5 +327,38 @@ describe('vcpPlannerController scope params', () => {
     )
     expect(bag.status).toBe(404)
     expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('group unit actuals merge member locations across practices and exclude Unattributed', async () => {
+    const groupPrincipal = testPrincipal({
+      userId: 1,
+      orgId: 50,
+      effectiveOrgId: 50,
+    })
+    resolvePracticeOrgs.mockResolvedValue({
+      orgIds: [10, 11],
+      orgSlugs: ['practice-a', 'practice-b'],
+    })
+    ouFindOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 9, slug: 'waterloo', orgId: 50, deactivatedAt: null })
+    orgFindOne.mockResolvedValue({ id: 50, isPracticeGroup: true })
+    expandOperatingUnitToLocationIds.mockResolvedValue([101, 201])
+    locationFind.mockResolvedValue([
+      { id: 101, orgId: 10 },
+      { id: 201, orgId: 11 },
+    ])
+    const { res } = makeRes()
+    await controller.getActuals(
+      makeReq(groupPrincipal, { horizon: 'T3', operatingUnitSlug: 'waterloo' }),
+      res,
+      vi.fn(),
+    )
+    expect(expandOperatingUnitToLocationIds).toHaveBeenCalledWith(dataSource, 9)
+    expect(getActuals).toHaveBeenCalledWith(50, 'T3', {
+      locationIds: [101, 201],
+      scopeKind: 'operating_unit',
+      scopeSlug: 'waterloo',
+    })
   })
 })

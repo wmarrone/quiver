@@ -6,6 +6,7 @@ import { Location } from '../entities/Location'
 import { LocationTag } from '../entities/LocationTag'
 import { LocationTagAssignment } from '../entities/LocationTagAssignment'
 import { OperatingUnit } from '../entities/OperatingUnit'
+import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   assertNonclinicalAccess,
@@ -19,6 +20,7 @@ import {
   VcpPlannerLocationNotInScopeError,
 } from '../services/vcp/vcpPlannerActualsService'
 import { VcpOrgRollupService } from '../services/vcp/vcpOrgRollupService'
+import { expandOperatingUnitToLocationIds } from '../services/operational/expandOperatingUnit'
 
 export function createVcpPlannerController(dataSource: DataSource): {
   getActuals: RequestHandler
@@ -110,13 +112,28 @@ export function createVcpPlannerController(dataSource: DataSource): {
           }
 
           if (operatingUnitSlug != null) {
-            const unit = await dataSource.getRepository(OperatingUnit).findOne({
+            let unit = await dataSource.getRepository(OperatingUnit).findOne({
               where: {
                 slug: operatingUnitSlug,
                 orgId: In(rollup.orgIds),
                 deactivatedAt: IsNull(),
               },
             })
+            if (unit == null) {
+              const effectiveOrg = await dataSource.getRepository(Org).findOne({
+                where: { id: p.effectiveOrgId, deactivatedAt: IsNull() },
+                select: ['id', 'isPracticeGroup'],
+              })
+              if (effectiveOrg?.isPracticeGroup === true) {
+                unit = await dataSource.getRepository(OperatingUnit).findOne({
+                  where: {
+                    slug: operatingUnitSlug,
+                    orgId: effectiveOrg.id,
+                    deactivatedAt: IsNull(),
+                  },
+                })
+              }
+            }
             if (unit == null) {
               sendProblem(
                 res,
@@ -127,15 +144,8 @@ export function createVcpPlannerController(dataSource: DataSource): {
               )
               return
             }
-            const locs = await dataSource.getRepository(Location).find({
-              where: {
-                operatingUnitId: unit.id,
-                orgId: In(rollup.orgIds),
-                deactivatedAt: IsNull(),
-              },
-              select: ['id'],
-            })
-            if (locs.length === 0) {
+            const expanded = await expandOperatingUnitToLocationIds(dataSource, unit.id)
+            if (expanded.length === 0) {
               sendProblem(
                 res,
                 404,
@@ -145,7 +155,22 @@ export function createVcpPlannerController(dataSource: DataSource): {
               )
               return
             }
-            locationIds = locs.map((l) => l.id)
+            const locSet = new Set(rollup.orgIds)
+            const locs = await dataSource.getRepository(Location).find({
+              where: { id: In(expanded), deactivatedAt: IsNull() },
+              select: ['id', 'orgId'],
+            })
+            locationIds = locs.filter((l) => locSet.has(l.orgId)).map((l) => l.id)
+            if (locationIds.length === 0) {
+              sendProblem(
+                res,
+                404,
+                PROBLEM_TYPES.notFound,
+                'Operating unit has no locations',
+                'operatingUnitSlug resolves to zero locations in this practice rollup',
+              )
+              return
+            }
             scopeKind = 'operating_unit'
             scopeSlug = operatingUnitSlug
           } else if (tagSlug != null) {

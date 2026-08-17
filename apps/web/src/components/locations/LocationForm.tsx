@@ -349,10 +349,11 @@ export function LocationForm({
 
   const operatingUnitsForPractice = useMemo(() => {
     const list = unitsQuery.data ?? []
-    const filtered =
-      practiceSlugForGrouping.length > 0
-        ? list.filter((u) => u.ownerOrgSlug === practiceSlugForGrouping)
-        : list
+    const filtered = list.filter(
+      (u) =>
+        u.kind !== 'group' &&
+        (practiceSlugForGrouping.length === 0 || u.ownerOrgSlug === practiceSlugForGrouping),
+    )
     return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
   }, [unitsQuery.data, practiceSlugForGrouping])
 

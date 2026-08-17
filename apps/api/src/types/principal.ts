@@ -42,7 +42,8 @@ export type Principal = {
   actingAsUserId: number | null
   /**
    * Intra-org non-clinical row filter. Clinical/CDR routes must ignore this.
-   * Set by principal/impersonation middleware; overridden to unrestricted on cross-org.
+   * Set by principal/impersonation middleware. Operators stay unrestricted
+   * under X-Org-Context; unit-scoped home grants are intersected with the target org.
    */
   nonclinicalScope: NonclinicalScope
 }

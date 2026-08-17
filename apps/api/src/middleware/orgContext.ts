@@ -6,7 +6,10 @@ import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { CrossOrgAccessResolver } from '../services/authz/CrossOrgAccessResolver'
 import { isOperator } from '../services/authz/operatorAccess'
-import { UNRESTRICTED_NONCLINICAL_SCOPE } from '../services/authz/resolveNonclinicalScope'
+import {
+  UNRESTRICTED_NONCLINICAL_SCOPE,
+  intersectNonclinicalScopeWithOrg,
+} from '../services/authz/resolveNonclinicalScope'
 import type { Principal } from '../types/principal'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 import type { Request } from 'express'
@@ -87,7 +90,15 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     p.effectiveOrgType = target.type
     p.isCrossOrg = true
     p.canAccessPhi = grants[0]?.canAccessPhi ?? false
-    p.nonclinicalScope = UNRESTRICTED_NONCLINICAL_SCOPE
+    if (isOperator(p)) {
+      p.nonclinicalScope = UNRESTRICTED_NONCLINICAL_SCOPE
+    } else if (p.nonclinicalScope.kind === 'units') {
+      p.nonclinicalScope = await intersectNonclinicalScopeWithOrg(
+        dataSource,
+        p.nonclinicalScope,
+        target.id,
+      )
+    }
     next()
   }
 }

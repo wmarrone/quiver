@@ -3,7 +3,7 @@ import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFie
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
 import type { NonclinicalScopeKey, OrgResponse } from '@quiver/types'
-import { isPracticeOrgTypeCode, ORG_TYPE_BY_CODE } from '@quiver/types'
+import { isPracticeOrgTypeCode, orgUsesNonclinicalGrants, ORG_TYPE_BY_CODE } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
@@ -89,6 +89,7 @@ export function AddUserMembershipDialog({
           orgSlug: o.orgSlug,
           orgName: o.orgName,
           orgType: full?.type,
+          isPracticeGroup: full?.isPracticeGroup === true,
           isOwner: o.isOwner,
         }
       })
@@ -99,14 +100,18 @@ export function AddUserMembershipDialog({
     [candidates, orgSlug],
   )
   const practiceOrg = selected?.orgType != null && isPracticeOrgTypeCode(selected.orgType)
+  const usesGrants =
+    selected?.orgType != null &&
+    orgUsesNonclinicalGrants(selected.orgType, selected.isPracticeGroup === true)
 
   const unitsQuery = useQuery({
     queryKey: ['operatingUnits', { xOrgContext: orgSlug }],
     queryFn: () => client.operatingUnits.list({}, orgSlug),
-    enabled: practiceOrg && orgSlug.length > 0,
+    enabled: usesGrants && orgSlug.length > 0,
   })
   const units = (unitsQuery.data ?? [])
     .filter((u) => u.deactivatedAt == null)
+    .filter((u) => (selected?.isPracticeGroup ? u.kind === 'group' : true))
     .map((u) => ({ slug: u.slug, name: u.name }))
 
   useEffect(() => {
@@ -135,7 +140,7 @@ export function AddUserMembershipDialog({
         orgSlug,
         isAdmin,
         isProvider: practiceOrg ? isProvider : false,
-        ...(practiceOrg
+        ...(usesGrants
           ? { nonclinicalScope, operatingUnitSlugs }
           : {}),
       })
@@ -223,9 +228,12 @@ export function AddUserMembershipDialog({
               </div>
             </Field>
           ) : null}
-          {practiceOrg ? (
+          {usesGrants ? (
             <NonclinicalAccessFields
               idPrefix="add-membership-nonclinical"
+              entirePracticeLabel={
+                selected?.isPracticeGroup ? 'Entire practice group' : 'Entire practice'
+              }
               units={units}
               value={{ nonclinicalScope, operatingUnitSlugs }}
               onChange={(next) => {

@@ -1,5 +1,6 @@
 import { AssignLocationsDialog } from '@/components/operational/AssignLocationsDialog'
 import { AssignedLocationsList } from '@/components/operational/AssignedLocationsList'
+import { GroupUnitMembersPanel } from '@/components/operational/GroupUnitMembersPanel'
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { DeactivateOperatingUnitDialog } from '@/components/operational/DeactivateOperatingUnitDialog'
 import { OperatingUnitForm } from '@/components/operational/OperatingUnitForm'
@@ -85,8 +86,10 @@ export default function OperationalOperatingUnitDetailRoute({
   const context =
     unit != null
       ? {
-          practiceSlug: unit.ownerOrgSlug,
+          practiceSlug: unit.kind === 'group' ? undefined : unit.ownerOrgSlug,
           operatingUnitSlug: unit.slug,
+          operatingUnitMemberLeafSlugs: (unit.memberLeafUnits ?? []).map((m) => m.slug),
+          operatingUnitMemberLocationSlugs: (unit.memberLocations ?? []).map((m) => m.slug),
         }
       : {}
 
@@ -100,7 +103,12 @@ export default function OperationalOperatingUnitDetailRoute({
   const siteCards = useMemo(() => {
     if (unit == null) return []
     return input.locations
-      .filter((l) => l.operatingUnitSlug === unit.slug)
+      .filter((l) =>
+        unit.kind === 'group'
+          ? (unit.memberLeafUnits ?? []).some((m) => m.slug === l.operatingUnitSlug) ||
+            (unit.memberLocations ?? []).some((m) => m.slug === l.slug)
+          : l.operatingUnitSlug === unit.slug,
+      )
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((loc) => {
         const locSignals = buildOpsSignals(input, {
@@ -238,7 +246,7 @@ export default function OperationalOperatingUnitDetailRoute({
         <div data-slug={unit.slug}>
           <h1 className="text-2xl font-semibold tracking-tight">{unit.name}</h1>
           <p className="text-muted-foreground text-sm">
-            Operating unit in{' '}
+            {unit.kind === 'group' ? 'Practice-group unit in ' : 'Operating unit in '}
             <Link to={practiceHref(unit.ownerOrgSlug)} className="text-primary hover:underline">
               {unit.ownerName}
             </Link>
@@ -264,14 +272,20 @@ export default function OperationalOperatingUnitDetailRoute({
       <OpsSection
         ref={locationsSectionRef}
         id="section-locations"
-        title="Locations"
-        description="Locations assigned to this operating unit."
+        title={unit.kind === 'group' ? 'Members' : 'Locations'}
+        description={
+          unit.kind === 'group'
+            ? 'Leaf units (and optional unassigned locations) that make up this group unit.'
+            : 'Locations assigned to this operating unit.'
+        }
         count={signals.counts.locations}
         collapsible={false}
         actions={
-          <Button type="button" size="sm" onClick={() => setAssignOpen(true)}>
-            Assign locations
-          </Button>
+          unit.kind === 'group' ? null : (
+            <Button type="button" size="sm" onClick={() => setAssignOpen(true)}>
+              Assign locations
+            </Button>
+          )
         }
         stats={
           <>
@@ -282,13 +296,17 @@ export default function OperationalOperatingUnitDetailRoute({
           </>
         }
       >
-        <AssignedLocationsList
-          locations={siteCards.map((c) => c.loc)}
-          loading={locationsQuery.isLoading}
-          emptyDescription="No locations assigned. Use Assign locations to add locations to this unit."
-          onRemove={(loc) => void removeFromUnit(loc)}
-          pendingSlug={removingSlug}
-        />
+        {unit.kind === 'group' ? (
+          <GroupUnitMembersPanel unit={unit} />
+        ) : (
+          <AssignedLocationsList
+            locations={siteCards.map((c) => c.loc)}
+            loading={locationsQuery.isLoading}
+            emptyDescription="No locations assigned. Use Assign locations to add locations to this unit."
+            onRemove={(loc) => void removeFromUnit(loc)}
+            pendingSlug={removingSlug}
+          />
+        )}
       </OpsSection>
 
       <OpsSection
