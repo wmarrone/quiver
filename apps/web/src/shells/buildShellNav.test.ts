@@ -456,6 +456,41 @@ describe('shell routing helpers', () => {
     expect(isShellPathAllowed('practice', '/clinical-review/invoices', p, features)).toBe(true)
   })
 
+  it('allows clinical paths in the portfolio shell for a practice-group CE', () => {
+    const p = principal({ orgType: 1, homeOrgType: 1, isPracticeGroup: true })
+    const features = {
+      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
+    }
+    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(true)
+    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(true)
+    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(true)
+  })
+
+  it('denies clinical paths in the portfolio shell for a regular Network', () => {
+    const p = principal({ orgType: 1, homeOrgType: 1 })
+    const features = {
+      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
+    }
+    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(false)
+    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(false)
+    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(false)
+  })
+
+  it('denies clinical paths in the portfolio shell for a practice-group CE when canAccessPhi is false', () => {
+    const p = principal({
+      orgType: 1,
+      homeOrgType: 1,
+      isPracticeGroup: true,
+      canAccessPhi: false,
+    })
+    const features = {
+      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
+    }
+    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(false)
+    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(false)
+    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(false)
+  })
+
   it('allows /reporting-hours when locations.manage is granted without adding it to nav defaults', () => {
     const p = principal({ orgType: 2, homeOrgType: 2 })
     const features = { features: ['org-admin.locations.manage'] as string[] }

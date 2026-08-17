@@ -114,7 +114,7 @@ When the user is acting **cross-org** (`X-Org-Context` is another org they can r
 2. Then the same override / default lookup runs against the acting user’s **home** org (`orgId` / `orgType` — the Network, Investor, or Support Service they belong to), not the practice they opened.
 3. Do not use Passport `homeOrg*` here; that is the operator while impersonating.
 
-The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA). Existing orgs without those overrides keep type defaults. Clinical nav items only appear in the **practice** shell — a Network or practice-group CE user sees Clinical after opening a member practice, not on the portfolio home sidebar.
+The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA). Existing orgs without those overrides keep type defaults. Clinical nav appears in the **practice** shell when the feature is granted and PHI allows. Practice-group CEs stay in the **portfolio** shell and see the same clinical links there when granted + PHI; regular Networks, Investor, and Support Service do not see clinical nav on the portfolio sidebar.
 
 There is **no parent “app”** gate — only features matter for customers.
 
@@ -164,7 +164,7 @@ Use **Impersonate user**, pick the org and user, then work in the **Practice** o
 Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it). Clinical access also requires a HIPAA BA on the Support Service edge.
 
 **A network admin cannot see Clinical after opening a practice.**  
-Cross-org features come from the **Network** org’s families/overrides, not the practice’s manager defaults. Re-save the Network in the wizard or turn clinical features on in Feature Access. Clinical nav only appears in the practice shell.
+Cross-org features come from the **Network** org’s families/overrides, not the practice’s manager defaults. Re-save the Network in the wizard or turn clinical features on in Feature Access. Ownership Networks still only see Clinical after opening a member practice (practice shell). Practice-group CEs see Clinical on the portfolio sidebar when the feature is granted and PHI allows.
 
 ---
 

@@ -93,6 +93,7 @@ function shouldIncludeFeature(
   operationalScopeOrgCount: number,
   canAccessPhi: boolean,
   scopeKind: 'unrestricted' | 'none' | 'units',
+  isPracticeGroup: boolean,
 ): boolean {
   if (scopeKind === 'none') {
     if (featureKey === 'vcp.calculator') {
@@ -124,8 +125,12 @@ function shouldIncludeFeature(
   if (isPhiFeatureKey(featureKey) && !canAccessPhi) {
     return false
   }
-  if (productFamilyForFeature(featureKey) === 'clinical' && shell !== 'practice') {
-    return false
+  if (productFamilyForFeature(featureKey) === 'clinical') {
+    const allowClinicalNav =
+      shell === 'practice' || (shell === 'portfolio' && isPracticeGroup)
+    if (!allowClinicalNav) {
+      return false
+    }
   }
   return canAccessFeature(ac, featureKey)
 }
@@ -162,6 +167,7 @@ function buildSectionLinks(
         opts.principal.operationalScopeOrgCount ?? 1,
         canAccessPhi,
         scopeKind,
+        opts.principal.isPracticeGroup === true,
       )
     ) {
       continue
