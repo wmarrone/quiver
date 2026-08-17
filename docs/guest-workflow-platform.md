@@ -3,6 +3,10 @@
 > Provisional defaults for INFRA-40 build-session decisions (see INFRA-40 §9).
 > Last updated: 2026-06-26
 
+## Isolation
+
+Staff and guest are separate principals. Staff sessions use the `quiver.sid` cookie and the `/api` (and `/auth`) routers. Guest / kiosk / Apex sessions use a **host-only** `quiver.guest.sid` cookie and the **`/guest` router only** — guest is not mounted under `/api`, and a guest token is never a staff session. There is no shared session store key and no staff `Principal` on the guest path. Product-agent and staff tool paths must not accept or replay guest tokens; guest is not an entry point for an agent acting as a user. Knowledge and/or email OTP run **before** PHI items when the assignment policy is `knowledge` or `knowledge_and_otp` (see Verification policy below). Constants in the tables below are unchanged.
+
 ## Time-to-live defaults
 
 | Constant                          | Default                                 | Env override                                                                             |

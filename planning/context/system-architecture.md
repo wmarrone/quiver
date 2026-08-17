@@ -193,9 +193,10 @@ This is **not** legal advice. Engineering expectations for plans:
 - Use **HIPAA-eligible** AWS services where PHI is involved; maintain a **BAA** where required.
 - **HITRUST certification** is an expected target. Prefer **AWS-managed building blocks** that reduce undifferentiated compliance toil and align with common HITRUST control expectations—e.g. **ECS on Fargate** (no self-managed EC2 cluster patching for that layer), managed databases, and other services that keep **clear boundaries, logging, and patching** under AWS’s shared responsibility model. Deviations (e.g. raw EC2 for core workloads) need an explicit **ADR** with control ownership spelled out.
 - Encryption in transit and at rest; **least-privilege** IAM; **no secrets** in the repository.
-- **Audit logging** for PHI access and security-sensitive admin actions (at minimum: actor, **organization context** (e.g. `org_id` or relevant org ids), resource type, action, timestamp—exact schema left to implementation).
+- **Audit logging** for PHI access and security-sensitive admin actions (at minimum: actor, **organization context** (e.g. `org_id` or relevant org ids), resource type, action, timestamp—exact schema left to implementation). **PHI reads must be audited** the same way as writes; see [identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md) §8.
+- **Guest isolation:** guest / kiosk / Apex sessions use a separate cookie and `/guest` router, not the staff session and not `/api`. See [guest-workflow-platform.md](../../docs/guest-workflow-platform.md).
 - **Minimum necessary** PHI in APIs and logs; **no PHI in client-side logs** by default.
-- **Bedrock:** Treat **raw PHI in prompts or retrieval** as opt-in per feature, with an approved pattern (e.g. de-identification, dedicated environment, review) documented in the feature plan.
+- **Bedrock:** Treat **raw PHI in prompts or retrieval** as opt-in per feature, with an approved pattern (e.g. de-identification, dedicated environment, review) documented in the feature plan. **When AI is in scope** (not current e1 certification), a product agent acts as that human user — same permissions and logging, inference only in HIPAA-eligible Bedrock, no platform service-role bypass. See [AGENTS.md](../../AGENTS.md).
 
 ---
 
@@ -240,6 +241,20 @@ Every feature spec should address the following where applicable:
 - **Delivery:** Branch/release behavior (trunk + tags), deployment mode (rolling by default), and any CI/CD workflow or Terraform module touchpoints required for safe rollout.
 - **UI/UX:** Tailwind + shadcn; loading/empty/error states; accessibility for user-visible flows.
 - **Clients:** Impact on web vs extension (or other clients).
+
+---
+
+## Checklist for implementation agents
+
+The planning checklist above is for specs. When **writing code**, follow [AGENTS.md](../../AGENTS.md). Do not call a change done until:
+
+- **`@quiver/types`** exposes an opaque public slug; never a numeric id as the client handle.
+- An **API route** exists with the correct guard (`requireFeature` / `requireFeatureOrOperator` / `requireOperator` / `requirePhiAccess` — see identity §6.1).
+- A **`packages/api-client` method** exists that the UI actually imports, or the change is explicitly API-only with no UI.
+- The **UI is wired**, including loading / empty / error for user-visible flows, or the same API-only note.
+- An **operator or feature doc** is updated if behavior changed; run `pnpm updocs` when the edited file is copied into `apps/api/content/operator-docs/`.
+- **PHI read or write** emits `req.audit.log` (actor home user, effective org, resource, action, timestamp) with no PHI in `details`.
+- A **test would fail** if the guard, client, or UI call were missing — not only a unit test of a new helper — including a denial case where relevant.
 
 ---
 

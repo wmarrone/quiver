@@ -1,0 +1,17 @@
+---
+description: Shells, personas, and api-client wiring for product UIs
+globs:
+  - apps/web/src/**
+  - apps/care/src/**
+  - apps/apex/src/**
+alwaysApply: false
+---
+
+# Web, Care, and Apex
+
+Read [docs/features-roles-and-shells.md](../../docs/features-roles-and-shells.md) and [docs/persona-capabilities.md](../../docs/persona-capabilities.md), plus [AGENTS.md](../../AGENTS.md), before changing product UI.
+
+- Call the API through **`packages/api-client`**. The UI must import the client method (or the change is explicitly API-only with no UI).
+- User-visible flows need **loading, empty, and error** states. Do not ship a happy-path-only screen.
+- If you touch session or org context, **clear React Query** on org switch and logout (`resetAllQueries` / the existing reset path). Stale cache is a PHI display bug.
+- **Do not send `X-Org-Context` except via the existing `useOrgContext` pattern.** The header is a request to switch; the server binds `effectiveOrgId`. Guest apps (Care / Apex) use the guest cookie and `/guest` — not the staff session and not `/api`.

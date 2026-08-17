@@ -1,0 +1,15 @@
+---
+description: Public identifiers and feature catalog when editing @quiver/types
+globs:
+  - packages/types/**
+alwaysApply: false
+---
+
+# Shared types
+
+Read **Public identifiers** and the feature catalog notes in [planning/context/system-architecture.md](../../planning/context/system-architecture.md), plus [AGENTS.md](../../AGENTS.md), before changing `@quiver/types`.
+
+- Client handles are **opaque lowercase alphanumeric slugs**. Never expose a numeric primary key as the public handle, and do not accept a client-supplied numeric id as the only locator for a protected resource.
+- **Feature keys live here** (`FEATURE_KEYS`, `FEATURE_SETS`). Customer capabilities are features, not org types.
+- **Do not add new org-type-as-authz.** Org type is taxonomy and pairing, not a permission. Features and the relationship graph win.
+- Do not reintroduce retired franchise / buying-group codes if the catalog has dropped them. If `master` still lists them, do not add new dependencies on them.

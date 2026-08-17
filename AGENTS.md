@@ -1,0 +1,79 @@
+# Agent contract
+
+This file is the entry point for Cursor agents, cloud agents, and humans who launch them. The pages it points at are the **contract**. Do not re-derive authorization, public slugs, the organization graph, or shells from code archaeology, from a chat transcript, or from a parallel “agent-only” architecture.
+
+These same pages are operator and developer documentation. Allowlisted files under `docs/` are copied into `apps/api/content/operator-docs/` and served in-product at `/admin/docs` (`pnpm updocs`). Keep one architecture. Do not fork a second copy for agents.
+
+**Implement from architecture, not from operations or from the findings log.**
+
+- `docs/identity-and-auth-architecture.md` is the live identity, session, org-graph, guard, and audit contract. Implement from it.
+- `docs/identity-and-auth-operations.md` is the admin and ops guide (screens, runbooks, plain-language org vocabulary). Do not implement from it.
+- `docs/audit.md` is a historical security-findings log (many items later fixed). It is not the live contract. Use identity §8 for audit.
+
+Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
+
+## Starting a change
+
+1. Identify the product area from the pointer table and **open those pages**. Do not skip this because a human pasted a file path later.
+2. If the change is authz, session, org graph, guards, audit, `X-Org-Context`, or impersonation, implement from `docs/identity-and-auth-architecture.md` — not from `docs/identity-and-auth-operations.md` and not from `docs/audit.md`.
+3. Keep the public identifier an opaque slug in `@quiver/types`. Feature keys live there; org type is not a permission.
+4. Wire the stack in order: types → route + guard → `packages/api-client` → UI import (or an explicit API-only note) → docs / `pnpm updocs` → PHI audit → a denial test that would fail if the guard, client, or UI call were missing.
+5. Stop when the done bar is true. Do not announce done after a helper unit test alone.
+
+## Pointer table
+
+Read the page in the right-hand column **before** changing the area on the left. If two rows apply, read both.
+
+| If you touch                                                                   | Read first                                                             |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                              |
+| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                               |
+| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md`                                    |
+| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                             |
+| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md`                                      |
+| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md` and `.cursor/rules/aws-hipaa-cloud.mdc`          |
+| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                    |
+| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md` |
+
+## Implementation done bar
+
+Do not call a change done until all of the following are true. “The helper works in isolation” is not done.
+
+1. **`@quiver/types`** — the public handle is an opaque slug. Never use a numeric id as the client handle.
+2. **API route** with the correct guard (decision tree below).
+3. **`packages/api-client` method** that the UI actually imports — or an explicit note that this change is API-only and has no UI.
+4. **UI wired**, including loading / empty / error for user-visible flows — or the same API-only note.
+5. **Operator or feature doc updated** if behavior changed. If this repo uses `pnpm updocs` to copy into `apps/api/content/operator-docs`, run it when you change a doc that is copied.
+6. **PHI read or write** emits `req.audit.log` (actor home user, effective org, resource, action, timestamp). No PHI in `details`.
+7. **A test that would fail** if the guard, client, or UI call were missing — not only a unit test of a helper you just wrote. Include a denial case (missing feature, wrong org, `canAccessPhi=false`, retired type rejected) where relevant.
+
+## Guard decision tree
+
+Copy this tree into any new route. It is also in identity §6.1.
+
+- **Customer capability** → `requireFeature`. Use `requireFeatureOrOperator` **only** if a non-impersonating platform operator must administer this resource via `X-Org-Context`. Do not copy `OrOperator` onto every new route.
+- **Platform-only** (orgs, relationships, feature-access admin, internal) → `requireOperator`.
+- **Response or side effect includes PHI** → also `requirePhiAccess()`.
+- **Never invent a third guard.** Never “trust the SPA.”
+- **Do not use `requireOrgType` as authz.** Features and the relationship graph win. Org type is not a permission.
+
+## Hard lines
+
+These are not style preferences. Violating them creates a HIPAA or tenancy defect.
+
+- **`X-Org-Context` is a request to switch.** The server binds `effectiveOrgId` only after `CrossOrgAccessResolver`. Never read that header in a controller to pick a row. Never let a tool or agent set it beyond the human session.
+- **Guest is a separate cookie** (`quiver.guest.sid`), a separate router (`/guest`), and has no staff principal. Do not reuse guest tokens for staff or product-agent paths. Do not mount guest under `/api`.
+- **Soft-delete** org graph, grants, and audit-adjacent rows. No hard-delete unless a named exception already exists in the identity doc.
+- **Do not initiate impersonation from an agent path.** Act-as is break-glass; `canAccessPhi` is elevated and must stay audited.
+- **When AI ships (not current e1 scope):** the agent path is that human user — same permissions and logging, no privilege escalation. Inference stays in HIPAA-eligible Bedrock; nothing leaves that boundary. Do not invent a platform service role for a product agent.
+- **Do not reintroduce retired franchise / buying-group vocab** if the catalog has dropped those codes. If `master` still lists them, do not add new dependencies on them.
+
+## Dual-purpose docs
+
+Write complete sentences in the existing architecture and operations pages. Operators read the same files in `/admin/docs`. Agents read the same files when this contract tells them to. A second “agent-only” architecture is a defect: it will drift, and operators will not see it.
+
+When you change a page that the operator-docs manifest lists, run `pnpm updocs` so the in-product copy matches. Do not invent a new docs pipeline. Do not add `AGENTS.md` itself to operator-docs unless a human explicitly asks.
+
+## What this file is not
+
+This is a pointer layer and a done bar. It does not replace `planning/context/system-architecture.md` or `docs/identity-and-auth-architecture.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.

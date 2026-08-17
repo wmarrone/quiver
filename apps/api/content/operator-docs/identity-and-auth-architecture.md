@@ -15,11 +15,11 @@ This document describes the identity and authentication subsystem **as it exists
 1. [Overview & system context](#1-overview--system-context)
 2. [Identity data model](#2-identity-data-model)
 3. [Type & enum vocabulary](#3-type--enum-vocabulary)
-4. [Request lifecycle & principal model](#4-request-lifecycle--principal-model)
+4. [Request lifecycle & principal model](#4-request-lifecycle--principal-model) (includes [§4.5 Guest surface](#45-guest-surface) and [§4.6 When AI / product agents ship](#46-when-ai--product-agents-ship))
 5. [Authentication flow](#5-authentication-flow)
 6. [Authorization](#6-authorization)
 7. [Auth-domain lifecycle](#7-auth-domain-lifecycle)
-8. [Audit & HIPAA logging](#8-audit--hipaa-logging)
+8. [Audit & HIPAA logging](#8-audit--hipaa-logging) (includes [§8.6 PHI reads](#86-phi-reads))
 9. [API surface map](#9-api-surface-map)
 10. [Configuration & runtime](#10-configuration--runtime)
 11. [Operational error model](#11-operational-error-model)
@@ -120,14 +120,14 @@ Represents an authenticated identity. The local row is **provisioned by an admin
 
 Users may belong to more than one org. Each row is one membership; role flags are **per org**.
 
-| Column           | Type               | Notes                                        |
-| ---------------- | ------------------ | -------------------------------------------- |
-| `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
-| `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
-| `is_admin`           | bool               | Org admin in this membership                 |
-| `is_provider`        | bool               | Clinical provider in this membership         |
-| `nonclinical_scope`  | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
-| `deactivated_at`     | datetime nullable  | Soft-remove membership without deleting user |
+| Column              | Type               | Notes                                                          |
+| ------------------- | ------------------ | -------------------------------------------------------------- |
+| `user_id`           | int PK (composite) | FK → `user` CASCADE                                            |
+| `org_id`            | int PK (composite) | FK → `org` RESTRICT                                            |
+| `is_admin`          | bool               | Org admin in this membership                                   |
+| `is_provider`       | bool               | Clinical provider in this membership                           |
+| `nonclinical_scope` | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
+| `deactivated_at`    | datetime nullable  | Soft-remove membership without deleting user                   |
 
 Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org. New memberships stay `nonclinical_scope = none` until an admin grants practice-wide or selected units.
 
@@ -234,6 +234,8 @@ Backing store for `express-session`. Keyed by `sid`, value is the serialized ses
 | `AuditLog`                              | Append-only — no delete API                                                                                                                     |
 | `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                 |
 
+**Rule for new work.** New deletes of the org graph (`org_relationship`), access grants, and audit-adjacent rows are **soft-delete**. Hard-delete of remaining relationship contexts is **legacy** (see the mixed row above and §12); do not copy it. Named exceptions already documented in this file still apply; do not invent new hard-deletes.
+
 ---
 
 ## 3. Type & enum vocabulary
@@ -259,7 +261,7 @@ The platform org type is special: members with `is_admin = true` in a platform-t
 
 For onboarding and policy discussions, org types are grouped into **Platform** (operator), **Practice** (Audiology / ENT — HIPAA covered entities and clinical foundation), **Network** (administrative grouping of practices), **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). **Franchise** and **Buying group** relationship edges always target a **`network` org**, not a practice row; **Support service** may target a network or a practice. A **Practice (org)** is modeled **one-to-one** with an **EHR practice instance** by convention; optional **`ehr_system`** and **`ehr_practice_id`** columns on [`org`](../apps/api/src/entities/Org.ts) record the vendor binding when configured (see [identity-and-auth-operations.md §2.2](./identity-and-auth-operations.md)).
 
-The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations).
+The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations). A prelaunch branch may retire `buying_group` / franchise-related codes from the catalog; do not add new dependencies on those codes in this tree if they are dropped elsewhere.
 
 **Source:** [packages/types/src/orgTypes.ts](../packages/types/src/orgTypes.ts), [apps/api/src/services/authz/operatorAccess.ts](../apps/api/src/services/authz/operatorAccess.ts).
 
@@ -394,11 +396,21 @@ When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContex
 4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, setting `principal.canAccessPhi` from the grant, and setting `principal.nonclinicalScope` to **unrestricted** (unit restriction is a practice-membership concern; Network / operator cross-org sessions are not unit-scoped).
 5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
 
+**Controllers must not read `X-Org-Context` to select rows.** The header is a request to switch. After this middleware, use `principal.effectiveOrgId` (and the rest of the mutated principal). Never treat the raw header as a row locator, and never let a tool or agent set the header beyond the human session.
+
 ### 4.4 Audit context middleware
 
 [createAuditContextMiddleware](../apps/api/src/middleware/auditContext.ts) attaches a request-scoped `AuditLogWriter` to `req.audit`. Controllers call `req.audit.log(event, principal)` for in-band audit events; pre-login or non-HTTP code paths use [recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) directly. See §8.
 
 **Source of truth:** [apps/api/src/app.ts](../apps/api/src/app.ts) (lines around `app.use('/api', ...apiPrincipalStack)`).
+
+### 4.5 Guest surface
+
+Guest / kiosk / Apex traffic is **not** this staff principal stack. It uses a separate host-only cookie (`quiver.guest.sid`), a separate router (`/guest` — not mounted under `/api`), and has **no staff `Principal`**. Do not reuse guest tokens for staff or product-agent paths, and do not treat guest as an agent entry point. Constants, verification policy, and audit actor (`actor_grant_id`) are in [guest-workflow-platform.md](guest-workflow-platform.md).
+
+### 4.6 When AI / product agents ship
+
+Product agents are **not in current e1 certification scope**. If they are built later, the agent path is that human user: same authz, same logging, no platform service-role bypass, and inference only in HIPAA-eligible Bedrock. Extra audit fields (for example `on_behalf_of`, model version, tool name) belong on those rows. Do not initiate impersonation from an agent path. See [AGENTS.md](../AGENTS.md).
 
 ---
 
@@ -544,6 +556,14 @@ Authorization is layered: a request must first pass principal middleware (it has
 | `requireOrgType(codes)`                     | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                                                                                                |
 
 **Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. `/api/users` and `/api/locations` use [requireFeatureOrOperator](../apps/api/src/services/authz/featureGuards.ts) so customer orgs still need the feature while **non-impersonating** platform operators can administer with `X-Org-Context` despite an empty resolved feature set.
+
+**Decision tree for new routes** (same contract as [AGENTS.md](../AGENTS.md)):
+
+- **Customer capability** → `requireFeature`. Use `requireFeatureOrOperator` **only** if a non-impersonating platform operator must administer this resource via `X-Org-Context`. Do **not** default new customer routes to `requireFeatureOrOperator`.
+- **Platform-only** (orgs, relationships, feature-access admin, internal) → `requireOperator`.
+- **Response or side effect includes PHI** → also `requirePhiAccess()`.
+- **Never invent a third guard.** Never “trust the SPA.”
+- **Do not use `requireOrgType` as authz.** Features and the relationship graph win. Org type is not a permission.
 
 ### 6.2 Two-tier admin model
 
@@ -752,6 +772,7 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
+- PHI reads already emitted in code (do not invent conflicting names): `DOCUMENT_CONTENT_READ`; `WORKFLOW_PACKET_READ`, `WORKFLOW_ITEM_READ`; `QUESTIONNAIRE_RESPONSE_READ`, `QUESTIONNAIRE_RESPONSES_LISTED`; `cdr_patient.read`, `cdr_patient.list`, `cdr_invoice.read`, `cdr_invoice.list`, `cdr_payment.read`, `cdr_payment.list`.
 
 ### 8.5 Reads
 
@@ -761,6 +782,12 @@ The system writes audit rows but **does not yet expose a read API**. The data is
 - "who touched resource Y" — `(resource_type, resource_id, created_at)`
 - "everything in org Z" — `(actor_org_id, created_at)` and `(effective_org_id, created_at)`
 - "who acted on behalf of user Y" — `(acting_as_user_id, created_at)`
+
+### 8.6 PHI reads
+
+Every new PHI **read** must emit `req.audit.log` (or the equivalent writer on non-HTTP paths) with a **canonical action**. Reuse an existing name from §8.4 when it already matches the resource (`DOCUMENT_CONTENT_READ`, `WORKFLOW_PACKET_READ`, `WORKFLOW_ITEM_READ`, `cdr_*.read` / `cdr_*.list`, `QUESTIONNAIRE_RESPONSE_READ` / `QUESTIONNAIRE_RESPONSES_LISTED`). Otherwise add a new upper-snake name to §8.4 (or a dotted `cdr_*.read` / `cdr_*.list` name if the resource is CDR) before shipping the handler.
+
+The row must carry the four HIPAA fields — **actor (home user)**, **effective org**, **resource**, **action** — plus timestamp. Do not put PHI in `details`. A test must assert that a row is written (and that a denial path does not leak the resource).
 
 ---
 
@@ -934,7 +961,7 @@ These are factual gaps in the current implementation, not aspirational items.
 - **Cross-org context is URL-driven in the operator SPA.** `X-Org-Context` is honored by the API and audited on denial. Platform operators browsing `/admin/orgs/:slug/...` set the header via [`useOrgContext`](../apps/web/src/hooks/useOrgContext.ts) (including session hydration). There is no separate global “act as org” control outside that URL pattern and impersonation.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
 - **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
-- **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.
+- **Per-relationship soft delete is only partial (legacy).** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record. That mixed behavior is **not a pattern to copy**. New deletes of the org graph, grants, and audit-adjacent rows are soft-delete (§2.8).
 - **Email-domain enforcement applies only at user creation.** A subsequent change to an org's auth domains does not retroactively invalidate existing users.
 - **Audit-log retention is not enforced by the application.** Retention is governed at the AWS layer (CloudTrail S3 lifecycle rules); the application does not delete or archive `audit_log` rows.
 - **Refresh-token reuse is detected only via Cognito's response.** If `refreshWithRefreshToken` fails, the session keeps its (now-stale) refresh token until the next attempt. Logout still clears it.
