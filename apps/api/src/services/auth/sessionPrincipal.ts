@@ -12,6 +12,7 @@ import {
 } from '../users/UserOrgMembershipService'
 import { resolveOpsScope } from '../operational/resolveOpsScope'
 import {
+  intersectNonclinicalScopeWithOrg,
   resolveNonclinicalScopeForIdentity,
   sessionFieldsFromNonclinicalScope,
 } from '../authz/resolveNonclinicalScope'
@@ -88,6 +89,7 @@ export async function buildSessionResponseForRequest(
 
   let canAccessPhi = true
   let isCrossOrgSession = false
+  let crossOrgTargetId: number | null = null
   const rawOrgCtx = req.headers['x-org-context']
   const orgCtxSlug = typeof rawOrgCtx === 'string' ? rawOrgCtx.trim() : ''
   if (orgCtxSlug.length > 0 && orgCtxSlug !== effectiveHome.orgSlug) {
@@ -105,6 +107,9 @@ export async function buildSessionResponseForRequest(
       })
       canAccessPhi = grants.length > 0 ? grants[0]!.canAccessPhi : false
       isCrossOrgSession = grants.length > 0
+      if (isCrossOrgSession) {
+        crossOrgTargetId = targetCtx.id
+      }
     }
   }
 
@@ -122,13 +127,21 @@ export async function buildSessionResponseForRequest(
   })
   const isPracticeGroup = effectiveOrg?.isPracticeGroup === true
 
-  const nonclinical = await resolveNonclinicalScopeForIdentity(dataSource, {
+  let nonclinical = await resolveNonclinicalScopeForIdentity(dataSource, {
     userId: effective.id,
     orgId: effectiveHome.orgId,
     orgType: effectiveHome.orgType,
     isCrossOrg: isCrossOrgSession,
     operatorNotImpersonating: actorIsPlatformAdmin && impersonation == null,
   })
+  if (
+    isCrossOrgSession &&
+    crossOrgTargetId != null &&
+    !(actorIsPlatformAdmin && impersonation == null) &&
+    nonclinical.kind === 'units'
+  ) {
+    nonclinical = await intersectNonclinicalScopeWithOrg(dataSource, nonclinical, crossOrgTargetId)
+  }
 
   const principal: SessionPrincipal = {
     id: effective.id,

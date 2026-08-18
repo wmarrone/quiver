@@ -64,6 +64,7 @@ export function createOrgsRouter(
   r.get('/:slug/relationships', operator, relC.listByOrgSlug)
   r.get('/:slug/network', operator, netC.getOrgNetwork)
   r.get('/', operator, c.list)
+  r.post('/from-scenario', operator, c.createFromScenario)
   r.post('/', operator, c.create)
   r.get('/:slug', operator, c.get)
   r.patch('/:slug', operator, c.update)

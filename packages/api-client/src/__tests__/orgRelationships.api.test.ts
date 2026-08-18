@@ -15,7 +15,7 @@ const rel = {
   slug: 'r1',
   sourceOrgId: 1,
   targetOrgId: 2,
-  context: 1,
+  context: 0,
   isHipaaBa: false,
   metadata: null,
   deactivatedAt: null,
@@ -42,7 +42,7 @@ describe('orgRelationships', () => {
         const u = new URL(request.url)
         expect(u.searchParams.get('source')).toBe('1')
         expect(u.searchParams.get('target')).toBe('2')
-        expect(u.searchParams.get('context')).toBe('3')
+        expect(u.searchParams.get('context')).toBe('2')
         return HttpResponse.json([rel])
       }),
     )
@@ -50,7 +50,7 @@ describe('orgRelationships', () => {
     const rows = await client.orgRelationships.list({
       sourceOrgId: 1,
       targetOrgId: 2,
-      context: 3,
+      context: 2,
     })
     expect(rows).toHaveLength(1)
   })
@@ -68,7 +68,7 @@ describe('orgRelationships', () => {
     const r = await client.orgRelationships.create({
       sourceOrgId: 1,
       targetOrgId: 2,
-      context: 1,
+      context: 0,
     })
     expect(r.id).toBe(10)
   })

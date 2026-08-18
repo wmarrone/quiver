@@ -410,6 +410,18 @@ export function productFamilyForFeature(featureKey: FeatureKey): ProductFamilyKe
   return category === 'clinical' ? 'clinical' : 'business'
 }
 
+/** Wizard / override grouping derived from nav category. Not a stored taxonomy. */
+export type AccessFamilyKey = 'clinical' | 'financial' | 'operational' | 'admin'
+
+export function accessFamilyForFeature(featureKey: FeatureKey): AccessFamilyKey {
+  const section = navSectionForFeature(featureKey)
+  const category = navSectionDefinition(section).category
+  if (category === 'clinical' || category === 'financial' || category === 'operational') {
+    return category
+  }
+  return 'admin'
+}
+
 export function productFamilyDefinition(family: ProductFamilyKey): ProductFamilyDefinition {
   const def = PRODUCT_FAMILY_BY_KEY.get(family)
   if (def == null) {

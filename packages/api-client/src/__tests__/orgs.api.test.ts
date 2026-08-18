@@ -65,6 +65,25 @@ describe('orgs', () => {
     expect(o.slug).toBe('newco')
   })
 
+  it('createFromScenario', async () => {
+    server.use(
+      http.post(`${baseUrl}/api/orgs/from-scenario`, async ({ request }) => {
+        const body = (await request.json()) as { scenarioId: string; org: { name: string } }
+        expect(body.scenarioId).toBe('owned_clinic')
+        return HttpResponse.json(
+          { org: { ...sampleOrg, slug: 'clinic', name: body.org.name }, relatedOrgs: [] },
+          { status: 201 },
+        )
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.orgs.createFromScenario({
+      scenarioId: 'owned_clinic',
+      org: { name: 'Clinic', type: 2 },
+    })
+    expect(r.org.slug).toBe('clinic')
+  })
+
   it('update', async () => {
     server.use(
       http.patch(`${baseUrl}/api/orgs/acme`, async ({ request }) => {

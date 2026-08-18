@@ -22,6 +22,7 @@ type OperatingUnitSummaryCardProps = {
   signals: OpsSignals
   loading?: boolean
   hideOwnerLink?: boolean
+  kind?: 'leaf' | 'group'
   /** Detail page for this unit. Defaults to the Operational IWMS route. */
   href?: string
 }
@@ -67,10 +68,11 @@ export function OperatingUnitSummaryCard({
   signals,
   loading = false,
   hideOwnerLink = false,
+  kind = 'leaf',
   href: hrefProp,
 }: OperatingUnitSummaryCardProps) {
   const href = hrefProp ?? `/operational/operating-units/${encodeURIComponent(slug)}`
-  const footprint = `${signals.counts.locations} site${signals.counts.locations === 1 ? '' : 's'}`
+  const footprint = `${signals.counts.locations} location${signals.counts.locations === 1 ? '' : 's'}`
 
   return (
     <Card
@@ -105,13 +107,20 @@ export function OperatingUnitSummaryCard({
               )}
             </p>
           </div>
-          {severityBadge(signals.worst)}
+          <div className="flex flex-col items-end gap-1">
+            {kind === 'group' ? (
+              <Badge variant="outline" className="text-muted-foreground">
+                Group
+              </Badge>
+            ) : null}
+            {severityBadge(signals.worst)}
+          </div>
         </div>
         <p className="text-muted-foreground text-sm">{loading ? '…' : footprint}</p>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 pb-3">
         <div className="grid grid-cols-4 gap-2 text-center">
-          <MetricCell label="Sites" value={signals.counts.locations} loading={loading} />
+          <MetricCell label="Locations" value={signals.counts.locations} loading={loading} />
           <MetricCell label="Contracts" value={signals.counts.contracts} loading={loading} />
           <MetricCell label="Licenses" value={signals.counts.licenses} loading={loading} />
           <MetricCell label="Equipment" value={signals.counts.equipment} loading={loading} />

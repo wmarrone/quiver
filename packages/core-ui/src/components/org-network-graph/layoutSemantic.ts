@@ -56,9 +56,7 @@ export function orgTypeVerticalBand(orgTypeKey: string): number {
       return BAND_MIDDLE
     case 'network':
     case 'platform':
-    case 'franchisor':
     case 'investor':
-    case 'buying_group':
     default:
       return BAND_TOP
   }

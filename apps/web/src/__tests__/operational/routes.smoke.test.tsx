@@ -118,6 +118,9 @@ const server = setupServer(
         ownerName: 'Hub Practice',
         name: 'Midwest Region',
         code: 'MW',
+        kind: 'leaf',
+        memberLeafUnits: [],
+        memberLocations: [],
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
         updatedAt: '2025-01-01T00:00:00.000Z',
@@ -134,6 +137,9 @@ const server = setupServer(
         ownerName: 'Hub Practice',
         name: 'Midwest Region',
         code: 'MW',
+        kind: 'leaf',
+        memberLeafUnits: [],
+        memberLocations: [],
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
         updatedAt: '2025-01-01T00:00:00.000Z',
@@ -508,7 +514,10 @@ describe('operational routes smoke', () => {
 
     expect(screen.getByRole('heading', { name: /^Locations$/i })).toBeInTheDocument()
     expect(
-      screen.getByText(/Your practice sites for facilities, leases, licenses, and equipment/i),
+      screen.getByRole('button', { name: /Help: Locations and EHR clinics/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Physical locations for facilities, leases, licenses, and equipment/i),
     ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('link', { name: 'Hub Main' })).toBeInTheDocument())
     expect(screen.getByRole('link', { name: 'Hub Main' })).toHaveAttribute(

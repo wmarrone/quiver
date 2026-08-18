@@ -58,6 +58,25 @@ export function useUpdateOperatingUnitMutation() {
   })
 }
 
+export function useReplaceOperatingUnitMembersMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: ({
+      slug,
+      body,
+    }: {
+      slug: string
+      body: Parameters<typeof client.operatingUnits.replaceMembers>[1]
+    }) => client.operatingUnits.replaceMembers(slug, body, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['operatingUnits'] })
+      void qc.invalidateQueries({ queryKey: ['locations'] })
+    },
+  })
+}
+
 export function useDeactivateOperatingUnitMutation() {
   const client = useApiClient()
   const qc = useQueryClient()

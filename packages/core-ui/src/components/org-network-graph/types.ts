@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { OrgNetworkAccessEntry, OrgRelationshipResponse, OrgResponse } from '@quiver/types'
 
 export type OrgNetworkLayoutMode = 'hierarchical' | 'force'
@@ -32,6 +33,7 @@ export type OrgNetworkGraphProps = {
   className?: string
   onSelectOrg?: (org: OrgResponse) => void
   onFiltersChange?: (filters: OrgNetworkFilters) => void
+  renderDrawerActions?: (org: OrgResponse) => ReactNode
 }
 
 export type OrgNetworkNodeData = {

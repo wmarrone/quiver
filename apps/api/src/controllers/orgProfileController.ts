@@ -204,7 +204,7 @@ async function resolveProfileTargetOrgIdForRead(
 
 /**
  * Resolves which org's operational profile to write.
- * - `ownerPracticeSlug` → practice in portfolio scope + full cross-org access.
+ * - `ownerPracticeSlug` → practice in ops scope; Support Service needs any grant, Network needs full.
  * - otherwise → effective org when it is a practice or practice-group Network.
  */
 async function resolveProfileTargetOrgIdForWrite(

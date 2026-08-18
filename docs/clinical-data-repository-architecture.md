@@ -1,6 +1,6 @@
 # Clinical Data Repository (CDR) — Architectural Reference
 
-> Last reviewed against code: 2026-05-12
+> Last reviewed against code: 2026-08-17
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the CDR schema and conventions.
 >
@@ -100,7 +100,7 @@ flowchart TB
 
 **Reading the diagram:** the CDR proper is everything prefixed `cdr_` plus the two-level provenance backbone. Two Quiver-native tables interact with CDR data without being moved into it:
 
-- **`location`** is hybrid. Manual sites and Suno-harvested clinics share the same table; harvested rows additionally point at the `cdr_source_capture` that produced them. See §9 for the rule.
+- **`location`** is hybrid. Manual locations and Suno-harvested clinics share the same table; EHR clinic identity lives on `location_ehr_link` (N vendor clinic ids per Location) and points at the `cdr_source_capture` that produced the link. See §2.4 and §9.
 - **`user_org_membership`** can optionally point at a `cdr_ehr_user` row, linking a Quiver login to its vendor staff identity inside one org. The platform `user` table stays untouched by ingest.
 
 ---
@@ -182,21 +182,17 @@ All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for m
 
 ### 2.4 Hybrid identity-CDR table: `location`
 
-`location` is **not** a `cdr_*` table — it is the same org-scoped table used by the manual `/api/locations` admin UI — but the Suno clinic harvest writes into it so we have one place to resolve "clinic" for every org type. Harvested rows carry CDR provenance columns:
+`location` is **not** a `cdr_*` table — it is the same org-scoped table used by the manual `/api/locations` admin UI — but the Suno clinic harvest writes into it so we have one place to resolve "clinic" for every org type. EHR clinic identity is **not** stored on `location`. It lives on [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts):
 
-| Column                                     | Role                                                         |
-| ------------------------------------------ | ------------------------------------------------------------ |
-| `ehr_system`, `ehr_id`                     | Identify the vendor clinic; null for manually created sites. |
-| `source_capture_id` → `cdr_source_capture` | Set only on EHR-projected rows; `RESTRICT` on delete.        |
-| `ehr_updated_at`                           | Vendor-supplied last-modified timestamp.                     |
-| `phone_type`, `email`                      | Added to match Suno clinic shape; usable by manual rows too. |
+| Column on `location_ehr_link`                  | Role                                                                               |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `ehr_system`, `ehr_id`                         | Identify the vendor clinic. Unique per `(org_id, ehr_system, ehr_id)`.             |
+| `location_id`                                  | The operational Location this clinic maps to (many links per Location).            |
+| `source_capture_id` → `cdr_source_capture`     | Capture that last projected this link; `RESTRICT` on delete.                       |
+| `ehr_name`, `ehr_updated_at`, `ehr_created_at` | Vendor snapshot. Re-harvest updates the link, not Location descriptive fields.     |
+| `deactivated_at`                               | Soft-deactivation of this EHR clinic mapping, not the Location.                    |
 
-**Uniqueness rules on `location`:**
-
-- `UNIQUE (slug)` — existing.
-- `UNIQUE (org_id, ehr_system, ehr_id)` — only constrains EHR-projected rows (NULL `ehr_id` columns are not deduped under MySQL's nullable unique semantics).
-
-This is why there is no separate `cdr_clinic` table. See §9 for the full rule and `cdrPatientController` `preferredClinic` resolution.
+**Uniqueness:** `UNIQUE (org_id, ehr_system, ehr_id)` on the link — one vendor clinic maps to exactly one Location. A Location may have many links. There is no separate `cdr_clinic` table. See §9 and [IWMS operations §1a](iwms-operations-and-portfolio-scoping.md#1a-location-vs-ehr-clinic).
 
 ---
 
@@ -299,7 +295,7 @@ Every `cdr_*` row has `org_id` FK → `org` with `ON DELETE RESTRICT`.
 
 Ingest implementations should treat optional **`org.ehr_system`** and **`org.ehr_practice_id`** (see [`Org`](../apps/api/src/entities/Org.ts) and [identity ops §2.2](./identity-and-auth-operations.md)) as the canonical **Quiver ↔ vendor practice** binding when present (e.g. assert Suno payload `practice.id` matches `ehr_practice_id` for that org).
 
-**Hybrid `location` table:** [`location`](../apps/api/src/entities/Location.ts) is org-scoped for all org types (manual CRUD via `/api/locations`). For practice orgs, Suno harvest writes clinic rows into the same table with nullable `ehr_system`, `ehr_id`, `source_capture_id`, and `ehr_updated_at`. Rule: when `ehr_id IS NOT NULL`, `source_capture_id IS NOT NULL` and `UNIQUE (org_id, ehr_system, ehr_id)` applies; manual rows keep `ehr_id` null. Patient preferred clinic resolves via `(org_id, ehr_system, preferred_clinic_ehr_id)` → `location`, not a separate `cdr_clinic` table.
+**Hybrid `location` table:** [`location`](../apps/api/src/entities/Location.ts) is org-scoped for all org types (manual CRUD via `/api/locations`). For practice orgs, Suno harvest upserts a [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts) for each vendor clinic and seeds a Location on first create only. Rule: `UNIQUE (org_id, ehr_system, ehr_id)` on the **link**; a Location may have many links. Patient preferred clinic resolves via `(org_id, ehr_system, preferred_clinic_ehr_id)` → `location_ehr_link` → `location`, not a separate `cdr_clinic` table.
 
 **Quiver users vs vendor staff:** [`user`](../apps/api/src/entities/User.ts) is the platform identity (Cognito, globally unique email). [`cdr_ehr_user`](../apps/api/src/entities/CdrEhrUser.ts) is the per-org vendor roster. Link them per membership with [`user_org_membership.cdr_ehr_user_id`](../apps/api/src/entities/UserOrgMembership.ts) when a login should map to a harvested staff record.
 

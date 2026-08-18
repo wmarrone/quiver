@@ -38,6 +38,56 @@ export type CreateOrgRequest = {
   isPracticeGroup?: boolean
 }
 
+export type AccessFamiliesRequest = {
+  clinical: boolean
+  financial: boolean
+  operational: boolean
+}
+
+export type OrgWizardRelatedRole =
+  | 'owning_network'
+  | 'member_practice'
+  | 'parent_network'
+  | 'owned_practice'
+  | 'owned_group'
+  | 'stakeholder_target'
+  | 'support_client'
+
+export type CreateOrgFromScenarioRelatedExisting = {
+  role: OrgWizardRelatedRole
+  orgSlug: string
+}
+
+export type CreateOrgFromScenarioRelatedCreate = {
+  role: OrgWizardRelatedRole
+  create: CreateOrgRequest & { accessFamilies?: AccessFamiliesRequest }
+}
+
+export type CreateOrgFromScenarioRelated =
+  | CreateOrgFromScenarioRelatedExisting
+  | CreateOrgFromScenarioRelatedCreate
+
+export type CreateOrgFromScenarioRequest = {
+  scenarioId:
+    | 'owned_clinic'
+    | 'practice_group'
+    | 'network_region'
+    | 'partner_vendor'
+    | 'investor'
+    | 'advanced'
+  org: CreateOrgRequest
+  accessFamilies?: AccessFamiliesRequest
+  related?: CreateOrgFromScenarioRelated[]
+  isHipaaBa?: boolean
+  /** When set, attach this Network as the parent (Portfolio or Holding) in the same transaction. */
+  parentOrgSlug?: string
+}
+
+export type CreateOrgFromScenarioResponse = {
+  org: OrgResponse
+  relatedOrgs: OrgResponse[]
+}
+
 export type PatchOrgRequest = {
   name?: string
   type?: number

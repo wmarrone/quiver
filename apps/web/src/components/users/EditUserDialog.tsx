@@ -44,6 +44,7 @@ type EditUserDialogProps = {
   onOpenChange: (open: boolean) => void
   locationOptions: LocationResponse[]
   showPracticeProvider: boolean
+  showNonclinicalGrants?: boolean
 }
 
 export function EditUserDialog({
@@ -53,6 +54,7 @@ export function EditUserDialog({
   onOpenChange,
   locationOptions,
   showPracticeProvider,
+  showNonclinicalGrants = showPracticeProvider,
 }: EditUserDialogProps) {
   const updateMut = useUpdateUserMutation()
   const patchEhrMut = usePatchCdrEhrUserMutation()
@@ -217,10 +219,12 @@ export function EditUserDialog({
             </FieldSet>
             <div
               className={
-                showPracticeProvider ? 'grid items-start gap-6 sm:grid-cols-2' : undefined
+                showPracticeProvider || showNonclinicalGrants
+                  ? 'grid items-start gap-6 sm:grid-cols-2'
+                  : undefined
               }
             >
-              {showPracticeProvider ? (
+              {showNonclinicalGrants ? (
                 <Controller
                   name="nonclinicalScope"
                   control={form.control}
@@ -228,6 +232,10 @@ export function EditUserDialog({
                     <NonclinicalAccessFields
                       idPrefix="edit-user-nonclinical"
                       disabled={grantsReadOnly}
+                      entirePracticeLabel={
+                        showPracticeProvider ? 'Entire practice' : 'Entire practice group'
+                      }
+                      onlyKind={showPracticeProvider ? undefined : 'group'}
                       value={{
                         nonclinicalScope: field.value,
                         operatingUnitSlugs: form.watch('operatingUnitSlugs'),

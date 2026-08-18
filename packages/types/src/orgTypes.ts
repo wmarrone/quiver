@@ -5,6 +5,8 @@ export interface OrgTypeDefinition {
   readonly description: string
 }
 
+/** Retired org-type codes (must not be reused): 4 = buying_group, 6 = franchisor. */
+
 export const ORG_TYPES: readonly OrgTypeDefinition[] = [
   {
     code: 0,
@@ -20,32 +22,18 @@ export const ORG_TYPES: readonly OrgTypeDefinition[] = [
       'Financial stakeholder org; sources stakeholder relationships for portfolio visibility.',
   },
   {
-    code: 6,
-    key: 'franchisor',
-    name: 'Franchisor',
-    description:
-      'Brand and franchise program org; franchise relationships attach to a Network, not individual practices.',
-  },
-  {
     code: 1,
     key: 'network',
     name: 'Network',
     description:
-      'Administrative grouping of practices (MSO, multi-EHR business entity, or similar); target of franchise and buying-group edges.',
-  },
-  {
-    code: 4,
-    key: 'buying_group',
-    name: 'Buying Group',
-    description:
-      'Group purchasing org; buying-group relationships attach to a Network covering member practices.',
+      'Administrative grouping of practices (ownership parent, multi-EHR practice group, or similar).',
   },
   {
     code: 5,
     key: 'support_service',
     name: 'Support Service',
     description:
-      'Delegated RCM, IT, or billing org; may support a Network or an individual practice under contract.',
+      'Delegated RCM, IT, billing, or MSO-style operations; may support a Network or an individual practice under contract without owning it.',
   },
   {
     code: 2,

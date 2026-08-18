@@ -353,3 +353,56 @@ describe('VcpPlanService resolveBinding (via createUnit)', () => {
     expect(unit!.scopeKey).toBe(`org:${ORG_ID}:ou:7`)
   })
 })
+
+describe('VcpPlanService resolveBinding group units', () => {
+  const NETWORK_ID = 50
+  const PRACTICE_ID = 42
+  let service: ReturnType<typeof createVcpPlanService>
+  let planSlug: string
+  const principal = testPrincipal({
+    userId: 1,
+    orgId: NETWORK_ID,
+    effectiveOrgId: NETWORK_ID,
+  })
+
+  beforeEach(async () => {
+    const { ds } = makeBindingDataSource({
+      orgId: NETWORK_ID,
+      locations: [],
+      operatingUnits: [
+        { id: 9, orgId: NETWORK_ID, deactivatedAt: null },
+        { id: 7, orgId: PRACTICE_ID, deactivatedAt: null },
+      ],
+    })
+    service = createVcpPlanService(ds)
+    const detail = await service.create(NETWORK_ID, {
+      name: 'Group bind plan',
+      kind: 'calculator',
+      projectionMonths: 36,
+      initialUnit: { label: 'Primary', model: makeModel(3000) },
+    })
+    planSlug = detail.slug
+  })
+
+  it('binds a group unit to the practice-group Network', async () => {
+    const after = await service.createUnit(principal, planSlug, {
+      label: 'Waterloo',
+      targetOrgId: NETWORK_ID,
+      operatingUnitId: 9,
+    })
+    const unit = after.units.find((u) => u.label === 'Waterloo')
+    expect(unit).toBeDefined()
+    expect(unit!.operatingUnitId).toBe(9)
+    expect(unit!.scopeKey).toBe(`org:${NETWORK_ID}:ou:9`)
+  })
+
+  it('rejects binding a leaf unit to the Network org id', async () => {
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Leaf on network',
+        targetOrgId: NETWORK_ID,
+        operatingUnitId: 7,
+      }),
+    ).rejects.toThrow(/operatingUnitId not found on target organization/)
+  })
+})

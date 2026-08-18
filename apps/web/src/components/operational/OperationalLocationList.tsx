@@ -213,7 +213,7 @@ export function OperationalLocationList({
       {
         id: 'name',
         accessorKey: 'name',
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Site" />,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Location" />,
         cell: ({ row }) => (
           <Link
             to={`/operational/locations/${encodeURIComponent(row.original.slug)}`}
@@ -223,8 +223,8 @@ export function OperationalLocationList({
           </Link>
         ),
         meta: {
-          label: 'Site',
-          // Freeze the leading identity column (Practice when shown, otherwise Site).
+          label: 'Location',
+          // Freeze the leading identity column (Practice when shown, otherwise Location).
           sticky: hidePractice ? 'left' : undefined,
           enableColumnFilter: true,
         },

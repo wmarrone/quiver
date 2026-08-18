@@ -25,8 +25,12 @@ const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const networkType = ORG_TYPE_BY_KEY.get('network')!.code
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
 
 function makeTestApp(getPrincipal: () => Principal | undefined) {
   const app = express()
@@ -45,18 +49,22 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
   return app
 }
 
-function adminPrincipal(userId: number, org: Org): Principal {
+function orgPrincipal(userId: number, org: Org, isAdmin: boolean): Principal {
   return testPrincipal({
     userId,
     orgId: org.id,
     orgSlug: org.slug,
-    isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
+    isAdmin,
+    roleKeys: roleKeysForUser(org.type, isAdmin, false),
     orgType: org.type,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,
     effectiveOrgType: org.type,
   })
+}
+
+function adminPrincipal(userId: number, org: Org): Principal {
+  return orgPrincipal(userId, org, true)
 }
 
 async function enableFacilitiesFeature(orgId: number): Promise<void> {
@@ -80,14 +88,14 @@ async function makeOrg(name: string, type: number): Promise<Org> {
   return saved
 }
 
-async function makeUser(org: Org): Promise<User> {
+async function makeUser(org: Org, isAdmin = true): Promise<User> {
   const u = new User()
   u.slug = generateSlug()
   u.email = `ops-scope-${generateSlug()}@example.com`
   u.firstName = 'Test'
   u.lastName = 'User'
   u.orgId = org.id
-  u.isAdmin = true
+  u.isAdmin = isAdmin
   u.isProvider = false
   u.cognitoSub = null
   u.deactivatedAt = null
@@ -95,15 +103,33 @@ async function makeUser(org: Org): Promise<User> {
   return AppDataSource.getRepository(User).save(u)
 }
 
-async function linkPortfolio(network: Org, practice: Org): Promise<void> {
+async function linkEdge(
+  source: Org,
+  target: Org,
+  context: number,
+  isHipaaBa = false,
+): Promise<void> {
   const rel = new OrgRelationship()
-  rel.sourceOrgId = network.id
-  rel.targetOrgId = practice.id
-  rel.context = portfolio
-  rel.isHipaaBa = false
+  rel.sourceOrgId = source.id
+  rel.targetOrgId = target.id
+  rel.context = context
+  rel.isHipaaBa = isHipaaBa
   rel.deactivatedAt = null
   rel.metadata = null
   await AppDataSource.getRepository(OrgRelationship).save(rel)
+}
+
+async function linkPortfolio(network: Org, practice: Org): Promise<void> {
+  await linkEdge(network, practice, portfolio)
+}
+
+async function makeVendor(org: Org, name: string): Promise<Vendor> {
+  const vendor = new Vendor()
+  vendor.slug = generateSlug()
+  vendor.orgId = org.id
+  vendor.name = name
+  vendor.deactivatedAt = null
+  return AppDataSource.getRepository(Vendor).save(vendor)
 }
 
 describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => {
@@ -219,5 +245,132 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
 
     const list = await request(app).get('/api/vendor-contracts')
     expect(list.status).toBe(200)
+  })
+
+  it('lists Support Service coverage practices under a client Network', async () => {
+    const ss = await makeOrg('Ops SS Facilities', supportType)
+    const network = await makeOrg('Ops SS Client Network', networkType)
+    const practiceA = await makeOrg('Ops SS Practice A', practiceType)
+    const practiceB = await makeOrg('Ops SS Practice B', practiceType)
+    await linkEdge(ss, network, supportService)
+    await linkPortfolio(network, practiceA)
+    await linkPortfolio(network, practiceB)
+
+    const ssUser = await makeUser(ss)
+    principal = adminPrincipal(ssUser.id, ss)
+    const app = makeTestApp(() => principal)
+
+    const practicesRes = await request(app).get('/api/ops-scope/practices')
+    expect(practicesRes.status).toBe(200)
+    expect(practicesRes.body.canOwnNetworkScope).toBe(true)
+    expect(practicesRes.body.operationalScopeOrgCount).toBe(2)
+    expect(practicesRes.body.practices.map((p: { orgSlug: string }) => p.orgSlug).sort()).toEqual(
+      [practiceA.slug, practiceB.slug].sort(),
+    )
+  })
+
+  it('allows a Support Service non-admin to create a practice-owned contract', async () => {
+    const ss = await makeOrg('Ops SS Nonadmin', supportType)
+    const network = await makeOrg('Ops SS Nonadmin Net', networkType)
+    const practice = await makeOrg('Ops SS Nonadmin Practice', practiceType)
+    await linkEdge(ss, network, supportService)
+    await linkPortfolio(network, practice)
+
+    const ssUser = await makeUser(ss, false)
+    principal = orgPrincipal(ssUser.id, ss, false)
+    const app = makeTestApp(() => principal)
+    const vendor = await makeVendor(ss, 'SS Nonadmin Vendor')
+
+    const res = await request(app).post('/api/vendor-contracts').send({
+      scope: 'practice',
+      ownerPracticeSlug: practice.slug,
+      vendorSlug: vendor.slug,
+      contractType: 'rent',
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.ownerOrgSlug).toBe(practice.slug)
+    expect(res.body.scope).toBe('practice')
+  })
+
+  it('allows a Support Service admin with HIPAA BA to create a practice-owned contract', async () => {
+    const ss = await makeOrg('Ops SS BA', supportType)
+    const network = await makeOrg('Ops SS BA Net', networkType)
+    const practice = await makeOrg('Ops SS BA Practice', practiceType)
+    await linkEdge(ss, network, supportService, true)
+    await linkPortfolio(network, practice)
+
+    const ssUser = await makeUser(ss)
+    principal = adminPrincipal(ssUser.id, ss)
+    const app = makeTestApp(() => principal)
+    const vendor = await makeVendor(ss, 'SS BA Vendor')
+
+    const res = await request(app).post('/api/vendor-contracts').send({
+      scope: 'practice',
+      ownerPracticeSlug: practice.slug,
+      vendorSlug: vendor.slug,
+      contractType: 'rent',
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.ownerOrgSlug).toBe(practice.slug)
+  })
+
+  it('allows a Support Service to create a network-scoped contract on its single coverage Network', async () => {
+    const ss = await makeOrg('Ops SS NetWide', supportType)
+    const network = await makeOrg('Ops SS NetWide Net', networkType)
+    const practice = await makeOrg('Ops SS NetWide Practice', practiceType)
+    await linkEdge(ss, network, supportService)
+    await linkPortfolio(network, practice)
+
+    const ssUser = await makeUser(ss)
+    principal = adminPrincipal(ssUser.id, ss)
+    const app = makeTestApp(() => principal)
+    const vendor = await makeVendor(ss, 'SS NetWide Vendor')
+
+    const res = await request(app).post('/api/vendor-contracts').send({
+      scope: 'network',
+      vendorSlug: vendor.slug,
+      contractType: 'rent',
+      appliesToPracticeSlugs: [practice.slug],
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.scope).toBe('network')
+    expect(res.body.ownerOrgSlug).toBe(network.slug)
+    expect(res.body.ownerOrgSlug).not.toBe(ss.slug)
+    expect(res.body.appliesToPracticeSlugs).toEqual([practice.slug])
+  })
+
+  it('rejects Support Service create for a practice outside coverage', async () => {
+    const ss = await makeOrg('Ops SS Lonely', supportType)
+    const practice = await makeOrg('Ops SS Unrelated Practice', practiceType)
+    const ssUser = await makeUser(ss)
+    principal = adminPrincipal(ssUser.id, ss)
+    const app = makeTestApp(() => principal)
+    const vendor = await makeVendor(ss, 'SS Lonely Vendor')
+
+    const res = await request(app).post('/api/vendor-contracts').send({
+      scope: 'practice',
+      ownerPracticeSlug: practice.slug,
+      vendorSlug: vendor.slug,
+      contractType: 'rent',
+    })
+    expect(res.status).toBe(404)
+  })
+
+  it('keeps Investor + Stakeholder ops scope empty', async () => {
+    const investor = await makeOrg('Ops SS Investor', investorType)
+    const network = await makeOrg('Ops SS Investee Net', networkType)
+    const practice = await makeOrg('Ops SS Investee Practice', practiceType)
+    await linkEdge(investor, network, stakeholder)
+    await linkPortfolio(network, practice)
+
+    const invUser = await makeUser(investor)
+    principal = adminPrincipal(invUser.id, investor)
+    const app = makeTestApp(() => principal)
+
+    const practicesRes = await request(app).get('/api/ops-scope/practices')
+    expect(practicesRes.status).toBe(200)
+    expect(practicesRes.body.canOwnNetworkScope).toBe(false)
+    expect(practicesRes.body.operationalScopeOrgCount).toBe(0)
+    expect(practicesRes.body.practices).toEqual([])
   })
 })
