@@ -4,6 +4,12 @@ import type { FeatureAccessDefaultsPayload } from '@quiver/types'
 import { putFeatureAccessDefaultsRequestSchema } from '@quiver/types'
 import { FeatureDefault } from '../entities/FeatureDefault'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import {
+  SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  isClinicalFeatureEnabledRow,
+  supportServiceClinicalRequiresAllOutgoingBa,
+} from '../services/featureAccess/supportServiceClinicalBa'
 import { diffFeatureDefaults, type FeatureDefaultAuditRow } from '../util/featureAccessAuditDiff'
 import { parseBody } from '../util/zodBody'
 
@@ -32,6 +38,26 @@ export function createFeatureAccessInternalController(dataSource: DataSource): {
       const parsed = parseBody(req.body, putFeatureAccessDefaultsRequestSchema, {})
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const ssClinical = parsed.value.featureDefaults.some(
+        (r) => r.orgType === SUPPORT_SERVICE_ORG_TYPE_CODE && isClinicalFeatureEnabledRow(r),
+      )
+      if (
+        ssClinical &&
+        !supportServiceClinicalRequiresAllOutgoingBa({
+          orgType: SUPPORT_SERVICE_ORG_TYPE_CODE,
+          clinicalEnabled: true,
+          activeOutgoingSupportServiceEdges: [],
+        })
+      ) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+        )
         return
       }
       const { featureChanges } = await dataSource.transaction(async (em) => {

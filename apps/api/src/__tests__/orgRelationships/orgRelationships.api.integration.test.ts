@@ -14,6 +14,7 @@ import { createOrgsRouter } from '../../routes/orgs'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
+import { SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE } from '../../services/featureAccess/supportServiceClinicalBa'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -116,6 +117,17 @@ describeOrSkip(
     const networkType = ORG_TYPE_BY_KEY.get('network')!.code
     const audType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
     const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
+    const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+    const supportServiceContext = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+
+    async function enableClinicalOverride(orgId: number): Promise<void> {
+      const ovr = new OrgFeatureOverride()
+      ovr.orgId = orgId
+      ovr.roleKey = '*'
+      ovr.featureKey = 'cdr.clinical-review.read'
+      ovr.enabled = true
+      await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+    }
 
     beforeAll(async () => {
       if (!AppDataSource.isInitialized) {
@@ -591,6 +603,70 @@ describeOrSkip(
         isHipaaBa: true,
       })
       expect(r.status).toBe(400)
+    })
+
+    it('POST non-BA support_service from an SS with clinical overrides → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const r = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: false,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+      const rows = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { sourceOrgId: ss.id, targetOrgId: clinic.id, context: supportServiceContext },
+      })
+      expect(rows).toHaveLength(0)
+    })
+
+    it('PATCH non-BA support_service from an SS with clinical overrides → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      const rel = new OrgRelationship()
+      rel.sourceOrgId = ss.id
+      rel.targetOrgId = clinic.id
+      rel.context = supportServiceContext
+      rel.isHipaaBa = false
+      rel.deactivatedAt = null
+      await AppDataSource.getRepository(OrgRelationship).save(rel)
+      await enableClinicalOverride(ss.id)
+      const r = await request(app).patch(`/api/org-relationships/${rel.slug}`).send({
+        isHipaaBa: false,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+    })
+
+    it('PATCH clearing BA while clinical overrides exist → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(created.status).toBe(201)
+      const r = await request(app).patch(`/api/org-relationships/${created.body.slug as string}`).send({
+        isHipaaBa: false,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+      const persisted = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { slug: created.body.slug as string },
+      })
+      expect(persisted?.isHipaaBa).toBe(true)
     })
   },
 )

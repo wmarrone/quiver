@@ -21,6 +21,14 @@ import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { parseBoolQuery } from '../util/requestQuery'
 import { holdingCycleWouldExist } from '../services/orgRelationships/holdingCycle'
+import {
+  SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+  SUPPORT_SERVICE_CONTEXT_CODE,
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  loadActiveOutgoingSupportServiceEdges,
+  orgHasEnabledClinicalFeatures,
+  supportServiceClinicalRequiresAllOutgoingBa,
+} from '../services/featureAccess/supportServiceClinicalBa'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -244,6 +252,44 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         problems.relationshipExists(res)
         return
       }
+      if (
+        parsed.value.context === SUPPORT_SERVICE_CONTEXT_CODE &&
+        src.type === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+        (await orgHasEnabledClinicalFeatures(dataSource, src.id, src.type))
+      ) {
+        const existing = await loadActiveOutgoingSupportServiceEdges(dataSource, src.id)
+        const proposed = [...existing, { isHipaaBa: parsed.value.isHipaaBa ?? false }]
+        if (
+          !supportServiceClinicalRequiresAllOutgoingBa({
+            orgType: src.type,
+            clinicalEnabled: true,
+            activeOutgoingSupportServiceEdges: proposed,
+          })
+        ) {
+          await recordAuditEvent(
+            { dataSource, request: req, principal: p },
+            {
+              action: 'ACCESS_DENIED',
+              resourceType: 'org_relationship',
+              resourceId: 0,
+              details: {
+                reason: 'support_service_clinical_requires_ba',
+                sourceOrgId: parsed.value.sourceOrgId,
+                targetOrgId: parsed.value.targetOrgId,
+                context: parsed.value.context,
+              },
+            },
+          )
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+          )
+          return
+        }
+      }
       const rel = relRepo.create({
         sourceOrgId: parsed.value.sourceOrgId,
         targetOrgId: parsed.value.targetOrgId,
@@ -374,6 +420,49 @@ export function createOrgRelationshipController(dataSource: DataSource): {
           'Stakeholder relationships cannot be marked as HIPAA business associate edges.',
         )
         return
+      }
+      if (parsed.value.isHipaaBa != null && r.context === SUPPORT_SERVICE_CONTEXT_CODE) {
+        const src = await dataSource.getRepository(Org).findOne({ where: { id: r.sourceOrgId } })
+        if (
+          src != null &&
+          src.type === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+          (await orgHasEnabledClinicalFeatures(dataSource, src.id, src.type))
+        ) {
+          const existing = await loadActiveOutgoingSupportServiceEdges(dataSource, src.id)
+          const proposed = [
+            ...existing.filter((e) => e.id !== r.id),
+            { isHipaaBa: parsed.value.isHipaaBa },
+          ]
+          if (
+            !supportServiceClinicalRequiresAllOutgoingBa({
+              orgType: src.type,
+              clinicalEnabled: true,
+              activeOutgoingSupportServiceEdges: proposed,
+            })
+          ) {
+            await recordAuditEvent(
+              { dataSource, request: req, principal: p },
+              {
+                action: 'ACCESS_DENIED',
+                resourceType: 'org_relationship',
+                resourceId: r.id,
+                details: {
+                  reason: 'support_service_clinical_requires_ba',
+                  slug: r.slug,
+                  context: r.context,
+                },
+              },
+            )
+            sendProblem(
+              res,
+              400,
+              PROBLEM_TYPES.badRequest,
+              'Invalid request',
+              SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+            )
+            return
+          }
+        }
       }
       if (parsed.value.isHipaaBa != null) {
         r.isHipaaBa = parsed.value.isHipaaBa

@@ -1,44 +1,107 @@
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { createOrgFeatureAccessController } from '../../controllers/orgFeatureAccessController'
 import { Org } from '../../entities/Org'
 import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgRelationship } from '../../entities/OrgRelationship'
+import { SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE } from '../../services/featureAccess/supportServiceClinicalBa'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
+
+const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
 
 function makeReq(
   audit: { log: ReturnType<typeof vi.fn> },
   principal: Principal,
   slug = 'acme',
+  body?: unknown,
 ): Request {
-  return { params: { slug }, audit, principal } as unknown as Request
+  return { params: { slug }, audit, principal, body } as unknown as Request
 }
 
 function makeRes(): Response {
   return {
     status: vi.fn().mockReturnThis(),
     send: vi.fn().mockReturnThis(),
+    type: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
   } as unknown as Response
 }
 
-describe('createOrgFeatureAccessController.deleteOverrides', () => {
-  const principal = testPrincipal({
-    userId: 1,
-    orgId: 1,
-    orgSlug: 'platform',
-    isAdmin: true,
-    isProvider: false,
-    roleKeys: ['platform_admin'],
-    orgType: 0,
-    effectiveOrgId: 1,
-    effectiveOrgSlug: 'platform',
-    effectiveOrgType: 0,
-    isCrossOrg: false,
-    canAccessPhi: true,
-    homeOrgType: 0,
-    homeIsAdmin: true,
+const platformPrincipal = testPrincipal({
+  userId: 1,
+  orgId: 1,
+  orgSlug: 'platform',
+  isAdmin: true,
+  isProvider: false,
+  roleKeys: ['platform_admin'],
+  orgType: 0,
+  effectiveOrgId: 1,
+  effectiveOrgSlug: 'platform',
+  effectiveOrgType: 0,
+  isCrossOrg: false,
+  canAccessPhi: true,
+  homeOrgType: 0,
+  homeIsAdmin: true,
+})
+
+function problemDetail(res: Response): string | undefined {
+  const json = res.json as ReturnType<typeof vi.fn>
+  return (json.mock.calls[0]?.[0] as { detail?: string } | undefined)?.detail
+}
+
+function mockPutOverridesDs(opts: {
+  org: { id: number; slug: string; type: number } | null
+  edges?: Array<{ id: number; isHipaaBa: boolean }>
+  allowEdgeLoad?: boolean
+}): { ds: DataSource; transaction: ReturnType<typeof vi.fn> } {
+  const transaction = vi.fn(async (fn: (em: unknown) => Promise<unknown>) => {
+    const em = {
+      getRepository: (entity: unknown) => {
+        if (entity === OrgFeatureOverride) {
+          return { find: vi.fn().mockResolvedValue([]) }
+        }
+        throw new Error(`unexpected em.getRepository: ${String(entity)}`)
+      },
+      delete: vi.fn().mockResolvedValue({ affected: 0, raw: [] }),
+      insert: vi.fn().mockResolvedValue(undefined),
+    }
+    return fn(em)
   })
+  const ds = {
+    getRepository: (entity: unknown) => {
+      if (entity === Org) {
+        return { findOne: vi.fn().mockResolvedValue(opts.org) }
+      }
+      if (entity === OrgRelationship) {
+        if (opts.allowEdgeLoad === false) {
+          throw new Error('should not load support_service edges')
+        }
+        return { find: vi.fn().mockResolvedValue(opts.edges ?? []) }
+      }
+      throw new Error(`unexpected getRepository: ${String(entity)}`)
+    },
+    transaction,
+  } as unknown as DataSource
+  return { ds, transaction }
+}
+
+const clinicalOverrides = {
+  featureOverrides: [
+    { roleKey: '*' as const, featureKey: 'cdr.clinical-review.read' as const, enabled: true },
+  ],
+}
+
+const operationalOverrides = {
+  featureOverrides: [
+    { roleKey: '*' as const, featureKey: 'operational.facilities.manage' as const, enabled: true },
+  ],
+}
+
+describe('createOrgFeatureAccessController.deleteOverrides', () => {
+  const principal = platformPrincipal
 
   it('audit details include cleared mode, orgSlug, and prior feature override count', async () => {
     const auditLog = vi.fn().mockResolvedValue(undefined)
@@ -83,5 +146,86 @@ describe('createOrgFeatureAccessController.deleteOverrides', () => {
     expect(payload.details.mode).toBe('cleared')
     expect(payload.details.orgSlug).toBe('acme')
     expect(payload.details.priorFeatureOverrideCount).toBe(2)
+  })
+})
+
+describe('createOrgFeatureAccessController.putOverrides', () => {
+  const ssOrg = { id: 42, slug: 'acme', type: supportType }
+
+  it('SS + clinical enabled + no edges → 400, persist nothing', async () => {
+    const { ds, transaction } = mockPutOverridesDs({ org: ssOrg, edges: [] })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn()
+    const res = makeRes()
+    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(problemDetail(res)).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+    expect(transaction).not.toHaveBeenCalled()
+    expect(auditLog).not.toHaveBeenCalled()
+  })
+
+  it('SS + clinical + only non-BA edge → 400, persist nothing', async () => {
+    const { ds, transaction } = mockPutOverridesDs({
+      org: ssOrg,
+      edges: [{ id: 1, isHipaaBa: false }],
+    })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn()
+    const res = makeRes()
+    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(problemDetail(res)).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it('SS + clinical + mixed BA and non-BA → 400, persist nothing', async () => {
+    const { ds, transaction } = mockPutOverridesDs({
+      org: ssOrg,
+      edges: [
+        { id: 1, isHipaaBa: true },
+        { id: 2, isHipaaBa: false },
+      ],
+    })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn()
+    const res = makeRes()
+    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(problemDetail(res)).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it('SS + clinical + all edges BA → 204', async () => {
+    const { ds, transaction } = mockPutOverridesDs({
+      org: ssOrg,
+      edges: [
+        { id: 1, isHipaaBa: true },
+        { id: 2, isHipaaBa: true },
+      ],
+    })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn().mockResolvedValue(undefined)
+    const res = makeRes()
+    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    expect(res.status).toHaveBeenCalledWith(204)
+    expect(transaction).toHaveBeenCalledTimes(1)
+    expect(auditLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('SS + operational only + no BA → 204', async () => {
+    const { ds, transaction } = mockPutOverridesDs({
+      org: ssOrg,
+      allowEdgeLoad: false,
+    })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn().mockResolvedValue(undefined)
+    const res = makeRes()
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'acme', operationalOverrides),
+      res,
+      vi.fn(),
+    )
+    expect(res.status).toHaveBeenCalledWith(204)
+    expect(transaction).toHaveBeenCalledTimes(1)
   })
 })

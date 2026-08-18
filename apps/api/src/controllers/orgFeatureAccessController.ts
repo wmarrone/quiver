@@ -6,6 +6,13 @@ import { Org } from '../entities/Org'
 import { OrgFeatureOverride } from '../entities/OrgFeatureOverride'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
+  SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  isClinicalFeatureEnabledRow,
+  loadActiveOutgoingSupportServiceEdges,
+  supportServiceClinicalRequiresAllOutgoingBa,
+} from '../services/featureAccess/supportServiceClinicalBa'
+import {
   diffOrgFeatureOverrides,
   type OrgFeatureOverrideAuditRow,
 } from '../util/featureAccessAuditDiff'
@@ -59,6 +66,29 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
       if (org == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
+      }
+
+      const wantsClinical =
+        org.type === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+        parsed.value.featureOverrides.some(isClinicalFeatureEnabledRow)
+      if (wantsClinical) {
+        const edges = await loadActiveOutgoingSupportServiceEdges(dataSource, org.id)
+        if (
+          !supportServiceClinicalRequiresAllOutgoingBa({
+            orgType: org.type,
+            clinicalEnabled: true,
+            activeOutgoingSupportServiceEdges: edges,
+          })
+        ) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+          )
+          return
+        }
       }
 
       const { featureChanges } = await dataSource.transaction(async (em) => {
