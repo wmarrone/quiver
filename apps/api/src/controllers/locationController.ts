@@ -36,6 +36,7 @@ import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
+import { deleteDirectGroupMembershipsForLocations } from '../services/operational/expandOperatingUnit'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
   assertNonclinicalAccess,
@@ -805,6 +806,9 @@ export function createLocationController(dataSource: DataSource): {
           if (nextOperatingUnitId !== undefined && nextOperatingUnitId !== l.operatingUnitId) {
             l.operatingUnitId = nextOperatingUnitId
             ch.push('operatingUnitSlug')
+            if (nextOperatingUnitId != null) {
+              await deleteDirectGroupMembershipsForLocations(em, [l.id])
+            }
           }
           const row = await repo.save(l)
           if (v.hours != null) {
@@ -914,8 +918,11 @@ export function createLocationController(dataSource: DataSource): {
         res,
       })
       if (target == null) return
-      l.deactivatedAt = new Date()
-      await repo.save(l)
+      await dataSource.transaction(async (manager) => {
+        l.deactivatedAt = new Date()
+        await manager.getRepository(Location).save(l)
+        await deleteDirectGroupMembershipsForLocations(manager, [l.id])
+      })
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit

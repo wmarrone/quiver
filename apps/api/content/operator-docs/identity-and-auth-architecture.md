@@ -248,16 +248,16 @@ All cross-cutting enums live in `@quiver/types` ([packages/types/src/](../packag
 | 1    | `network`         | Network            | A network of orgs operating under shared governance or branding            |
 | 2    | `aud_practice`    | Audiology Practice | An audiology practice                                                      |
 | 3    | `ent_practice`    | ENT Practice       | An ENT practice                                                            |
-| 4    | `buying_group`    | Buying Group       | A buying group organization                                                |
 | 5    | `support_service` | Support Service    | A support services organization                                            |
-| 6    | `franchisor`      | Franchisor         | A franchisor organization                                                  |
 | 7    | `investor`        | Investor           | Stakeholder / investor org (typical source of `stakeholder` relationships) |
+
+Codes `4` (`buying_group`) and `6` (`franchisor`) are **retired** (must not be reused).
 
 The platform org type is special: members with `is_admin = true` in a platform-typed org are **platform admins** with implicit access to every other org (see §6.3). All other types are domain-specific for tenancy and UX; **relationship pairing** (`validatePairing` in §3.2) does depend on org type (e.g. only `investor` may source `stakeholder` edges).
 
 #### Conceptual taxonomy (product)
 
-For onboarding and policy discussions, org types are grouped into **Platform** (operator), **Practice** (Audiology / ENT — HIPAA covered entities and clinical foundation), **Network** (administrative grouping of practices), **Financial structure** (Investor, Franchisor), and **Operations partner** (Buying Group, Support Service). **Franchise** and **Buying group** relationship edges always target a **`network` org**, not a practice row; **Support service** may target a network or a practice. A **Practice (org)** is modeled **one-to-one** with an **EHR practice instance** by convention; optional **`ehr_system`** and **`ehr_practice_id`** columns on [`org`](../apps/api/src/entities/Org.ts) record the vendor binding when configured (see [identity-and-auth-operations.md §2.2](./identity-and-auth-operations.md)).
+For onboarding and policy discussions, org types are grouped into **Platform** (operator), **Practice** (Audiology / ENT — HIPAA covered entities and clinical foundation), **Network** (administrative grouping of practices), **Financial structure** (Investor), and **Operations partner** (Support Service). **Support service** may target a network or a practice. A **Practice (org)** is modeled **one-to-one** with an **EHR practice instance** by convention; optional **`ehr_system`** and **`ehr_practice_id`** columns on [`org`](../apps/api/src/entities/Org.ts) record the vendor binding when configured (see [identity-and-auth-operations.md §2.2](./identity-and-auth-operations.md)).
 
 The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain the **authoritative enum**; the bullets here are **product vocabulary** for documentation and UX. Diagrams and BA-facing narrative live in [identity-and-auth-operations.md §2](identity-and-auth-operations.md#2-the-network-of-organizations).
 
@@ -267,18 +267,16 @@ The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain th
 
 | Code | Key               | Hierarchical | Description                                                                                                                                             |
 | ---- | ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `portfolio`       | yes          | Equity / legal control: network holds a practice in its portfolio (MSO / holding)                                                                       |
-| 1    | `franchise`       | yes          | Brand + franchise agreement (not ownership); franchisor → `network` org (franchised network)                                                            |
+| 0    | `portfolio`       | yes          | Equity / legal control: a parent network holds a practice in its portfolio                                                                              |
 | 2    | `support_service` | yes          | Delegated back-office (RCM, IT, billing); support_service org → practice/network                                                                        |
-| 3    | `buying_group`    | yes          | Group purchasing; buying_group org → `network` org                                                                                                      |
 | 6    | `stakeholder`     | yes          | Investor / portfolio visibility; read-only; blocks PHI when on the access path                                                                          |
 | 7    | `holding`         | yes          | Parent-network governance: `network` → `network` only. Enables regional tiers and multi-EHR wrapper networks. Cycles rejected at write time (see §6.4). |
 
-Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
+Codes `1` (`franchise`) and `3` (`buying_group`) are **retired**. Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
 
 `HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges up to **five** hops.
 
-**Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **franchise** and **buying_group** edges target **`network`** orgs only).
+**Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **support_service** edges may target a network or a practice).
 
 **Source:** [packages/types/src/relationshipContexts.ts](../packages/types/src/relationshipContexts.ts).
 
@@ -365,8 +363,10 @@ type Principal = {
   /**
    * Non-clinical row filter for IWMS / user admin / planner actuals / reporting hours.
    * `unrestricted` | `none` | `{ kind: 'units', operatingUnitIds, locationIds, … }`.
-   * Loaded in principal middleware, reloaded on impersonation (target’s grants),
-   * overridden to `unrestricted` when org-context sets `isCrossOrg`.
+   * Loaded in principal middleware, reloaded on impersonation (target’s grants).
+   * Practice and practice-group hats apply grants. Regular Networks stay unrestricted.
+   * Downward `X-Org-Context` from a unit-scoped home grant **intersects** with the
+   * target org’s locations (not auto-unrestricted). Operators not impersonating stay unrestricted.
    */
   nonclinicalScope: NonclinicalScope
 }
@@ -391,7 +391,7 @@ When the request carries an `X-Org-Context: <org-slug>` header, [createOrgContex
 1. Looking up the target org by slug (must be active).
 2. If the target equals home, no-op.
 3. Otherwise, calling [CrossOrgAccessResolver.resolveAccess](../apps/api/src/services/authz/CrossOrgAccessResolver.ts) — platform admins always pass; other principals must have a relationship-graph path. The winning grant supplies `canAccessPhi` (see §6.4).
-4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, setting `principal.canAccessPhi` from the grant, and setting `principal.nonclinicalScope` to **unrestricted** (unit restriction is a practice-membership concern; Network / operator cross-org sessions are not unit-scoped).
+4. On success, mutating `principal.effective*`, setting `isCrossOrg = true`, setting `principal.canAccessPhi` from the grant. Operators not impersonating become **unrestricted**. A unit-scoped home grant (practice or practice-group) is **intersected** with the target org’s locations — not replaced with unrestricted. Regular Network homes stay unrestricted.
 5. On denial, emitting an audit row with `action = 'CROSS_ORG_DENIED'` (or `'ACCESS_DENIED'` if the target is missing/inactive) and returning `403` with type `/problems/cross-org-denied`.
 
 ### 4.4 Audit context middleware
@@ -563,7 +563,7 @@ Controllers use `principal.effectiveOrgId` for "list mine / get mine / create he
 - `GET /api/locations` → `WHERE l.org_id = principal.effectiveOrgId`, then `location_id IN` the granted set when `nonclinicalScope.kind === 'units'`.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
 
-This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Cross-org sessions are **unrestricted** at the operating-unit layer.
+This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Operator cross-org sessions are **unrestricted** at the operating-unit layer. A unit-scoped practice-group (or practice) home grant is intersected with the target org’s locations so downward drill-in cannot reveal sites outside the grant.
 
 **Non-clinical row filter.** Practice memberships carry an explicit operating-unit grant (`resolveNonclinicalScope`). IWMS, user admin, VCP planner actuals, Archimedes hydrate, and reporting hours consult `principal.nonclinicalScope`. Empty grant → `403 /problems/operating-unit-scope-required`. Writes to a location outside the set → **404**, not 403 (do not confirm the other unit’s sites). **CDR / charts / Bullseye / guest workflows stay practice-wide** and ignore this capability. `user_location` is not used as an access boundary.
 
@@ -588,8 +588,8 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 | Context                                                                | Forward HIPAA BA | Non-admin    | Admin        |
 | ---------------------------------------------------------------------- | ---------------- | ------------ | ------------ |
-| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | yes              | `restricted` | `restricted` |
-| `portfolio`, `franchise`, `support_service`, `buying_group`, `holding` | no               | `read`       | `full`       |
+| `portfolio`, `support_service`, `holding` | yes              | `restricted` | `restricted` |
+| `portfolio`, `support_service`, `holding` | no               | `read`       | `full`       |
 | `stakeholder`                                                          | (disallowed)     | `read`       | `read`       |
 
 `stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
@@ -600,12 +600,22 @@ The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetim
 
 ### 6.5 Feature access (customer capabilities)
 
-Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **effective** org type and **role keys** (derived from the **effective** user's org type plus `is_admin` / `is_provider`):
+Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **role keys** (derived from the **effective** user's home org type plus `is_admin` / `is_provider`):
 
-1. Per-org override rows scoped to a matching `role_key`, if any.
+When **not** cross-org (`effectiveOrgId` is the user's home org):
+
+1. Per-org override rows on `effectiveOrgId` scoped to a matching `role_key`, if any.
 2. Org-wide override rows (wildcard role key `*` in the API layer).
-3. Global default rows for `(org_type, role_key, feature_key)`.
+3. Global default rows for `(effectiveOrgType, role_key, feature_key)`.
 4. Otherwise **disabled**.
+
+When **cross-org** (`X-Org-Context` is another reachable org):
+
+1. Target-org overrides on `effectiveOrgId` are a **deny-only kill switch**.
+2. Then override / default lookup uses the acting user's **home** org (`principal.orgId` / `principal.orgType`) — not the practice they opened, and not Passport `homeOrg*` (that is the operator while impersonating).
+3. Otherwise **disabled**.
+
+The New organization wizard writes `*` family overrides (clinical / financial / operational) on created orgs. Investor creates are locked to financial-only. List-launched creates do not attach an upward parent; children created from a parent org send `parentOrgSlug` on `POST /api/orgs/from-scenario`.
 
 There is **no persisted "app" layer** — capabilities are feature keys only. **Platform operators** (`home` platform admin, not impersonating) get **no** customer features from this resolver (empty list). The SPA calls `GET /api/me/feature-access` (see §9) for `{ features: string[] }`. Operators edit defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides` behind `requireOperator`. Business-oriented documentation: [features-roles-and-shells.md](features-roles-and-shells.md).
 

@@ -30,7 +30,7 @@ import {
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
 import { Stethoscope, ChevronRight } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
@@ -42,12 +42,18 @@ type OrgOverviewPanelProps = {
   showHipaaBaBadge: boolean
   /** Full org directory for resolving parent names in the lineage breadcrumb. */
   orgDirectory?: OrgResponse[]
+  headerActions?: ReactNode
 }
 
 /** Hard ceiling for the lineage walk; matches CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH. */
 const LINEAGE_MAX_DEPTH = 5
 
-export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOverviewPanelProps) {
+export function OrgOverviewPanel({
+  org,
+  showHipaaBaBadge,
+  orgDirectory,
+  headerActions,
+}: OrgOverviewPanelProps) {
   const [editOpen, setEditOpen] = useState(false)
   const [deactivateOpen, setDeactivateOpen] = useState(false)
   const client = useApiClient()
@@ -167,6 +173,7 @@ export function OrgOverviewPanel({ org, showHipaaBaBadge, orgDirectory }: OrgOve
             </CardTitle>
           </div>
           <div className="flex flex-wrap gap-2">
+            {headerActions}
             <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
               Edit
             </Button>

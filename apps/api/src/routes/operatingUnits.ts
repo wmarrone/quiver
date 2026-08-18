@@ -19,6 +19,7 @@ export function createOperatingUnitsRouter(dataSource: DataSource): ReturnType<t
   r.post('/', write, c.create)
   r.get('/:slug', read, c.get)
   r.patch('/:slug', write, c.update)
+  r.put('/:slug/members', write, c.replaceMembers)
   r.delete('/:slug', write, c.remove)
   return r
 }

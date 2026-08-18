@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ORG_TYPE_BY_CODE, type OrgResponse } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -14,6 +15,7 @@ type OrgNetworkDetailDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpenFullPage?: (org: OrgResponse) => void
+  actions?: ReactNode
 }
 
 export function OrgNetworkDetailDrawer({
@@ -21,6 +23,7 @@ export function OrgNetworkDetailDrawer({
   open,
   onOpenChange,
   onOpenFullPage,
+  actions,
 }: OrgNetworkDetailDrawerProps) {
   if (org == null) {
     return null
@@ -68,11 +71,14 @@ export function OrgNetworkDetailDrawer({
           </dl>
         </div>
 
-        {onOpenFullPage != null ? (
-          <SheetFooter className="border-border border-t">
-            <Button type="button" className="w-full" onClick={() => onOpenFullPage(org)}>
-              Open full org page
-            </Button>
+        {actions != null || onOpenFullPage != null ? (
+          <SheetFooter className="border-border border-t flex-col gap-2 sm:flex-col">
+            {actions}
+            {onOpenFullPage != null ? (
+              <Button type="button" className="w-full" onClick={() => onOpenFullPage(org)}>
+                Open full org page
+              </Button>
+            ) : null}
           </SheetFooter>
         ) : null}
       </SheetContent>

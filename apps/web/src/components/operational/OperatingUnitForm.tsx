@@ -3,6 +3,7 @@ import {
   useCreateOperatingUnitMutation,
   useUpdateOperatingUnitMutation,
 } from '@/hooks/useOperatingUnits'
+import { useSessionQuery } from '@/hooks/useSession'
 import { PENDING_ACTION } from '@/lib/actionVerbs'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
@@ -37,6 +38,8 @@ type OperatingUnitFormProps = {
   unit: OperatingUnitResponse | null
   /** Prefill owner when creating from a practice-scoped surface. */
   initialOwnerPracticeSlug?: string
+  /** Operator admin context for a practice-group Network (session home is not the group). */
+  allowPracticeGroupOwner?: boolean
   onCreated?: (unit: OperatingUnitResponse) => void
 }
 
@@ -83,10 +86,14 @@ export function OperatingUnitForm({
   onOpenChange,
   unit,
   initialOwnerPracticeSlug,
+  allowPracticeGroupOwner = false,
   onCreated,
 }: OperatingUnitFormProps) {
   const createMut = useCreateOperatingUnitMutation()
   const updateMut = useUpdateOperatingUnitMutation()
+  const { data: session } = useSessionQuery()
+  const isPracticeGroup =
+    allowPracticeGroupOwner || session?.principal.isPracticeGroup === true
   const isEdit = unit != null
 
   const form = useForm<FormInput, unknown, FormOutput>({
@@ -127,7 +134,9 @@ export function OperatingUnitForm({
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Edit operating unit' : 'Add operating unit'}</DialogTitle>
           <DialogDescription>
-            Non-overlapping partition of a practice&apos;s locations for IWMS and VCP Planner.
+            {isPracticeGroup
+              ? 'A practice-group unit spans EHR instances (compose leaf units). A leaf unit still partitions one practice.'
+              : "Non-overlapping partition of a practice's locations for IWMS and VCP Planner."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -137,13 +146,22 @@ export function OperatingUnitForm({
           <FieldGroup>
             {!isEdit ? (
               <OwnerPracticePicker
-                value={ownerPracticeSlug || undefined}
-                allowNetworkWide={false}
+                value={
+                  isPracticeGroup && (ownerPracticeSlug == null || ownerPracticeSlug === '')
+                    ? null
+                    : ownerPracticeSlug || undefined
+                }
+                allowNetworkWide={isPracticeGroup}
+                networkWideLabel="This practice group"
                 disabled={pending}
-                onChange={({ practiceSlug }) => {
+                onChange={({ practiceSlug, networkWide }) => {
                   form.setValue(
                     'ownerPracticeSlug',
-                    practiceSlug != null && practiceSlug.length > 0 ? practiceSlug : '',
+                    networkWide
+                      ? ''
+                      : practiceSlug != null && practiceSlug.length > 0
+                        ? practiceSlug
+                        : '',
                   )
                 }}
               />

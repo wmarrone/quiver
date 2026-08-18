@@ -1,10 +1,14 @@
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { createFeatureAccessInternalController } from '../../controllers/featureAccessInternalController'
 import { FeatureDefault } from '../../entities/FeatureDefault'
+import { SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE } from '../../services/featureAccess/supportServiceClinicalBa'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
+
+const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
 
 function makeReq(
   body: unknown,
@@ -18,6 +22,8 @@ function makeRes(): Response {
   return {
     status: vi.fn().mockReturnThis(),
     send: vi.fn().mockReturnThis(),
+    type: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
   } as unknown as Response
 }
 
@@ -153,5 +159,38 @@ describe('createFeatureAccessInternalController', () => {
     expect(payload.action).toBe('FEATURE_DEFAULT_UPDATED')
     expect(payload.details.mode).toBe('cleared')
     expect(payload.details.priorFeatureDefaultCount).toBe(1)
+  })
+
+  it('putDefaults: clinical enabled for support_service org type → 400, persist nothing', async () => {
+    const transaction = vi.fn()
+    const ds = { transaction } as unknown as DataSource
+    const c = createFeatureAccessInternalController(ds)
+    const auditLog = vi.fn()
+    const res = makeRes()
+    await c.putDefaults(
+      makeReq(
+        {
+          featureDefaults: [
+            {
+              orgType: supportType,
+              roleKey: 'org_admin',
+              featureKey: 'cdr.clinical-review.read',
+              enabled: true,
+            },
+          ],
+        },
+        { log: auditLog },
+        principal,
+      ),
+      res,
+      vi.fn(),
+    )
+    expect(res.status).toHaveBeenCalledWith(400)
+    const json = res.json as ReturnType<typeof vi.fn>
+    expect((json.mock.calls[0]?.[0] as { detail?: string }).detail).toBe(
+      SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+    )
+    expect(transaction).not.toHaveBeenCalled()
+    expect(auditLog).not.toHaveBeenCalled()
   })
 })

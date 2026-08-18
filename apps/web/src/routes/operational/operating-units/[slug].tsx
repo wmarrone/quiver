@@ -1,5 +1,6 @@
 import { AssignLocationsDialog } from '@/components/operational/AssignLocationsDialog'
 import { AssignedLocationsList } from '@/components/operational/AssignedLocationsList'
+import { GroupUnitMembersPanel } from '@/components/operational/GroupUnitMembersPanel'
 import { EquipmentManagementView } from '@/components/operational/EquipmentManagementView'
 import { DeactivateOperatingUnitDialog } from '@/components/operational/DeactivateOperatingUnitDialog'
 import { OperatingUnitForm } from '@/components/operational/OperatingUnitForm'
@@ -85,8 +86,10 @@ export default function OperationalOperatingUnitDetailRoute({
   const context =
     unit != null
       ? {
-          practiceSlug: unit.ownerOrgSlug,
+          practiceSlug: unit.kind === 'group' ? undefined : unit.ownerOrgSlug,
           operatingUnitSlug: unit.slug,
+          operatingUnitMemberLeafSlugs: (unit.memberLeafUnits ?? []).map((m) => m.slug),
+          operatingUnitMemberLocationSlugs: (unit.memberLocations ?? []).map((m) => m.slug),
         }
       : {}
 
@@ -100,7 +103,12 @@ export default function OperationalOperatingUnitDetailRoute({
   const siteCards = useMemo(() => {
     if (unit == null) return []
     return input.locations
-      .filter((l) => l.operatingUnitSlug === unit.slug)
+      .filter((l) =>
+        unit.kind === 'group'
+          ? (unit.memberLeafUnits ?? []).some((m) => m.slug === l.operatingUnitSlug) ||
+            (unit.memberLocations ?? []).some((m) => m.slug === l.slug)
+          : l.operatingUnitSlug === unit.slug,
+      )
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((loc) => {
         const locSignals = buildOpsSignals(input, {
@@ -238,7 +246,7 @@ export default function OperationalOperatingUnitDetailRoute({
         <div data-slug={unit.slug}>
           <h1 className="text-2xl font-semibold tracking-tight">{unit.name}</h1>
           <p className="text-muted-foreground text-sm">
-            Operating unit in{' '}
+            {unit.kind === 'group' ? 'Practice-group unit in ' : 'Operating unit in '}
             <Link to={practiceHref(unit.ownerOrgSlug)} className="text-primary hover:underline">
               {unit.ownerName}
             </Link>
@@ -264,36 +272,48 @@ export default function OperationalOperatingUnitDetailRoute({
       <OpsSection
         ref={locationsSectionRef}
         id="section-locations"
-        title="Sites"
-        description="Locations assigned to this operating unit."
+        title={unit.kind === 'group' ? 'Members' : 'Locations'}
+        description={
+          unit.kind === 'group'
+            ? 'Leaf units (and optional unassigned locations) that make up this group unit.'
+            : 'Locations assigned to this operating unit.'
+        }
         count={signals.counts.locations}
         collapsible={false}
         actions={
-          <Button type="button" size="sm" onClick={() => setAssignOpen(true)}>
-            Assign locations
-          </Button>
+          unit.kind === 'group' ? null : (
+            <Button type="button" size="sm" onClick={() => setAssignOpen(true)}>
+              Assign locations
+            </Button>
+          )
         }
         stats={
           <>
-            <span>{signals.counts.locations} sites</span>
+            <span>
+              {signals.counts.locations} location{signals.counts.locations === 1 ? '' : 's'}
+            </span>
             <span>{siteCards.filter((c) => c.signals.worst != null).length} with open items</span>
           </>
         }
       >
-        <AssignedLocationsList
-          locations={siteCards.map((c) => c.loc)}
-          loading={locationsQuery.isLoading}
-          emptyDescription="No locations assigned. Use Assign locations to add sites to this unit."
-          onRemove={(loc) => void removeFromUnit(loc)}
-          pendingSlug={removingSlug}
-        />
+        {unit.kind === 'group' ? (
+          <GroupUnitMembersPanel unit={unit} />
+        ) : (
+          <AssignedLocationsList
+            locations={siteCards.map((c) => c.loc)}
+            loading={locationsQuery.isLoading}
+            emptyDescription="No locations assigned. Use Assign locations to add locations to this unit."
+            onRemove={(loc) => void removeFromUnit(loc)}
+            pendingSlug={removingSlug}
+          />
+        )}
       </OpsSection>
 
       <OpsSection
         ref={contractsSectionRef}
         id="section-contracts"
         title="Contracts"
-        description="Vendor agreements tied to sites in this operating unit."
+        description="Vendor agreements tied to locations in this operating unit."
         count={signals.counts.contracts}
         stats={
           <>
@@ -318,7 +338,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={licensesSectionRef}
         id="section-licenses"
         title="Licenses"
-        description="Licenses tied to sites in this operating unit."
+        description="Licenses tied to locations in this operating unit."
         count={signals.counts.licenses}
         stats={
           <>
@@ -345,7 +365,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={equipmentSectionRef}
         id="section-equipment"
         title="Equipment"
-        description="Equipment at sites in this operating unit."
+        description="Equipment at locations in this operating unit."
         count={signals.counts.equipment}
         stats={
           <>

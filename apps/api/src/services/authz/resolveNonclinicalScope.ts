@@ -1,18 +1,23 @@
 import type { Request, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
 import {
-  isPracticeOrgTypeCode,
   NONCLINICAL_SCOPE_BY_CODE,
   PLATFORM_ORG_TYPE_CODE,
+  orgUsesNonclinicalGrants,
   type NonclinicalScopeKind,
 } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { OperatingUnit } from '../../entities/OperatingUnit'
+import { Org } from '../../entities/Org'
 import { UserOperatingUnitGrant } from '../../entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
+import {
+  expandOperatingUnitsToLocationIds,
+  memberLeafUnitIdsFor,
+} from '../operational/expandOperatingUnit'
 
 export type NonclinicalScope =
   | { kind: 'unrestricted' }
@@ -67,10 +72,17 @@ export async function resolveNonclinicalScopeForIdentity(
   dataSource: DataSource,
   args: ResolveNonclinicalScopeArgs,
 ): Promise<NonclinicalScope> {
-  if (args.operatorNotImpersonating || args.isCrossOrg) {
+  if (args.operatorNotImpersonating) {
     return UNRESTRICTED_NONCLINICAL_SCOPE
   }
-  if (!isPracticeOrgTypeCode(args.orgType)) {
+  // Cross-org intersection is applied by org-context / session after this resolve.
+
+  const org = await dataSource.getRepository(Org).findOne({
+    where: { id: args.orgId, deactivatedAt: IsNull() },
+    select: ['id', 'type', 'isPracticeGroup'],
+  })
+  const usesGrants = orgUsesNonclinicalGrants(args.orgType, org?.isPracticeGroup === true)
+  if (!usesGrants) {
     return UNRESTRICTED_NONCLINICAL_SCOPE
   }
 
@@ -105,21 +117,46 @@ export async function resolveNonclinicalScopeForIdentity(
     return NONE_SCOPE
   }
 
-  const liveUnitIds = units.map((u) => u.id)
-  const locations = await dataSource.getRepository(Location).find({
-    where: {
-      orgId: args.orgId,
-      operatingUnitId: In(liveUnitIds),
-      deactivatedAt: IsNull(),
-    },
-    select: ['id'],
-  })
+  const grantedIds = units.map((u) => u.id)
+  const descendantByGroup = await memberLeafUnitIdsFor(dataSource, grantedIds)
+  const descendantIds = [...descendantByGroup.values()].flat()
+  const operatingUnitIds = [...new Set([...grantedIds, ...descendantIds])]
+  const locationIds = await expandOperatingUnitsToLocationIds(dataSource, grantedIds)
 
   return {
     kind: 'units',
-    operatingUnitIds: liveUnitIds,
+    operatingUnitIds,
     operatingUnitSlugs: units.map((u) => u.slug),
-    locationIds: locations.map((l) => l.id),
+    locationIds,
+  }
+}
+
+/** Narrow a unit grant to units and locations owned by `targetOrgId` (downward X-Org-Context). */
+export async function intersectNonclinicalScopeWithOrg(
+  dataSource: DataSource,
+  scope: NonclinicalScope,
+  targetOrgId: number,
+): Promise<NonclinicalScope> {
+  if (scope.kind !== 'units') return scope
+  const locs =
+    scope.locationIds.length === 0
+      ? []
+      : await dataSource.getRepository(Location).find({
+          where: { id: In(scope.locationIds), orgId: targetOrgId, deactivatedAt: IsNull() },
+          select: ['id'],
+        })
+  const units =
+    scope.operatingUnitIds.length === 0
+      ? []
+      : await dataSource.getRepository(OperatingUnit).find({
+          where: { id: In(scope.operatingUnitIds), orgId: targetOrgId, deactivatedAt: IsNull() },
+          select: ['id', 'slug'],
+        })
+  return {
+    kind: 'units',
+    operatingUnitIds: units.map((u) => u.id),
+    operatingUnitSlugs: units.map((u) => u.slug),
+    locationIds: locs.map((l) => l.id),
   }
 }
 

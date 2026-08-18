@@ -1,13 +1,22 @@
 import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { generateSlug, ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
+import {
+  generateSlug,
+  NONCLINICAL_SCOPE_BY_KEY,
+  ORG_TYPE_BY_KEY,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  roleKeysForUser,
+} from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Location } from '../../entities/Location'
 import { OperatingUnit } from '../../entities/OperatingUnit'
+import { OperatingUnitMemberUnit } from '../../entities/OperatingUnitMemberUnit'
 import { Org } from '../../entities/Org'
 import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { VcpPlan } from '../../entities/VcpPlan'
 import { VcpPlanUnit } from '../../entities/VcpPlanUnit'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
@@ -20,6 +29,10 @@ const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
 
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+const portfolioContext = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+const noneScope = NONCLINICAL_SCOPE_BY_KEY.get('none')!.code
+const practiceScope = NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code
 
 function makeTestApp(getPrincipal: () => Principal | undefined) {
   const app = express()
@@ -62,12 +75,19 @@ async function enableFeature(orgId: number, featureKey: string): Promise<void> {
 
 async function makeOrg(
   name: string,
-  opts?: { enableFacilities?: boolean; enablePlanner?: boolean; enableEquipment?: boolean },
+  opts?: {
+    enableFacilities?: boolean
+    enablePlanner?: boolean
+    enableEquipment?: boolean
+    type?: number
+    isPracticeGroup?: boolean
+  },
 ): Promise<Org> {
   const o = new Org()
   o.name = name
-  o.type = practiceType
+  o.type = opts?.type ?? practiceType
   o.isHipaaCe = true
+  o.isPracticeGroup = opts?.isPracticeGroup ?? false
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (opts?.enableFacilities !== false) {
@@ -308,5 +328,134 @@ describeOrSkip('operating-units API (set QUIVER_INTEGRATION_DB=1)', () => {
       .send({ name: 'Reuse CLR', code: 'CLR' })
     expect(reuse.status).toBe(201)
     expect(reuse.body.code).toBe('CLR')
+  })
+
+  it('creates a group unit on a practice-group Network and replaces members', async () => {
+    const group = await makeOrg('PG Waterloo Group', {
+      type: networkType,
+      isPracticeGroup: true,
+    })
+    const pracA = await makeOrg('PG Practice A')
+    const pracB = await makeOrg('PG Practice B')
+    await AppDataSource.getRepository(OrgRelationship).save(
+      AppDataSource.getRepository(OrgRelationship).create({
+        sourceOrgId: group.id,
+        targetOrgId: pracA.id,
+        context: portfolioContext,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+    await AppDataSource.getRepository(OrgRelationship).save(
+      AppDataSource.getRepository(OrgRelationship).create({
+        sourceOrgId: group.id,
+        targetOrgId: pracB.id,
+        context: portfolioContext,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+    const user = await makeUser(group)
+    principal = adminPrincipal(user.id, group)
+    const app = makeTestApp(() => principal)
+
+    const leafA = await request(app)
+      .post('/api/operating-units')
+      .send({ name: 'Waterloo A', ownerPracticeSlug: pracA.slug })
+    expect(leafA.status).toBe(201)
+    expect(leafA.body.kind).toBe('leaf')
+
+    const leafB = await request(app)
+      .post('/api/operating-units')
+      .send({ name: 'Waterloo B', ownerPracticeSlug: pracB.slug })
+    expect(leafB.status).toBe(201)
+
+    const groupUnit = await request(app).post('/api/operating-units').send({ name: 'Waterloo' })
+    expect(groupUnit.status).toBe(201)
+    expect(groupUnit.body.kind).toBe('group')
+    expect(groupUnit.body.ownerOrgSlug).toBe(group.slug)
+    expect(groupUnit.body.memberLeafUnits).toEqual([])
+
+    const locA = await AppDataSource.getRepository(Location).save(
+      Object.assign(new Location(), {
+        orgId: pracA.id,
+        name: 'Waterloo A site',
+        type: 'physical',
+        country: 'US',
+        operatingUnitId: leafA.body.id as number,
+        deactivatedAt: null,
+      }),
+    )
+
+    const members = await request(app)
+      .put(`/api/operating-units/${groupUnit.body.slug as string}/members`)
+      .send({
+        leafUnitSlugs: [leafA.body.slug, leafB.body.slug],
+        locationSlugs: [],
+      })
+    expect(members.status).toBe(200)
+    expect(members.body.memberLeafUnits.map((m: { slug: string }) => m.slug).sort()).toEqual(
+      [leafA.body.slug, leafB.body.slug].sort(),
+    )
+
+    const got = await request(app).get(`/api/operating-units/${groupUnit.body.slug as string}`)
+    expect(got.status).toBe(200)
+    expect(got.body.kind).toBe('group')
+    expect(got.body.memberLeafUnits).toHaveLength(2)
+
+    const del = await request(app).delete(`/api/operating-units/${groupUnit.body.slug as string}`)
+    expect(del.status).toBe(204)
+    const reloadedLoc = await AppDataSource.getRepository(Location).findOne({
+      where: { id: locA.id },
+    })
+    expect(reloadedLoc?.operatingUnitId).toBe(leafA.body.id)
+    const links = await AppDataSource.getRepository(OperatingUnitMemberUnit).find({
+      where: { groupUnitId: groupUnit.body.id as number },
+    })
+    expect(links).toEqual([])
+  })
+
+  it('rejects a group unit on a regular Network without ownerPracticeSlug', async () => {
+    const net = await makeOrg('Regular MSO', { type: networkType, isPracticeGroup: false })
+    const user = await makeUser(net)
+    principal = adminPrincipal(user.id, net)
+    const app = makeTestApp(() => principal)
+
+    const res = await request(app).post('/api/operating-units').send({ name: 'No owner' })
+    expect(res.status).toBe(400)
+    expect(String(res.body.detail ?? res.body.title ?? '')).toMatch(/practice-group|ownerPracticeSlug/i)
+  })
+
+  it('backfills active practice-group memberships from none to entire-group', async () => {
+    const group = await makeOrg('PG Backfill', { type: networkType, isPracticeGroup: true })
+    const user = await makeUser(group)
+    await AppDataSource.getRepository(UserOrgMembership).save(
+      Object.assign(new UserOrgMembership(), {
+        userId: user.id,
+        orgId: group.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: noneScope,
+        deactivatedAt: null,
+      }),
+    )
+    await AppDataSource.query(
+      `
+      UPDATE \`user_org_membership\` m
+      INNER JOIN \`org\` o ON o.id = m.org_id
+      SET m.nonclinical_scope = 1
+      WHERE m.deactivated_at IS NULL
+        AND o.is_practice_group = 1
+        AND o.deactivated_at IS NULL
+        AND m.nonclinical_scope = 0
+        AND m.user_id = ?
+        AND m.org_id = ?
+      `,
+      [user.id, group.id],
+    )
+    const row = await AppDataSource.getRepository(UserOrgMembership).findOne({
+      where: { userId: user.id, orgId: group.id },
+    })
+    expect(row?.nonclinicalScope).toBe(practiceScope)
   })
 })

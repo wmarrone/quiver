@@ -27,7 +27,6 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
-const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
 const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
 describeDb('integration: cross-org access + X-Org-Context', () => {
@@ -44,10 +43,8 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     const orgC = await seedOrg(AppDataSource, { name: 'Org C', type: 2 })
     const orgD = await seedOrg(AppDataSource, { name: 'Org D', type: 2 })
     const orgF = await seedOrg(AppDataSource, { name: 'Org F', type: 2 })
-    const orgNetFr = await seedOrg(AppDataSource, { name: 'Franchised Net', type: 1 })
     const orgInv = await seedOrg(AppDataSource, { name: 'Investor', type: 7 })
     const orgRcm = await seedOrg(AppDataSource, { name: 'RCM', type: 5 })
-    const orgFr = await seedOrg(AppDataSource, { name: 'Franchisor', type: 6 })
 
     await seedRelationship(AppDataSource, {
       sourceOrgId: orgA.id,
@@ -66,12 +63,6 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
       targetOrgId: orgD.id,
       context: supportService,
       isHipaaBa: true,
-    })
-    await seedRelationship(AppDataSource, {
-      sourceOrgId: orgFr.id,
-      targetOrgId: orgNetFr.id,
-      context: franchise,
-      isHipaaBa: false,
     })
     await seedUser(AppDataSource, { orgId: orgA.id, email: homeEmail, isAdmin: true })
     await seedAuthDomain(AppDataSource, {
@@ -97,11 +88,6 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     expect(rSupportBa[0]?.relationshipContext).toBe(supportService)
     expect(rSupportBa[0]?.accessLevel).toBe('restricted')
     expect(rSupportBa[0]?.canAccessPhi).toBe(true)
-
-    const rFranchise = await resolver.resolveAccess(orgFr.id, orgNetFr.id, baseOpts)
-    expect(rFranchise[0]?.relationshipContext).toBe(franchise)
-    expect(rFranchise[0]?.accessLevel).toBe('full')
-    expect(rFranchise[0]?.canAccessPhi).toBe(true)
 
     const rPortfolioRead = await resolver.resolveAccess(orgA.id, orgB.id, {
       isAdmin: false,

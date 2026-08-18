@@ -368,4 +368,165 @@ describe('FeatureAccessResolver', () => {
     const featureDefaultCalls = findSpy.mock.calls.filter((c) => c[0] === 'FeatureDefault')
     expect(featureDefaultCalls.length).toBe(1)
   })
+
+  const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+  const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
+
+  it('cross-org uses home org type defaults, not the practice type', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: networkType,
+          roleKey: 'org_admin',
+          featureKey: 'cdr.clinical-review.read',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [],
+    })
+    const p = basePrincipal({
+      orgId: 10,
+      orgType: networkType,
+      roleKeys: ['org_admin'],
+      effectiveOrgId: 20,
+      effectiveOrgSlug: 'clinic',
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('cdr.clinical-review.read')).toBe(true)
+  })
+
+  it('cross-org home-org wildcard deny keeps clinical off for network admin', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: networkType,
+          roleKey: 'org_admin',
+          featureKey: 'cdr.clinical-review.read',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [
+        { orgId: 10, roleKey: '*', featureKey: 'cdr.clinical-review.read', enabled: false },
+      ],
+    })
+    const p = basePrincipal({
+      orgId: 10,
+      orgType: networkType,
+      roleKeys: ['org_admin'],
+      effectiveOrgId: 20,
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('cdr.clinical-review.read')).toBe(false)
+  })
+
+  it('cross-org home-org wildcard override enables clinical for network admin', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [],
+      featureOverrides: [
+        { orgId: 10, roleKey: '*', featureKey: 'cdr.clinical-review.read', enabled: true },
+      ],
+    })
+    const p = basePrincipal({
+      orgId: 10,
+      orgType: networkType,
+      roleKeys: ['org_admin'],
+      effectiveOrgId: 20,
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('cdr.clinical-review.read')).toBe(true)
+  })
+
+  it('cross-org investor does not get clinical from practice defaults', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: practiceType,
+          roleKey: 'practice_manager',
+          featureKey: 'cdr.clinical-review.read',
+          enabled: true,
+        },
+        {
+          orgType: investorType,
+          roleKey: 'org_admin',
+          featureKey: 'financial.dashboard.portfolio',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [],
+    })
+    const p = basePrincipal({
+      orgId: 30,
+      orgType: investorType,
+      roleKeys: ['org_admin'],
+      effectiveOrgId: 20,
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+      canAccessPhi: false,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('cdr.clinical-review.read')).toBe(false)
+    expect(await r.isFeatureEnabled('financial.dashboard.portfolio')).toBe(true)
+  })
+
+  it('target org deny override is a kill switch when cross-org', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [],
+      featureOverrides: [
+        { orgId: 10, roleKey: '*', featureKey: 'bullseye.viewer', enabled: true },
+        { orgId: 20, roleKey: '*', featureKey: 'bullseye.viewer', enabled: false },
+      ],
+    })
+    const p = basePrincipal({
+      orgId: 10,
+      orgType: networkType,
+      roleKeys: ['org_admin'],
+      effectiveOrgId: 20,
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('bullseye.viewer')).toBe(false)
+  })
+
+  it('impersonation cross-org uses the target user home org, not Platform', async () => {
+    const ds = makeDataSource({
+      featureDefaults: [
+        {
+          orgType: networkType,
+          roleKey: 'org_admin',
+          featureKey: 'operational.facilities.manage',
+          enabled: true,
+        },
+      ],
+      featureOverrides: [],
+    })
+    const p = testPrincipal({
+      userId: 42,
+      orgId: 10,
+      orgSlug: 'net',
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['org_admin'],
+      orgType: networkType,
+      effectiveOrgId: 20,
+      effectiveOrgSlug: 'clinic',
+      effectiveOrgType: practiceType,
+      isCrossOrg: true,
+      canAccessPhi: true,
+      homeUserId: 1,
+      homeOrgId: 1,
+      homeOrgSlug: 'plat',
+      homeOrgType: platformType,
+      homeIsAdmin: true,
+      actingAsUserId: 42,
+    })
+    const r = new FeatureAccessResolver(ds, p)
+    expect(await r.isFeatureEnabled('operational.facilities.manage')).toBe(true)
+  })
 })

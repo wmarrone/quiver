@@ -8,6 +8,7 @@ import {
   featuresInNavSection,
   navCategoriesOrdered,
   navSectionsInCategory,
+  ORG_TYPE_BY_KEY,
   productFamilyForFeature,
 } from '@quiver/types'
 import type { SessionPrincipal } from '@quiver/types'
@@ -79,6 +80,8 @@ function sectionToNavItems(links: NavLinkDefinition[], sectionLabel: string): Na
   ]
 }
 
+const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
+
 function nonclinicalNavKind(
   principal: SessionPrincipal,
 ): 'unrestricted' | 'none' | 'units' {
@@ -93,6 +96,8 @@ function shouldIncludeFeature(
   operationalScopeOrgCount: number,
   canAccessPhi: boolean,
   scopeKind: 'unrestricted' | 'none' | 'units',
+  isPracticeGroup: boolean,
+  orgType: number,
 ): boolean {
   if (scopeKind === 'none') {
     if (featureKey === 'vcp.calculator') {
@@ -123,6 +128,15 @@ function shouldIncludeFeature(
   }
   if (isPhiFeatureKey(featureKey) && !canAccessPhi) {
     return false
+  }
+  if (productFamilyForFeature(featureKey) === 'clinical') {
+    const allowClinicalNav =
+      shell === 'practice' ||
+      shell === 'operator' ||
+      (shell === 'portfolio' && (isPracticeGroup || orgType === SUPPORT_SERVICE_ORG_TYPE))
+    if (!allowClinicalNav) {
+      return false
+    }
   }
   return canAccessFeature(ac, featureKey)
 }
@@ -159,6 +173,8 @@ function buildSectionLinks(
         opts.principal.operationalScopeOrgCount ?? 1,
         canAccessPhi,
         scopeKind,
+        opts.principal.isPracticeGroup === true,
+        opts.principal.orgType,
       )
     ) {
       continue

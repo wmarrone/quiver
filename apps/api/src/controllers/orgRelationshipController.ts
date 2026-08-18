@@ -21,6 +21,16 @@ import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { parseBoolQuery } from '../util/requestQuery'
 import { holdingCycleWouldExist } from '../services/orgRelationships/holdingCycle'
+import {
+  SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+  SUPPORT_SERVICE_CONTEXT_CODE,
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  checkSupportServiceClinicalBa,
+  loadActiveOutgoingSupportServiceEdges,
+  orgHasEnabledClinicalFeatures,
+  supportServiceClinicalRequiresAllOutgoingBa,
+} from '../services/featureAccess/supportServiceClinicalBa'
+import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -244,6 +254,44 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         problems.relationshipExists(res)
         return
       }
+      if (
+        parsed.value.context === SUPPORT_SERVICE_CONTEXT_CODE &&
+        src.type === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+        (await orgHasEnabledClinicalFeatures(dataSource, src.id, src.type))
+      ) {
+        const existing = await loadActiveOutgoingSupportServiceEdges(dataSource, src.id)
+        const proposed = [...existing, { isHipaaBa: parsed.value.isHipaaBa ?? false }]
+        if (
+          !supportServiceClinicalRequiresAllOutgoingBa({
+            orgType: src.type,
+            clinicalEnabled: true,
+            activeOutgoingSupportServiceEdges: proposed,
+          })
+        ) {
+          await recordAuditEvent(
+            { dataSource, request: req, principal: p },
+            {
+              action: 'ACCESS_DENIED',
+              resourceType: 'org_relationship',
+              resourceId: 0,
+              details: {
+                reason: 'support_service_clinical_requires_ba',
+                sourceOrgId: parsed.value.sourceOrgId,
+                targetOrgId: parsed.value.targetOrgId,
+                context: parsed.value.context,
+              },
+            },
+          )
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+          )
+          return
+        }
+      }
       const rel = relRepo.create({
         sourceOrgId: parsed.value.sourceOrgId,
         targetOrgId: parsed.value.targetOrgId,
@@ -279,6 +327,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
               sourceOrgId: rel.sourceOrgId,
               targetOrgId: rel.targetOrgId,
               context: rel.context,
+              isHipaaBa: rel.isHipaaBa,
             },
           },
           p,
@@ -374,6 +423,49 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         )
         return
       }
+      if (parsed.value.isHipaaBa != null && r.context === SUPPORT_SERVICE_CONTEXT_CODE) {
+        const src = await dataSource.getRepository(Org).findOne({ where: { id: r.sourceOrgId } })
+        if (
+          src != null &&
+          src.type === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+          (await orgHasEnabledClinicalFeatures(dataSource, src.id, src.type))
+        ) {
+          const existing = await loadActiveOutgoingSupportServiceEdges(dataSource, src.id)
+          const proposed = [
+            ...existing.filter((e) => e.id !== r.id),
+            { isHipaaBa: parsed.value.isHipaaBa },
+          ]
+          if (
+            !supportServiceClinicalRequiresAllOutgoingBa({
+              orgType: src.type,
+              clinicalEnabled: true,
+              activeOutgoingSupportServiceEdges: proposed,
+            })
+          ) {
+            await recordAuditEvent(
+              { dataSource, request: req, principal: p },
+              {
+                action: 'ACCESS_DENIED',
+                resourceType: 'org_relationship',
+                resourceId: r.id,
+                details: {
+                  reason: 'support_service_clinical_requires_ba',
+                  slug: r.slug,
+                  context: r.context,
+                },
+              },
+            )
+            sendProblem(
+              res,
+              400,
+              PROBLEM_TYPES.badRequest,
+              'Invalid request',
+              SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
+            )
+            return
+          }
+        }
+      }
       if (parsed.value.isHipaaBa != null) {
         r.isHipaaBa = parsed.value.isHipaaBa
       }
@@ -417,14 +509,48 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
         return
       }
+      if (r.context === SUPPORT_SERVICE_CONTEXT_CODE) {
+        const src = await dataSource.getRepository(Org).findOne({ where: { id: r.sourceOrgId } })
+        if (src != null) {
+          const ba = await checkSupportServiceClinicalBa(dataSource, src.id, src.type, {
+            removingEdgeId: r.id,
+          })
+          if (!ba.ok) {
+            await recordAuditEvent(
+              { dataSource, request: req, principal: p },
+              {
+                action: 'ACCESS_DENIED',
+                resourceType: 'org_relationship',
+                resourceId: r.id,
+                details: {
+                  reason: 'support_service_clinical_requires_ba',
+                  slug: r.slug,
+                  context: r.context,
+                },
+              },
+            )
+            sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ba.message)
+            return
+          }
+        }
+      }
       const relId = r.id
       const snap = { ...relToResponse(r) }
-      if (r.context === PORTFOLIO_CONTEXT_CODE) {
-        r.deactivatedAt = new Date()
-        await repo.save(r)
-      } else {
-        await repo.remove(r)
-      }
+      const sourceOrgId = r.sourceOrgId
+      const pruned = await dataSource.transaction(async (manager) => {
+        const txRepo = manager.getRepository(OrgRelationship)
+        const row = await txRepo.findOne({ where: { id: relId } })
+        if (row == null) {
+          return { removedUnits: 0, removedLocations: 0 }
+        }
+        if (row.context === PORTFOLIO_CONTEXT_CODE) {
+          row.deactivatedAt = new Date()
+          await txRepo.save(row)
+        } else {
+          await txRepo.remove(row)
+        }
+        return pruneGroupMembershipsReachedThrough(manager, sourceOrgId, { includeSelf: true })
+      })
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -434,7 +560,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             action: 'RELATIONSHIP_DELETED',
             resourceType: 'org_relationship',
             resourceId: relId,
-            details: snap,
+            details: { ...snap, ...pruned },
           },
           p,
         )

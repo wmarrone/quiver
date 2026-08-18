@@ -38,3 +38,10 @@ export const operatingUnitFormSchema = z.object({
   code: trimmedIdentifierFieldNullable(64),
   ownerPracticeSlug: z.string().optional(),
 })
+
+export const putOperatingUnitMembersRequestSchema = z
+  .object({
+    leafUnitSlugs: z.array(slugField),
+    locationSlugs: z.array(slugField),
+  })
+  .strict()

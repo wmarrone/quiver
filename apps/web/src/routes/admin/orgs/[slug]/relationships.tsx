@@ -1,3 +1,7 @@
+import { setParentAction } from '@/components/admin/orgs/childCreation'
+import { OrgChildCreateButtons } from '@/components/admin/orgs/OrgChildCreateButtons'
+import { OrgCreateFromParentDialog } from '@/components/admin/orgs/OrgCreateFromParentDialog'
+import { OrgOwnershipEmptyState } from '@/components/admin/orgs/OrgOwnershipEmptyState'
 import {
   deriveRelationshipCreationActions,
   type RelationshipCreationPreset,
@@ -7,23 +11,28 @@ import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { useOrg } from '@/hooks/useOrg'
 import { useOrgRelationships } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import type { OrgCreationScenarioId } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { OrgDetailSectionHeader } from './OrgDetailSectionHeader'
 import { useOrgDetailSlug } from './orgDetailUtils'
 
 export default function AdminOrgRelationshipsRoute() {
   const slug = useOrgDetailSlug()
   const client = useApiClient()
+  const navigate = useNavigate()
   const orgQuery = useOrg(slug)
   const relQuery = useOrgRelationships(orgQuery.data?.slug)
   const [relCreationPreset, setRelCreationPreset] = useState<RelationshipCreationPreset | null>(
     null,
   )
+  const [createScenario, setCreateScenario] = useState<
+    Extract<OrgCreationScenarioId, 'owned_clinic' | 'practice_group'> | null
+  >(null)
   const dirQuery = useQuery({
     queryKey: ['orgs', 'directory'],
     queryFn: () => client.orgs.list({ includeDeactivated: true }),
@@ -65,15 +74,19 @@ export default function AdminOrgRelationshipsRoute() {
             <CardTitle className="leading-none">Relationships</CardTitle>
             <RelationshipTypesHelp variant="icon" />
           </div>
-          {relationshipActions.length > 0 ? (
-            <div className="flex max-w-full flex-wrap justify-end gap-2">
-              {relationshipActions.map((action) => (
-                <Button key={action.id} type="button" onClick={() => setRelCreationPreset(action)}>
-                  {action.title}
-                </Button>
-              ))}
-            </div>
-          ) : null}
+          <div className="flex max-w-full flex-wrap justify-end gap-2">
+            <OrgChildCreateButtons org={org} onCreate={(id) => setCreateScenario(id)} />
+            {relationshipActions.map((action) => (
+              <Button
+                key={action.id}
+                type="button"
+                variant="outline"
+                onClick={() => setRelCreationPreset(action)}
+              >
+                {action.title}
+              </Button>
+            ))}
+          </div>
         </CardHeader>
         <CardContent>
           <RelationshipsPanel
@@ -85,8 +98,35 @@ export default function AdminOrgRelationshipsRoute() {
             orgDirectory={dirQuery.data ?? []}
             isLoading={relQuery.isLoading}
           />
+          <div className="mt-4">
+            <OrgOwnershipEmptyState
+              org={org}
+              relationships={relQuery.data?.relationships ?? []}
+              onCreateChild={(id) => setCreateScenario(id)}
+              onSetParent={() => {
+                const action = setParentAction(org)
+                if (action != null) {
+                  setRelCreationPreset(action)
+                }
+              }}
+            />
+          </div>
         </CardContent>
       </Card>
+      <OrgCreateFromParentDialog
+        parent={org}
+        open={createScenario != null}
+        initialScenarioId={createScenario ?? undefined}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCreateScenario(null)
+          }
+        }}
+        onCreated={(child) => {
+          setCreateScenario(null)
+          navigate(`/admin/orgs/${encodeURIComponent(child.slug)}`)
+        }}
+      />
     </>
   )
 }

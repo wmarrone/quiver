@@ -7,7 +7,7 @@ import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
-const franchise = RELATIONSHIP_CONTEXT_BY_KEY.get('franchise')!.code
+const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
 function toRel(r: {
   id: number
@@ -178,7 +178,7 @@ describe('CrossOrgAccessResolver', () => {
       orgs: { 2: { slug: 'c', deactivated: false } },
       rels: [
         { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: true, deactivated: false },
-        { id: 2, source: 1, target: 2, context: franchise, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 1, target: 2, context: supportService, isHipaaBa: false, deactivated: false },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
@@ -278,7 +278,7 @@ describe('CrossOrgAccessResolver', () => {
         3: { slug: 'deep', deactivated: false },
       },
       rels: [
-        { id: 1, source: 1, target: 2, context: franchise, isHipaaBa: false, deactivated: false },
+        { id: 1, source: 1, target: 2, context: supportService, isHipaaBa: false, deactivated: false },
         { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })

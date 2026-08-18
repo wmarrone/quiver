@@ -40,6 +40,11 @@ export function isPracticeOrgTypeCode(orgType: number): boolean {
   return orgType === AUD_PRACTICE || orgType === ENT_PRACTICE
 }
 
+/** Practice orgs and practice-group Networks use non-clinical operating-unit grants. */
+export function orgUsesNonclinicalGrants(orgType: number, isPracticeGroup: boolean): boolean {
+  return isPracticeOrgTypeCode(orgType) || isPracticeGroup
+}
+
 /**
  * Role keys derived from the user's **home** organization type and flags.
  * Used with `effectiveOrgType` for feature resolution (defaults are per effective org type + role).

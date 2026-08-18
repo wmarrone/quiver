@@ -21,6 +21,8 @@ type OwnerPracticePickerProps = {
   onChange: (next: { practiceSlug: string | null; networkWide: boolean }) => void
   disabled?: boolean
   label?: string
+  /** Label for the network-owned option. */
+  networkWideLabel?: string
 }
 
 /**
@@ -35,6 +37,7 @@ export function OwnerPracticePicker({
   onChange,
   disabled,
   label = 'Owner',
+  networkWideLabel = 'Network-wide',
 }: OwnerPracticePickerProps) {
   const q = useOpsScopePracticesQuery()
   const practices = q.data?.practices ?? []
@@ -69,7 +72,7 @@ export function OwnerPracticePicker({
         </FieldSelectTrigger>
         <SelectContent>
           <SelectItem value={UNSET}>Select owner</SelectItem>
-          {canNetwork ? <SelectItem value={NETWORK_WIDE}>Network-wide</SelectItem> : null}
+          {canNetwork ? <SelectItem value={NETWORK_WIDE}>{networkWideLabel}</SelectItem> : null}
           {practices.map((p) => (
             <SelectItem key={p.orgSlug} value={p.orgSlug}>
               {p.name}

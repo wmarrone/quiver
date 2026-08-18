@@ -94,7 +94,7 @@ export function OperationalPracticesList() {
         leading={{
           label: 'Practices',
           value: cards.length,
-          hint: `${portfolioSignals.counts.locations} sites across portfolio`,
+          hint: `${portfolioSignals.counts.locations} locations across portfolio`,
         }}
         loading={rollupsLoading}
       />

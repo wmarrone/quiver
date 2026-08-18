@@ -157,7 +157,9 @@ function makeDataSource(opts: {
       }
       if (e === OperatingUnit) {
         return {
-          find: async ({ where }: { where: { id: unknown; orgId: number } }) => {
+          findOne: async ({ where }: { where: { id: number } }) =>
+            units.find((u) => u.id === where.id && u.deactivatedAt == null) ?? null,
+          find: async ({ where }: { where: { id: unknown; orgId?: number } }) => {
             const ids =
               where.id != null &&
               typeof where.id === 'object' &&
@@ -166,28 +168,50 @@ function makeDataSource(opts: {
                 ? ((where.id as { value: number[] }).value)
                 : []
             return units.filter(
-              (u) => ids.includes(u.id) && u.orgId === where.orgId && u.deactivatedAt == null,
+              (u) =>
+                ids.includes(u.id) &&
+                (where.orgId == null || u.orgId === where.orgId) &&
+                u.deactivatedAt == null,
             )
           },
         }
       }
       if (e === Location) {
         return {
-          find: async ({ where }: { where: { orgId: number; operatingUnitId: unknown } }) => {
-            const ids =
+          find: async ({
+            where,
+          }: {
+            where: { orgId?: number; operatingUnitId?: unknown; id?: unknown }
+          }) => {
+            const ouIds =
               where.operatingUnitId != null &&
               typeof where.operatingUnitId === 'object' &&
               'value' in where.operatingUnitId &&
               Array.isArray((where.operatingUnitId as { value: unknown }).value)
                 ? ((where.operatingUnitId as { value: number[] }).value)
-                : []
-            return locations.filter(
-              (l) =>
-                l.orgId === where.orgId &&
-                l.operatingUnitId != null &&
-                ids.includes(l.operatingUnitId) &&
-                l.deactivatedAt == null,
-            )
+                : typeof where.operatingUnitId === 'number'
+                  ? [where.operatingUnitId]
+                  : null
+            const locIds =
+              where.id != null &&
+              typeof where.id === 'object' &&
+              'value' in where.id &&
+              Array.isArray((where.id as { value: unknown }).value)
+                ? ((where.id as { value: number[] }).value)
+                : typeof where.id === 'number'
+                  ? [where.id]
+                  : null
+            return locations.filter((l) => {
+              if (where.orgId != null && l.orgId !== where.orgId) return false
+              if (l.deactivatedAt != null) return false
+              if (ouIds != null) {
+                return l.operatingUnitId != null && ouIds.includes(l.operatingUnitId)
+              }
+              if (locIds != null) {
+                return locIds.includes(l.id)
+              }
+              return true
+            })
           },
         }
       }

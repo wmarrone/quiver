@@ -255,7 +255,7 @@ export default function OperationalLocationDetailRoute() {
         ref={contractsSectionRef}
         id="section-contracts"
         title="Contracts"
-        description="Vendor agreements that apply to this site."
+        description="Vendor agreements that apply to this location."
         count={signals.counts.contracts}
         stats={
           <>
@@ -280,7 +280,7 @@ export default function OperationalLocationDetailRoute() {
         ref={licensesSectionRef}
         id="section-licenses"
         title="Licenses"
-        description="Licenses that apply to this site."
+        description="Licenses that apply to this location."
         count={signals.counts.licenses}
         stats={
           <>
@@ -299,7 +299,7 @@ export default function OperationalLocationDetailRoute() {
         ref={equipmentSectionRef}
         id="section-equipment"
         title="Equipment"
-        description="Assets assigned to this site."
+        description="Assets assigned to this location."
         count={signals.counts.equipment}
         stats={
           <>

@@ -18,13 +18,15 @@ export interface RelationshipContextDefinition {
   readonly roles: RelationshipRoles
 }
 
+/** Retired relationship-context codes (must not be reused): 1 = franchise, 3 = buying_group. */
+
 export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
   {
     code: 0,
     key: 'portfolio',
     name: 'Portfolio',
     description:
-      'Equity or legal control: a network organization holds a practice in its portfolio (typically an MSO or holding structure over a clinic).',
+      'Equity or legal control: a parent network holds a practice in its portfolio.',
     isHierarchical: true,
     roles: {
       source: {
@@ -40,31 +42,11 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
     },
   },
   {
-    code: 1,
-    key: 'franchise',
-    name: 'Franchise',
-    description:
-      'Brand and franchise agreement at the network level: the franchisor does not own the practices but has contractual oversight over the franchised network (and may bundle some services).',
-    isHierarchical: true,
-    roles: {
-      source: {
-        label: 'Franchisor',
-        verbActive: 'franchises',
-        verbPassive: 'operates under',
-      },
-      target: {
-        label: 'Franchised network',
-        verbActive: 'franchises',
-        verbPassive: 'operates under',
-      },
-    },
-  },
-  {
     code: 2,
     key: 'support_service',
     name: 'Support Service',
     description:
-      'Delegated back-office (RCM, IT, billing, etc.) under contract, without equity or brand authority over the client organization.',
+      'Delegated back-office (RCM, IT, billing, or MSO-style operations) under contract, without equity or brand authority over the client organization.',
     isHierarchical: true,
     roles: {
       source: {
@@ -76,26 +58,6 @@ export const RELATIONSHIP_CONTEXTS: readonly RelationshipContextDefinition[] = [
         label: 'Client',
         verbActive: 'provides services to',
         verbPassive: 'receives services from',
-      },
-    },
-  },
-  {
-    code: 3,
-    key: 'buying_group',
-    name: 'Buying Group',
-    description:
-      'Group purchasing or contracting at the network level: the buying group negotiates on behalf of the member practices in that network.',
-    isHierarchical: true,
-    roles: {
-      source: {
-        label: 'Buying group',
-        verbActive: 'purchases for',
-        verbPassive: 'belongs to',
-      },
-      target: {
-        label: 'Covered network',
-        verbActive: 'purchases for',
-        verbPassive: 'belongs to',
       },
     },
   },

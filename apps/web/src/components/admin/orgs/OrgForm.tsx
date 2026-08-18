@@ -99,7 +99,7 @@ export function OrgForm({
       name: '',
       type: defaultType,
       slug: '',
-      isHipaaCe: false,
+      isHipaaCe: isPracticeOrgTypeCode(defaultType) || initialIsPracticeGroup,
       ehrPracticeId: '',
       isPracticeGroup: initialIsPracticeGroup,
     },
@@ -158,11 +158,16 @@ export function OrgForm({
   const createIsNetwork = useMemo(() => isNetworkOrgTypeCode(createType), [createType])
   const editIsNetwork = useMemo(() => isNetworkOrgTypeCode(editType), [editType])
 
+  const createIsPracticeGroup = createIsNetwork && initialIsPracticeGroup
+  const editIsPracticeGroup = useWatch({ control: editForm.control, name: 'isPracticeGroup' }) === true
+  const createLockHipaaCe = createIsPractice || createIsPracticeGroup
+  const editLockHipaaCe = editIsPractice || (editIsNetwork && editIsPracticeGroup)
+
   useEffect(() => {
-    if (createIsPractice) {
+    if (createLockHipaaCe) {
       createForm.setValue('isHipaaCe', true)
     }
-  }, [createIsPractice, createForm])
+  }, [createLockHipaaCe, createForm])
 
   useEffect(() => {
     // Practice-group flag only applies to Networks; clear if type changes away.
@@ -174,10 +179,10 @@ export function OrgForm({
   }, [createIsNetwork, initialIsPracticeGroup, createForm])
 
   useEffect(() => {
-    if (editIsPractice) {
+    if (editLockHipaaCe) {
       editForm.setValue('isHipaaCe', true)
     }
-  }, [editIsPractice, editForm])
+  }, [editLockHipaaCe, editForm])
 
   const editMut = useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: PatchOrgRequest }) =>
@@ -375,8 +380,8 @@ export function OrgForm({
               render={({ field }) => (
                 <Checkbox
                   id="org-ce"
-                  checked={field.value === true}
-                  disabled={createIsPractice}
+                  checked={createLockHipaaCe ? true : field.value === true}
+                  disabled={createLockHipaaCe}
                   onCheckedChange={(c) => field.onChange(c === true)}
                 />
               )}
@@ -386,6 +391,12 @@ export function OrgForm({
               {createIsPractice ? (
                 <FieldDescription>
                   ENT/Audiology practices are always HIPAA covered entities.
+                </FieldDescription>
+              ) : null}
+              {createIsPracticeGroup ? (
+                <FieldDescription>
+                  A practice group is one legal practice, so it is a HIPAA covered entity. Each EHR
+                  instance is also created as a covered-entity practice org.
                 </FieldDescription>
               ) : null}
             </div>
@@ -480,8 +491,8 @@ export function OrgForm({
             render={({ field }) => (
               <Checkbox
                 id="edit-org-ce"
-                checked={field.value === true}
-                disabled={editIsPractice}
+                checked={editLockHipaaCe ? true : field.value === true}
+                disabled={editLockHipaaCe}
                 onCheckedChange={(c) => field.onChange(c === true)}
               />
             )}
@@ -491,6 +502,11 @@ export function OrgForm({
             {editIsPractice ? (
               <FieldDescription>
                 ENT/Audiology practices are always HIPAA covered entities.
+              </FieldDescription>
+            ) : null}
+            {editIsNetwork && editIsPracticeGroup ? (
+              <FieldDescription>
+                A practice group is one legal practice, so it is a HIPAA covered entity.
               </FieldDescription>
             ) : null}
           </div>

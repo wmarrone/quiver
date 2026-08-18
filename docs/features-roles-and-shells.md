@@ -11,7 +11,7 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 
 1. **Who someone is in their organization** — the **Organization admin** and **Clinical provider** flags on the user record (see §3).
 2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; **defaults** and optional **per-org overrides** live in the database.
-3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, buying group, support service, franchisor, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
+3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, support service, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
 Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
 
@@ -21,9 +21,9 @@ Engineering also defines **feature sets** in the catalog (legacy key groupings).
 
 ## 2. Organizations and org types
 
-Every user belongs to exactly one **home organization**. That org has a **type** (Platform, Network, Audiology Practice, ENT Practice, Buying Group, Support Service, Franchisor, Investor). Types drive relationship rules, cross-organization access, and **default** product access.
+Every user belongs to exactly one **home organization**. That org has a **type** (Platform, Network, Audiology Practice, ENT Practice, Support Service, Investor). Types drive relationship rules, cross-organization access, and **default** product access.
 
-**Locations** are practice-owned sites with two UI lenses:
+**Locations** are practice-owned physical locations with two UI lenses:
 
 - **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
 - **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.
@@ -101,12 +101,20 @@ Some features are marked **`platformStandalone`** in the catalog (`acquisitions.
 
 ### 5.3 Precedence
 
-For a signed-in user in an **effective** org context:
+For a signed-in user **in their home org**:
 
 1. Role-specific per-org overrides (any matching role **unions** “on”).
 2. Org-wide override (`*` role column) if no role-specific row decided.
-3. Global default for **effective** org type and role keys.
+3. Global default for that org type and role keys.
 4. Otherwise **off**.
+
+When the user is acting **cross-org** (`X-Org-Context` is another org they can reach):
+
+1. Target-org overrides are a **deny-only kill switch** (a practice can turn Bullseye off for everyone looking in).
+2. Then the same override / default lookup runs against the acting user’s **home** org (`orgId` / `orgType` — the Network, Investor, or Support Service they belong to), not the practice they opened.
+3. Do not use Passport `homeOrg*` here; that is the operator while impersonating.
+
+The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA **and** at least one client edge). Existing orgs without those overrides keep type defaults. Clinical nav appears in the **practice** shell when the feature is granted and PHI allows, and in the **operator** shell for standalone clinical tools (Bullseye Simulator, questionnaires). In the **portfolio** shell it appears for practice-group CEs and for **Support Service** orgs (same grant + PHI check). Regular ownership Networks and Investor do **not** see clinical nav on the portfolio sidebar — that is intentional; open a member practice to work in the practice shell. The Support Service arm relies on the server invariant that clinical features are only granted when every outgoing Support Service edge is a HIPAA BA.
 
 There is **no parent “app”** gate — only features matter for customers.
 
@@ -127,7 +135,7 @@ Changes to defaults and overrides emit audit rows with structured **feature** di
 | ------------- | ------------------------------------------------------------------ |
 | **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
 | **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
-| **Portfolio** | Other customer org types (network, buying group, etc.).            |
+| **Portfolio** | Other customer org types (network — including practice-group CEs — support service, investor). |
 
 Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 
@@ -152,8 +160,11 @@ Confirm Organization admin, then **Manage users** in defaults or overrides for t
 **A platform operator needs to debug a customer issue.**  
 Use **Impersonate user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access.
 
-**A buying group wants an extra capability.**  
-Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it).
+**A support-service partner wants an extra capability.**  
+Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it). Clinical access also requires a HIPAA BA on every outgoing Support Service edge (and at least one client). With that invariant in place, a Support Service org that holds clinical features sees Clinical on the portfolio sidebar.
+
+**A network admin cannot see Clinical after opening a practice.**  
+Cross-org features come from the **Network** org’s families/overrides, not the practice’s manager defaults. Re-save the Network in the wizard or turn clinical features on in Feature Access. Ownership Networks still only see Clinical after opening a member practice (practice shell) — they do not get Clinical on the portfolio sidebar. Practice-group CEs see Clinical on the portfolio sidebar when the feature is granted and PHI allows.
 
 ---
 

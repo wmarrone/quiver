@@ -5,6 +5,7 @@ import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { Org } from '../../entities/Org'
+import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
@@ -13,6 +14,7 @@ import { createOrgsRouter } from '../../routes/orgs'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
+import { SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE } from '../../services/featureAccess/supportServiceClinicalBa'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -110,10 +112,22 @@ describeOrSkip(
     let platformOrgSlug: string
     let otherAdminPrincipal: Principal
     const portfolioContext = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
+    const holdingContext = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
     const stakeholderContext = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
     const networkType = ORG_TYPE_BY_KEY.get('network')!.code
     const audType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
     const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
+    const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+    const supportServiceContext = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+
+    async function enableClinicalOverride(orgId: number): Promise<void> {
+      const ovr = new OrgFeatureOverride()
+      ovr.orgId = orgId
+      ovr.roleKey = '*'
+      ovr.featureKey = 'cdr.clinical-review.read'
+      ovr.enabled = true
+      await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+    }
 
     beforeAll(async () => {
       if (!AppDataSource.isInitialized) {
@@ -170,6 +184,10 @@ describeOrSkip(
       expect(audit?.actorUserId).toBe(platformUserId)
       expect(audit?.resourceType).toBe('org')
       expect(audit?.effectiveOrgId).toBe(platformOrgId)
+      const overrides = await AppDataSource.getRepository(OrgFeatureOverride).count({
+        where: { orgId: createdId },
+      })
+      expect(overrides).toBe(0)
 
       const r2 = await request(app)
         .post('/api/orgs')
@@ -307,6 +325,18 @@ describeOrSkip(
       expect(own3.status).toBe(201)
     })
 
+    it('POST /api/orgs network with isPracticeGroup true coerces isHipaaCe true', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+      const r = await request(app)
+        .post('/api/orgs')
+        .send({ name: `PG ${generateSlug()}`, type: networkType, isPracticeGroup: true, isHipaaCe: false })
+      expect(r.status).toBe(201)
+      expect(r.body.isPracticeGroup).toBe(true)
+      expect(r.body.isHipaaCe).toBe(true)
+    })
+
     it('POST /api/orgs aud_practice with isHipaaCe false returns 201 with isHipaaCe true', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
@@ -355,6 +385,212 @@ describeOrSkip(
       expect(String(r.body.detail ?? '')).toContain('Portfolio')
     })
 
+    it('POST /api/orgs/from-scenario creates practice with family overrides and no parent', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'owned_clinic',
+          org: { name: `Clinic ${generateSlug()}`, type: audType },
+          accessFamilies: { clinical: true, financial: true, operational: false },
+        })
+      expect(r.status).toBe(201)
+      expect(r.body.org.type).toBe(audType)
+      expect(r.body.relatedOrgs).toHaveLength(0)
+      const rels = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { targetOrgId: r.body.org.id as number, context: portfolioContext },
+      })
+      expect(rels).toHaveLength(0)
+      const ovrs = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'operational.facilities.manage' },
+      })
+      expect(ovrs[0]?.enabled).toBe(false)
+      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
+      })
+      expect(clinical[0]?.enabled).toBe(true)
+    })
+
+    it('POST /api/orgs/from-scenario attaches parentOrgSlug as portfolio', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'owned_clinic',
+          org: { name: `Clinic ${generateSlug()}`, type: audType },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(201)
+      const rels = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { targetOrgId: r.body.org.id as number, context: portfolioContext },
+      })
+      expect(rels).toHaveLength(1)
+      expect(rels[0]?.sourceOrgId).toBe(parent.id)
+    })
+
+    it('POST /api/orgs/from-scenario attaches parentOrgSlug as holding for a practice group', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'practice_group',
+          org: { name: `Group ${generateSlug()}`, type: networkType, isPracticeGroup: true },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(201)
+      expect(r.body.org.isPracticeGroup).toBe(true)
+      const rels = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { targetOrgId: r.body.org.id as number, context: holdingContext },
+      })
+      expect(rels).toHaveLength(1)
+      expect(rels[0]?.sourceOrgId).toBe(parent.id)
+    })
+
+    it('POST /api/orgs/from-scenario rejects parentOrgSlug on a deactivated parent', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
+      await AppDataSource.getRepository(Org).update({ id: parent.id }, { deactivatedAt: new Date() })
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'owned_clinic',
+          org: { name: `Clinic ${generateSlug()}`, type: audType },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects a practice group parenting another practice group', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const parent = await makeOrg(`Group ${generateSlug()}`, networkType)
+      await AppDataSource.getRepository(Org).update({ id: parent.id }, { isPracticeGroup: true })
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'practice_group',
+          org: { name: `Child ${generateSlug()}`, type: networkType, isPracticeGroup: true },
+          parentOrgSlug: parent.slug,
+        })
+      expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects advanced Support Service clinical without BA', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+      const name = `RCM ${generateSlug()}`
+      const r = await request(app).post('/api/orgs/from-scenario').send({
+        scenarioId: 'advanced',
+        org: { name, type: supportType },
+        accessFamilies: { clinical: true, financial: false, operational: true },
+      })
+      expect(r.status).toBe(400)
+      expect(await AppDataSource.getRepository(Org).findOne({ where: { name } })).toBeNull()
+    })
+
+    it('POST /api/orgs/from-scenario audits families and BA on partner create', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
+      const client = await makeOrg(`Client ${generateSlug()}`, networkType)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'partner_vendor',
+          org: { name: `RCM ${generateSlug()}`, type: supportType },
+          accessFamilies: { clinical: true, financial: false, operational: true },
+          isHipaaBa: true,
+          related: [{ role: 'support_client', orgSlug: client.slug }],
+        })
+      expect(r.status).toBe(201)
+      const orgId = r.body.org.id as number
+      const orgAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_CREATED', resourceId: orgId },
+        order: { id: 'DESC' },
+      })
+      expect(orgAudit?.details).toMatchObject({
+        accessFamilies: { clinical: true, financial: false, operational: true },
+      })
+      expect((orgAudit?.details.featureOverrideCount as number) > 0).toBe(true)
+      const rel = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { sourceOrgId: orgId, targetOrgId: client.id },
+      })
+      expect(rel?.isHipaaBa).toBe(true)
+      const relAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'RELATIONSHIP_CREATED', resourceId: rel!.id },
+        order: { id: 'DESC' },
+      })
+      expect(relAudit?.details).toMatchObject({ isHipaaBa: true })
+    })
+
+    it('POST /api/orgs/from-scenario network_region defaults deny clinical travel', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'network_region',
+          org: { name: `Net ${generateSlug()}`, type: networkType },
+          accessFamilies: { clinical: false, financial: true, operational: true },
+        })
+      expect(r.status).toBe(201)
+      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
+      })
+      expect(clinical[0]?.enabled).toBe(false)
+    })
+
+    it('POST /api/orgs/from-scenario network clinical true writes the grant', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'network_region',
+          org: { name: `Net ${generateSlug()}`, type: networkType },
+          accessFamilies: { clinical: true, financial: true, operational: true },
+        })
+      expect(r.status).toBe(201)
+      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+        where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
+      })
+      expect(clinical[0]?.enabled).toBe(true)
+    })
+
+    it('POST /api/orgs/from-scenario rejects investor clinical families', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const r = await request(app).post('/api/orgs/from-scenario').send({
+        scenarioId: 'investor',
+        org: { name: `Fund ${generateSlug()}`, type: investorType },
+        accessFamilies: { clinical: true, financial: true, operational: false },
+      })
+      expect(r.status).toBe(400)
+    })
+
+    it('POST /api/orgs/from-scenario rejects pairing failure and does not leave the primary org', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const name = `Bad ${generateSlug()}`
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'network_region',
+          org: { name, type: networkType },
+          related: [{ role: 'owned_practice', create: { name: `NotPractice ${generateSlug()}`, type: networkType } }],
+        })
+      expect(r.status).toBe(400)
+      const leftover = await AppDataSource.getRepository(Org).findOne({ where: { name } })
+      expect(leftover).toBeNull()
+    })
+
     it('POST stakeholder with isHipaaBa true returns 400', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
@@ -367,6 +603,92 @@ describeOrSkip(
         isHipaaBa: true,
       })
       expect(r.status).toBe(400)
+    })
+
+    it('POST non-BA support_service from an SS with clinical overrides → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const r = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: false,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+      const rows = await AppDataSource.getRepository(OrgRelationship).find({
+        where: { sourceOrgId: ss.id, targetOrgId: clinic.id, context: supportServiceContext },
+      })
+      expect(rows).toHaveLength(0)
+    })
+
+    it('PATCH non-BA support_service from an SS with clinical overrides → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      const rel = new OrgRelationship()
+      rel.sourceOrgId = ss.id
+      rel.targetOrgId = clinic.id
+      rel.context = supportServiceContext
+      rel.isHipaaBa = false
+      rel.deactivatedAt = null
+      await AppDataSource.getRepository(OrgRelationship).save(rel)
+      await enableClinicalOverride(ss.id)
+      const r = await request(app).patch(`/api/org-relationships/${rel.slug}`).send({
+        isHipaaBa: false,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+    })
+
+    it('PATCH clearing BA while clinical overrides exist → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(created.status).toBe(201)
+      const r = await request(app).patch(`/api/org-relationships/${created.body.slug as string}`).send({
+        isHipaaBa: false,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+      const persisted = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { slug: created.body.slug as string },
+      })
+      expect(persisted?.isHipaaBa).toBe(true)
+    })
+
+    it('DELETE last BA support_service edge while clinical overrides exist → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(created.status).toBe(201)
+      const r = await request(app).delete(`/api/org-relationships/${created.body.slug as string}`)
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+      const persisted = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { slug: created.body.slug as string },
+      })
+      expect(persisted).not.toBeNull()
     })
   },
 )

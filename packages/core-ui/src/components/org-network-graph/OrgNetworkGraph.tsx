@@ -55,6 +55,7 @@ function OrgNetworkGraphInner({
   className,
   onSelectOrg,
   onFiltersChange,
+  renderDrawerActions,
 }: OrgNetworkGraphProps) {
   const [viewMode, setViewMode] = useState<'graph' | 'table'>('graph')
   const [drawerOrg, setDrawerOrg] = useState<OrgResponse | null>(null)
@@ -224,6 +225,7 @@ function OrgNetworkGraphInner({
           }
         }}
         onOpenFullPage={onSelectOrg}
+        actions={drawerOrg != null ? renderDrawerActions?.(drawerOrg) : null}
       />
     </div>
   )

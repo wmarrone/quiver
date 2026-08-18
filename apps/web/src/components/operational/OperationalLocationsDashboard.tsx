@@ -140,8 +140,8 @@ export function OperationalLocationsDashboard({
           title="No locations yet"
           description={
             hideOwnerLink
-              ? 'Add a site to start tracking facilities, leases, and equipment for your practice.'
-              : 'Add a practice site to start tracking facilities across your portfolio.'
+              ? 'Add a location to start tracking facilities, leases, and equipment for your practice.'
+              : 'Add a practice location to start tracking facilities across your portfolio.'
           }
           icon={MapPin}
         />

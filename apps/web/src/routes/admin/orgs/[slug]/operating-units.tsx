@@ -28,10 +28,13 @@ export default function AdminOrgOperatingUnitsRoute() {
         section="Operating units"
       />
       <p className="text-muted-foreground text-sm">
-        Non-overlapping partitions of this practice’s locations for IWMS and VCP Planner.
+        {org?.isPracticeGroup
+          ? 'Group units on this practice group compose leaf units across member EHR practices.'
+          : 'Non-overlapping partitions of this practice’s locations for IWMS and VCP Planner.'}
       </p>
       <OperationalOperatingUnitsList
         ownerPracticeSlug={slug}
+        isPracticeGroup={org?.isPracticeGroup === true}
         unitHref={(unitSlug) =>
           `/admin/orgs/${encodeURIComponent(slug)}/operating-units/${encodeURIComponent(unitSlug)}`
         }

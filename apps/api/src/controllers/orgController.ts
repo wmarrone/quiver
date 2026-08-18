@@ -1,7 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource, type FindOptionsWhere } from 'typeorm'
 import type { OrgListResponse, OrgResponse, PatchOrgRequest } from '@quiver/types'
-import { createOrgRequestSchema, patchOrgRequestSchema } from '@quiver/types'
+import {
+  createOrgFromScenarioRequestSchema,
+  createOrgRequestSchema,
+  patchOrgRequestSchema,
+} from '@quiver/types'
 import {
   EHR_SYSTEM_BY_CODE,
   ORG_TYPE_BY_CODE,
@@ -9,6 +13,7 @@ import {
   PLATFORM_ORG_TYPE_CODE,
 } from '@quiver/types'
 import { Location } from '../entities/Location'
+import { OperatingUnit } from '../entities/OperatingUnit'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
@@ -18,6 +23,15 @@ import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
+import {
+  OrgFromScenarioError,
+  createOrgFromScenario,
+} from '../services/orgs/createOrgFromScenario'
+import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
+import {
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  checkSupportServiceClinicalBa,
+} from '../services/featureAccess/supportServiceClinicalBa'
 
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
@@ -129,6 +143,7 @@ export function createOrgController(dataSource: DataSource): {
   list: RequestHandler
   get: RequestHandler
   create: RequestHandler
+  createFromScenario: RequestHandler
   update: RequestHandler
   deactivate: RequestHandler
 } {
@@ -190,6 +205,7 @@ export function createOrgController(dataSource: DataSource): {
       res.json(orgToResponse(o))
     },
 
+    /** Operator-only. Family grants (`*` overrides) are written by `POST /api/orgs/from-scenario` only. */
     create: async (req: Request, res: Response) => {
       const parsed = parseBody(req.body, createOrgRequestSchema)
       if (!parsed.ok) {
@@ -214,7 +230,6 @@ export function createOrgController(dataSource: DataSource): {
           return
         }
       }
-      const isCe = isHipaaCePracticeType(parsed.value.type) || (parsed.value.isHipaaCe ?? false)
       const ehrSystem = parsed.value.ehrSystem ?? null
       const ehrPracticeIdRaw =
         parsed.value.ehrPracticeId != null && parsed.value.ehrPracticeId.trim() !== ''
@@ -227,12 +242,15 @@ export function createOrgController(dataSource: DataSource): {
         return
       }
       const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
+      const isPracticeGroup =
+        parsed.value.type === networkTypeCode ? (parsed.value.isPracticeGroup ?? false) : false
+      const isCe =
+        isHipaaCePracticeType(parsed.value.type) || isPracticeGroup || (parsed.value.isHipaaCe ?? false)
       const o = repo.create({
         name: parsed.value.name,
         type: parsed.value.type,
         isHipaaCe: isCe,
-        isPracticeGroup:
-          parsed.value.type === networkTypeCode ? (parsed.value.isPracticeGroup ?? false) : false,
+        isPracticeGroup,
         deactivatedAt: null,
         ehrSystem,
         ehrPracticeId,
@@ -277,6 +295,38 @@ export function createOrgController(dataSource: DataSource): {
       res.status(201).json(orgToResponse(o))
     },
 
+    createFromScenario: async (req: Request, res: Response) => {
+      const parsed = parseBody(req.body, createOrgFromScenarioRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      try {
+        const { result, audits } = await createOrgFromScenario(dataSource, parsed.value)
+        const audit = (
+          req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+        ).audit
+        if (audit) {
+          for (const event of audits) {
+            await audit.log(event, p)
+          }
+        }
+        res.status(201).json(result)
+      } catch (e) {
+        if (e instanceof OrgFromScenarioError) {
+          const type =
+            e.status === 409 ? PROBLEM_TYPES.conflict : PROBLEM_TYPES.badRequest
+          sendProblem(res, e.status, type, e.title, e.detail)
+          return
+        }
+        throw e
+      }
+    },
+
     update: async (req: Request, res: Response) => {
       const slug = req.params.slug as string
       const parsed = parseBody(req.body, patchOrgRequestSchema)
@@ -311,23 +361,49 @@ export function createOrgController(dataSource: DataSource): {
       if (parsed.value.name != null) {
         o.name = parsed.value.name
       }
+      const previousType = o.type
       if (parsed.value.type != null) {
         o.type = parsed.value.type
       }
       const effectiveType = parsed.value.type ?? o.type
-      if (isHipaaCePracticeType(effectiveType)) {
-        o.isHipaaCe = true
-      } else if (parsed.value.isHipaaCe != null) {
-        o.isHipaaCe = parsed.value.isHipaaCe
-      }
       if (parsed.value.deactivatedAt === null) {
         o.deactivatedAt = null
       }
       const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
+      const nextIsPracticeGroup =
+        parsed.value.isPracticeGroup != null
+          ? effectiveType === networkTypeCode
+            ? parsed.value.isPracticeGroup
+            : false
+          : effectiveType !== networkTypeCode
+            ? false
+            : o.isPracticeGroup
+      if (o.isPracticeGroup && !nextIsPracticeGroup) {
+        const groupUnit = await dataSource.getRepository(OperatingUnit).findOne({
+          where: { orgId: o.id, deactivatedAt: IsNull() },
+          select: ['id'],
+        })
+        if (groupUnit != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Clear practice-group operating units before turning off the practice group flag.',
+          )
+          return
+        }
+      }
+      const enablingPracticeGroup = !o.isPracticeGroup && nextIsPracticeGroup
       if (parsed.value.isPracticeGroup != null) {
-        o.isPracticeGroup = effectiveType === networkTypeCode ? parsed.value.isPracticeGroup : false
+        o.isPracticeGroup = nextIsPracticeGroup
       } else if (effectiveType !== networkTypeCode) {
         o.isPracticeGroup = false
+      }
+      if (isHipaaCePracticeType(effectiveType) || o.isPracticeGroup) {
+        o.isHipaaCe = true
+      } else if (parsed.value.isHipaaCe != null) {
+        o.isHipaaCe = parsed.value.isHipaaCe
       }
       if (parsed.value.slug != null) {
         if (parsed.value.slug !== o.slug) {
@@ -368,8 +444,36 @@ export function createOrgController(dataSource: DataSource): {
       o.ehrSystem = nextEhrSystem
       o.ehrPracticeId = nextEhrPracticeId
 
+      // Only on the transition into Support Service. An org already sitting in a
+      // violating state must stay patchable so the clinical override can be cleared.
+      if (
+        effectiveType === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+        previousType !== SUPPORT_SERVICE_ORG_TYPE_CODE
+      ) {
+        const ba = await checkSupportServiceClinicalBa(dataSource, o.id, effectiveType)
+        if (!ba.ok) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ba.message)
+          return
+        }
+      }
+
+      let membershipsUpgraded = 0
       try {
-        await repo.save(o)
+        await dataSource.transaction(async (manager) => {
+          await manager.getRepository(Org).save(o)
+          if (enablingPracticeGroup) {
+            const result = await manager
+              .getRepository(UserOrgMembership)
+              .createQueryBuilder()
+              .update(UserOrgMembership)
+              .set({ nonclinicalScope: 1 })
+              .where('org_id = :orgId', { orgId: o.id })
+              .andWhere('deactivated_at IS NULL')
+              .andWhere('nonclinical_scope = 0')
+              .execute()
+            membershipsUpgraded = result.affected ?? 0
+          }
+        })
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -388,7 +492,7 @@ export function createOrgController(dataSource: DataSource): {
       ).audit
       if (audit) {
         const patchForAudit: PatchOrgRequest = { ...parsed.value }
-        if (isHipaaCePracticeType(o.type)) {
+        if (isHipaaCePracticeType(o.type) || o.isPracticeGroup) {
           patchForAudit.isHipaaCe = o.isHipaaCe
         }
         await audit.log(
@@ -396,7 +500,13 @@ export function createOrgController(dataSource: DataSource): {
             action: 'ORG_UPDATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug, patch: patchForAudit },
+            details: {
+              slug: o.slug,
+              patch: patchForAudit,
+              ...(enablingPracticeGroup
+                ? { practiceGroupEnabled: true, membershipsUpgraded }
+                : {}),
+            },
           },
           p,
         )
@@ -426,8 +536,11 @@ export function createOrgController(dataSource: DataSource): {
         )
         return
       }
-      o.deactivatedAt = new Date()
-      await repo.save(o)
+      const pruned = await dataSource.transaction(async (manager) => {
+        o.deactivatedAt = new Date()
+        await manager.getRepository(Org).save(o)
+        return pruneGroupMembershipsReachedThrough(manager, o.id, { includeSelf: false })
+      })
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -437,7 +550,7 @@ export function createOrgController(dataSource: DataSource): {
             action: 'ORG_DEACTIVATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug },
+            details: { slug: o.slug, ...pruned },
           },
           p,
         )

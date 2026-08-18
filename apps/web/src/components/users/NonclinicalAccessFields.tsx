@@ -1,6 +1,6 @@
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import { useSessionQuery } from '@/hooks/useSession'
-import type { NonclinicalScopeKey } from '@quiver/types'
+import type { NonclinicalScopeKey, OperatingUnitKind } from '@quiver/types'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
   Field,
@@ -26,6 +26,8 @@ type NonclinicalAccessFieldsProps = {
   /** Override the unit picker (e.g. membership in another org). */
   units?: { slug: string; name: string }[]
   allowPracticeWide?: boolean
+  entirePracticeLabel?: string
+  onlyKind?: OperatingUnitKind
 }
 
 export function NonclinicalAccessFields({
@@ -36,6 +38,8 @@ export function NonclinicalAccessFields({
   idPrefix = 'nonclinical',
   units: unitsOverride,
   allowPracticeWide: allowPracticeWideOverride,
+  entirePracticeLabel = 'Entire practice',
+  onlyKind,
 }: NonclinicalAccessFieldsProps) {
   const { data: session } = useSessionQuery()
   const unitsQuery = useOperatingUnitsList({})
@@ -44,13 +48,15 @@ export function NonclinicalAccessFields({
   const allowPracticeWide = allowPracticeWideOverride ?? callerKind !== 'units'
   const units = useMemo(() => {
     if (unitsOverride != null) return unitsOverride
-    const rows = (unitsQuery.data ?? []).filter((u) => u.deactivatedAt == null)
+    const rows = (unitsQuery.data ?? []).filter(
+      (u) => u.deactivatedAt == null && (onlyKind == null || u.kind === onlyKind),
+    )
     if (callerKind === 'units') {
       const mine = new Set(callerSlugs)
       return rows.filter((u) => mine.has(u.slug))
     }
     return rows.map((u) => ({ slug: u.slug, name: u.name }))
-  }, [unitsOverride, unitsQuery.data, callerKind, callerSlugs])
+  }, [unitsOverride, unitsQuery.data, callerKind, callerSlugs, onlyKind])
 
   if (!visible) {
     return null
@@ -99,10 +105,10 @@ export function NonclinicalAccessFields({
             <RadioGroupItem value="practice" id={`${idPrefix}-practice`} disabled={disabled} />
             <div className="flex flex-col gap-0.5">
               <Label htmlFor={`${idPrefix}-practice`} className="font-normal">
-                Entire practice
+                {entirePracticeLabel}
               </Label>
               <p className="text-muted-foreground text-xs">
-                Current and future operating units, including unassigned sites.
+                Current and future operating units, including unassigned locations.
               </p>
             </div>
           </div>
@@ -114,7 +120,7 @@ export function NonclinicalAccessFields({
               Selected operating units
             </Label>
             <p className="text-muted-foreground text-xs">
-              Only the units checked below. Unassigned sites are excluded.
+              Only the units checked below. Unassigned locations are excluded.
             </p>
           </div>
         </div>

@@ -87,9 +87,7 @@ describe('Admin org detail section routes', () => {
     )
     expect(document.querySelector('#org-relationships')).not.toBeNull()
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Set portfolio network (ownership)' }),
-      ).toBeInTheDocument(),
+      expect(screen.getAllByRole('button', { name: 'Set parent network' }).length).toBeGreaterThan(0),
     )
   })
 
@@ -128,6 +126,9 @@ describe('Admin org detail section routes', () => {
       ownerName: 'Acme',
       name: 'Core',
       code: null,
+      kind: 'leaf' as const,
+      memberLeafUnits: [],
+      memberLocations: [],
       deactivatedAt: null,
       createdAt: '2025-01-01T00:00:00.000Z',
       updatedAt: '2025-01-01T00:00:00.000Z',
@@ -157,6 +158,9 @@ describe('Admin org detail section routes', () => {
       ownerName: 'Acme',
       name: 'Core',
       code: null,
+      kind: 'leaf' as const,
+      memberLeafUnits: [],
+      memberLocations: [],
       deactivatedAt: null,
       createdAt: '2025-01-01T00:00:00.000Z',
       updatedAt: '2025-01-01T00:00:00.000Z',

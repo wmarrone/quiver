@@ -36,6 +36,7 @@ import type { AuditLogEvent } from '../audit/AuditLogWriter'
 import type { Principal } from '../../types/principal'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import { applyPatchFields } from '../../util/patch'
+import { deleteDirectGroupMembershipsForLocations } from './expandOperatingUnit'
 import { resolveOpsWriteTarget, type OpsWriteTarget } from './opsScopeWriteTarget'
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -1022,6 +1023,9 @@ export async function runLocationImport(
           if (n.operatingUnitId !== l.operatingUnitId) {
             l.operatingUnitId = n.operatingUnitId
             ch.push('operatingUnit')
+            if (n.operatingUnitId != null) {
+              await deleteDirectGroupMembershipsForLocations(em, [l.id])
+            }
           }
         }
         const row = await repo.save(l)

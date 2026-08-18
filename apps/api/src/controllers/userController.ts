@@ -9,6 +9,7 @@ import {
   createUserRequestSchema,
   ensureUserFromEhrUserRequestSchema,
   isPracticeOrgTypeCode,
+  orgUsesNonclinicalGrants,
   patchUserRequestSchema,
   USER_PROVISIONING_STATUS_BY_KEY,
 } from '@quiver/types'
@@ -403,11 +404,12 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const orgUsesGrants = orgUsesNonclinicalGrants(owningOrg.type, owningOrg.isPracticeGroup)
       const grantInput: GrantWriteInput = {
         nonclinicalScope: parsed.value.nonclinicalScope,
         operatingUnitSlugs: parsed.value.operatingUnitSlugs,
       }
-      const prepared = await prepareGrantWrite(dataSource, p, orgId, orgIsPractice, grantInput)
+      const prepared = await prepareGrantWrite(dataSource, p, orgId, orgUsesGrants, grantInput)
       if (!prepared.ok) {
         await sendGrantPrepareFailure(req, res, p, prepared)
         return
@@ -558,6 +560,7 @@ export function createUserController(dataSource: DataSource): {
         return
       }
       const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const orgUsesGrants = orgUsesNonclinicalGrants(owningOrg.type, owningOrg.isPracticeGroup)
       if (parsed.value.isProvider === true && !orgIsPractice) {
         problems.invalidRole(res)
         return
@@ -569,7 +572,7 @@ export function createUserController(dataSource: DataSource): {
           nonclinicalScope: parsed.value.nonclinicalScope ?? currentGrant.nonclinicalScope,
           operatingUnitSlugs: parsed.value.operatingUnitSlugs ?? currentGrant.operatingUnitSlugs,
         }
-        const prepared = await prepareGrantWrite(dataSource, p, orgId, orgIsPractice, desired)
+        const prepared = await prepareGrantWrite(dataSource, p, orgId, orgUsesGrants, desired)
         if (!prepared.ok) {
           await sendGrantPrepareFailure(req, res, p, prepared)
           return
@@ -828,13 +831,13 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      if (!isPracticeOrgTypeCode(org.type)) {
+      if (!orgUsesNonclinicalGrants(org.type, org.isPracticeGroup)) {
         sendProblem(
           res,
           400,
           PROBLEM_TYPES.badRequest,
           'Invalid organization',
-          'Practice-wide grants apply only to practice organizations.',
+          'Practice-wide grants apply only to practice or practice-group organizations.',
         )
         return
       }
