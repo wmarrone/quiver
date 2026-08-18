@@ -2,6 +2,12 @@
  * Practice-group operating units: composition join tables, and backfill
  * existing practice-group memberships to entire-group so turning on grants
  * does not lock out current Network hats (column default is none).
+ *
+ * The backfill upgrades every active practice-group membership currently at
+ * `none` (0). Before this branch that column was inert on those orgs, so a
+ * deliberate `none` cannot be distinguished from the default.
+ *
+ * `down()` drops the join tables and does not revert the scope backfill.
  */
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 

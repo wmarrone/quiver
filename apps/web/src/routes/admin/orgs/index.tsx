@@ -60,15 +60,17 @@ export default function AdminOrgsListRoute() {
               </Button>
             ) : null}
           </DialogHeader>
-          <OrgCreateWizard
-            hideChangeScenarioButton
-            onChangeScenarioReady={onChangeScenarioReady}
-            onSuccess={(org) => {
-              setCreateOpen(false)
-              navigate(`/admin/orgs/${org.slug}`)
-            }}
-            onCancel={() => setCreateOpen(false)}
-          />
+          {createOpen ? (
+            <OrgCreateWizard
+              hideChangeScenarioButton
+              onChangeScenarioReady={onChangeScenarioReady}
+              onSuccess={(org) => {
+                setCreateOpen(false)
+                navigate(`/admin/orgs/${org.slug}`)
+              }}
+              onCancel={() => setCreateOpen(false)}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

@@ -1,6 +1,6 @@
 # Organization multi-capacity, collections, and lifecycle — design & implementation guide
 
-> Status: **design guidance** (not fully implemented). Last updated: 2026-08-14.
+> Status: **design guidance** (not fully implemented). Last updated: 2026-08-17.
 >
 > Audience: platform admins, product, and engineers extending tenancy, access, CRM, and IWMS.
 >
@@ -541,8 +541,8 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | **Structural access** | Authorization from membership + relationship graph walk (via `CrossOrgAccessResolver`)                                                                       |
 | **Rollup Network**    | A read-only Network created to group orgs for reporting; the **preferred** overlay (edges-first)                                                             |
 | **Collection**        | Named set of orgs with read-only grantees; last-resort overlay for arbitrary cross-tree cuts, resolved through `CrossOrgAccessResolver` (non-PHI, non-write) |
-| **Practice group**    | Network flagged `is_practice_group` for one legal practice on multiple EHR instances; also a HIPAA covered entity (`is_hipaa_ce`). May own **group** operating units that compose leaf units across member practices |
-| **Group operating unit** | Operating unit whose `org_id` is a practice-group Network; members are leaf units (preferred) plus optional unassigned locations. Exclusive with other group units |
+| **Practice group**    | Network flagged `is_practice_group` for one legal practice on multiple EHR instances; also a HIPAA covered entity (`is_hipaa_ce`). May own **group** operating units that compose leaf units across member practices. Flipping the flag on upgrades memberships still at `none` to entire-group |
+| **Group operating unit** | Operating unit whose `org_id` is a practice-group Network; members are leaf units (preferred) plus optional unassigned locations. Exclusive with other group units. Memberships are **pruned** when a member practice leaves ops scope (edge remove or practice deactivate); reactivation does not restore them |
 | **Product family**    | Clinical vs business grouping **derived** from a feature's nav category (admin/defaults lens only)                                                           |
 | **Lifecycle CRM**     | Deal/integration records hanging off Network/practice orgs                                                                                                   |
 | **IWMS**              | Facilities / leases / assets product (`a:IWMS`), location-scoped                                                                                             |
@@ -561,3 +561,4 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | 2026-08-14 | List-launched org create has no upward parent. Children are created from the parent org (Overview / Relationships / Network) via `parentOrgSlug`. |
 | 2026-08-17 | §9.2: Support Service IWMS access is implemented (`resolveOpsScope` follows SS edges; writes need any grant, not `full`). |
 | 2026-08-17 | Practice-group operating units: group units on `is_practice_group` Networks compose leaf units across member EHRs. Waterloo-across-EHRs is a group unit + Network hat, not a shadow Network. |
+| 2026-08-17 | Group-unit membership cascade on portfolio/holding remove and practice deactivate (lossy on reactivate). Practice-group flip-on backfills `nonclinical_scope`. Support Service clinical nav on the portfolio shell; regular ownership Networks do not get Clinical there. Franchise/buying-group retirement migration writes no `audit_log` rows and `down()` is a no-op — compliance sign-off still required. |

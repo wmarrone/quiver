@@ -12,6 +12,8 @@
  *
  * No audit_log rows: actor_org_id is required and RELATIONSHIP_DELETED / ORG_UPDATED
  * mean an operator principal. typeorm_migrations is the record for this retirement.
+ * `down()` is a no-op — retired vocabularies are not re-seeded. Compliance
+ * sign-off is still required before this ships to a shared environment.
  */
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 

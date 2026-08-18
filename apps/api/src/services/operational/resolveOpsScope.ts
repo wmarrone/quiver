@@ -1,4 +1,4 @@
-import { IsNull, type DataSource } from 'typeorm'
+import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
@@ -11,6 +11,8 @@ const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
 
 /** Max hops matching CrossOrgAccessResolver (network-of-networks + practice). */
 const MAX_DEPTH = 5
+
+type Db = DataSource | EntityManager
 
 export type OpsScopeOrg = {
   id: number
@@ -68,10 +70,10 @@ export type OpsScopeResolution = {
  * so list/write behavior matches the pre-portfolio-scoping single-org model.
  */
 export async function resolveOpsScope(
-  dataSource: DataSource,
+  db: Db,
   effectiveOrgId: number,
 ): Promise<OpsScopeResolution | null> {
-  const orgRepo = dataSource.getRepository(Org)
+  const orgRepo = db.getRepository(Org)
   const self = await orgRepo.findOne({
     where: { id: effectiveOrgId, deactivatedAt: IsNull() },
   })
@@ -87,13 +89,13 @@ export async function resolveOpsScope(
   }
 
   const practicesById = new Map<number, OpsScopeOrg>()
-  for (const p of await collectDownwardPractices(dataSource, effectiveOrgId, 0)) {
+  for (const p of await collectDownwardPractices(db, effectiveOrgId, 0)) {
     practicesById.set(p.id, p)
   }
 
   const coverageNetworks =
     self.type === SUPPORT_SERVICE_ORG_TYPE
-      ? await collectSupportServiceCoverage(dataSource, effectiveOrgId, practicesById)
+      ? await collectSupportServiceCoverage(db, effectiveOrgId, practicesById)
       : []
   coverageNetworks.sort((a, b) => a.name.localeCompare(b.name))
 
@@ -125,10 +127,10 @@ export async function resolveOpsScope(
  * still get empty results rather than throwing).
  */
 export async function resolveOpsScopeOrgIds(
-  dataSource: DataSource,
+  db: Db,
   effectiveOrgId: number,
 ): Promise<number[]> {
-  const resolved = await resolveOpsScope(dataSource, effectiveOrgId)
+  const resolved = await resolveOpsScope(db, effectiveOrgId)
   if (resolved == null) {
     return [effectiveOrgId]
   }
@@ -141,12 +143,12 @@ export async function resolveOpsScopeOrgIds(
  * for portfolio/holding practices (depth 1 already consumed by the SS hop).
  */
 async function collectSupportServiceCoverage(
-  dataSource: DataSource,
+  db: Db,
   startOrgId: number,
   practicesById: Map<number, OpsScopeOrg>,
 ): Promise<OpsScopeOrg[]> {
-  const relRepo = dataSource.getRepository(OrgRelationship)
-  const orgRepo = dataSource.getRepository(Org)
+  const relRepo = db.getRepository(OrgRelationship)
+  const orgRepo = db.getRepository(Org)
   const edges = await relRepo.find({
     where: {
       sourceOrgId: startOrgId,
@@ -182,7 +184,7 @@ async function collectSupportServiceCoverage(
         name: next.name,
         type: next.type,
       })
-      for (const p of await collectDownwardPractices(dataSource, next.id, 1)) {
+      for (const p of await collectDownwardPractices(db, next.id, 1)) {
         practicesById.set(p.id, p)
       }
     }
@@ -192,12 +194,12 @@ async function collectSupportServiceCoverage(
 }
 
 async function collectDownwardPractices(
-  dataSource: DataSource,
+  db: Db,
   startOrgId: number,
   startDepth: number,
 ): Promise<OpsScopeOrg[]> {
-  const relRepo = dataSource.getRepository(OrgRelationship)
-  const orgRepo = dataSource.getRepository(Org)
+  const relRepo = db.getRepository(OrgRelationship)
+  const orgRepo = db.getRepository(Org)
 
   const visited = new Set<number>([startOrgId])
   const queue: Array<{ orgId: number; depth: number }> = [

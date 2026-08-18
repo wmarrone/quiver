@@ -222,7 +222,7 @@ describe('vcpPlannerController scope params', () => {
     expect(bag.status).toBe(404)
     expect(bag.body).toMatchObject({
       title: 'Operating unit has no locations',
-      detail: 'operatingUnitSlug resolves to zero locations in this practice rollup',
+      detail: 'operatingUnitSlug resolves to zero locations',
     })
     expect(getActuals).not.toHaveBeenCalled()
   })

@@ -168,19 +168,17 @@ function allowedRolesForScenario(
   return new Set()
 }
 
+type PersistableRelatedRole = Exclude<OrgWizardRelatedRole, 'owning_network' | 'parent_network'>
+
 function edgeForRole(
-  role: OrgWizardRelatedRole,
+  role: PersistableRelatedRole,
   primary: Org,
   related: Org,
 ): { source: Org; target: Org; context: number } {
   switch (role) {
-    case 'owning_network':
-      return { source: related, target: primary, context: PORTFOLIO }
     case 'member_practice':
     case 'owned_practice':
       return { source: primary, target: related, context: PORTFOLIO }
-    case 'parent_network':
-      return { source: related, target: primary, context: HOLDING }
     case 'owned_group':
       return { source: primary, target: related, context: HOLDING }
     case 'stakeholder_target':
@@ -415,12 +413,24 @@ function assertSupportClinicalRequiresBa(
   orgType: number,
   families: AccessFamilies | null,
   isHipaaBa: boolean | undefined,
+  related: CreateOrgFromScenarioRequest['related'],
 ): void {
-  if (orgType === SUPPORT_CODE && families?.clinical === true && isHipaaBa !== true) {
+  if (orgType !== SUPPORT_CODE || families?.clinical !== true) {
+    return
+  }
+  if (isHipaaBa !== true) {
     throw new OrgFromScenarioError(
       400,
       'Invalid request',
       'HIPAA BA is required when a Support Service org is granted clinical access.',
+    )
+  }
+  const hasClient = (related ?? []).some((item) => item.role === 'support_client')
+  if (!hasClient) {
+    throw new OrgFromScenarioError(
+      400,
+      'Invalid request',
+      'A Support Service org with clinical access needs at least one client organization.',
     )
   }
 }
@@ -456,7 +466,7 @@ export async function createOrgFromScenario(
   const { primary, relatedOrgs } = await dataSource.transaction(async (em) => {
     const primary = await persistOrg(em, body.org, { isPracticeGroup: primaryForcedPg })
     const families = resolveFamilies(body, primary.type)
-    assertSupportClinicalRequiresBa(primary.type, families, body.isHipaaBa)
+    assertSupportClinicalRequiresBa(primary.type, families, body.isHipaaBa, body.related)
     const featureOverrideCount = families != null ? await applyFamilies(em, primary.id, families) : 0
     audits.push({
       action: 'ORG_CREATED',
@@ -501,10 +511,7 @@ export async function createOrgFromScenario(
         }
         other = found
       } else {
-        const createForcedPg =
-          item.role === 'owned_group' ? true : item.role === 'owning_network' || item.role === 'parent_network'
-            ? false
-            : undefined
+        const createForcedPg = item.role === 'owned_group' ? true : undefined
         other = await persistOrg(em, item.create, { isPracticeGroup: createForcedPg })
         const nestedFamilies =
           other.type === INVESTOR_CODE
@@ -529,6 +536,13 @@ export async function createOrgFromScenario(
         })
       }
       assertRelatedType(item.role, other)
+      if (item.role === 'owning_network' || item.role === 'parent_network') {
+        throw new OrgFromScenarioError(
+          400,
+          'Invalid request',
+          'A parent is attached with parentOrgSlug, not related owning_network or parent_network.',
+        )
+      }
       const edge = edgeForRole(item.role, primary, other)
       const isHipaaBa = edge.context === SUPPORT_SERVICE ? (body.isHipaaBa ?? false) : false
       await persistRelationshipEdge(em, edge, isHipaaBa, audits)

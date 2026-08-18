@@ -42,11 +42,14 @@ export function OrgCreateFromParentDialog({
   onCreated,
 }: OrgCreateFromParentDialogProps) {
   const [canChangeScenario, setCanChangeScenario] = useState(false)
+  const [activeScenarioId, setActiveScenarioId] = useState<OrgCreationScenarioId | undefined>(
+    initialScenarioId,
+  )
   const resetScenarioRef = useRef<(() => void) | null>(null)
   const available = useMemo(() => scenariosForParent(parent), [parent])
   const title = dialogTitleForParentCreate(
     parent,
-    initialScenarioId ?? (available.length === 1 ? available[0]?.id : undefined),
+    activeScenarioId ?? (available.length === 1 ? available[0]?.id : undefined),
   )
 
   const onChangeScenarioReady = useCallback((fn: (() => void) | null) => {
@@ -62,6 +65,7 @@ export function OrgCreateFromParentDialog({
         if (!next) {
           setCanChangeScenario(false)
           resetScenarioRef.current = null
+          setActiveScenarioId(initialScenarioId)
         }
       }}
     >
@@ -89,6 +93,9 @@ export function OrgCreateFromParentDialog({
             hideChangeScenarioButton
             onChangeScenarioReady={onChangeScenarioReady}
             launch={{ source: 'parent', parent, initialScenarioId }}
+            onScenarioChange={(s) => {
+              setActiveScenarioId(s?.id)
+            }}
             onSuccess={onCreated}
             onCancel={() => onOpenChange(false)}
           />

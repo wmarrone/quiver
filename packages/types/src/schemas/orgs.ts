@@ -204,6 +204,17 @@ export const createOrgFromScenarioRequestSchema = z
         path: ['isHipaaBa'],
       })
     }
+    if (clinicalOn) {
+      const hasClient = (v.related ?? []).some((r) => r.role === 'support_client')
+      if (!hasClient) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'A Support Service org with clinical access needs at least one client organization.',
+          path: ['related'],
+        })
+      }
+    }
     const upward = (v.related ?? []).some(
       (r) => r.role === 'owning_network' || r.role === 'parent_network',
     )

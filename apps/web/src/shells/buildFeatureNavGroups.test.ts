@@ -316,6 +316,43 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 
+  it('shows clinical nav in the portfolio shell for a Support Service org', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'portfolio',
+      principal: principal({
+        orgType: 5,
+        homeOrgType: 5,
+        canAccessPhi: true,
+      }),
+      features: {
+        features: ['cdr.clinical-review.read', 'bullseye.viewer'],
+      },
+      includeLocations: false,
+    })
+    const titles = groups.flatMap((g) => g.items.map((i) => i.title))
+    expect(titles).toContain('Clinical Data Review')
+    expect(titles).toContain('Bullseye Viewer')
+  })
+
+  it('hides PHI clinical nav in the portfolio shell for a Support Service org when canAccessPhi is false', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'portfolio',
+      principal: principal({
+        orgType: 5,
+        homeOrgType: 5,
+        canAccessPhi: false,
+      }),
+      features: {
+        features: ['cdr.clinical-review.read', 'bullseye.viewer', 'financial.dashboard.portfolio'],
+      },
+      includeLocations: false,
+    })
+    const titles = groups.flatMap((g) => g.items.map((i) => i.title))
+    expect(titles).not.toContain('Clinical Data Review')
+    expect(titles).not.toContain('Bullseye Viewer')
+    expect(groups.some((g) => g.label === 'Financial')).toBe(true)
+  })
+
   it('shows clinical nav in the practice shell when features and PHI allow', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',

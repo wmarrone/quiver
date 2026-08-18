@@ -53,14 +53,39 @@ function ds(opts: {
         return {
           findOne: async ({ where }: { where: { id: number } }) =>
             orgs.find((o) => o.id === where.id && o.deactivatedAt == null) ?? null,
+          find: async ({ where }: { where: { id?: unknown } }) => {
+            const ids =
+              where.id != null &&
+              typeof where.id === 'object' &&
+              'value' in where.id &&
+              Array.isArray((where.id as { value: unknown }).value)
+                ? ((where.id as { value: number[] }).value)
+                : typeof where.id === 'number'
+                  ? [where.id]
+                  : null
+            return orgs.filter(
+              (o) =>
+                o.deactivatedAt == null && (ids == null || ids.includes(o.id)),
+            )
+          },
         }
       }
       if (e === OperatingUnitMemberUnit) {
         return {
-          find: async ({ where }: { where: { groupUnitId?: number } }) =>
-            leafLinks.filter((r) =>
-              where.groupUnitId == null ? true : r.groupUnitId === where.groupUnitId,
-            ),
+          find: async ({ where }: { where: { groupUnitId?: unknown } }) => {
+            const ids =
+              where.groupUnitId != null &&
+              typeof where.groupUnitId === 'object' &&
+              'value' in where.groupUnitId &&
+              Array.isArray((where.groupUnitId as { value: unknown }).value)
+                ? ((where.groupUnitId as { value: number[] }).value)
+                : typeof where.groupUnitId === 'number'
+                  ? [where.groupUnitId]
+                  : null
+            return leafLinks.filter((r) =>
+              ids == null ? true : ids.includes(r.groupUnitId),
+            )
+          },
         }
       }
       if (e === UserOrgMembership) {
@@ -325,9 +350,14 @@ describe('resolveNonclinicalScopeForIdentity', () => {
     expect(s).toEqual({ kind: 'none' })
   })
 
-  it('intersectNonclinicalScopeWithOrg keeps only the target practice locations', async () => {
+  it('intersectNonclinicalScopeWithOrg keeps only the target practice locations and units', async () => {
     const narrowed = await intersectNonclinicalScopeWithOrg(
       ds({
+        units: [
+          { id: 9, orgId: 50, slug: 'waterloo', deactivatedAt: null },
+          { id: 21, orgId: 10, slug: 'waterloo-a', deactivatedAt: null },
+          { id: 22, orgId: 11, slug: 'waterloo-b', deactivatedAt: null },
+        ],
         locations: [
           { id: 301, orgId: 10, operatingUnitId: 21, deactivatedAt: null },
           { id: 401, orgId: 11, operatingUnitId: 22, deactivatedAt: null },
@@ -344,7 +374,29 @@ describe('resolveNonclinicalScopeForIdentity', () => {
     expect(narrowed.kind).toBe('units')
     if (narrowed.kind === 'units') {
       expect(narrowed.locationIds).toEqual([301])
-      expect(narrowed.operatingUnitSlugs).toEqual(['waterloo'])
+      expect(narrowed.operatingUnitIds).toEqual([21])
+      expect(narrowed.operatingUnitSlugs).toEqual(['waterloo-a'])
+    }
+  })
+
+  it('intersectNonclinicalScopeWithOrg still narrows units when locationIds is empty', async () => {
+    const narrowed = await intersectNonclinicalScopeWithOrg(
+      ds({
+        units: [{ id: 21, orgId: 10, slug: 'waterloo-a', deactivatedAt: null }],
+      }),
+      {
+        kind: 'units',
+        operatingUnitIds: [9, 21],
+        operatingUnitSlugs: ['waterloo', 'waterloo-a'],
+        locationIds: [],
+      },
+      10,
+    )
+    expect(narrowed.kind).toBe('units')
+    if (narrowed.kind === 'units') {
+      expect(narrowed.locationIds).toEqual([])
+      expect(narrowed.operatingUnitIds).toEqual([21])
+      expect(narrowed.operatingUnitSlugs).toEqual(['waterloo-a'])
     }
   })
 })

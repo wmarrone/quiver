@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import { Location } from '../../../entities/Location'
 import { OperatingUnit } from '../../../entities/OperatingUnit'
 import { OperatingUnitMemberLocation } from '../../../entities/OperatingUnitMemberLocation'
@@ -58,6 +58,14 @@ function makeDs(seed: {
         return {
           findOne: async ({ where }: { where: { id: number } }) =>
             seed.orgs.find((o) => o.id === where.id && o.deactivatedAt == null) ?? null,
+          find: async ({ where }: { where: { id?: unknown; deactivatedAt?: unknown } }) => {
+            const ids = inValues(where.id)
+            return seed.orgs.filter((o) => {
+              if (ids != null && !ids.includes(o.id)) return false
+              if (isNullOp(where.deactivatedAt) && o.deactivatedAt != null) return false
+              return true
+            })
+          },
         }
       }
       if (e === OperatingUnit) {
@@ -99,10 +107,14 @@ function makeDs(seed: {
       }
       if (e === OperatingUnitMemberUnit) {
         return {
-          find: async ({ where }: { where: { groupUnitId?: number; leafUnitId?: unknown } }) => {
+          find: async ({ where }: { where: { groupUnitId?: unknown; leafUnitId?: unknown } }) => {
+            const groupIds = inValues(where.groupUnitId)
             const leafIds = inValues(where.leafUnitId)
             return leafLinks.filter((r) => {
-              if (where.groupUnitId != null && r.groupUnitId !== where.groupUnitId) return false
+              if (typeof where.groupUnitId === 'number' && r.groupUnitId !== where.groupUnitId) {
+                return false
+              }
+              if (groupIds != null && !groupIds.includes(r.groupUnitId)) return false
               if (leafIds != null && !leafIds.includes(r.leafUnitId)) return false
               return true
             })
@@ -111,10 +123,14 @@ function makeDs(seed: {
       }
       if (e === OperatingUnitMemberLocation) {
         return {
-          find: async ({ where }: { where: { groupUnitId?: number; locationId?: unknown } }) => {
+          find: async ({ where }: { where: { groupUnitId?: unknown; locationId?: unknown } }) => {
+            const groupIds = inValues(where.groupUnitId)
             const locIds = inValues(where.locationId)
             return locLinks.filter((r) => {
-              if (where.groupUnitId != null && r.groupUnitId !== where.groupUnitId) return false
+              if (typeof where.groupUnitId === 'number' && r.groupUnitId !== where.groupUnitId) {
+                return false
+              }
+              if (groupIds != null && !groupIds.includes(r.groupUnitId)) return false
               if (locIds != null && !locIds.includes(r.locationId)) return false
               return true
             })
@@ -289,7 +305,7 @@ describe('deleteDirectGroupMembershipsForLocations', () => {
         }
         return {}
       },
-    } as unknown as import('typeorm').EntityManager
+    } as unknown as EntityManager
     await deleteDirectGroupMembershipsForLocations(db, [LOC_UNASSIGNED, LOC_UNASSIGNED])
     expect(deleted).toHaveLength(1)
   })

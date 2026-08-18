@@ -114,7 +114,7 @@ When the user is acting **cross-org** (`X-Org-Context` is another org they can r
 2. Then the same override / default lookup runs against the acting user’s **home** org (`orgId` / `orgType` — the Network, Investor, or Support Service they belong to), not the practice they opened.
 3. Do not use Passport `homeOrg*` here; that is the operator while impersonating.
 
-The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA). Existing orgs without those overrides keep type defaults. Clinical nav appears in the **practice** shell when the feature is granted and PHI allows. Practice-group CEs stay in the **portfolio** shell and see the same clinical links there when granted + PHI; regular Networks, Investor, and Support Service do not see clinical nav on the portfolio sidebar.
+The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA **and** at least one client edge). Existing orgs without those overrides keep type defaults. Clinical nav appears in the **practice** shell when the feature is granted and PHI allows, and in the **operator** shell for standalone clinical tools (Bullseye Simulator, questionnaires). In the **portfolio** shell it appears for practice-group CEs and for **Support Service** orgs (same grant + PHI check). Regular ownership Networks and Investor do **not** see clinical nav on the portfolio sidebar — that is intentional; open a member practice to work in the practice shell. The Support Service arm relies on the server invariant that clinical features are only granted when every outgoing Support Service edge is a HIPAA BA.
 
 There is **no parent “app”** gate — only features matter for customers.
 
@@ -161,10 +161,10 @@ Confirm Organization admin, then **Manage users** in defaults or overrides for t
 Use **Impersonate user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access.
 
 **A support-service partner wants an extra capability.**  
-Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it). Clinical access also requires a HIPAA BA on the Support Service edge.
+Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it). Clinical access also requires a HIPAA BA on every outgoing Support Service edge (and at least one client). With that invariant in place, a Support Service org that holds clinical features sees Clinical on the portfolio sidebar.
 
 **A network admin cannot see Clinical after opening a practice.**  
-Cross-org features come from the **Network** org’s families/overrides, not the practice’s manager defaults. Re-save the Network in the wizard or turn clinical features on in Feature Access. Ownership Networks still only see Clinical after opening a member practice (practice shell). Practice-group CEs see Clinical on the portfolio sidebar when the feature is granted and PHI allows.
+Cross-org features come from the **Network** org’s families/overrides, not the practice’s manager defaults. Re-save the Network in the wizard or turn clinical features on in Feature Access. Ownership Networks still only see Clinical after opening a member practice (practice shell) — they do not get Clinical on the portfolio sidebar. Practice-group CEs see Clinical on the portfolio sidebar when the feature is granted and PHI allows.
 
 ---
 

@@ -16,8 +16,7 @@ import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
 import {
   expandOperatingUnitsToLocationIds,
-  isGroupOperatingUnit,
-  memberLeafUnitIds,
+  memberLeafUnitIdsFor,
 } from '../operational/expandOperatingUnit'
 
 export type NonclinicalScope =
@@ -119,12 +118,8 @@ export async function resolveNonclinicalScopeForIdentity(
   }
 
   const grantedIds = units.map((u) => u.id)
-  const descendantIds: number[] = []
-  for (const unit of units) {
-    if (await isGroupOperatingUnit(dataSource, unit)) {
-      descendantIds.push(...(await memberLeafUnitIds(dataSource, unit.id)))
-    }
-  }
+  const descendantByGroup = await memberLeafUnitIdsFor(dataSource, grantedIds)
+  const descendantIds = [...descendantByGroup.values()].flat()
   const operatingUnitIds = [...new Set([...grantedIds, ...descendantIds])]
   const locationIds = await expandOperatingUnitsToLocationIds(dataSource, grantedIds)
 
@@ -136,19 +131,33 @@ export async function resolveNonclinicalScopeForIdentity(
   }
 }
 
-/** Narrow a unit grant to locations owned by `targetOrgId` (downward X-Org-Context). */
+/** Narrow a unit grant to units and locations owned by `targetOrgId` (downward X-Org-Context). */
 export async function intersectNonclinicalScopeWithOrg(
   dataSource: DataSource,
   scope: NonclinicalScope,
   targetOrgId: number,
 ): Promise<NonclinicalScope> {
   if (scope.kind !== 'units') return scope
-  if (scope.locationIds.length === 0) return scope
-  const locs = await dataSource.getRepository(Location).find({
-    where: { id: In(scope.locationIds), orgId: targetOrgId, deactivatedAt: IsNull() },
-    select: ['id'],
-  })
-  return { ...scope, locationIds: locs.map((l) => l.id) }
+  const locs =
+    scope.locationIds.length === 0
+      ? []
+      : await dataSource.getRepository(Location).find({
+          where: { id: In(scope.locationIds), orgId: targetOrgId, deactivatedAt: IsNull() },
+          select: ['id'],
+        })
+  const units =
+    scope.operatingUnitIds.length === 0
+      ? []
+      : await dataSource.getRepository(OperatingUnit).find({
+          where: { id: In(scope.operatingUnitIds), orgId: targetOrgId, deactivatedAt: IsNull() },
+          select: ['id', 'slug'],
+        })
+  return {
+    kind: 'units',
+    operatingUnitIds: units.map((u) => u.id),
+    operatingUnitSlugs: units.map((u) => u.slug),
+    locationIds: locs.map((l) => l.id),
+  }
 }
 
 export async function resolveNonclinicalScope(

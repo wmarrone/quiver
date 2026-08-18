@@ -267,6 +267,88 @@ describe('OrgCreateWizard', () => {
     })
   })
 
+  it('drops stale related rows when Advanced type changes', async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    renderWithProviders(<OrgCreateWizard onSuccess={onSuccess} />)
+    await user.click(screen.getByRole('button', { name: 'Advanced' }))
+    await user.click(screen.getAllByRole('combobox')[0]!)
+    await user.click(screen.getByRole('option', { name: 'Network' }))
+    await user.type(screen.getByLabelText(/^name$/i), 'Manual Network')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getAllByRole('button', { name: 'Pick existing' })[0]!)
+    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByRole('option', { name: /hillside audiology/i }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getAllByRole('combobox')[0]!)
+    await user.click(screen.getByRole('option', { name: 'Investor' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.queryByText(/hillside audiology/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText(/no related organizations/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create organization' }))
+    await waitFor(() => {
+      expect(onSuccess).toHaveBeenCalled()
+    })
+    expect(posted).toMatchObject({
+      scenarioId: 'advanced',
+      org: { name: 'Manual Network' },
+    })
+    expect((posted as { related?: unknown[] }).related ?? []).toEqual([])
+  })
+
+  it('shows a Review-step error when Support Service clinical has no client', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /partner \/ vendor support/i }))
+    await user.type(screen.getByLabelText(/^name$/i), 'RCM Partner')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByLabelText('Clinical'))
+    await user.click(screen.getByLabelText('HIPAA business associate'))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('button', { name: 'Create organization' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create organization' }))
+    expect(
+      screen.getByText(/at least one client organization/i),
+    ).toBeInTheDocument()
+    expect(posted).toBeNull()
+  })
+
+  it('exposes a practice-group toggle for Advanced Network', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Advanced' }))
+    await user.click(screen.getAllByRole('combobox')[0]!)
+    await user.click(screen.getByRole('option', { name: 'Network' }))
+    expect(screen.getByLabelText('Practice group')).toBeInTheDocument()
+  })
+
+  it('rejects an EHR practice id without a system', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /single ehr instance/i }))
+    await user.type(screen.getByLabelText(/^name$/i), 'Hillside')
+    await user.type(screen.getByLabelText(/ehr practice id/i), 'clinic-1')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText(/select an ehr system/i)).toBeInTheDocument()
+  })
+
+  it('validates a related create draft before leaving Connections', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /multiple ehr instances/i }))
+    await user.type(screen.getByLabelText(/^name$/i), 'Acme Group')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getAllByRole('button', { name: 'Create new' })[0]!)
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText(/name is required/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Member practices' })).toBeInTheDocument()
+  })
+
   it('Advanced still reaches the create review', async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()

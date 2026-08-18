@@ -1,6 +1,6 @@
 # Identity & Authentication — Operations & Admin Guide
 
-> Last reviewed against code: 2026-05-14
+> Last reviewed against code: 2026-08-17
 >
 > Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
 >
@@ -29,6 +29,7 @@ This document explains what Quiver's identity system does, how it is operated da
 15. [Scenario cookbook](#15-scenario-cookbook)
 16. [Org-type decision tree](#16-org-type-decision-tree)
 17. [Arrow graph configuration checklist](#17-arrow-graph-configuration-checklist)
+18. [Compliance notes (prelaunch)](#18-compliance-notes-prelaunch)
 
 ---
 
@@ -505,6 +506,10 @@ If anything fails, consult §13.
 
 `DELETE /api/orgs/:slug` sets `deactivated_at`. The org is **soft-deleted**: data is preserved, the row is hidden from default queries, and any user under that org will be locked out on their next request (the principal middleware re-checks the org's active state every request). Audit: `ORG_DEACTIVATED`.
 
+Deactivation also **prunes group-unit memberships** on practice-group Networks that could reach this org (portfolio and holding, up to 5 hops). It does **not** wipe the deactivated org’s own group-unit composition, and it does **not** deactivate relationship edges (pre-existing gap). Pruning is **lossy**: `PATCH` `{ "deactivatedAt": null }` does not restore the join rows.
+
+Turning `is_practice_group` **on** via `PATCH /api/orgs/:slug` upgrades that org’s active memberships still at `nonclinical_scope = none` to entire-group so IWMS and other non-clinical surfaces do not 403. Audit `ORG_UPDATED` details include `practiceGroupEnabled` and `membershipsUpgraded`. Clearing the flag is still blocked while group units exist.
+
 To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.2 Deactivating a user
@@ -527,15 +532,17 @@ Who may write grants on a practice or practice-group membership:
 - Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide / entire-group user.
 - Non-admins: cannot write grants.
 
-A Waterloo manager can be Organization admin without seeing AudHQ. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Waterloo group grant does not reveal AudHQ. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out.
+A Waterloo manager can be Organization admin without seeing AudHQ. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Waterloo group grant does not reveal AudHQ. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
 
 ### 9.3 Deactivating a location
 
-`DELETE /api/locations/:slug` sets `deactivated_at`. The location is hidden from default lists; assignments stay in the join table but only active locations show up in the user's `locationIds`. Audit: `LOCATION_DEACTIVATED`.
+`DELETE /api/locations/:slug` sets `deactivated_at`. The location is hidden from default lists; assignments stay in the join table but only active locations show up in the user's `locationIds`. Direct **group-unit location membership** is deleted in the same transaction so another group can claim the site and reactivation does not silently rejoin the old group. Audit: `LOCATION_DEACTIVATED`.
 
 ### 9.4 Deleting a relationship
 
 `DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, support service, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
+
+After the edge is gone, Quiver **prunes group-unit memberships** on practice-group Networks that could reach the source org (including the source itself). Counts land on the same `RELATIONSHIP_DELETED` audit `details`. Removing the last HIPAA-BA Support Service client edge is rejected while that Support Service still has clinical access enabled.
 
 ### 9.5 Reconciling Cognito drift
 
@@ -848,7 +855,7 @@ Answer in order; stop at the first match.
 2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**. After create, slice locations with operating units or tags — do not add a Network for region/brand.
 3. **Is this one legal practice on multiple EHR instances?** → **Practice-group Network** (`is_practice_group`). Units stay per member practice.
 4. **Are these separate practice orgs that need a shared home org / ownership parent?** → **Network**. Holding only when the child is also a Network of practices.
-5. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide. Clinical family requires HIPAA BA.
+5. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide. Clinical family requires HIPAA BA on every outgoing client edge (and at least one client). With that in place, Clinical appears on the Support Service portfolio sidebar.
 6. **Is this a PE/VC fund that needs read-only financial visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
 
 **Use when / don’t use when (short)**
@@ -876,6 +883,14 @@ Operator / config work (no product code). Complete before relying on multi-hat s
 - [ ] **Smoke** — one employee can switch hats (Working as); a clinic sits under Portfolio; a Support Service partner reaches the Network without practice membership.
 
 Success gate matches [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) Phase 0.
+
+---
+
+## 18. Compliance notes (prelaunch)
+
+**Franchise / buying-group retirement** (`1745645100068-RetireFranchiseAndBuyingGroup`) remaps leftover org types 4 and 6 to Network and soft-deletes franchise / buying-group relationship rows. It writes **no** `audit_log` rows — `actor_org_id` is required and those actions mean an operator principal; `typeorm_migrations` is the record. `down()` is a **no-op**, so the retirement is irreversible. **Compliance sign-off is still required** before this ships to a shared environment.
+
+**Practice-group grant backfill** (`1745645100069-OperatingUnitGroupMembers`) upgrades every active practice-group membership still at `none` to entire-group. Before this branch that column was inert on those orgs, so a deliberate `none` cannot be distinguished from the default. `down()` does not revert the backfill. Access-policy sign-off is still required on that privilege widening.
 
 ---
 

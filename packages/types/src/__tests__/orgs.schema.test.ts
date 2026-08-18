@@ -106,6 +106,20 @@ describe('createOrgFromScenarioRequestSchema', () => {
     expect(r.success).toBe(false)
   })
 
+  it('rejects support clinical with HIPAA BA but no support_client edge', () => {
+    const r = createOrgFromScenarioRequestSchema.safeParse({
+      scenarioId: 'partner_vendor',
+      org: { name: 'RCM Co', type: 5 },
+      accessFamilies: { clinical: true, financial: false, operational: true },
+      isHipaaBa: true,
+    })
+    expect(r.success).toBe(false)
+    if (!r.success) {
+      const issue = r.error.issues.find((i) => i.path[0] === 'related')
+      expect(issue?.message).toContain('at least one client organization')
+    }
+  })
+
   it('accepts support clinical with HIPAA BA', () => {
     const r = createOrgFromScenarioRequestSchema.safeParse({
       scenarioId: 'partner_vendor',

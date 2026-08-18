@@ -13,6 +13,14 @@ type GroupUnitMembersPanelProps = {
   unit: OperatingUnitResponse
 }
 
+function sameSlugSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+  const seen = new Set(a)
+  return b.every((slug) => seen.has(slug))
+}
+
 export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
   const unitsQuery = useOperatingUnitsList({})
   const locationsQuery = useLocationsList({ includeDeactivated: false })
@@ -51,12 +59,19 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
     [locationsQuery.data, takenByOtherGroups.locs],
   )
 
-  const [leafSlugs, setLeafSlugs] = useState<string[]>(
-    (unit.memberLeafUnits ?? []).map((m) => m.slug),
+  const savedLeafSlugs = useMemo(
+    () => (unit.memberLeafUnits ?? []).map((m) => m.slug),
+    [unit.memberLeafUnits],
   )
-  const [locationSlugs, setLocationSlugs] = useState<string[]>(
-    (unit.memberLocations ?? []).map((m) => m.slug),
+  const savedLocationSlugs = useMemo(
+    () => (unit.memberLocations ?? []).map((m) => m.slug),
+    [unit.memberLocations],
   )
+  const [leafSlugs, setLeafSlugs] = useState<string[]>(savedLeafSlugs)
+  const [locationSlugs, setLocationSlugs] = useState<string[]>(savedLocationSlugs)
+
+  const dirty =
+    !sameSlugSet(leafSlugs, savedLeafSlugs) || !sameSlugSet(locationSlugs, savedLocationSlugs)
 
   useEffect(() => {
     setLeafSlugs((unit.memberLeafUnits ?? []).map((m) => m.slug))
@@ -136,7 +151,12 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
         </div>
       </div>
       <div>
-        <Button type="button" size="sm" onClick={() => void save()} disabled={replaceMut.isPending}>
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => void save()}
+          disabled={replaceMut.isPending || !dirty}
+        >
           Save members
         </Button>
       </div>

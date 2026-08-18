@@ -668,5 +668,27 @@ describeOrSkip(
       })
       expect(persisted?.isHipaaBa).toBe(true)
     })
+
+    it('DELETE last BA support_service edge while clinical overrides exist → 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(created.status).toBe(201)
+      const r = await request(app).delete(`/api/org-relationships/${created.body.slug as string}`)
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+      const persisted = await AppDataSource.getRepository(OrgRelationship).findOne({
+        where: { slug: created.body.slug as string },
+      })
+      expect(persisted).not.toBeNull()
+    })
   },
 )

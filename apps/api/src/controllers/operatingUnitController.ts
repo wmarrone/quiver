@@ -36,10 +36,17 @@ import {
   deleteGroupMembershipsForGroupUnit,
   deleteGroupMembershipsForLeafUnit,
   isGroupOperatingUnit,
-  loadGroupUnitMembers,
+  loadGroupUnitMembersFor,
   ownerCanHaveOperatingUnit,
   replaceGroupUnitMembers,
 } from '../services/operational/expandOperatingUnit'
+
+class GroupMembershipValidationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GroupMembershipValidationError'
+  }
+}
 
 function baseOperatingUnitResponse(
   row: OperatingUnit,
@@ -80,18 +87,20 @@ async function operatingUnitsToResponses(
           select: ['id', 'isPracticeGroup'],
         })
   const groupByOrg = new Map(ownerOrgs.map((o) => [o.id, o.isPracticeGroup === true]))
+  const groupUnitIds = rows.filter((r) => groupByOrg.get(r.orgId) === true).map((r) => r.id)
+  const membersByUnit = await loadGroupUnitMembersFor(dataSource, groupUnitIds)
+  const memberOrgIds = [...membersByUnit.values()].flatMap((m) => [
+    ...m.leafUnits.map((u) => u.orgId),
+    ...m.locations.map((l) => l.orgId),
+  ])
+  const memberLabels = await loadOrgOwnerLabels(dataSource, memberOrgIds)
   const out: OperatingUnitResponse[] = []
   for (const row of rows) {
     const owner = ownerLabels.get(row.orgId)
     const kind: OperatingUnitKind = groupByOrg.get(row.orgId) === true ? 'group' : 'leaf'
     const base = baseOperatingUnitResponse(row, owner?.slug ?? '', owner?.name ?? '', kind)
     if (kind === 'group') {
-      const members = await loadGroupUnitMembers(dataSource, row.id)
-      const memberOrgIds = [
-        ...members.leafUnits.map((u) => u.orgId),
-        ...members.locations.map((l) => l.orgId),
-      ]
-      const memberLabels = await loadOrgOwnerLabels(dataSource, memberOrgIds)
+      const members = membersByUnit.get(row.id) ?? { leafUnits: [], locations: [] }
       base.memberLeafUnits = members.leafUnits.map((u) => {
         const o = memberLabels.get(u.orgId)
         return {
@@ -126,6 +135,19 @@ function sendOperatingUnitDuplicateConflict(res: Response, err: unknown): boolea
       PROBLEM_TYPES.conflict,
       'Duplicate code',
       'An operating unit with this code already exists in the practice.',
+    )
+    return true
+  }
+  if (
+    message.includes('UQ_operating_unit_member_unit_leaf') ||
+    message.includes('UQ_operating_unit_member_location_loc')
+  ) {
+    sendProblem(
+      res,
+      409,
+      PROBLEM_TYPES.conflict,
+      'Member already assigned',
+      'A leaf operating unit or location can belong to at most one group unit.',
     )
     return true
   }
@@ -401,7 +423,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
         leafSlugs.length === 0
           ? []
           : await repo.find({
-              where: { slug: In(leafSlugs), deactivatedAt: IsNull() },
+              where: { slug: In(leafSlugs), orgId: In(scopeOrgIds), deactivatedAt: IsNull() },
             })
       if (leafUnits.length !== new Set(leafSlugs).size) {
         sendProblem(
@@ -409,7 +431,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
           400,
           PROBLEM_TYPES.badRequest,
           'Invalid members',
-          'Each leafUnitSlug must refer to an active operating unit.',
+          'Each leafUnitSlug must refer to an eligible member.',
         )
         return
       }
@@ -417,7 +439,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
         locSlugs.length === 0
           ? []
           : await dataSource.getRepository(Location).find({
-              where: { slug: In(locSlugs), deactivatedAt: IsNull() },
+              where: { slug: In(locSlugs), orgId: In(scopeOrgIds), deactivatedAt: IsNull() },
             })
       if (locations.length !== new Set(locSlugs).size) {
         sendProblem(
@@ -425,24 +447,32 @@ export function createOperatingUnitController(dataSource: DataSource): {
           400,
           PROBLEM_TYPES.badRequest,
           'Invalid members',
-          'Each locationSlug must refer to an active location.',
+          'Each locationSlug must refer to an eligible member.',
         )
         return
       }
-      const exclusive = await assertExclusiveGroupMembership(dataSource, row, {
-        leafUnitIds: leafUnits.map((u) => u.id),
-        locationIds: locations.map((l) => l.id),
-      })
-      if (!exclusive.ok) {
-        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid members', exclusive.message)
-        return
-      }
-      await dataSource.transaction(async (manager) => {
-        await replaceGroupUnitMembers(manager, row.id, {
-          leafUnitIds: leafUnits.map((u) => u.id),
-          locationIds: locations.map((l) => l.id),
+      try {
+        await dataSource.transaction(async (manager) => {
+          const exclusive = await assertExclusiveGroupMembership(manager, row, {
+            leafUnitIds: leafUnits.map((u) => u.id),
+            locationIds: locations.map((l) => l.id),
+          })
+          if (!exclusive.ok) {
+            throw new GroupMembershipValidationError(exclusive.message)
+          }
+          await replaceGroupUnitMembers(manager, row.id, {
+            leafUnitIds: leafUnits.map((u) => u.id),
+            locationIds: locations.map((l) => l.id),
+          })
         })
-      })
+      } catch (e) {
+        if (e instanceof GroupMembershipValidationError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid members', e.message)
+          return
+        }
+        if (sendOperatingUnitDuplicateConflict(res, e)) return
+        throw e
+      }
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -502,11 +532,8 @@ export function createOperatingUnitController(dataSource: DataSource): {
           row.code = null
           await ouRepo.save(row)
           await deleteGrantsForOperatingUnit(manager, row.id)
-          if (isGroup) {
-            await deleteGroupMembershipsForGroupUnit(manager, row.id)
-          } else {
-            await deleteGroupMembershipsForLeafUnit(manager, row.id)
-          }
+          await deleteGroupMembershipsForGroupUnit(manager, row.id)
+          await deleteGroupMembershipsForLeafUnit(manager, row.id)
           let clearedLocationCount = 0
           if (!isGroup) {
             const clearLocResult = await manager

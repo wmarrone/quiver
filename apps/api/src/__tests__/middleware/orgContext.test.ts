@@ -2,6 +2,7 @@ import type { Request, Response } from 'express'
 import { describe, expect, it } from 'vitest'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { Location } from '../../entities/Location'
+import { OperatingUnit } from '../../entities/OperatingUnit'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import type { DataSource } from 'typeorm'
@@ -18,9 +19,29 @@ function chainDs(
   orgs: Org[],
   rels: OrgRelationship[],
   locations: Array<{ id: number; orgId: number; deactivatedAt: Date | null }> = [],
+  units: Array<{ id: number; orgId: number; slug: string; deactivatedAt: Date | null }> = [],
 ): DataSource {
   return {
     getRepository: (e: object) => {
+      if (e === OperatingUnit) {
+        return {
+          find: async ({ where }: { where: { id?: unknown; orgId?: number } }) => {
+            const ids =
+              where.id != null &&
+              typeof where.id === 'object' &&
+              'value' in where.id &&
+              Array.isArray((where.id as { value: unknown }).value)
+                ? ((where.id as { value: number[] }).value)
+                : []
+            return units.filter(
+              (u) =>
+                u.deactivatedAt == null &&
+                (where.orgId == null || u.orgId === where.orgId) &&
+                (ids.length === 0 || ids.includes(u.id)),
+            )
+          },
+        }
+      }
       if (e === Location) {
         return {
           find: async ({ where }: { where: { id?: unknown; orgId?: number } }) => {
@@ -181,6 +202,55 @@ describe('createOrgContextMiddleware', () => {
     expect(p.nonclinicalScope).toEqual({ kind: 'unrestricted' })
   })
 
+  it('X-Org-Context keeps a none home grant as none (no longer unrestricted)', async () => {
+    const net = new Org()
+    net.id = 1
+    net.slug = 'net'
+    net.type = ORG_TYPE_BY_KEY.get('network')!.code
+    net.deactivatedAt = null
+    const prac = new Org()
+    prac.id = 2
+    prac.slug = 'clinic'
+    prac.type = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    prac.deactivatedAt = null
+    const rel = new OrgRelationship()
+    rel.id = 1
+    rel.sourceOrgId = 1
+    rel.targetOrgId = 2
+    rel.context = portfolio
+    rel.isHipaaBa = false
+    rel.deactivatedAt = null
+    const ds = chainDs([net, prac], [rel]) as unknown as DataSource
+    const p = makePrincipal({
+      userId: 9,
+      orgId: 1,
+      orgSlug: 'net',
+      isAdmin: true,
+      orgType: net.type,
+      nonclinicalScope: { kind: 'none' },
+    })
+    p.effectiveOrgId = 1
+    p.effectiveOrgSlug = 'net'
+    p.effectiveOrgType = net.type
+    const m = createOrgContextMiddleware(ds)
+    const req = {
+      principal: p,
+      headers: { 'x-org-context': 'clinic' },
+      audit: null,
+    } as unknown as Request
+    let nexted = false
+    await m(
+      req,
+      { status: () => req, type: () => req, json: () => req } as unknown as Response,
+      () => {
+        nexted = true
+      },
+    )
+    expect(nexted).toBe(true)
+    expect(p.isCrossOrg).toBe(true)
+    expect(p.nonclinicalScope).toEqual({ kind: 'none' })
+  })
+
   it('X-Org-Context from a regular Network user stays unrestricted inside the practice', async () => {
     const net = new Org()
     net.id = 1
@@ -257,6 +327,11 @@ describe('createOrgContextMiddleware', () => {
         { id: 10, orgId: 2, deactivatedAt: null },
         { id: 20, orgId: 3, deactivatedAt: null },
       ],
+      [
+        { id: 50, orgId: 1, slug: 'waterloo', deactivatedAt: null },
+        { id: 201, orgId: 2, slug: 'waterloo-a', deactivatedAt: null },
+        { id: 202, orgId: 3, slug: 'waterloo-b', deactivatedAt: null },
+      ],
     ) as unknown as DataSource
     const p = makePrincipal({
       userId: 9,
@@ -293,8 +368,8 @@ describe('createOrgContextMiddleware', () => {
     expect(p.effectiveOrgId).toBe(2)
     expect(p.nonclinicalScope).toEqual({
       kind: 'units',
-      operatingUnitIds: [50, 201, 202],
-      operatingUnitSlugs: ['waterloo'],
+      operatingUnitIds: [201],
+      operatingUnitSlugs: ['waterloo-a'],
       locationIds: [10],
     })
   })

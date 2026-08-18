@@ -21,46 +21,82 @@ export async function operatingUnitKindOf(db: Db, unit: OperatingUnit): Promise<
   return (await isGroupOperatingUnit(db, unit)) ? 'group' : 'leaf'
 }
 
-export async function memberLeafUnitIds(db: Db, groupUnitId: number): Promise<number[]> {
+export async function memberLeafUnitIdsFor(
+  db: Db,
+  groupUnitIds: readonly number[],
+): Promise<Map<number, number[]>> {
+  const ids = [...new Set(groupUnitIds)]
+  const out = new Map<number, number[]>()
+  for (const id of ids) out.set(id, [])
+  if (ids.length === 0) return out
+
   const rows = await db.getRepository(OperatingUnitMemberUnit).find({
-    where: { groupUnitId },
-    select: ['leafUnitId'],
+    where: { groupUnitId: In(ids) },
+    select: ['groupUnitId', 'leafUnitId'],
   })
-  const ids = rows.map((r) => r.leafUnitId)
-  if (ids.length === 0) return []
+  const leafIds = [...new Set(rows.map((r) => r.leafUnitId))]
+  if (leafIds.length === 0) return out
+
   const live = await db.getRepository(OperatingUnit).find({
-    where: { id: In(ids), deactivatedAt: IsNull() },
+    where: { id: In(leafIds), deactivatedAt: IsNull() },
     select: ['id'],
   })
-  return live.map((u) => u.id)
+  const liveSet = new Set(live.map((u) => u.id))
+  for (const row of rows) {
+    if (!liveSet.has(row.leafUnitId)) continue
+    out.get(row.groupUnitId)!.push(row.leafUnitId)
+  }
+  return out
 }
 
-export async function expandOperatingUnitToLocationIds(db: Db, unitId: number): Promise<number[]> {
-  const unit = await db.getRepository(OperatingUnit).findOne({
-    where: { id: unitId, deactivatedAt: IsNull() },
-  })
-  if (unit == null) return []
-  if (!(await isGroupOperatingUnit(db, unit))) {
-    const locs = await db.getRepository(Location).find({
-      where: { operatingUnitId: unit.id, deactivatedAt: IsNull() },
-      select: ['id'],
-    })
-    return locs.map((l) => l.id)
-  }
+export async function memberLeafUnitIds(db: Db, groupUnitId: number): Promise<number[]> {
+  const map = await memberLeafUnitIdsFor(db, [groupUnitId])
+  return map.get(groupUnitId) ?? []
+}
 
-  const leafIds = await memberLeafUnitIds(db, unit.id)
+export async function expandOperatingUnitsToLocationIds(
+  db: Db,
+  unitIds: readonly number[],
+): Promise<number[]> {
+  const ids = [...new Set(unitIds)]
+  if (ids.length === 0) return []
+
+  const units = await db.getRepository(OperatingUnit).find({
+    where: { id: In(ids), deactivatedAt: IsNull() },
+  })
+  if (units.length === 0) return []
+
+  const orgIds = [...new Set(units.map((u) => u.orgId))]
+  const orgs = await db.getRepository(Org).find({
+    where: { id: In(orgIds), deactivatedAt: IsNull() },
+    select: ['id', 'isPracticeGroup'],
+  })
+  const groupByOrg = new Map(orgs.map((o) => [o.id, o.isPracticeGroup === true]))
+  const groupUnits = units.filter((u) => groupByOrg.get(u.orgId) === true)
+  const leafUnits = units.filter((u) => groupByOrg.get(u.orgId) !== true)
+  const groupIds = groupUnits.map((u) => u.id)
+
+  const memberLeavesByGroup =
+    groupIds.length === 0 ? new Map<number, number[]>() : await memberLeafUnitIdsFor(db, groupIds)
+  const memberLeafIds = [...new Set([...memberLeavesByGroup.values()].flat())]
+  const leafLookupIds = [...new Set([...leafUnits.map((u) => u.id), ...memberLeafIds])]
+
+  const locLinks =
+    groupIds.length === 0
+      ? []
+      : await db.getRepository(OperatingUnitMemberLocation).find({
+          where: { groupUnitId: In(groupIds) },
+          select: ['locationId'],
+        })
+  const directIds = [...new Set(locLinks.map((d) => d.locationId))]
+
   const fromLeaves =
-    leafIds.length === 0
+    leafLookupIds.length === 0
       ? []
       : await db.getRepository(Location).find({
-          where: { operatingUnitId: In(leafIds), deactivatedAt: IsNull() },
+          where: { operatingUnitId: In(leafLookupIds), deactivatedAt: IsNull() },
           select: ['id'],
         })
-  const direct = await db.getRepository(OperatingUnitMemberLocation).find({
-    where: { groupUnitId: unit.id },
-    select: ['locationId'],
-  })
-  const directIds = direct.map((d) => d.locationId)
   const liveDirect =
     directIds.length === 0
       ? []
@@ -71,19 +107,8 @@ export async function expandOperatingUnitToLocationIds(db: Db, unitId: number): 
   return [...new Set([...fromLeaves.map((l) => l.id), ...liveDirect.map((l) => l.id)])]
 }
 
-export async function expandOperatingUnitsToLocationIds(
-  db: Db,
-  unitIds: readonly number[],
-): Promise<number[]> {
-  const ids = [...new Set(unitIds)]
-  if (ids.length === 0) return []
-  const out = new Set<number>()
-  for (const id of ids) {
-    for (const locId of await expandOperatingUnitToLocationIds(db, id)) {
-      out.add(locId)
-    }
-  }
-  return [...out]
+export async function expandOperatingUnitToLocationIds(db: Db, unitId: number): Promise<number[]> {
+  return expandOperatingUnitsToLocationIds(db, [unitId])
 }
 
 export type GroupMembershipInput = {
@@ -108,7 +133,7 @@ export async function assertExclusiveGroupMembership(
     return { ok: false, message: 'Only practice-group operating units can have members.' }
   }
 
-  const scopeOrgIds = await resolveOpsScopeOrgIds(db as DataSource, groupUnit.orgId)
+  const scopeOrgIds = await resolveOpsScopeOrgIds(db, groupUnit.orgId)
   const practiceIds = scopeOrgIds.filter((id) => id !== groupUnit.orgId)
   if (practiceIds.length === 0 && (input.leafUnitIds.length > 0 || input.locationIds.length > 0)) {
     return { ok: false, message: 'Practice group has no portfolio practices to take members from.' }
@@ -232,10 +257,7 @@ export async function deleteGroupMembershipsForGroupUnit(
   await db.getRepository(OperatingUnitMemberLocation).delete({ groupUnitId })
 }
 
-export async function loadGroupUnitMembers(
-  db: Db,
-  groupUnitId: number,
-): Promise<{
+export type GroupUnitMembers = {
   leafUnits: Array<{
     id: number
     slug: string
@@ -248,15 +270,25 @@ export async function loadGroupUnitMembers(
     name: string
     orgId: number
   }>
-}> {
+}
+
+export async function loadGroupUnitMembersFor(
+  db: Db,
+  groupUnitIds: readonly number[],
+): Promise<Map<number, GroupUnitMembers>> {
+  const ids = [...new Set(groupUnitIds)]
+  const out = new Map<number, GroupUnitMembers>()
+  for (const id of ids) out.set(id, { leafUnits: [], locations: [] })
+  if (ids.length === 0) return out
+
   const leafLinks = await db.getRepository(OperatingUnitMemberUnit).find({
-    where: { groupUnitId },
+    where: { groupUnitId: In(ids) },
   })
   const locLinks = await db.getRepository(OperatingUnitMemberLocation).find({
-    where: { groupUnitId },
+    where: { groupUnitId: In(ids) },
   })
-  const leafIds = leafLinks.map((l) => l.leafUnitId)
-  const locIds = locLinks.map((l) => l.locationId)
+  const leafIds = [...new Set(leafLinks.map((l) => l.leafUnitId))]
+  const locIds = [...new Set(locLinks.map((l) => l.locationId))]
   const leafUnits =
     leafIds.length === 0
       ? []
@@ -271,7 +303,22 @@ export async function loadGroupUnitMembers(
           where: { id: In(locIds), deactivatedAt: IsNull() },
           select: ['id', 'slug', 'name', 'orgId'],
         })
-  return { leafUnits, locations }
+  const leafById = new Map(leafUnits.map((u) => [u.id, u]))
+  const locById = new Map(locations.map((l) => [l.id, l]))
+  for (const link of leafLinks) {
+    const unit = leafById.get(link.leafUnitId)
+    if (unit != null) out.get(link.groupUnitId)!.leafUnits.push(unit)
+  }
+  for (const link of locLinks) {
+    const loc = locById.get(link.locationId)
+    if (loc != null) out.get(link.groupUnitId)!.locations.push(loc)
+  }
+  return out
+}
+
+export async function loadGroupUnitMembers(db: Db, groupUnitId: number): Promise<GroupUnitMembers> {
+  const map = await loadGroupUnitMembersFor(db, [groupUnitId])
+  return map.get(groupUnitId) ?? { leafUnits: [], locations: [] }
 }
 
 /** True when the org is a practice (leaf) or a practice-group Network (group). */

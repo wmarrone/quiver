@@ -30,8 +30,10 @@ import {
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
   createOrgRequestSchema,
+  ehrBindingFormSchema,
   SLUG_MAX,
 } from '@quiver/types'
+import { ApiError } from '@quiver/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -94,6 +96,7 @@ type OrgCreateWizardProps = {
   /** Parent renders Change scenario (dialog / page header). */
   hideChangeScenarioButton?: boolean
   onChangeScenarioReady?: (reset: (() => void) | null) => void
+  onScenarioChange?: (scenario: OrgCreationScenario | null) => void
   launch?: WizardLaunch
 }
 
@@ -129,7 +132,26 @@ function validateDraft(d: OrgDraft): string | null {
   if (!parsed.success) {
     return parsed.error.issues[0]?.message ?? 'Invalid organization'
   }
+  const ehr = ehrBindingFormSchema.safeParse({
+    ehrSystem: d.ehrSystem,
+    ehrPracticeId: d.ehrPracticeId,
+  })
+  if (!ehr.success) {
+    return ehr.error.issues[0]?.message ?? 'Invalid EHR binding'
+  }
   return null
+}
+
+function relatedRowsForSlots(
+  rows: RelatedDraft[],
+  slots: readonly RelatedOrgSlot[],
+): RelatedDraft[] {
+  const allowed = new Set(slots.map((s) => s.role))
+  return rows.filter((r) => allowed.has(r.role))
+}
+
+function reviewableRelated(rows: RelatedDraft[]): RelatedDraft[] {
+  return rows.filter((r) => r.mode === 'create' || r.orgSlug.trim() !== '')
 }
 
 function typeKey(type: number): OrgTypeKey | null {
@@ -152,6 +174,7 @@ export function OrgCreateWizard({
   onCancel,
   hideChangeScenarioButton = false,
   onChangeScenarioReady,
+  onScenarioChange,
   launch = { source: 'list' },
 }: OrgCreateWizardProps) {
   const client = useApiClient()
@@ -194,8 +217,18 @@ export function OrgCreateWizard({
   const [related, setRelated] = useState<RelatedDraft[]>([])
   const [isHipaaBa, setIsHipaaBa] = useState(false)
   const [fieldError, setFieldError] = useState<string | null>(null)
+  const [draftEpoch, setDraftEpoch] = useState(0)
 
   const canChangeScenario = parentLaunch == null || parentScenarios.length > 1
+
+  const resetDraftState = useCallback(() => {
+    setOrg(emptyDraft(AUD_CODE, false))
+    setFamilies({ ...ALL_ACCESS_FAMILIES })
+    setRelated([])
+    setIsHipaaBa(false)
+    setFieldError(null)
+    setDraftEpoch((n) => n + 1)
+  }, [])
 
   const resetToScenarioPicker = useCallback(() => {
     if (!canChangeScenario) {
@@ -203,8 +236,8 @@ export function OrgCreateWizard({
     }
     setScenario(null)
     setStep('scenario')
-    setFieldError(null)
-  }, [canChangeScenario])
+    resetDraftState()
+  }, [canChangeScenario, resetDraftState])
 
   useEffect(() => {
     if (onChangeScenarioReady == null) {
@@ -219,6 +252,10 @@ export function OrgCreateWizard({
     onChangeScenarioReady(null)
   }, [scenario, step, onChangeScenarioReady, resetToScenarioPicker, canChangeScenario])
 
+  useEffect(() => {
+    onScenarioChange?.(scenario)
+  }, [scenario, onScenarioChange])
+
   const orgsQuery = useQuery({
     queryKey: ['orgs', { includeDeactivated: false }],
     queryFn: () => client.orgs.list({ includeDeactivated: false }),
@@ -231,6 +268,7 @@ export function OrgCreateWizard({
     onSuccess: async (result, { addAnother }) => {
       await qc.invalidateQueries({ queryKey: ['orgs'] })
       await qc.invalidateQueries({ queryKey: ['org-relationships'] })
+      await qc.invalidateQueries({ queryKey: ['orgNetwork'] })
       toast.success('Organization created.')
       if (addAnother && scenario != null) {
         pickScenario(scenario)
@@ -238,8 +276,9 @@ export function OrgCreateWizard({
       }
       onSuccess(result.org)
     },
-    onError: () => {
-      toast.error('Could not create organization.')
+    onError: (err) => {
+      const detail = err instanceof ApiError ? (err.detail ?? err.title) : null
+      toast.error(detail != null && detail.length > 0 ? detail : 'Could not create organization.')
     },
   })
 
@@ -253,6 +292,7 @@ export function OrgCreateWizard({
     setRelated([])
     setIsHipaaBa(false)
     setFieldError(null)
+    setDraftEpoch((n) => n + 1)
     setStep('org')
   }
 
@@ -354,7 +394,30 @@ export function OrgCreateWizard({
     if (org.type === SUPPORT_CODE) {
       body.isHipaaBa = isHipaaBa
     }
+    if (org.type === SUPPORT_CODE && families.clinical) {
+      const hasClient = relatedPayload.some((r) => r.role === 'support_client')
+      if (!hasClient) {
+        setFieldError(
+          'A Support Service org with clinical access needs at least one client organization.',
+        )
+        return null
+      }
+    }
     return body
+  }
+
+  function continueFromRelated() {
+    for (const row of related) {
+      if (row.mode === 'create') {
+        const err = validateDraft(row.create)
+        if (err != null) {
+          setFieldError(`${row.role}: ${err}`)
+          return
+        }
+      }
+    }
+    setFieldError(null)
+    setStep('review')
   }
 
   function submit(addAnother = false) {
@@ -491,9 +554,11 @@ export function OrgCreateWizard({
 
       {step === 'org' ? (
         <OrgDraftFields
+          key={draftEpoch}
           draft={org}
           allowedTypes={allowedTypesForScenario(scenario)}
           lockPracticeGroup={scenario.isPracticeGroup === true}
+          allowPracticeGroupToggle={scenario.id === 'advanced'}
           error={fieldError}
           onChange={(next) => {
             const isPracticeGroup =
@@ -506,11 +571,18 @@ export function OrgCreateWizard({
               const defs = familiesForScenario(scenario.id, next.type, isPracticeGroup)
               setFamilies(defs ?? { ...INVESTOR_ACCESS_FAMILIES })
             }
+            if (next.type !== org.type) {
+              setRelated((prev) =>
+                relatedRowsForSlots(prev, relatedSlotsForScenario(scenario, typeKey(next.type))),
+              )
+            }
+            const keepEhr = isPracticeType(next.type)
             setOrg({
               ...next,
               isPracticeGroup,
               isHipaaCe:
                 isPracticeType(next.type) || isPracticeGroup ? true : next.isHipaaCe,
+              ...(keepEhr ? {} : { ehrSystem: undefined, ehrPracticeId: '' }),
             })
           }}
         />
@@ -542,15 +614,16 @@ export function OrgCreateWizard({
           scenario={scenario}
           org={org}
           families={families}
-          related={related}
+          related={reviewableRelated(related)}
           directory={directory}
           isHipaaBa={org.type === SUPPORT_CODE ? isHipaaBa : null}
           followUps={followUpsForLaunch(scenario, parentLaunch != null ? 'parent' : 'list')}
+          error={fieldError}
         />
       ) : null}
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={goBack}>
+        <Button type="button" variant="outline" onClick={goBack} disabled={createMut.isPending}>
           Back
         </Button>
         {step === 'org' ? (
@@ -564,13 +637,7 @@ export function OrgCreateWizard({
           </Button>
         ) : null}
         {step === 'related' ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setFieldError(null)
-              setStep('review')
-            }}
-          >
+          <Button type="button" onClick={continueFromRelated}>
             Continue
           </Button>
         ) : null}
@@ -651,6 +718,7 @@ function OrgDraftFields({
   draft,
   allowedTypes,
   lockPracticeGroup,
+  allowPracticeGroupToggle = false,
   error,
   onChange,
   idPrefix = 'org',
@@ -658,6 +726,7 @@ function OrgDraftFields({
   draft: OrgDraft
   allowedTypes: readonly { code: number; name: string; key: string; description: string }[]
   lockPracticeGroup: boolean
+  allowPracticeGroupToggle?: boolean
   error: string | null
   onChange: (next: OrgDraft) => void
   idPrefix?: string
@@ -789,14 +858,14 @@ function OrgDraftFields({
       {isPractice ? (
         <div className="grid gap-4 sm:grid-cols-3">
           <Field className="sm:col-span-2">
-            <FieldLabel>EHR system</FieldLabel>
+            <FieldLabel htmlFor={`${idPrefix}-ehr-system`}>EHR system</FieldLabel>
             <Select
               value={draft.ehrSystem != null ? String(draft.ehrSystem) : EHR_NONE}
               onValueChange={(v) =>
                 onChange({ ...draft, ehrSystem: v === EHR_NONE ? undefined : Number(v) })
               }
             >
-              <FieldSelectTrigger className="w-full">
+              <FieldSelectTrigger id={`${idPrefix}-ehr-system`} className="w-full">
                 <SelectValue placeholder="Not connected" />
               </FieldSelectTrigger>
               <SelectContent>
@@ -829,6 +898,21 @@ function OrgDraftFields({
             cannot span two EHRs.
           </p>
         </div>
+      ) : allowPracticeGroupToggle && draft.type === NETWORK_CODE ? (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-pg`}
+            checked={draft.isPracticeGroup}
+            onCheckedChange={(c) => onChange({ ...draft, isPracticeGroup: c === true })}
+          />
+          <div className="flex flex-col gap-1">
+            <FieldLabel htmlFor={`${idPrefix}-pg`}>Practice group</FieldLabel>
+            <FieldDescription>
+              One legal practice across multiple EHR instances. Prefer the Practice group scenario;
+              use this toggle only when you already know the Network should be a practice group.
+            </FieldDescription>
+          </div>
+        </Field>
       ) : null}
     </FieldGroup>
   )
@@ -1173,6 +1257,7 @@ function ReviewStep({
   directory,
   isHipaaBa,
   followUps,
+  error,
 }: {
   scenario: OrgCreationScenario
   org: OrgDraft
@@ -1181,10 +1266,12 @@ function ReviewStep({
   directory: OrgResponse[]
   isHipaaBa: boolean | null
   followUps: readonly string[]
+  error: string | null
 }) {
   const typeName = ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)
   return (
     <div className="flex flex-col gap-3 text-sm">
+      {error != null ? <p className="text-destructive text-sm">{error}</p> : null}
       <div className="rounded-md border px-3 py-2">
         <p className="font-medium">{org.name || '(unnamed)'}</p>
         <p className="text-muted-foreground">

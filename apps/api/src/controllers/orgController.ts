@@ -27,6 +27,11 @@ import {
   OrgFromScenarioError,
   createOrgFromScenario,
 } from '../services/orgs/createOrgFromScenario'
+import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
+import {
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  checkSupportServiceClinicalBa,
+} from '../services/featureAccess/supportServiceClinicalBa'
 
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
@@ -356,6 +361,7 @@ export function createOrgController(dataSource: DataSource): {
       if (parsed.value.name != null) {
         o.name = parsed.value.name
       }
+      const previousType = o.type
       if (parsed.value.type != null) {
         o.type = parsed.value.type
       }
@@ -388,6 +394,7 @@ export function createOrgController(dataSource: DataSource): {
           return
         }
       }
+      const enablingPracticeGroup = !o.isPracticeGroup && nextIsPracticeGroup
       if (parsed.value.isPracticeGroup != null) {
         o.isPracticeGroup = nextIsPracticeGroup
       } else if (effectiveType !== networkTypeCode) {
@@ -437,8 +444,36 @@ export function createOrgController(dataSource: DataSource): {
       o.ehrSystem = nextEhrSystem
       o.ehrPracticeId = nextEhrPracticeId
 
+      // Only on the transition into Support Service. An org already sitting in a
+      // violating state must stay patchable so the clinical override can be cleared.
+      if (
+        effectiveType === SUPPORT_SERVICE_ORG_TYPE_CODE &&
+        previousType !== SUPPORT_SERVICE_ORG_TYPE_CODE
+      ) {
+        const ba = await checkSupportServiceClinicalBa(dataSource, o.id, effectiveType)
+        if (!ba.ok) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ba.message)
+          return
+        }
+      }
+
+      let membershipsUpgraded = 0
       try {
-        await repo.save(o)
+        await dataSource.transaction(async (manager) => {
+          await manager.getRepository(Org).save(o)
+          if (enablingPracticeGroup) {
+            const result = await manager
+              .getRepository(UserOrgMembership)
+              .createQueryBuilder()
+              .update(UserOrgMembership)
+              .set({ nonclinicalScope: 1 })
+              .where('org_id = :orgId', { orgId: o.id })
+              .andWhere('deactivated_at IS NULL')
+              .andWhere('nonclinical_scope = 0')
+              .execute()
+            membershipsUpgraded = result.affected ?? 0
+          }
+        })
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -465,7 +500,13 @@ export function createOrgController(dataSource: DataSource): {
             action: 'ORG_UPDATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug, patch: patchForAudit },
+            details: {
+              slug: o.slug,
+              patch: patchForAudit,
+              ...(enablingPracticeGroup
+                ? { practiceGroupEnabled: true, membershipsUpgraded }
+                : {}),
+            },
           },
           p,
         )
@@ -495,8 +536,11 @@ export function createOrgController(dataSource: DataSource): {
         )
         return
       }
-      o.deactivatedAt = new Date()
-      await repo.save(o)
+      const pruned = await dataSource.transaction(async (manager) => {
+        o.deactivatedAt = new Date()
+        await manager.getRepository(Org).save(o)
+        return pruneGroupMembershipsReachedThrough(manager, o.id, { includeSelf: false })
+      })
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -506,7 +550,7 @@ export function createOrgController(dataSource: DataSource): {
             action: 'ORG_DEACTIVATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug },
+            details: { slug: o.slug, ...pruned },
           },
           p,
         )

@@ -151,7 +151,7 @@ export function createVcpPlannerController(dataSource: DataSource): {
                 404,
                 PROBLEM_TYPES.notFound,
                 'Operating unit has no locations',
-                'operatingUnitSlug resolves to zero locations in this practice rollup',
+                'operatingUnitSlug resolves to zero locations',
               )
               return
             }

@@ -86,6 +86,10 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 - [ ] Per-relationship soft delete for org relationships
 - [ ] Backfill `AttributeMapping` on IdPs created before migration `1745644800005`
 - [ ] Per-practice exclusion under network-level support-service relationships (data model TBD)
+- [ ] Org deactivation does not cascade to relationship edges (pre-existing)
+- [ ] Unique index covering single-parent portfolio checks (read-then-write race)
+- [ ] Group-unit membership pruning is lossy — reactivating a practice or portfolio edge does not restore pruned composition
+- [ ] `RetireFranchiseAndBuyingGroup.down()` is a no-op (vocabulary retirement is irreversible; confirm with compliance)
 
 ## Financial dashboards
 
