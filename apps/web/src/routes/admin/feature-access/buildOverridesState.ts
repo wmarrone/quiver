@@ -9,10 +9,9 @@ import {
 } from '@quiver/types'
 
 import type { AccessTriState } from './buildDefaultsState'
-import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
-/** Override role column: canonical roles plus org-wide `*`. */
-export const OVERRIDE_ROLE_COLUMNS = [...ROLE_KEYS, '*'] as const
+/** Per-role columns only — the `*` All Roles column is retired. */
+export const OVERRIDE_ROLE_COLUMNS = [...ROLE_KEYS] as const
 export type OverrideRoleColumn = (typeof OVERRIDE_ROLE_COLUMNS)[number]
 
 export type OverridesMatrix = {
@@ -20,7 +19,7 @@ export type OverridesMatrix = {
 }
 
 export function overrideRoleColumnsForOrgType(orgType: number): readonly OverrideRoleColumn[] {
-  return [...roleKeysForOrgType(orgType), '*']
+  return [...roleKeysForOrgType(orgType)]
 }
 
 export function overridesPayloadToMatrix(
@@ -45,14 +44,12 @@ export function matrixToOverridesPayload(
   const featureOverrides: Array<{ roleKey: string; featureKey: string; enabled: boolean }> = []
   for (const feature of FEATURE_KEYS) {
     for (const role of columns) {
-      const s = matrix.features[feature]?.[role] ?? 'inherit'
-      if (s === 'enabled') {
-        featureOverrides.push({
-          roleKey: role === '*' ? '*' : role,
-          featureKey: feature,
-          enabled: true,
-        })
-      }
+      const s = matrix.features[feature]?.[role] ?? 'disabled'
+      featureOverrides.push({
+        roleKey: role,
+        featureKey: feature,
+        enabled: s === 'enabled',
+      })
     }
   }
   return { featureOverrides }
@@ -62,16 +59,13 @@ export function clearNavSectionInOverridesMatrix(
   matrix: OverridesMatrix,
   sectionKey: NavSectionKey,
   columns: readonly OverrideRoleColumn[],
-  orgType: number,
+  _orgType: number,
 ): OverridesMatrix {
   const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
   for (const fk of featureKeys) {
     for (const role of columns) {
-      if (!shouldShowFeatureAccessSwitch(fk, role, { effectiveOrgType: orgType })) {
-        continue
-      }
-      m = setOverrideFeatureCell(m, fk, role, 'inherit')
+      m = setOverrideFeatureCell(m, fk, role, 'disabled')
     }
   }
   return m
@@ -81,15 +75,12 @@ export function enableNavSectionInOverridesMatrix(
   matrix: OverridesMatrix,
   sectionKey: NavSectionKey,
   columns: readonly OverrideRoleColumn[],
-  orgType: number,
+  _orgType: number,
 ): OverridesMatrix {
   const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
   for (const fk of featureKeys) {
     for (const role of columns) {
-      if (!shouldShowFeatureAccessSwitch(fk, role, { effectiveOrgType: orgType })) {
-        continue
-      }
       m = setOverrideFeatureCell(m, fk, role, 'enabled')
     }
   }
@@ -126,11 +117,14 @@ function serializeOverridesMatrix(
   matrix: OverridesMatrix,
   columns: readonly OverrideRoleColumn[],
 ): string {
-  return JSON.stringify(
-    matrixToOverridesPayload(matrix, columns)
-      .featureOverrides.map((r) => `${r.roleKey}\0${r.featureKey}\0${r.enabled}`)
-      .sort(),
-  )
+  const cells: string[] = []
+  for (const feature of FEATURE_KEYS) {
+    for (const role of columns) {
+      const s = matrix.features[feature]?.[role] ?? 'disabled'
+      cells.push(`${role}\0${feature}\0${s}`)
+    }
+  }
+  return JSON.stringify(cells.sort())
 }
 
 export function overridesMatricesEqual(

@@ -27,7 +27,6 @@ import { User } from '../entities/User'
 import { Vendor } from '../entities/Vendor'
 import { VendorContract } from '../entities/VendorContract'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { isOperator } from '../services/authz/operatorAccess'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
@@ -69,9 +68,6 @@ async function assertHostFeature(
   req: Request,
   res: Response,
 ): Promise<boolean> {
-  if (isOperator(p)) {
-    return true
-  }
   const featureKey = hostFeatureKey(hostType)
   const resolver = new FeatureAccessResolver(dataSource, p)
   if (await resolver.isFeatureEnabled(featureKey)) {
@@ -316,7 +312,7 @@ async function findCredentialInScope(
 }
 
 function canWriteCredential(p: Principal, orgId: number): boolean {
-  return isOperator(p) || p.effectiveOrgId === orgId
+  return p.effectiveOrgId === orgId
 }
 
 function toResponse(row: ExternalCredential, host: ResolvedHost): ExternalCredentialResponse {

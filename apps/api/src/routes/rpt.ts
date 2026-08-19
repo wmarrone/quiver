@@ -1,11 +1,11 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createRptController } from '../controllers/rptController'
-import { requireFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireFeature } from '../services/authz/featureGuards'
 
 export function createRptRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
-  const guard = requireFeatureOrOperator(dataSource, 'org-admin.locations.manage')
+  const guard = requireFeature(dataSource, 'org-admin.locations.manage')
   const c = createRptController(dataSource)
 
   r.use(guard)

@@ -13,7 +13,7 @@ import { Location } from '../../entities/Location'
 import { OperatingUnit } from '../../entities/OperatingUnit'
 import { OperatingUnitMemberUnit } from '../../entities/OperatingUnitMemberUnit'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
@@ -65,12 +65,12 @@ function adminPrincipal(userId: number, org: Org): Principal {
 }
 
 async function enableFeature(orgId: number, featureKey: string): Promise<void> {
-  const ovr = new OrgFeatureOverride()
+  const ovr = new OrgFeatureGrant()
   ovr.orgId = orgId
-  ovr.roleKey = '*'
+  ovr.roleKey = 'practice_manager'
   ovr.featureKey = featureKey
   ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
 }
 
 async function makeOrg(

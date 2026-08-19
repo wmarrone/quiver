@@ -5,7 +5,7 @@ import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
@@ -121,12 +121,12 @@ describeOrSkip(
     const supportServiceContext = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
     async function enableClinicalOverride(orgId: number): Promise<void> {
-      const ovr = new OrgFeatureOverride()
+      const ovr = new OrgFeatureGrant()
       ovr.orgId = orgId
-      ovr.roleKey = '*'
+      ovr.roleKey = 'practice_manager'
       ovr.featureKey = 'cdr.clinical-review.read'
       ovr.enabled = true
-      await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+      await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
     }
 
     beforeAll(async () => {
@@ -184,10 +184,10 @@ describeOrSkip(
       expect(audit?.actorUserId).toBe(platformUserId)
       expect(audit?.resourceType).toBe('org')
       expect(audit?.effectiveOrgId).toBe(platformOrgId)
-      const overrides = await AppDataSource.getRepository(OrgFeatureOverride).count({
+      const grants = await AppDataSource.getRepository(OrgFeatureGrant).count({
         where: { orgId: createdId },
       })
-      expect(overrides).toBe(0)
+      expect(grants).toBeGreaterThan(0)
 
       const r2 = await request(app)
         .post('/api/orgs')
@@ -402,11 +402,11 @@ describeOrSkip(
         where: { targetOrgId: r.body.org.id as number, context: portfolioContext },
       })
       expect(rels).toHaveLength(0)
-      const ovrs = await AppDataSource.getRepository(OrgFeatureOverride).find({
+      const ovrs = await AppDataSource.getRepository(OrgFeatureGrant).find({
         where: { orgId: r.body.org.id as number, featureKey: 'operational.facilities.manage' },
       })
       expect(ovrs[0]?.enabled).toBe(false)
-      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+      const clinical = await AppDataSource.getRepository(OrgFeatureGrant).find({
         where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
       })
       expect(clinical[0]?.enabled).toBe(true)
@@ -541,7 +541,7 @@ describeOrSkip(
           accessFamilies: { clinical: false, financial: true, operational: true },
         })
       expect(r.status).toBe(201)
-      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+      const clinical = await AppDataSource.getRepository(OrgFeatureGrant).find({
         where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
       })
       expect(clinical[0]?.enabled).toBe(false)
@@ -558,7 +558,7 @@ describeOrSkip(
           accessFamilies: { clinical: true, financial: true, operational: true },
         })
       expect(r.status).toBe(201)
-      const clinical = await AppDataSource.getRepository(OrgFeatureOverride).find({
+      const clinical = await AppDataSource.getRepository(OrgFeatureGrant).find({
         where: { orgId: r.body.org.id as number, featureKey: 'cdr.clinical-review.read' },
       })
       expect(clinical[0]?.enabled).toBe(true)

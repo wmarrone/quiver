@@ -7,8 +7,8 @@ export default function AdminFeatureAccessRoute() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Feature access</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Edit global defaults by organization type and role, or per-organization overrides.
-          Features are grouped by product family —{' '}
+          Edit the type template, or the live per-organization grant checklist. Features are
+          grouped by product family —{' '}
           <span className="text-foreground font-medium">Clinical tooling</span> (
           <span className="font-mono text-xs">a:ClinicalSuite</span>) and{' '}
           <span className="text-foreground font-medium">Business tooling</span> (

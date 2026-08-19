@@ -1,13 +1,13 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createVendorController } from '../controllers/vendorController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 
 export function createVendorsRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const c = createVendorController(dataSource)
   r.use(
-    requireAnyFeatureOrOperator(dataSource, [
+    requireAnyFeature(dataSource, [
       'operational.facilities.manage',
       'operational.equipment.manage',
     ]),

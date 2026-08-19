@@ -4,7 +4,7 @@ import request from 'supertest'
 import { generateSlug, ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
@@ -48,12 +48,12 @@ function adminPrincipal(userId: number, org: Org): Principal {
 }
 
 async function enableLocationsFeature(orgId: number): Promise<void> {
-  const ovr = new OrgFeatureOverride()
+  const ovr = new OrgFeatureGrant()
   ovr.orgId = orgId
-  ovr.roleKey = '*'
+  ovr.roleKey = 'practice_manager'
   ovr.featureKey = 'org-admin.locations.manage'
   ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
 }
 
 async function makeOrg(name: string): Promise<Org> {

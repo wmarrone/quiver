@@ -3,14 +3,14 @@
 > Audience: business users, customer success, and platform support staff.  
 > Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (clinical vs business feature families — design).
 
-This document explains **who can see and do what** in Quiver beyond a simple “admin vs not admin.” It covers organization types, **practice personas**, the **features-only** access model (no separate “Apps” layer), **default access** vs **per-organization overrides**, how **platform operators** use the product (operator shell + impersonation), and how the **web UI shell** (operator / practice / portfolio) is chosen from org type.
+This document explains **who can see and do what** in Quiver beyond a simple “admin vs not admin.” It covers organization types, **practice personas**, the **features-only** access model (no separate “Apps” layer), **type templates** vs **per-organization grants**, how **platform operators** use the product (operator shell + impersonation), and how the **web UI shell** (operator / practice / portfolio) is chosen from org type.
 
 ---
 
 ## 1. Three layers
 
 1. **Who someone is in their organization** — the **Organization admin** and **Clinical provider** flags on the user record (see §3).
-2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; **defaults** and optional **per-org overrides** live in the database.
+2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; each org holds an explicit **grant checklist**. Type **templates** (`feature_default`) seed new orgs and can be applied later by an operator.
 3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, support service, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
 Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
@@ -69,7 +69,7 @@ Clinical provider stays off.
 
 ### 3.4 Platform org
 
-- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell with platform admin navigation plus **standalone tools** enabled in Feature Access for `platform_admin` (see §4). Org-scoped customer features (users, locations, clinical review) still require impersonation.
+- **Platform operator** — Platform org type **and** Organization admin **and** not **impersonating** another user. Sees the **Operator** shell with platform admin navigation plus features granted to `platform_admin` on the Platform org. Capability comes from those real grants — operators are not a universal bypass. Staff-only routes (orgs, auth domains, impersonation) still use the operator identity check.
 - **Platform user** — Platform org member **without** the admin flag, not impersonating. Same **Operator** shell; sidebar shows standalone tools only when enabled for `platform_user`. **Admin** routes and APIs remain gated by `homeIsAdmin`.
 
 ---
@@ -89,43 +89,42 @@ Some features are marked **`platformStandalone`** in the catalog (`acquisitions.
 
 ---
 
-## 5. Defaults and overrides
+## 5. Templates and per-org grants
 
-### 5.1 Defaults
+### 5.1 Type template
 
-**Global defaults** (`feature_default`): for each **organization type** and **role**, which features are explicitly **on**. Cells not saved as “on” are **off** at the default layer (no row).
+**Global template** (`feature_default`): for each **organization type** and **role**, which features are **on**. Absence means off. Template edits never cascade to existing orgs. Applying a template to selected orgs is an explicit operator action with a per-org preview of every key it will turn off.
 
-### 5.2 Per-organization overrides
+### 5.2 Per-organization grants
 
-**Overrides** (`org_feature_override`): for one customer org, optional rows keyed by feature and role (or org-wide `*`).
+**Grants** (`org_feature_grant`): one explicit true/false row per **org × role × feature**. There is no `*` / All Roles column and no inherit. Creating an org materializes the full checklist from the template (filtered by the wizard family preset when used).
 
-### 5.3 Precedence
+### 5.3 How a request is decided
 
-For a signed-in user **in their home org**:
+`GET /api/me/feature-access` and every route guard call the same function. It returns `features` (granted keys) plus `decisions` (`granted`, `visible`, optional `reason`).
 
-1. Role-specific per-org overrides (any matching role **unions** “on”).
-2. Org-wide override (`*` role column) if no role-specific row decided.
-3. Global default for that org type and role keys.
-4. Otherwise **off**.
+For a signed-in **member**, capability is the acting user’s **own org** checklist. Any matching role with `enabled = true` grants. Cross-org **tenancy** (may I set `X-Org-Context` to B), **row scope**, and **PHI** remain B’s business. “B does not have this key” is not a visitor deny.
 
-When the user is acting **cross-org** (`X-Org-Context` is another org they can reach):
+**Guests** are outside this model. A guest resolves against the **invited org** with the **guest role**, never through “acting user’s own org.”
 
-1. Target-org overrides are a **deny-only kill switch** (a practice can turn Bullseye off for everyone looking in).
-2. Then the same override / default lookup runs against the acting user’s **home** org (`orgId` / `orgType` — the Network, Investor, or Support Service they belong to), not the practice they opened.
-3. Do not use Passport `homeOrg*` here; that is the operator while impersonating.
+Org-type inputs (the practice vs portfolio dashboard split) read the **home org**, never the `X-Org-Context` target. A Network user acting in a member practice keeps the portfolio dashboard and does not acquire the practice one.
 
-The New organization wizard writes `*` overrides from the **clinical / financial / operational** access families. Defaults: covered-entity practices and practice-group Networks all-on; ownership Networks clinical-off (financial + operational on); Support Service operational-only; Investor financial-only. Operators can still check Clinical on (Support Service then requires a HIPAA BA **and** at least one client edge). Existing orgs without those overrides keep type defaults. Clinical nav appears in the **practice** shell when the feature is granted and PHI allows, and in the **operator** shell for standalone clinical tools (Bullseye Simulator, questionnaires). In the **portfolio** shell it appears for practice-group CEs and for **Support Service** orgs (same grant + PHI check). Regular ownership Networks and Investor do **not** see clinical nav on the portfolio sidebar — that is intentional; open a member practice to work in the practice shell. The Support Service arm relies on the server invariant that clinical features are only granted when every outgoing Support Service edge is a HIPAA BA.
+Not every reason is enforcing:
 
-There is **no parent “app”** gate — only features matter for customers.
+- **Enforcing** (`granted = false`): `not-granted`, `phi-restricted`, `org-type-not-applicable`. Route guards 403 on these.
+- **Advisory** (`visible = false`, `granted = true`): `scope-none`, `scope-units`, `no-operational-scope`. Nav hides the item so a user with no locations or units can still create the first one.
+
+Networks may hold clinical grants (`cdr.clinical-review.read`, `bullseye.viewer`). `bullseye.simulator` stays platform-only. Support Service clinical still requires a HIPAA BA on every outgoing Support Service edge. There is **no parent “app”** gate.
 
 ### 5.4 Platform operators and impersonation
 
-- While **not** impersonating, `GET /api/me/feature-access` returns only **`platformStandalone`** features enabled for the platform org and role (not org-admin, CDR, or `bullseye.viewer`).
-- **Impersonate user** (session-backed impersonation) sets the **effective** user to a target customer; feature access then resolves the full customer catalog for that user’s org and roles. Auditing records **who** acted (`actor_user_id` / home user) and **on behalf of whom** (`acting_as_user_id`) on each row after impersonation starts. Start/stop events are explicit audit actions.
+Operators hold real Platform-org grants. `/api/me/feature-access` is honest — no truncated standalone-only list, no operator feature bypass. Staff tooling (orgs, auth domains, relationships, impersonation) stays on `requireOperator`.
+
+**Impersonate user** sets the effective user to a target customer; feature access then resolves that user’s org checklist. Impersonation and the operator cross-org grant can elevate PHI; the session payload includes `phiElevated` when that happens. Auditing records **who** acted and **on behalf of whom**.
 
 ### 5.5 Audit
 
-Changes to defaults and overrides emit audit rows with structured **feature** diffs (no app matrix). Clearing defaults or overrides logs counts and mode.
+Changes to the template and per-org grants emit audit rows with structured **feature** diffs. Resetting an org to the template logs the prior grant count and mode.
 
 ---
 
@@ -146,25 +145,25 @@ Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and 
 
 They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. acquisitions) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
 
-Shells (`operator` / `practice` / `portfolio`) still choose which sections can appear (for example practice vs portfolio practice-profile labeling, Admin vs Operational Locations, and hiding facilities nav when the portfolio has no practices).
+Shells (`operator` / `practice` / `portfolio`) choose labels, grouping, and order. They do **not** veto reachability. Nav reads `decisions[key].visible`. Empty nav lands on `/no-access`, never a PHI tool.
 
-Route guards still enforce **features** on the server; shells and nav sections only control **navigation** layout.
+Route guards enforce **`granted`** only. If the UI shows a door, the API opens it.
 
 ---
 
 ## 7. Common scenarios
 
 **A practice manager cannot see Users.**  
-Confirm Organization admin, then **Manage users** in defaults or overrides for that org type / org.
+Confirm Organization admin, then **Manage users** on that org’s grant checklist (or apply the type template if the org should match the current defaults).
 
 **A platform operator needs to debug a customer issue.**  
-Use **Impersonate user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access.
+Use **Impersonate user**, pick the org and user, then work in the **Practice** or **Portfolio** shell with that user’s feature access. Cross-org administration without impersonation uses the operator’s own Platform grants plus `X-Org-Context`.
 
 **A support-service partner wants an extra capability.**  
-Use **per-org overrides** (or widen **defaults** if all orgs of that type should get it). Clinical access also requires a HIPAA BA on every outgoing Support Service edge (and at least one client). With that invariant in place, a Support Service org that holds clinical features sees Clinical on the portfolio sidebar.
+Turn the key on in that org’s grant grid (or apply the template if every org of that type should get it). Clinical access also requires a HIPAA BA on every outgoing Support Service edge (and at least one client).
 
 **A network admin cannot see Clinical after opening a practice.**  
-Cross-org features come from the **Network** org’s families/overrides, not the practice’s manager defaults. Re-save the Network in the wizard or turn clinical features on in Feature Access. Ownership Networks still only see Clinical after opening a member practice (practice shell) — they do not get Clinical on the portfolio sidebar. Practice-group CEs see Clinical on the portfolio sidebar when the feature is granted and PHI allows.
+Capability comes from the **Network** org’s checklist, not the practice’s. Grant `cdr.clinical-review.read` and/or `bullseye.viewer` on the Network (or apply the Network template). The simulator stays platform-only. If the grant is on but PHI is restricted, the decision reason is `phi-restricted`.
 
 ---
 

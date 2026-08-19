@@ -1,13 +1,13 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createArchimedesController } from '../controllers/archimedesController'
-import { requireAnyFeatureOrOperator, requireFeature } from '../services/authz/featureGuards'
+import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 
 export function createArchimedesRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const c = createArchimedesController(dataSource)
 
-  r.get('/meta', requireAnyFeatureOrOperator(dataSource, ['vcp.calculator', 'vcp.planner']), c.meta)
+  r.get('/meta', requireAnyFeature(dataSource, ['vcp.calculator', 'vcp.planner']), c.meta)
   r.post('/simulate', requireFeature(dataSource, 'vcp.calculator'), c.simulate)
   r.get('/planner/hydrate', requireFeature(dataSource, 'vcp.planner'), c.plannerHydrate)
   r.post('/planner/simulate', requireFeature(dataSource, 'vcp.planner'), c.plannerSimulate)

@@ -1,11 +1,13 @@
 import type { Request, RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
-import { isPlatformStandaloneFeature, type FeatureKey } from '@quiver/types'
+import { type FeatureKey } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
-import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
-import { isOperator } from './operatorAccess'
+import {
+  isGrantedInAccess,
+  resolveEffectiveFeatures,
+} from '../featureAccess/resolveEffectiveFeatures'
 
 async function logDenial(
   req: Request,
@@ -27,7 +29,7 @@ async function logDenial(
   }
 }
 
-/** Customer feature gate. Operators (non-impersonating) always fail here by design. */
+/** Customer feature gate. Reads `granted` only — never `visible`. */
 export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): RequestHandler {
   return async (req, res, next) => {
     const p = req.principal
@@ -35,8 +37,8 @@ export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): 
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    const resolver = new FeatureAccessResolver(dataSource, p)
-    if (await resolver.isFeatureEnabled(featureKey)) {
+    const access = await resolveEffectiveFeatures(dataSource, p)
+    if (isGrantedInAccess(access, featureKey)) {
       next()
       return
     }
@@ -51,34 +53,16 @@ export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): 
   }
 }
 
-/**
- * Like `requireFeature`, but **platform operators** (home platform admin, not impersonating)
- * pass without consulting the resolver for **non-standalone** features (e.g. org-admin) so
- * they can administer customer orgs via `/api/users` and `/api/locations` with `X-Org-Context`.
- * Standalone tools use the normal feature matrix even for operators.
- */
+/** @deprecated Use {@link requireFeature}. Operators hold real grants. */
 export function requireFeatureOrOperator(
   dataSource: DataSource,
   featureKey: FeatureKey,
 ): RequestHandler {
-  return async (req, res, next) => {
-    const p = req.principal
-    if (p == null) {
-      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
-      return
-    }
-    if (isOperator(p) && !isPlatformStandaloneFeature(featureKey)) {
-      next()
-      return
-    }
-    await requireFeature(dataSource, featureKey)(req, res, next)
-  }
+  return requireFeature(dataSource, featureKey)
 }
 
-/**
- * Pass when the principal has **any** of the listed features, or is a platform operator.
- */
-export function requireAnyFeatureOrOperator(
+/** Pass when the principal has any of the listed features (`granted` only). */
+export function requireAnyFeature(
   dataSource: DataSource,
   featureKeys: readonly FeatureKey[],
 ): RequestHandler {
@@ -88,13 +72,9 @@ export function requireAnyFeatureOrOperator(
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    if (isOperator(p) && !featureKeys.some((k) => isPlatformStandaloneFeature(k))) {
-      next()
-      return
-    }
-    const resolver = new FeatureAccessResolver(dataSource, p)
+    const access = await resolveEffectiveFeatures(dataSource, p)
     for (const featureKey of featureKeys) {
-      if (await resolver.isFeatureEnabled(featureKey)) {
+      if (isGrantedInAccess(access, featureKey)) {
         next()
         return
       }
@@ -108,4 +88,12 @@ export function requireAnyFeatureOrOperator(
       'You do not have access to this capability.',
     )
   }
+}
+
+/** @deprecated Use {@link requireAnyFeature}. Operators hold real grants. */
+export function requireAnyFeatureOrOperator(
+  dataSource: DataSource,
+  featureKeys: readonly FeatureKey[],
+): RequestHandler {
+  return requireAnyFeature(dataSource, featureKeys)
 }

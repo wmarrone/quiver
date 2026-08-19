@@ -34,13 +34,13 @@ describe('defaultAccessFamiliesForScenario', () => {
     expect(defaultAccessFamiliesForScenario('advanced', network, true)).toEqual(ALL_ACCESS_FAMILIES)
   })
 
-  it('defaults non-CE Networks to clinical off', () => {
+  it('defaults ownership Networks to clinical on', () => {
     expect(defaultAccessFamiliesForScenario('network_region', network, false)).toEqual(
       NETWORK_DEFAULT_FAMILIES,
     )
     expect(defaultAccessFamiliesForScenario('advanced', network, false)).toEqual(
       NETWORK_DEFAULT_FAMILIES,
     )
-    expect(NETWORK_DEFAULT_FAMILIES.clinical).toBe(false)
+    expect(NETWORK_DEFAULT_FAMILIES.clinical).toBe(true)
   })
 })

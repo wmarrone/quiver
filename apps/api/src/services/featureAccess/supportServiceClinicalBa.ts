@@ -6,8 +6,7 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 import { IsNull, type DataSource } from 'typeorm'
-import { FeatureDefault } from '../../entities/FeatureDefault'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 
 export const SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE =
@@ -68,39 +67,16 @@ export async function loadActiveOutgoingSupportServiceEdges(
   return rows.map((r) => ({ id: r.id, isHipaaBa: r.isHipaaBa }))
 }
 
-/**
- * Effective clinical grant for invariant checks. An enabled override wins.
- * An org-wide (`*`) disable hides the matching type default, matching
- * FeatureAccessResolver merge semantics for the `*` role.
- */
+/** Effective clinical grant for invariant checks: any enabled clinical grant row. */
 export async function orgHasEnabledClinicalFeatures(
   ds: RepoSource,
   orgId: number,
-  orgType: number,
+  _orgType: number,
 ): Promise<boolean> {
-  const overrides = await ds.getRepository(OrgFeatureOverride).find({
-    where: { orgId },
+  const grants = await ds.getRepository(OrgFeatureGrant).find({
+    where: { orgId, enabled: true },
   })
-  if (overrides.some(isClinicalFeatureEnabledRow)) {
-    return true
-  }
-  const disabledByOrgWide = new Set(
-    overrides
-      .filter(
-        (r) =>
-          r.roleKey === '*' &&
-          !r.enabled &&
-          isKnownFeatureKey(r.featureKey) &&
-          productFamilyForFeature(r.featureKey) === 'clinical',
-      )
-      .map((r) => r.featureKey),
-  )
-  const defaults = await ds.getRepository(FeatureDefault).find({
-    where: { orgType, enabled: true },
-  })
-  return defaults.some(
-    (r) => isClinicalFeatureEnabledRow(r) && !disabledByOrgWide.has(r.featureKey),
-  )
+  return grants.some(isClinicalFeatureEnabledRow)
 }
 
 export async function checkSupportServiceClinicalBa(

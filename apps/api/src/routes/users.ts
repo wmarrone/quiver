@@ -3,8 +3,8 @@ import type { DataSource } from 'typeorm'
 import { createUserController } from '../controllers/userController'
 import { createUserOrgMembershipController } from '../controllers/userOrgMembershipController'
 import {
-  requireAnyFeatureOrOperator,
-  requireFeatureOrOperator,
+  requireAnyFeature,
+  requireFeature,
 } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 
@@ -14,14 +14,14 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
   const m = createUserOrgMembershipController(dataSource)
   r.post(
     '/from-ehr-user',
-    requireAnyFeatureOrOperator(dataSource, [
+    requireAnyFeature(dataSource, [
       'operational.equipment.manage',
       'org-admin.users.manage',
     ]),
     c.ensureFromEhrUser,
   )
   r.post('/grant-practice-wide', requireOperator(), c.grantPracticeWide)
-  r.use(requireFeatureOrOperator(dataSource, 'org-admin.users.manage'))
+  r.use(requireFeature(dataSource, 'org-admin.users.manage'))
   r.get('/', c.list)
   r.get('/invite-eligible-orgs', c.inviteEligibleOrgs)
   r.get('/invite-domains', c.inviteDomains)

@@ -48,7 +48,7 @@ import {
   OperatingUnitMemberLocation,
   OperatingUnitMemberUnit,
   Org,
-  OrgFeatureOverride,
+  OrgFeatureGrant,
   OrgOperationalProfile,
   OrgRelationship,
   User,
@@ -119,6 +119,8 @@ import { OperatingUnitOrgCodeUnique1745645100066 } from '../migrations/174564510
 import { UserOperatingUnitGrant1745645100067 } from '../migrations/1745645100067-UserOperatingUnitGrant'
 import { RetireFranchiseAndBuyingGroup1745645100068 } from '../migrations/1745645100068-RetireFranchiseAndBuyingGroup'
 import { OperatingUnitGroupMembers1745645100069 } from '../migrations/1745645100069-OperatingUnitGroupMembers'
+import { OrgFeatureGrantFreeze1745645100070 } from '../migrations/1745645100070-OrgFeatureGrantFreeze'
+import { NetworkClinicalTemplate1745645100071 } from '../migrations/1745645100071-NetworkClinicalTemplate'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -179,7 +181,7 @@ export const AppDataSource = new DataSource({
     OrgOperationalProfile,
     OrgRelationship,
     FeatureDefault,
-    OrgFeatureOverride,
+    OrgFeatureGrant,
     AuthDomain,
     AuthDomainOrgMembership,
     AuthOtpAttempt,
@@ -323,6 +325,8 @@ export const AppDataSource = new DataSource({
     UserOperatingUnitGrant1745645100067,
     RetireFranchiseAndBuyingGroup1745645100068,
     OperatingUnitGroupMembers1745645100069,
+    OrgFeatureGrantFreeze1745645100070,
+    NetworkClinicalTemplate1745645100071,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

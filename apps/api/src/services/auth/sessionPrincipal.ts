@@ -163,6 +163,7 @@ export async function buildSessionResponseForRequest(
     needsOrgSelection,
     operationalScopeOrgCount,
     isPracticeGroup,
+    phiElevated: impersonation != null || (actorIsPlatformAdmin && impersonation == null && isCrossOrgSession),
     ...sessionFieldsFromNonclinicalScope(nonclinical),
   }
 

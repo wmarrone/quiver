@@ -15,6 +15,12 @@ This document does not recommend a fix. It maps every gate to a concern, catalog
 the places those concerns disagree with each other, and lists the product decisions
 that have to be settled before any of them can be changed.
 
+**Remediation (2026-08-19).** Decisions D1, D2-A, D4-A, and D5-A are implemented.
+Capability is the acting user's own-org grant checklist (`org_feature_grant`).
+`/api/me/feature-access` and every route guard share `resolveEffectiveFeatures`.
+Operators hold real Platform grants. Shells are cosmetic. C1–C10 below are
+**resolved**; the inventory in §2 is the pre-remediation snapshot.
+
 ---
 
 ## Table of contents
@@ -546,6 +552,9 @@ Reproduction is the minimum session that surfaces it.
 
 ### C1. Granted but hidden — ownership Network clinical nav
 
+**Status: resolved.** Nav reads `decisions[key].visible`. Networks may hold
+`cdr.clinical-review.read` and `bullseye.viewer` (D1). No client org-shape veto.
+
 **What.** `shouldIncludeFeature` hides every clinical-family feature in the
 portfolio shell unless the org is a practice-group CE or a Support Service
 ([`buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts) 132–139).
@@ -568,6 +577,9 @@ overriding it.
 
 ### C2. Granted but unreachable — nav-derived allowlist
 
+**Status: resolved.** `isShellPathAllowed` and the ShellSelector bounce are deleted
+(D4-A). Reachability is `App.tsx` + `RequireFeatureLayout` (`granted` only).
+
 **What.** `isShellPathAllowed` ( [`buildShellNav.tsx`](../apps/web/src/shells/buildShellNav.tsx)
 71–93) allows a path only if it appears in the built nav tree, plus a hand-maintained
 escape list.
@@ -588,6 +600,9 @@ knew nav ≠ grant.
 
 ### C3. Not granted but allowed — operator bypass
 
+**Status: resolved.** `requireFeatureOrOperator` is an alias of `requireFeature`.
+Operators hold real Platform grants (D2-A). Grant-axis controller bypasses removed.
+
 **What.** `requireFeatureOrOperator` ( [`featureGuards.ts`](../apps/api/src/services/authz/featureGuards.ts)
 60–75) admits a non-impersonating platform admin to every non-standalone feature
 with no row in `feature_default` or `org_feature_override`. Same bypass in
@@ -603,6 +618,9 @@ with no row in `feature_default` or `org_feature_override`. Same bypass in
 3. `GET /api/users` with `X-Org-Context` of a customer org returns 200.
 
 ### C4. Inconsistent operator handling
+
+**Status: resolved.** One guard, one grant lookup. No operator short-circuit in
+the resolver.
 
 **What.** Three different operator policies exist on neighboring routes.
 
@@ -625,6 +643,9 @@ with no row in `feature_default` or `org_feature_override`. Same bypass in
    and the resolver is consulted. Behavior then depends on C5.
 
 ### C5. Catalog seed versus database drift — a destructive button
+
+**Status: resolved.** "Reset editor to catalog seed" is removed. Template apply is
+an explicit, previewed operator action that names every key it turns off.
 
 **What.** `buildFeatureDefaultRows()` (the "catalog seed") and the `feature_default`
 table describe different policies (§3.2). The grid shows the table, so nothing looks
@@ -663,6 +684,10 @@ cells were on before, and `DELETE` on the endpoint only clears more.
 
 ### C6. Defaults versus wizard
 
+**Status: resolved.** Grants are materialized at create. Template edits do not
+cascade. Wizard family presets write an explicit per-role checklist, not `*`
+overrides that outrank defaults.
+
 **What.** Wizard `*` rows outrank role-specific type defaults
 (`FeatureAccessResolver.mergeOverrides` 104–120). The defaults grid and a
 wizard-created org's effective access disagree by construction.
@@ -683,6 +708,10 @@ disables. Enabling a clinical type default later does not help that org; the `*`
 row still wins until an operator edits that org's overrides.
 
 ### C7. Nav versus route disagreement on operator org-detail
+
+**Status: resolved.** One `useFeatureAccessQuery()` — no `scope: 'shell' | 'route'`
+split. Capability is the home org, so operator Tools stay visible on org-detail
+routes.
 
 **What.** `useFeatureAccessQuery({ scope: 'shell' })` omits `X-Org-Context`.
 `scope: 'route'` (the default) sends it from `/admin/orgs/:slug/…`
@@ -706,6 +735,9 @@ so this split is easy to miss there.
 
 ### C8. PHI without a feature check
 
+**Status: resolved.** `/admin/orgs/:slug/clinical-review/*` is wrapped in
+`RequireFeatureLayout feature="cdr.clinical-review.read"`.
+
 **What.** [`App.tsx`](../apps/web/src/App.tsx) 332–347 wraps
 `/admin/orgs/:slug/clinical-review/*` in `RequirePhiAccess` only. There is no
 `RequireFeatureLayout` for `cdr.clinical-review.read`. The customer tree at
@@ -722,6 +754,10 @@ so this split is easy to miss there.
 
 ### C9. Impersonation break-glass
 
+**Status: resolved (surfaced, not removed).** Session `phiElevated` is true for the
+impersonation break-glass and the operator `platformGrant` PHI elevation. Behavior
+unchanged; the UI can say PHI was elevated.
+
 **What.** [`impersonation.ts`](../apps/api/src/middleware/impersonation.ts) 124–128
 force-sets `canAccessPhi = true` for the target org. `/api/me/feature-access` does
 not mention PHI. A stakeholder-only target user would themselves be PHI-denied;
@@ -737,6 +773,9 @@ the operator acting as them is not.
    says nothing about the PHI override.
 
 ### C10. Deny rows are invisible and lossy in the admin UI
+
+**Status: resolved.** Both grids are binary (granted / not granted). Saves emit
+`enabled: false` for deny cells. The `*` column and inherit are retired.
 
 **What.** `org_feature_override` rows can carry `enabled = false`, and the resolver
 honors them (§2.1). The org wizard is the only writer that creates them
@@ -931,40 +970,40 @@ Quick reference for which grant guard is mounted where. Operator-only routers
 
 | Router | Guard | Keys |
 |---|---|---|
-| `/api/users` most routes | `requireFeatureOrOperator` | `org-admin.users.manage` |
-| `/api/users` `POST /from-ehr-user` | `requireAnyFeatureOrOperator` | equipment manage **or** users manage |
+| `/api/users` most routes | `requireFeature` | `org-admin.users.manage` |
+| `/api/users` `POST /from-ehr-user` | `requireAnyFeature` | equipment manage **or** users manage |
 | `/api/users` `POST /grant-practice-wide` | `requireOperator` | — |
-| `/api/locations` read | `requireAnyFeatureOrOperator` | locations manage, facilities manage, or `vcp.planner` |
-| `/api/locations` write | `requireAnyFeatureOrOperator` | locations manage or facilities manage |
-| `/api/operating-units`, `/api/location-tags` read | `requireAnyFeatureOrOperator` | facilities manage, equipment manage, or `vcp.planner` (**not** locations manage) |
-| `/api/operating-units`, `/api/location-tags` write | `requireFeatureOrOperator` | facilities manage only |
-| `/api/contacts`, `/api/vendors`, `/api/ops-scope` | `requireAnyFeatureOrOperator` | facilities or equipment manage |
-| `/api/org-profile`, `/api/vendor-contracts`, `/api/ops-licenses` | `requireFeatureOrOperator` | facilities manage |
-| `/api/equipment` | `requireFeatureOrOperator` | equipment manage |
-| `/api/documents`, `/api/external-credentials` | `requireAnyFeatureOrOperator` | facilities or equipment manage |
-| `/api/operational/import` | `requireAnyFeatureOrOperator` | locations, facilities, or equipment manage |
-| `/api/workflows` | `requireFeatureOrOperator` | `guest-workflow-access` |
-| `/api/rpt` | `requireFeatureOrOperator` | `org-admin.locations.manage` |
-| `/api/cdr` read | `requireAnyFeatureOrOperator` | `cdr.clinical-review.read` or `bullseye.viewer` |
+| `/api/locations` read | `requireAnyFeature` | locations manage, facilities manage, or `vcp.planner` |
+| `/api/locations` write | `requireAnyFeature` | locations manage or facilities manage |
+| `/api/operating-units`, `/api/location-tags` read | `requireAnyFeature` | facilities manage, equipment manage, or `vcp.planner` (**not** locations manage) |
+| `/api/operating-units`, `/api/location-tags` write | `requireFeature` | facilities manage only |
+| `/api/contacts`, `/api/vendors`, `/api/ops-scope` | `requireAnyFeature` | facilities or equipment manage |
+| `/api/org-profile`, `/api/vendor-contracts`, `/api/ops-licenses` | `requireFeature` | facilities manage |
+| `/api/equipment` | `requireFeature` | equipment manage |
+| `/api/documents`, `/api/external-credentials` | `requireAnyFeature` | facilities or equipment manage |
+| `/api/operational/import` | `requireAnyFeature` | locations, facilities, or equipment manage |
+| `/api/workflows` | `requireFeature` | `guest-workflow-access` |
+| `/api/rpt` | `requireFeature` | `org-admin.locations.manage` |
+| `/api/cdr` read | `requireAnyFeature` | `cdr.clinical-review.read` or `bullseye.viewer` |
 | `/api/cdr` patient routes | plus `requirePhiAccess` | — |
 | `/api/cdr` invoice / payment / line-item routes | `read` only, **deliberately no PHI guard** | reachable for financial rollups; patient refs redacted via `patientSummaryRef` ([`cdr.ts`](../apps/api/src/routes/cdr.ts) 39–48) |
-| `/api/cdr` admin sub-routes | `requireAnyFeatureOrOperator` | users manage or locations manage |
+| `/api/cdr` admin sub-routes | `requireAnyFeature` | users manage or locations manage |
 | `/api/cdr` sync | `requireOperator` + `requirePhiAccess` | — |
 | `/api/bullseye` | `requireFeature`; compute / preview also `requirePhiAccess` | `bullseye.viewer`; simulate is `bullseye.simulator` with **no** PHI guard (client-supplied measurements, no patient read) |
 | `/api/arrow-speech-index` | same shape, compute + simulate only (no preview) | keyed on `bullseye.viewer` / `bullseye.simulator` — its own `arrow-speech-index.viewer` key was retired by migration `037` |
 | `/api/vcp` planner actuals | `requireFeature('vcp.planner')` | no operator bypass |
-| `/api/vcp` plans | `requireAnyFeatureOrOperator` | calculator or planner |
-| `/api/archimedes/meta` | `requireAnyFeatureOrOperator` | calculator or planner |
+| `/api/vcp` plans | `requireAnyFeature` | calculator or planner |
+| `/api/archimedes/meta` | `requireAnyFeature` | calculator or planner |
 | `/api/archimedes/simulate` | `requireFeature('vcp.calculator')` | no operator bypass |
 | `/api/archimedes` planner | `requireFeature('vcp.planner')` | no operator bypass |
-| `/api/me/feature-access` | principal stack only | resolver `getAccess` |
+| `/api/me/feature-access` | principal stack only | `resolveEffectiveFeatures` |
 
 ---
 
 ## Appendix. Customer route-guard map (web)
 
-All of these also sit under `ProtectedRoute` → `ShellSelector`. The shell
-allowlist can bounce a path before the feature guard runs.
+All of these also sit under `ProtectedRoute` → `ShellSelector`. Shells do not
+bounce paths; `RequireFeatureLayout` reads `granted`.
 
 | Path | Guards |
 |---|---|
@@ -985,7 +1024,7 @@ allowlist can bounce a path before the feature guard runs.
 | `/clinical-review/*` | `RequirePhiAccess` → `cdr.clinical-review.read` |
 | `/workflows/*` | `RequirePhiAccess` → `guest-workflow-access` |
 | `/admin/*` | `AdminGate` (operator session) |
-| `/admin/orgs/:slug/clinical-review/*` | `RequirePhiAccess` only — no feature key (C8) |
+| `/admin/orgs/:slug/clinical-review/*` | `RequirePhiAccess` → `cdr.clinical-review.read` |
 | `/admin/orgs/:slug/bullseye` | `RequirePhiAccess` → `bullseye.viewer` |
 | `/admin/orgs/:slug/vcp/planner` | `vcp.planner` |
 | `/admin/orgs/:slug/ehr`, `data-imports`, `cohort-cache` | `PracticeOnlyGuard` only |

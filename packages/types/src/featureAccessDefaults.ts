@@ -31,7 +31,7 @@ function isClinicalFeature(feature: FeatureKey): boolean {
   return productFamilyForFeature(feature) === 'clinical'
 }
 
-function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgType: number): boolean {
+export function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgType: number): boolean {
   if (feature === 'bullseye.simulator') {
     return role === 'platform_admin' || role === 'platform_user'
   }
@@ -80,7 +80,13 @@ function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgType: numb
     return role === 'practice_manager'
   }
   if (feature === 'cdr.clinical-review.read' || feature === 'bullseye.viewer') {
-    return role === 'practice_manager' || role === 'practice_provider' || role === 'practice_pcc'
+    return (
+      role === 'practice_manager' ||
+      role === 'practice_provider' ||
+      role === 'practice_pcc' ||
+      role === 'org_admin' ||
+      role === 'org_user'
+    )
   }
   if (feature === 'financial.dashboard.practice') {
     return role === 'practice_manager' || role === 'practice_provider' || role === 'practice_pcc'

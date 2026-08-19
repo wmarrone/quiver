@@ -32,6 +32,7 @@ import {
   SUPPORT_SERVICE_ORG_TYPE_CODE,
   checkSupportServiceClinicalBa,
 } from '../services/featureAccess/supportServiceClinicalBa'
+import { replaceOrgFeatureGrants } from '../services/featureAccess/materializeOrgFeatureGrants'
 
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
@@ -205,7 +206,7 @@ export function createOrgController(dataSource: DataSource): {
       res.json(orgToResponse(o))
     },
 
-    /** Operator-only. Family grants (`*` overrides) are written by `POST /api/orgs/from-scenario` only. */
+    /** Operator-only. Materializes a full per-org grant checklist from the type template. */
     create: async (req: Request, res: Response) => {
       const parsed = parseBody(req.body, createOrgRequestSchema)
       if (!parsed.ok) {
@@ -271,6 +272,7 @@ export function createOrgController(dataSource: DataSource): {
         }
         throw e
       }
+      await replaceOrgFeatureGrants(dataSource.manager, o.id, o.type, null)
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit

@@ -52,6 +52,7 @@ import AdminDocDetailRoute from '@/routes/admin/docs/[slug]'
 import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
 import { RequirePhiAccess } from '@/routes/RequirePhiAccess'
+import { NoAccessRoute } from '@/routes/NoAccess'
 // Demo: only used by unwired legacy VCP routes
 // import { RequirePlatformStaffLayout } from '@/routes/RequirePlatformStaffLayout'
 import OrgLocationsRoute from '@/routes/locations/index'
@@ -116,6 +117,7 @@ export default function App() {
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
                 <Route path="/" element={<HomeRedirect />} />
+                <Route path="/no-access" element={<NoAccessRoute />} />
                 <Route path="/valuation" element={<ValuationOutlet />}>
                   <Route element={<RequireFeatureLayout feature="acquisitions.summary" />}>
                     <Route index element={<ValuationSummaryRoute />} />
@@ -313,37 +315,55 @@ export default function App() {
                     <Route path="ehr" element={<AdminOrgEhrRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
                     <Route path="cohort-cache" element={<AdminOrgCohortCacheRoute />} />
-                    <Route path="users" element={<AdminOrgUsersRoute />} />
-                    <Route path="users/:userSlug" element={<AdminOrgUserDetailRoute />} />
-                    <Route path="locations" element={<AdminOrgLocationsRoute />} />
-                    <Route path="operating-units" element={<AdminOrgOperatingUnitsRoute />} />
+                    <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
+                      <Route path="users" element={<AdminOrgUsersRoute />} />
+                      <Route path="users/:userSlug" element={<AdminOrgUserDetailRoute />} />
+                    </Route>
+                    <Route element={<RequireFeatureLayout feature="org-admin.locations.manage" />}>
+                      <Route path="locations" element={<AdminOrgLocationsRoute />} />
+                      <Route path="reporting-hours" element={<AdminOrgReportingHoursRoute />} />
+                    </Route>
                     <Route
-                      path="operating-units/:unitSlug"
-                      element={<AdminOrgOperatingUnitDetailRoute />}
-                    />
-                    <Route path="location-tags" element={<AdminOrgLocationTagsRoute />} />
+                      element={<RequireFeatureLayout feature="operational.facilities.manage" />}
+                    >
+                      <Route path="operating-units" element={<AdminOrgOperatingUnitsRoute />} />
+                      <Route
+                        path="operating-units/:unitSlug"
+                        element={<AdminOrgOperatingUnitDetailRoute />}
+                      />
+                      <Route path="location-tags" element={<AdminOrgLocationTagsRoute />} />
+                      <Route
+                        path="location-tags/:tagSlug"
+                        element={<AdminOrgLocationTagDetailRoute />}
+                      />
+                    </Route>
                     <Route
-                      path="location-tags/:tagSlug"
-                      element={<AdminOrgLocationTagDetailRoute />}
-                    />
-                    <Route path="reporting-hours" element={<AdminOrgReportingHoursRoute />} />
-                    <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
-                    <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
+                      element={
+                        <RequireAnyFeatureLayout
+                          features={['org-admin.users.manage', 'org-admin.locations.manage']}
+                        />
+                      }
+                    >
+                      <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
+                      <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
+                    </Route>
                     <Route element={<RequirePhiAccess />}>
-                      <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
-                        <Route index element={<AdminClinicalReviewRoute />} />
-                        <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
-                        <Route
-                          path="invoices/:invoiceSlug"
-                          element={<AdminClinicalReviewInvoiceDetailRoute />}
-                        />
-                        <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
-                        <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
-                        <Route
-                          path="payments/:paymentSlug"
-                          element={<AdminClinicalReviewPaymentDetailRoute />}
-                        />
-                        <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                      <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
+                        <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
+                          <Route index element={<AdminClinicalReviewRoute />} />
+                          <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
+                          <Route
+                            path="invoices/:invoiceSlug"
+                            element={<AdminClinicalReviewInvoiceDetailRoute />}
+                          />
+                          <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                          <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
+                          <Route
+                            path="payments/:paymentSlug"
+                            element={<AdminClinicalReviewPaymentDetailRoute />}
+                          />
+                          <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                        </Route>
                       </Route>
                       <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                         <Route path="bullseye" element={<BullseyeRoute />} />

@@ -51,7 +51,7 @@ export function PatientList({
   const [hasInsurancePolicy, setHasInsurancePolicy] = useState(false)
   const [hasRemsMeasures, setHasRemsMeasures] = useState(false)
 
-  const featureAccess = useFeatureAccessQuery({ scope: 'route' })
+  const featureAccess = useFeatureAccessQuery()
   const canOpenBullseye = canAccessFeature(featureAccess.data, 'bullseye.viewer')
   const showBullseyeActions = hasRemsMeasures && canOpenBullseye && !featureAccess.isLoading
 

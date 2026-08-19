@@ -13,15 +13,14 @@ import {
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
-  featureOverridesForAccessFamilies,
   holdingCycleWouldExistWithEdges,
   isPracticeOrgTypeCode,
   validatePairing,
 } from '@quiver/types'
 import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
 import { OrgRelationship } from '../../entities/OrgRelationship'
+import { replaceOrgFeatureGrants } from '../featureAccess/materializeOrgFeatureGrants'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 
 const NETWORK_CODE = ORG_TYPE_BY_KEY.get('network')!.code
@@ -394,19 +393,13 @@ async function persistOrg(
   }
 }
 
-async function applyFamilies(em: EntityManager, orgId: number, families: AccessFamilies): Promise<number> {
-  const rows = featureOverridesForAccessFamilies(families).map((r) =>
-    em.getRepository(OrgFeatureOverride).create({
-      orgId,
-      roleKey: '*',
-      featureKey: r.featureKey,
-      enabled: r.enabled,
-    }),
-  )
-  if (rows.length > 0) {
-    await em.getRepository(OrgFeatureOverride).save(rows)
-  }
-  return rows.length
+async function applyFamilies(
+  em: EntityManager,
+  orgId: number,
+  orgType: number,
+  families: AccessFamilies | null,
+): Promise<number> {
+  return replaceOrgFeatureGrants(em, orgId, orgType, families)
 }
 
 function assertSupportClinicalRequiresBa(
@@ -467,7 +460,7 @@ export async function createOrgFromScenario(
     const primary = await persistOrg(em, body.org, { isPracticeGroup: primaryForcedPg })
     const families = resolveFamilies(body, primary.type)
     assertSupportClinicalRequiresBa(primary.type, families, body.isHipaaBa, body.related)
-    const featureOverrideCount = families != null ? await applyFamilies(em, primary.id, families) : 0
+    const featureOverrideCount = await applyFamilies(em, primary.id, primary.type, families)
     audits.push({
       action: 'ORG_CREATED',
       resourceType: 'org',
@@ -517,8 +510,7 @@ export async function createOrgFromScenario(
           other.type === INVESTOR_CODE
             ? INVESTOR_ACCESS_FAMILIES
             : (item.create.accessFamilies ?? null)
-        const nestedOverrideCount =
-          nestedFamilies != null ? await applyFamilies(em, other.id, nestedFamilies) : 0
+        const nestedOverrideCount = await applyFamilies(em, other.id, other.type, nestedFamilies)
         relatedOrgs.push(other)
         audits.push({
           action: 'ORG_CREATED',

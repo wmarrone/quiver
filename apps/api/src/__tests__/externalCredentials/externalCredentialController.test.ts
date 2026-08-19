@@ -7,6 +7,12 @@ import {
 import { createExternalCredentialController } from '../../controllers/externalCredentialController'
 import type { Principal } from '../../types/principal'
 
+vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
+  FeatureAccessResolver: vi.fn().mockImplementation(() => ({
+    isFeatureEnabled: vi.fn().mockResolvedValue(true),
+  })),
+}))
+
 vi.mock('../../services/operational/resolveOpsScope', () => ({
   resolveOpsScope: vi.fn(),
   resolveOpsScopeOrgIds: vi.fn(async () => [1, 5]),

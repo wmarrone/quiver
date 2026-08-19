@@ -29,7 +29,6 @@ import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { VendorContract } from '../entities/VendorContract'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { isOperator } from '../services/authz/operatorAccess'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import { resolveOpsScope, resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
@@ -76,7 +75,6 @@ async function allowedDocumentHostTypeCodes(
   dataSource: DataSource,
   p: Principal,
 ): Promise<number[] | null> {
-  if (isOperator(p)) return null
   const resolver = new FeatureAccessResolver(dataSource, p)
   const codes: number[] = []
   if (await resolver.isFeatureEnabled('operational.facilities.manage')) {
@@ -99,9 +97,6 @@ async function assertHostFeature(
   req: Request,
   res: Response,
 ): Promise<boolean> {
-  if (isOperator(p)) {
-    return true
-  }
   const featureKey = hostFeatureKey(hostType)
   const resolver = new FeatureAccessResolver(dataSource, p)
   if (await resolver.isFeatureEnabled(featureKey)) {

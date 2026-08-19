@@ -9,7 +9,7 @@ import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import type * as UserOrgMembershipServiceModule from '../../services/users/UserOrgMembershipService'
 
-const mockGetAccess = vi.fn()
+const mockResolveEffective = vi.fn()
 
 const mockListActiveMembershipsForUser = vi.fn()
 const mockUserHasActiveMembership = vi.fn()
@@ -32,11 +32,8 @@ vi.mock('../../services/audit/recordAuditEvent', () => ({
   recordAuditEvent: (...args: unknown[]) => mockRecordAuditEvent(...args),
 }))
 
-vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
-  FeatureAccessResolver: vi.fn().mockImplementation(() => ({
-    getAccess: (...args: unknown[]) => mockGetAccess(...args),
-    isFeatureEnabled: vi.fn(),
-  })),
+vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
+  resolveEffectiveFeatures: (...args: unknown[]) => mockResolveEffective(...args),
 }))
 
 function makeRes(): { res: Response; bag: { body?: unknown; status?: number } } {
@@ -170,8 +167,11 @@ describe('createMeController.me', () => {
 
 describe('createMeController.featureAccess', () => {
   it('returns features from resolver', async () => {
-    mockGetAccess.mockResolvedValue({
+    mockResolveEffective.mockResolvedValue({
       features: ['org-admin.users.manage'],
+      decisions: {
+        'org-admin.users.manage': { granted: true, visible: true },
+      },
     })
     const c = createMeController({} as DataSource)
     const { res, bag } = makeRes()
@@ -193,6 +193,9 @@ describe('createMeController.featureAccess', () => {
     await c.featureAccess(req, res, vi.fn())
     expect(bag.body).toEqual({
       features: ['org-admin.users.manage'],
+      decisions: {
+        'org-admin.users.manage': { granted: true, visible: true },
+      },
     })
   })
 

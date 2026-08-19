@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { createOrgFeatureAccessController } from '../../controllers/orgFeatureAccessController'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
+import { FeatureDefault } from '../../entities/FeatureDefault'
 import { SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE } from '../../services/featureAccess/supportServiceClinicalBa'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
@@ -60,7 +61,13 @@ function mockPutOverridesDs(opts: {
   const transaction = vi.fn(async (fn: (em: unknown) => Promise<unknown>) => {
     const em = {
       getRepository: (entity: unknown) => {
-        if (entity === OrgFeatureOverride) {
+        if (entity === OrgFeatureGrant) {
+          return {
+            find: vi.fn().mockResolvedValue([]),
+            insert: vi.fn().mockResolvedValue(undefined),
+          }
+        }
+        if (entity === FeatureDefault) {
           return { find: vi.fn().mockResolvedValue([]) }
         }
         throw new Error(`unexpected em.getRepository: ${String(entity)}`)
@@ -90,26 +97,30 @@ function mockPutOverridesDs(opts: {
 
 const clinicalOverrides = {
   featureOverrides: [
-    { roleKey: '*' as const, featureKey: 'cdr.clinical-review.read' as const, enabled: true },
+    { roleKey: 'org_admin' as const, featureKey: 'cdr.clinical-review.read' as const, enabled: true },
   ],
 }
 
 const operationalOverrides = {
   featureOverrides: [
-    { roleKey: '*' as const, featureKey: 'operational.facilities.manage' as const, enabled: true },
+    {
+      roleKey: 'org_admin' as const,
+      featureKey: 'operational.facilities.manage' as const,
+      enabled: true,
+    },
   ],
 }
 
 describe('createOrgFeatureAccessController.deleteOverrides', () => {
   const principal = platformPrincipal
 
-  it('audit details include cleared mode, orgSlug, and prior feature override count', async () => {
+  it('audit details include reset-to-template mode, orgSlug, and prior grant count', async () => {
     const auditLog = vi.fn().mockResolvedValue(undefined)
     const dataSource = {
       getRepository: (entity: unknown) => {
         if (entity === Org) {
           return {
-            findOne: vi.fn().mockResolvedValue({ id: 42, slug: 'acme' }),
+            findOne: vi.fn().mockResolvedValue({ id: 42, slug: 'acme', type: supportType }),
           }
         }
         throw new Error(`unexpected getRepository: ${String(entity)}`)
@@ -117,8 +128,14 @@ describe('createOrgFeatureAccessController.deleteOverrides', () => {
       transaction: async (fn: (em: unknown) => Promise<unknown>) => {
         const em = {
           getRepository: (entity: unknown) => {
-            if (entity === OrgFeatureOverride) {
-              return { count: vi.fn().mockResolvedValue(2) }
+            if (entity === OrgFeatureGrant) {
+              return {
+                count: vi.fn().mockResolvedValue(2),
+                insert: vi.fn().mockResolvedValue(undefined),
+              }
+            }
+            if (entity === FeatureDefault) {
+              return { find: vi.fn().mockResolvedValue([]) }
             }
             throw new Error(`unexpected em.getRepository: ${String(entity)}`)
           },
@@ -143,7 +160,7 @@ describe('createOrgFeatureAccessController.deleteOverrides', () => {
       }
     }
     expect(payload.action).toBe('FEATURE_OVERRIDE_UPDATED')
-    expect(payload.details.mode).toBe('cleared')
+    expect(payload.details.mode).toBe('reset-to-template')
     expect(payload.details.orgSlug).toBe('acme')
     expect(payload.details.priorFeatureOverrideCount).toBe(2)
   })

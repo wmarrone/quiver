@@ -74,5 +74,7 @@ export function createInternalAuthDomainsRouter(
   r.get('/feature-access/defaults', operator, fac.getDefaults)
   r.put('/feature-access/defaults', operator, fac.putDefaults)
   r.delete('/feature-access/defaults', operator, fac.deleteDefaults)
+  r.get('/feature-access/apply-template', operator, fac.previewApplyTemplate)
+  r.post('/feature-access/apply-template', operator, fac.applyTemplate)
   return r
 }

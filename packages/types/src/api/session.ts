@@ -21,6 +21,11 @@ export type SessionPrincipal = {
    * PHI-bearing API routes and UI should be hidden or return 403.
    */
   canAccessPhi: boolean
+  /**
+   * True when PHI was elevated above the graph: impersonation break-glass, or a
+   * non-impersonating operator using the platform cross-org grant.
+   */
+  phiElevated?: boolean
 
   /**
    * Signed-in Passport user (actor); stable while impersonating. When not impersonating,

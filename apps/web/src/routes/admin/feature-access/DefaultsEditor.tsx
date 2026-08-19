@@ -1,13 +1,6 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@quiver/core-ui/components/ui/dialog'
-import {
   featuresInNavSection,
   ORG_TYPES,
   roleKeyDisplayLabel,
@@ -24,7 +17,6 @@ import {
   defaultsMatricesEqual,
   defaultsPayloadToMatrix,
   matrixToDefaultsPayload,
-  seedDefaultsMatrixPayload,
   type DefaultsMatrix,
 } from './buildDefaultsState'
 import {
@@ -32,7 +24,6 @@ import {
   type FeatureAccessColumnGroup,
 } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
-import { shouldShowFeatureAccessSwitch } from './platformFeatureAccessUi'
 
 const DEFAULTS_COLUMN_GROUPS: readonly FeatureAccessColumnGroup[] = ORG_TYPES.map((ot) => ({
   id: String(ot.code),
@@ -92,11 +83,7 @@ function clearNavSectionInDefaultsMatrix(
     const roles = roleKeysForOrgType(ot.code)
     for (const fk of featureKeys) {
       for (const role of roles) {
-        const columnId = `${ot.code}:${role}`
-        if (!shouldShowFeatureAccessSwitch(fk, columnId)) {
-          continue
-        }
-        m = setFeatureCell(m, ot.code, fk, role, 'inherit')
+        m = setFeatureCell(m, ot.code, fk, role, 'disabled')
       }
     }
   }
@@ -113,10 +100,6 @@ function enableNavSectionInDefaultsMatrix(
     const roles = roleKeysForOrgType(ot.code)
     for (const fk of featureKeys) {
       for (const role of roles) {
-        const columnId = `${ot.code}:${role}`
-        if (!shouldShowFeatureAccessSwitch(fk, columnId)) {
-          continue
-        }
         m = setFeatureCell(m, ot.code, fk, role, 'enabled')
       }
     }
@@ -133,7 +116,6 @@ export function DefaultsEditor() {
   })
   const [matrix, setMatrix] = useState<DefaultsMatrix>({ features: {} })
   const [savedMatrix, setSavedMatrix] = useState<DefaultsMatrix>({ features: {} })
-  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   useEffect(() => {
     if (defaultsQuery.data != null) {
@@ -158,14 +140,6 @@ export function DefaultsEditor() {
     onError: () => toast.error('Could not save defaults.'),
   })
 
-  const resetToSeed = () => {
-    setMatrix(defaultsPayloadToMatrix(seedDefaultsMatrixPayload()))
-    setAdvancedOpen(false)
-    toast.message('Editor reset to catalog seed.', {
-      description: 'Save to persist to the server.',
-    })
-  }
-
   const discardChanges = () => {
     setMatrix(cloneDefaultsMatrix(savedMatrix))
     toast.message('Unsaved changes discarded.')
@@ -180,8 +154,9 @@ export function DefaultsEditor() {
       <p className="text-muted-foreground text-sm">
         <strong>On</strong> writes an explicit allow row (
         <code className="text-xs">enabled: true</code>
-        ). <strong>Off</strong> means inherit (no row for that cell—access follows lower layers
-        only). Saving replaces all rows in <code className="text-xs">feature_default</code>.
+        ). <strong>Off</strong> means the template does not grant that cell. Saving replaces all
+        rows in <code className="text-xs">feature_default</code>. Existing orgs do not change
+        until you apply the template.
       </p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
@@ -201,38 +176,7 @@ export function DefaultsEditor() {
             {putDefaults.isPending ? 'Saving…' : 'Save defaults'}
           </Button>
         </div>
-        <Button type="button" variant="outline" onClick={() => setAdvancedOpen(true)}>
-          Advanced
-        </Button>
       </div>
-
-      <Dialog open={advancedOpen} onOpenChange={setAdvancedOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Advanced</DialogTitle>
-            <DialogDescription className="sr-only">
-              Reset the feature access defaults editor to the catalog seed baseline.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <p className="text-muted-foreground text-sm">
-              <strong>Reset editor to catalog seed</strong> loads Quiver&apos;s built-in default
-              policy from the feature catalog into the editor. That baseline defines which features
-              are on for each organization type and role (for example, acquisitions for customer
-              roles, manage users for admins and practice managers).
-            </p>
-            <p className="text-muted-foreground text-sm">
-              This updates the matrix in your browser only—it does not change the database until you
-              click <strong>Save defaults</strong>. Any unsaved edits in the editor will be lost.
-            </p>
-            <div className="flex justify-end">
-              <Button type="button" variant="secondary" onClick={resetToSeed}>
-                Reset editor to catalog seed
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <p className="text-muted-foreground text-xs">
         Non-impersonating platform org admins use operator APIs, not this matrix, for their own
@@ -244,7 +188,7 @@ export function DefaultsEditor() {
         columnGroups={DEFAULTS_COLUMN_GROUPS}
         getFeatureAccess={(featureKey, columnId) => {
           const { orgType, role } = parseDefaultsColumnId(columnId)
-          return matrix.features[orgType]?.[featureKey]?.[role] ?? 'inherit'
+          return matrix.features[orgType]?.[featureKey]?.[role] ?? 'disabled'
         }}
         onFeatureAccessChange={(featureKey, columnId, next) => {
           const { orgType, role } = parseDefaultsColumnId(columnId)

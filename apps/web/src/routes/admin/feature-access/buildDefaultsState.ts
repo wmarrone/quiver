@@ -2,7 +2,6 @@ import type { FeatureAccessDefaultsPayload } from '@quiver/types'
 import {
   FEATURE_KEYS,
   ORG_TYPES,
-  buildFeatureDefaultRows,
   roleKeysForOrgType,
   type FeatureKey,
   type RoleKey,
@@ -45,25 +44,17 @@ export function matrixToDefaultsPayload(matrix: DefaultsMatrix): FeatureAccessDe
     const roles = roleKeysForOrgType(ot.code)
     for (const role of roles) {
       for (const feature of FEATURE_KEYS) {
-        const s = matrix.features[ot.code]?.[feature]?.[role] ?? 'inherit'
-        if (s === 'enabled') {
-          featureDefaults.push({
-            orgType: ot.code,
-            roleKey: role,
-            featureKey: feature,
-            enabled: true,
-          })
-        }
+        const s = matrix.features[ot.code]?.[feature]?.[role] ?? 'disabled'
+        featureDefaults.push({
+          orgType: ot.code,
+          roleKey: role,
+          featureKey: feature,
+          enabled: s === 'enabled',
+        })
       }
     }
   }
   return { featureDefaults }
-}
-
-export function seedDefaultsMatrixPayload(): FeatureAccessDefaultsPayload {
-  return {
-    featureDefaults: [...buildFeatureDefaultRows()],
-  }
 }
 
 function serializeDefaultsMatrix(matrix: DefaultsMatrix): string {

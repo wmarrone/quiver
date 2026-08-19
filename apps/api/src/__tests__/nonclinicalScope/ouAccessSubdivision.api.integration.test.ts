@@ -4,7 +4,7 @@ import request from 'supertest'
 import { generateSlug, NONCLINICAL_SCOPE_BY_KEY, ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
 import { UserOperatingUnitGrant } from '../../entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
@@ -67,12 +67,12 @@ function principalFor(
 }
 
 async function enableFeature(orgId: number, featureKey: string): Promise<void> {
-  const ovr = new OrgFeatureOverride()
+  const ovr = new OrgFeatureGrant()
   ovr.orgId = orgId
-  ovr.roleKey = '*'
+  ovr.roleKey = 'practice_manager'
   ovr.featureKey = featureKey
   ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
 }
 
 async function makeOrg(name: string): Promise<Org> {

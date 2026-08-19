@@ -127,13 +127,10 @@ async function assertCrossOrgWriteAccess(
   targetOrgId: number,
   res: Response,
 ): Promise<boolean> {
-  if (isOperator(principal)) {
-    return true
-  }
   const resolver = new CrossOrgAccessResolver(dataSource)
   const grants = await resolver.resolveAccess(principal.effectiveOrgId, targetOrgId, {
     isAdmin: principal.isAdmin,
-    isPlatformAdmin: false,
+    isPlatformAdmin: isOperator(principal),
   })
   const grant = grants[0]
   const supportServiceCaller = principal.effectiveOrgType === SUPPORT_SERVICE_ORG_TYPE

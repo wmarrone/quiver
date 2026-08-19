@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createLocationController } from '../controllers/locationController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 
 /**
  * Practice-admin Locations (`org-admin.locations.manage`) and portfolio IWMS
@@ -11,12 +11,12 @@ import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
 export function createLocationsRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const c = createLocationController(dataSource)
-  const read = requireAnyFeatureOrOperator(dataSource, [
+  const read = requireAnyFeature(dataSource, [
     'org-admin.locations.manage',
     'operational.facilities.manage',
     'vcp.planner',
   ])
-  const write = requireAnyFeatureOrOperator(dataSource, [
+  const write = requireAnyFeature(dataSource, [
     'org-admin.locations.manage',
     'operational.facilities.manage',
   ])

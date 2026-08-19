@@ -82,4 +82,11 @@ describe('buildFeatureDefaultRows family posture', () => {
     expect(enabled(network, 'org_user', 'org-admin.locations.manage')).toBe(false)
     expect(enabled(network, 'org_admin', 'operational.facilities.manage')).toBe(true)
   })
+
+  it('network roles get clinical viewer and CDR, not the simulator', () => {
+    const network = ORG_TYPE_BY_KEY.get('network')!.code
+    expect(enabled(network, 'org_admin', 'cdr.clinical-review.read')).toBe(true)
+    expect(enabled(network, 'org_user', 'bullseye.viewer')).toBe(true)
+    expect(enabled(network, 'org_admin', 'bullseye.simulator')).toBe(false)
+  })
 })

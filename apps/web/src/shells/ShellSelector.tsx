@@ -18,9 +18,9 @@ import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { buildOrgDetailNav } from './buildOrgDetailNav'
-import { buildShellNav, isShellPathAllowed, shellDefaultPath } from './buildShellNav'
+import { buildShellNav } from './buildShellNav'
 import { pickShell } from './pickShell'
 
 function membershipRoleDescription(orgType: number, isAdmin: boolean, isProvider: boolean): string {
@@ -46,7 +46,7 @@ function parseAdminOrgSlug(pathname: string): string | undefined {
 export function ShellSelector() {
   const location = useLocation()
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
-  const { data: access, isLoading: accessLoading } = useFeatureAccessQuery({ scope: 'shell' })
+  const { data: access, isLoading: accessLoading } = useFeatureAccessQuery()
   const client = useApiClient()
   const qc = useQueryClient()
   const { theme, toggleTheme } = useTheme()
@@ -63,6 +63,7 @@ export function ShellSelector() {
   const shell = principal != null ? pickShell(principal, impersonation) : null
 
   const featureList = access?.features ?? []
+  const featureAccess = access ?? { features: featureList }
 
   const orgDetailSlug = isOperator ? parseAdminOrgSlug(location.pathname) : undefined
   const orgDetailQuery = useOrg(orgDetailSlug)
@@ -71,7 +72,7 @@ export function ShellSelector() {
     if (principal == null || shell == null) return null
     const displayName =
       [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
-    const baseNav = buildShellNav({ shell, principal, features: featureList })
+    const baseNav = buildShellNav({ shell, principal, features: featureAccess })
     const orgNav =
       orgDetailSlug != null
         ? buildOrgDetailNav({
@@ -94,7 +95,7 @@ export function ShellSelector() {
   }, [
     principal,
     shell,
-    featureList,
+    featureAccess,
     orgDetailSlug,
     orgDetailQuery.data?.name,
     orgDetailQuery.data?.type,
@@ -167,14 +168,6 @@ export function ShellSelector() {
         <Skeleton className="h-96 w-full" />
       </div>
     )
-  }
-
-  if (
-    shell != null &&
-    location.pathname !== '/' &&
-    !isShellPathAllowed(shell, location.pathname, principal, { features: featureList })
-  ) {
-    return <Navigate to={shellDefaultPath(shell, principal, { features: featureList })} replace />
   }
 
   return (

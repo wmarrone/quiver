@@ -7,7 +7,7 @@ const featureKeySchema = z.enum(FEATURE_KEYS as unknown as [string, ...string[]]
 /** Canonical role keys for `feature_default` rows. */
 export const roleKeySchema = z.enum(ROLE_KEYS as unknown as [RoleKey, ...RoleKey[]])
 
-/** Override rows: a role key or org-wide `*`. */
+/** @deprecated Wildcard role is retired; grants are per-role only. Kept for parse compatibility. */
 export const roleKeyOrWildcardSchema = z.union([roleKeySchema, z.literal('*')])
 
 const featureDefaultRowSchema = z
@@ -28,7 +28,7 @@ export const putFeatureAccessDefaultsRequestSchema = z
 
 const orgOverrideRowSchema = z
   .object({
-    roleKey: roleKeyOrWildcardSchema,
+    roleKey: roleKeySchema,
     enabled: z.boolean(),
   })
   .strict()
@@ -41,5 +41,11 @@ const orgFeatureOverrideRowSchema = orgOverrideRowSchema
 export const putOrgFeatureAccessOverridesRequestSchema = z
   .object({
     featureOverrides: z.array(orgFeatureOverrideRowSchema),
+  })
+  .strict()
+
+export const applyFeatureTemplateRequestSchema = z
+  .object({
+    orgSlugs: z.array(z.string().min(1)).min(1),
   })
   .strict()
