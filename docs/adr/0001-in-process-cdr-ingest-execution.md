@@ -2,7 +2,7 @@
 
 **Status:** Accepted, with one condition unmet — see [Conditions](#conditions-this-decision-must-meet)  
 **Date:** 2026-08-20  
-**Deciders:** Quiver platform engineering
+**Deciders:** mark.gidman@aa
 
 ## Context
 

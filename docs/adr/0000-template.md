@@ -2,7 +2,7 @@
 
 **Status:** Proposed | Accepted | Superseded by ADR-NNNN  
 **Date:** YYYY-MM-DD  
-**Deciders:** who agreed to this
+**Deciders:** who agreed to this (email list, can abbreviate @arrowaudiology.com with @aa)
 
 ## Context
 
