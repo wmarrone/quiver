@@ -8,7 +8,7 @@
 
 **Convention — this is a live open-findings document.** Findings confirmed remediated are **deleted**, not struck through. History lives in git (`git log --follow docs/dev/craftsmanship-audit.md`). A finding that reappears is filed under a **new** ID, so IDs are never reused.
 
-**Related:** [engineering-standards.md](engineering-standards.md) is the companion charter — the rules a reviewer can cite by number. Every finding here maps to at least one rule there.
+**Related:** [engineering-standards.md](engineering-standards.md) is the companion charter — the rules a reviewer can cite by number. Every finding here maps to at least one rule there. Both are reached from [AGENTS.md](../../AGENTS.md), which is the entry point and names the charter as the live contract for code structure; this audit is a findings log, not a contract, so do not implement new behavior from it.
 
 ---
 
@@ -20,7 +20,11 @@ Three architectural choices are **fixed constraints**, not defects, and this aud
 
 2. **Multiple deploy targets are a business and technical requirement.** One repository producing an API image, four independently hosted SPAs, and a scheduled precompute task is correct for this product. Twelve-Factor is therefore applied as **per-deployable discipline** — each artifact should have explicit config, stateless processes, and clean shutdown — and never as a mandate to split the repo or to make every deployable identical.
 
-3. **Microservices are not a goal.** The API is a single Express application by choice. Findings about `apps/api` internals are about layering _within_ that application — thin controllers, services that own rules — not about decomposing it. The one place this audit does suggest moving work out of process (CRAFT-026, harvest on web tasks) is about _process type_, which is a Twelve-Factor concern, not a service-boundary argument.
+3. **Microservices are not a goal.** The API is a single Express application by choice. Findings about `apps/api` internals are about layering _within_ that application — thin controllers, services that own rules — not about decomposing it. This audit makes **no** recommendation to move work into a separate service or to introduce a queue.
+
+4. **Cost is a constraint, and "good" often beats "best."** A recommendation that consumes a quarter of a small team's capacity is not a good recommendation, however correct it is in the abstract. Where a simpler option meets the requirement, this audit recommends the simpler option, and where the team has already made that call deliberately, the audit records it as an accepted tradeoff rather than filing it as a defect. The register lives in [engineering-standards.md](engineering-standards.md) § R0.
+
+   This has one hard boundary, and it is worth stating because it is where the most serious finding in this document sits: a cheaper design may be less scalable, less elegant, or more manual, but it **may not lose data quietly**. When the audit says a cheap option is unacceptable, it is always because its failure mode is invisible — not because a more sophisticated design exists.
 
 Where a stated internal rule is the yardstick, it is quoted rather than invented. The infrastructure findings measure against `.cursor/rules/aws-hipaa-cloud.mdc`: HIPAA workloads in `us-east-2` / `us-west-2`, S3 encrypted with the central CMK rather than SSE-S3, no `Resource: *` in IAM policies without necessity, and IAM roles rather than users or access keys.
 
@@ -34,7 +38,7 @@ The highest-value findings are cheap. Four of the six High-severity items are co
 
 The genuinely structural work is concentrated in three places. `apps/api` has inverted its intended layering: 32 of 41 controllers (78%) talk to TypeORM directly while `apps/api/src/repositories/` contains exactly one file, and eight controllers exceed 800 lines (CRAFT-009). `CdrHarvestService` is 1,837 lines with three parallel switches on the same discriminant, so adding a harvest kind means editing at least three sites in one class (CRAFT-010). And `apps/care` and `apps/apex` are the same application twice — six files each, five byte-identical, with `App.tsx` differing by exactly two lines out of 392 (CRAFT-015).
 
-The most consequential finding is not a defect in isolation. CDR harvest runs fire-and-forget in-process on the web-serving tasks, and the shutdown handler closes the database connection without knowing a harvest is running — so a deploy mid-harvest does not merely interrupt a PHI ingest, it pulls the connection out from under it, leaving a run marked neither complete nor failed with no alert (CRAFT-026). It is the one place where a craftsmanship issue has direct data-integrity consequences for clinical data.
+The most consequential finding is not a defect in isolation. CDR harvest runs in-process on the web-serving tasks — a deliberate, accepted tradeoff — but it is launched with no handle, and the shutdown handler closes the database connection without knowing a harvest is running. So a deploy mid-harvest does not merely interrupt a PHI ingest, it pulls the connection out from under it, leaving a run marked neither complete nor failed with no alert (CRAFT-026). The fix is not a queue and a worker service; it is making shutdown aware of in-flight runs, which is a contained change to one file. It is the one place where a craftsmanship issue has direct data-integrity consequences for clinical data.
 
 | Severity      | Count  |
 | ------------- | ------ |
@@ -171,7 +175,10 @@ Findings are grouped by theme and ordered by severity within each group.
 - **Issue:** The repository has substantial, genuinely good test coverage — 354 test files, including integration tests against entities and focused unit tests for the CDR adapters. None of it is measured. There is no coverage reporter configured and no threshold that can fail a build.
 - **Impact:** Coverage cannot regress detectably. A large refactor that quietly drops a test file, or a new controller shipped with no tests at all, produces a green build indistinguishable from a well-tested one. The risk is highest exactly where this audit found the most structural debt: the 800-plus-line controllers are the least tested and the most likely to be edited under time pressure.
 - **Evidence:** `vitest.config.ts` for `apps/api` defines `environment` and `setupFiles` only. Grep for `thresholds` or `coverage` across all vitest configs returns nothing.
-- **Recommended fix:** Add a `coverage` block with `provider: 'v8'` and thresholds set to the **current measured value**, not an aspirational one, then ratchet upward. Setting a threshold below where you already are is the only way to adopt this without a flag day. Consider per-directory thresholds so `src/services/` and `src/cdr/` — where the domain rules live — carry a higher bar than controllers.
+- **Recommended fix:** Add a `coverage` block with `provider: 'v8'` and thresholds set to the **current measured value**, not an aspirational one, then ratchet toward the **90% target** in R10.3. Setting a threshold below where you already are is the only way to adopt this without a flag day; setting it at 90% on day one just means someone disables it. Use per-directory thresholds so `src/services/` and `src/cdr/` — where the domain rules live — carry a higher bar than controllers.
+
+  One caveat that matters more than the number: a coverage gate alone will green-bar a suite that asserts nothing. Pair it with R10.1 (a behavior change ships with a test that would have failed without it) and R10.2 (test the requirement, not the implementation), or the metric will be satisfied by tests that cannot fail. Tests are cheap here, which is exactly why 90% is a reasonable bar rather than an ambitious one.
+
 - **Confidence:** Confirmed
 
 ---
@@ -467,15 +474,16 @@ Findings are grouped by theme and ordered by severity within each group.
 
 ---
 
-### CRAFT-026 — PHI ingest runs fire-and-forget on web tasks and is killed by deploys
+### CRAFT-026 — In-process PHI ingest is untracked at shutdown, so a deploy truncates it silently
 
 - **Severity:** High
-- **Category:** Twelve-Factor — process types, disposability; data integrity
+- **Category:** Data integrity; disposability
 - **Location:** [`apps/api/src/services/cdr/CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) line 295, `void this.executeHarvestBackground(org, connection, run, mode).catch(...)` · [`apps/api/src/index.ts`](../../apps/api/src/index.ts) lines 17–27 and 40–41, the shutdown handler
-- **Issue:** A harvest is started from a request handler with `void`, so the HTTP response returns immediately while ingest continues in the same process that serves traffic. The shutdown handler is the other half of the problem: on `SIGTERM` or `SIGINT` it closes the HTTP server _and calls `AppDataSource.destroy()`_ — it has no knowledge of in-flight harvests and does not wait for them.
-- **Impact:** This is the most consequential finding in the audit, and the evidence is worse than "the work is interrupted." Because the shutdown path destroys the **database connection** while a harvest may be mid-write, an ECS deployment during a harvest does not merely stop ingest — it pulls the connection out from under it. The run is left in whatever partial state it reached, marked neither complete nor failed, with no retry and no alert. The data is clinical, so the visible symptom is a patient record that is quietly incomplete, and the operator has no signal distinguishing that from a successful harvest. Deploys are routine and harvests are long, so the two overlapping is a matter of when, not if. Secondary effects: harvest CPU and memory contend with request serving on the same task, and autoscaling on request metrics cannot see the load, so scale-in can terminate a task mid-harvest for the same reason.
+- **Not the finding — running harvest in-process is a deliberate, accepted decision.** A queue plus a dedicated worker service is the textbook answer, and the team has consciously declined it for now: the operational surface (dead-letter handling, retry semantics, a second deployable, and monitoring for all of it) costs more today than the coupling does. That choice is recorded in the accepted tradeoff register in [engineering-standards.md](engineering-standards.md) under **R7.3**, and this audit does not relitigate it. Earlier drafts of this finding recommended moving to a queue; that recommendation is withdrawn.
+- **Issue:** What remains is the condition that makes the cheap option safe, and it is unmet. The harvest is launched with a bare `void` and **no handle**, so nothing can observe that it is running. The shutdown handler is the other half: on `SIGTERM` or `SIGINT` it closes the HTTP server _and calls `AppDataSource.destroy()`_, with no knowledge of in-flight harvests and no wait for them.
+- **Impact:** Because shutdown destroys the **database connection** while a harvest may be mid-write, an ECS deployment during a harvest does not merely stop ingest — it pulls the connection out from under it. The run is left in whatever partial state it reached, marked neither complete nor failed, with no retry and no alert. The data is clinical, so the visible symptom is a patient record that is quietly incomplete, and the operator has no signal distinguishing it from a successful harvest. Deploys are routine and harvests are long, so the overlap is a matter of when, not if. This is precisely the failure mode **R0.4** rules out: a cheap design may be less scalable, but it may not lose data quietly. Secondary effect: harvest CPU and memory contend with request serving, and since autoscaling cannot see that load, scale-in can terminate a task mid-harvest for the same reason.
 - **Evidence:** Line 295 read directly; the shutdown handler read in full — it composes `closeHttp` and `closeDb` and awaits only those two.
-- **Recommended fix:** Two things, in order. **Immediately** — make shutdown harvest-aware: track in-flight runs, and on `SIGTERM` stop accepting new harvests, mark running ones interrupted in the database _before_ closing the connection, and drain within the ECS stop timeout. This is a contained change that converts silent truncation into a recorded, retryable failure, which is most of the value. **Then** — move harvest to its own process type. `infra/modules/ecs_scheduled_precompute` already establishes the pattern for a separate task, so the infrastructure precedent exists; a queue plus a worker service lets harvest scale and fail independently of request serving. Note this is not a microservices recommendation: it is one deployable running a different process type from the same codebase, which is Twelve-Factor's concurrency factor and the same shape as the existing scheduled task.
+- **Recommended fix:** One contained change, entirely within the accepted architecture. Track in-flight runs in a module-level registry; on `SIGTERM` stop accepting new harvests, mark running ones interrupted in the database **before** closing the connection, and drain within the ECS stop timeout. That converts silent truncation into a recorded, retryable failure, which is nearly all of the available safety for a fraction of the cost of a worker service — the R0 argument in miniature. Add an alert on interrupted runs so the recorded state is actually seen. Revisit the process-type question only when the register's trigger is hit: harvest duration or concurrency causing request-latency contention, or volume making interruption routine rather than occasional.
 - **Confidence:** Confirmed
 
 ---
@@ -553,7 +561,12 @@ Findings are grouped by theme and ordered by severity within each group.
 - **Issue:** The repository's conventions are real and mostly good, but they are encoded exclusively as tool configuration. There is nowhere stating that controllers should be thin, that `sendProblem` is the error contract, that config access goes through `config/env.ts`, or why the region is locked to `us-east-2`. There is also no record of architectural decisions, so the reasoning behind choices like the feature-grant model or the guest magic-link design survives only in the code and in the docs under `docs/`.
 - **Impact:** This is the root cause of the pattern running through the whole audit. Every "excellent primitive, incomplete enforcement" finding — CRAFT-001, 002, 014, 019, and the partially-adopted UI items — is what happens when a good convention is introduced without a written rule and without a gate. A new contributor infers conventions from whichever file they open first, which is why adoption is patchy rather than uniform. Tool config can enforce a rule but cannot explain it, so the _reason_ behind a constraint is lost and the constraint gets worked around in good faith.
 - **Evidence:** Absence of all three files confirmed; the listed config files are present and carry the conventions.
-- **Recommended fix:** This finding is closed by [engineering-standards.md](engineering-standards.md), the companion charter — numbered rules a reviewer can cite by number, each cross-referencing the CRAFT finding that motivated it. Add a short `CONTRIBUTING.md` pointing at it and at [docs/dev/README.md](README.md) rather than restating it, and a PR template with a brief checklist referencing rule numbers. Start `docs/adr/` for decisions going forward; do not attempt to backfill, since the valuable ADRs are the ones written while the decision is live. The charter is only worth writing if rules become gates, so each rule should name how it is enforced — lint rule, CI check, or review convention — and the ones that are review conventions should be understood as the weakest tier.
+- **Recommended fix:** This finding is closed by [engineering-standards.md](engineering-standards.md), the companion charter — numbered rules a reviewer can cite by number, each cross-referencing the CRAFT finding that motivated it, and reached from `AGENTS.md` so there is one entry point rather than two competing contracts. Add a short `CONTRIBUTING.md` pointing at `AGENTS.md` and at [docs/dev/README.md](README.md) rather than restating either, plus a PR template whose checklist cites rule numbers.
+
+  **Create `docs/adr/`.** This is more urgent than it looks: [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) already makes an ADR the required artifact for several decisions — an auxiliary datastore, a non-Fargate compute model, a parallel styling stack — and the charter's R0.5 and R1.6 now do the same for accepted tradeoffs and stack additions. The repository currently asks for ADRs in at least four places and has nowhere to put one. Do not backfill; the valuable ADRs are written while the decision is live.
+
+  The charter is only worth writing if rules become gates, so each rule names how it is enforced — lint rule, CI check, or review convention — and the review-convention tier should be understood as the weakest.
+
 - **Confidence:** Confirmed
 
 ---
@@ -606,14 +619,14 @@ Sequenced by leverage rather than severity. The ordering principle is that gates
 
 Small, mostly configuration, disproportionate value. All of these are days rather than weeks.
 
-| Finding                         | Work                                                                                 | Why now                                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| **CRAFT-005**                   | Remove prod hostnames from the fallback; set the guest base URLs explicitly in prod  | A latent production misroute of PHI-bearing links; a one-line config edit                                   |
-| **CRAFT-024**                   | Generate a least-privilege deploy policy from CloudTrail; keep an exception register | Direct contradiction of the repo's own AWS rule, on the HIPAA account                                       |
-| **CRAFT-002**                   | Invert the ESLint glob to cover `apps/**`                                            | Two-line change; the uncovered apps are the patient-facing ones                                             |
-| **CRAFT-006**                   | One Zod env schema, parsed at boot, exit non-zero on failure                         | Also closes CRAFT-007 and CRAFT-008, and gives AUDIT-019 its boot assert                                    |
-| **CRAFT-001**                   | Extend the shared base in each app tsconfig                                          | Start with `care`/`apex` (594 lines, effectively free), then `ztheme`, then `web` behind a shrinking budget |
-| **CRAFT-026** _(shutdown half)_ | Make shutdown harvest-aware: mark runs interrupted before closing the DB             | Converts silent PHI truncation into a recorded, retryable failure                                           |
+| Finding       | Work                                                                                 | Why now                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| **CRAFT-005** | Remove prod hostnames from the fallback; set the guest base URLs explicitly in prod  | A latent production misroute of PHI-bearing links; a one-line config edit                                   |
+| **CRAFT-024** | Generate a least-privilege deploy policy from CloudTrail; keep an exception register | Direct contradiction of the repo's own AWS rule, on the HIPAA account                                       |
+| **CRAFT-002** | Invert the ESLint glob to cover `apps/**`                                            | Two-line change; the uncovered apps are the patient-facing ones                                             |
+| **CRAFT-006** | One Zod env schema, parsed at boot, exit non-zero on failure                         | Also closes CRAFT-007 and CRAFT-008, and gives AUDIT-019 its boot assert                                    |
+| **CRAFT-001** | Extend the shared base in each app tsconfig                                          | Start with `care`/`apex` (594 lines, effectively free), then `ztheme`, then `web` behind a shrinking budget |
+| **CRAFT-026** | Track in-flight harvests; mark them interrupted before closing the DB                | Converts silent PHI truncation into a recorded, retryable failure. One file, no new infrastructure.         |
 
 CRAFT-004, CRAFT-029, and CRAFT-031 are one-line edits each and should be swept up alongside whatever P0 item touches the same file.
 
@@ -622,7 +635,6 @@ CRAFT-004, CRAFT-029, and CRAFT-031 are one-line edits each and should be swept 
 Weeks, and each is independently shippable. None requires a freeze.
 
 - **CRAFT-015** — extract one brand-parameterized guest app. Highest ratio of risk removed to effort in the audit: ~590 duplicated lines deleted, total semantic diff of two strings.
-- **CRAFT-026** _(process half)_ — move harvest to its own process type, following the `ecs_scheduled_precompute` precedent already in the repo.
 - **CRAFT-013** + **CRAFT-025** — error middleware and a structured logger, done together. They share the request-correlation plumbing, and each is half as useful alone.
 - **CRAFT-009** — the `scopedRepository(orgId)` helper plus a ratchet: new controllers thin, edited controllers extracted. Do not attempt all 32.
 - **CRAFT-010** — collapse the three `HarvestKind` switches into one descriptor table first (mechanical), then move descriptors next to their adapters.
@@ -695,6 +707,8 @@ Several initial hypotheses were disproved by the evidence and are recorded becau
 
 ### Boundaries of the exercise
 
-Three constraints were treated as given rather than evaluated, per the framing section: the monorepo, multiple deploy targets, and the avoidance of microservices. A reader looking for an argument about any of the three will not find one here, and the single recommendation that moves work out of the request process (CRAFT-026) is a Twelve-Factor process-type argument that keeps one codebase and one deployable.
+Four constraints were treated as given rather than evaluated, per the framing section: the monorepo, multiple deploy targets, the avoidance of microservices, and cost as a first-class input. A reader looking for an argument about any of the four will not find one here. In particular, no finding recommends a new service, a queue, or a second runtime; where a simpler design meets the requirement, the simpler design is what the audit recommends.
+
+Accepted tradeoffs recorded in [engineering-standards.md](engineering-standards.md) § R0 were **not** re-audited as defects. Where such a decision appears in this document it is because a condition attached to it is unmet — CRAFT-026 is the only instance, and the unmet condition is that the failure is silent, not that the design is simple.
 
 Finally, severity reflects **craftsmanship risk** — the likelihood that a defect causes a future bug, outage, or security regression — not current brokenness. Nothing in this document describes a system that is failing. It describes a well-built system whose conventions outpace its enforcement, which is a good problem to have and a cheap one to fix while the codebase is still this healthy.

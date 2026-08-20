@@ -6,12 +6,18 @@ Audit and standards documents for people writing code in this repository. Archit
 
 ## Start here
 
-| Document                                             | What it is                                                                 | Read it when                                                              |
-| ---------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [engineering-standards.md](engineering-standards.md) | The charter — numbered rules a reviewer can cite by number                 | Writing or reviewing any code. Start here.                                |
-| [craftsmanship-audit.md](craftsmanship-audit.md)     | 32 `CRAFT-NNN` findings on SOLID, DRY, interface design, and Twelve-Factor | Planning structural work, or deciding whether a refactor is already known |
+The entry point for the whole repository is [`AGENTS.md`](../../AGENTS.md), not this folder. Its pointer table names the live contract for each area — identity and authz, the org graph, shells, infra — and one of the pages it names is the charter below. **There is one contract with one entry point;** these files are the code-quality half of it, plus the findings logs that motivated it.
+
+| Document                                             | What it is                                                                                     | Read it when                                                              |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [engineering-standards.md](engineering-standards.md) | The code-quality contract `AGENTS.md` points at — numbered rules a reviewer can cite by number | Writing or reviewing any code, after `AGENTS.md`                          |
+| [craftsmanship-audit.md](craftsmanship-audit.md)     | 32 `CRAFT-NNN` findings on SOLID, DRY, interface design, and Twelve-Factor                     | Planning structural work, or deciding whether a refactor is already known |
 
 The two are companions. The audit says what is wrong and why it matters; the charter says what to do instead and how it is enforced. Every charter rule cross-references the finding that motivated it, and every finding names the rule that closes it.
+
+**Contract versus findings log.** The charter is a contract — implement from it. Everything else in this folder is a findings log: what is still open, not how the system works. Do not implement new behavior from an audit. For identity, session, guards, and audit the contract is [`docs/identity-and-auth-architecture.md`](../identity-and-auth-architecture.md).
+
+**Cost is part of the standard.** The charter's § R0 says to prefer the cheapest option that meets the requirement and can be evolved, and it carries a register of accepted tradeoffs — deliberate "good for now" choices, each with the condition that would reopen it. A decision in that register is **not** a defect and the audits do not file it as one. The single boundary: a cheap design may not lose data quietly.
 
 ## Audits by domain
 

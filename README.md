@@ -80,8 +80,9 @@ packages/
 
 ## Engineering standards and audits
 
+- [AGENTS.md](AGENTS.md) — the entry point for Cursor agents, cloud agents, and the humans who launch them. Its pointer table names the live contract for each area.
 - [docs/dev/](docs/dev/README.md) — index of engineering docs.
-- [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) — the charter: numbered rules a reviewer can cite by number. **Start here before writing code.**
+- [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) — the code-quality contract `AGENTS.md` points at: numbered rules a reviewer can cite by number.
 - [docs/dev/craftsmanship-audit.md](docs/dev/craftsmanship-audit.md) — open structural findings (SOLID, DRY, interface design, Twelve-Factor).
 - [docs/dev/audit.md](docs/dev/audit.md) — security audit · [docs/dev/audit-ui.md](docs/dev/audit-ui.md) — UI and accessibility · [docs/dev/access-control-audit.md](docs/dev/access-control-audit.md) — authorization mechanics.
 

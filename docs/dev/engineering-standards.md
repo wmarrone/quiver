@@ -4,7 +4,22 @@
 **Status:** Active charter  
 **Audience:** Anyone writing or reviewing code in this repository
 
-This is the rulebook. Rules are numbered so a reviewer can cite one — "this doesn't satisfy **R3.2**" — instead of relitigating the principle in every pull request. That is the entire point of the numbering: it makes a review comment short, impersonal, and checkable.
+This is the code-quality rulebook. Rules are numbered so a reviewer can cite one — "this doesn't satisfy **R3.2**" — instead of relitigating the principle in every pull request. That is the entire point of the numbering: it makes a review comment short, impersonal, and checkable.
+
+## This is not a second contract
+
+[`AGENTS.md`](../../AGENTS.md) is the entry point for agents and for the humans who launch them, and its pointer table names this file as the live contract for code structure. That relationship is deliberate: **there is one contract with one entry point.** Two rulebooks means a reader follows whichever they opened first, which is worse than having none.
+
+So this document does **not** restate what already has an owner. Where it touches a subject another page owns, it points there and stops:
+
+| Subject                                                                  | Owner                                                                                                                                 | This charter's role                                                                                                          |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Authz, guards, PHI, tenancy, session, org context, impersonation, audit  | [`docs/identity-and-auth-architecture.md`](../identity-and-auth-architecture.md) and the hard lines in [`AGENTS.md`](../../AGENTS.md) | Defers entirely. R3.3 and R7.2 exist only to say where structural code decisions make those rules easier or harder to honor. |
+| AWS region, encryption, IAM, identity                                    | `.cursor/rules/aws-hipaa-cloud.mdc`                                                                                                   | R8 restates the constraints as review checkpoints and adds the exception register. The rule file wins on conflict.           |
+| Stack and datastore choices                                              | [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) § Core stack                               | R1.6 points at it and adds only the negative case it leaves unstated.                                                        |
+| Feature completeness (types → route → client → UI → docs → audit → test) | the done bar in [`AGENTS.md`](../../AGENTS.md) and `.cursor/skills/quiver-completeness/SKILL.md`                                      | Complementary. The done bar asks whether a feature is finished; this charter asks whether the code is well built.            |
+
+**If this file and one of those disagrees, that page wins and this file is wrong** — fix it in the same change, per the same instruction `AGENTS.md` gives about itself.
 
 **How to use it.** Rules are normative and use RFC 2119 language: **MUST** is a blocker, **SHOULD** is a strong default that needs a stated reason to skip, **MAY** is explicitly allowed. Every rule names its **enforcement tier**, which tells you how much to trust it:
 
@@ -19,6 +34,43 @@ This is the rulebook. Rules are numbered so a reviewer can cite one — "this do
 **The ratchet.** For Aspirational rules the standing convention is: **new code complies, and code you substantially edit complies before you land the edit.** You are not required to fix unrelated violations in files you touch incidentally. This is what keeps the charter from being either a flag day or a fiction.
 
 **Related documents:** [craftsmanship-audit.md](craftsmanship-audit.md) (structural findings) · [audit.md](audit.md) (security) · [audit-ui.md](audit-ui.md) (UI and accessibility) · [access-control-audit.md](access-control-audit.md) (authorization mechanics) · [README.md](README.md) (index)
+
+---
+
+## R0 — Cost, and choosing "good" over "best"
+
+Read every rule below through this section. Quiver is a small team building a HIPAA product, and **cost is a first-class engineering constraint** — not an excuse invoked when a rule is inconvenient, but a real input with a real weight. A textbook-correct design that consumes a quarter of the team's capacity is often the wrong answer, and this charter is not an argument for adopting every best practice in it immediately.
+
+**R0.1 — Prefer the cheapest option that satisfies the requirement and can be evolved.** When a "good" option costs dramatically less than the "better" one in money, operational burden, or human attention, **take the good one.** The bar is not "is this the best possible design" but "does this meet the requirement, and can we get to better later without a rewrite."  
+_Tier:_ Reviewable
+
+**R0.2 — Cost means total cost, including human overhead.** Infrastructure spend is usually the smallest term. Count the on-call surface, the new failure modes, the amount of the system a new engineer has to understand, and the ongoing maintenance. A queue is cheap to run and expensive to own.  
+_Tier:_ Reviewable
+
+**R0.3 — Do not adopt infrastructure ahead of the volume that justifies it.** Introducing a queue, a cache tier, a search cluster, or a new datastore for load the product does not yet have is a cost with no matching benefit. Build the simple thing, and instrument it so the threshold is observable when you cross it.  
+_Tier:_ Reviewable
+
+**R0.4 — "Good enough" MUST still be safe, and cheap MUST NOT mean silently lossy.** This is the boundary of R0.1 and the most important rule in this section. An accepted tradeoff may be less scalable, less elegant, or more manual than the ideal. It **MUST NOT** lose data quietly, skip an audit obligation, or fail without a signal. If the cheap option's failure mode is invisible, the cheap option is not acceptable — make the failure visible, which is almost always far cheaper than the "better" architecture it would otherwise force.  
+_Tier:_ Reviewable, and it is the rule that separates a deliberate tradeoff from a defect.
+
+**R0.5 — An accepted tradeoff MUST be recorded, with the condition that would reopen it.** Write it in the register below, or in an ADR, plus a comment at the code site. An unrecorded shortcut is indistinguishable from an oversight: the next reader — auditor, new hire, or agent — files it as a defect and someone spends a day rediscovering the reasoning. Naming the **revisit trigger** is what keeps "for now" from silently becoming "forever."  
+_Tier:_ Reviewable
+
+**R0.6 — Do not cite R0 to skip a correctness gate.** Type checking, validation, tests, audit logging, and the security rules are not the expensive tier — they are cheap, and they are what make the cheap architecture survivable. R0 justifies a simpler _design_; it never justifies an unverified one.  
+_Tier:_ Reviewable
+
+### Accepted tradeoff register
+
+Deliberate "good for now" decisions. Each is a conscious choice with conditions attached — not a defect, and not a permanent commitment either.
+
+| Decision                                                           | Why "good" beats "best" here                                                                                                                                                                                                                                                                   | Conditions it MUST meet                                                                                                                                                   | Revisit when                                                                                                                                         |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In-process CDR harvest** rather than a queue plus worker service | A queue and a dedicated worker is the textbook answer and roughly right, but the team is not ready to own the operational surface — dead-letter handling, retry semantics, a second deployable, and the monitoring for all of it. In-process work is understood by everyone on the team today. | Must be shutdown-safe and observable: interrupted runs recorded, not silently truncated (**R7.4**). This is the R0.4 line, and it is currently unmet — see **CRAFT-026**. | Harvest duration or concurrency starts causing request-latency contention, or multi-tenant volume makes interruption frequent rather than occasional |
+| **Monorepo** with multiple deploy targets                          | Shared types and one client are the whole reason a feature stays consistent across the API and four frontends. Splitting repositories would add coordination cost and buy nothing.                                                                                                             | Layer boundaries stay legible (**R1.1**–**R1.3**)                                                                                                                         | Never, as far as anyone can currently foresee. This is a settled architectural choice, not a tradeoff.                                               |
+| **One Express application** rather than services                   | Independent scaling is not yet needed anywhere, and per-service deploys, contracts, and tracing would cost far more than the coupling does.                                                                                                                                                    | Internal layering is honored so a service could be extracted later if the need ever appears (**R3**)                                                                      | A component develops a genuinely independent scaling or isolation requirement                                                                        |
+| **Client-side pagination** on admin lists                          | Server-side pagination is better and will be needed eventually. Admin lists are small, bounded, and used by a handful of operators.                                                                                                                                                            | Operational and PHI-bearing lists still need server-side limits                                                                                                           | Any list routinely exceeds a few hundred rows, or an operational list is affected                                                                    |
+
+Adding a row is a normal, encouraged act. Adding a row **instead of** meeting an R0.4 condition is not.
 
 ---
 
@@ -40,6 +92,16 @@ _Tier:_ Aspirational — `apps/care` and `apps/apex` are the same app twice. See
 
 **R1.5 — Microservices require justification.** The API is one Express application by design. Splitting a service out **MUST** be justified by an independent scaling, isolation, or compliance requirement — never by code organization, which is what R3 is for. Running a _different process type_ from the same codebase (a worker, a scheduled task) is not a microservice and does not need this justification.  
 _Tier:_ Reviewable
+
+**R1.6 — Stay on the house stack: Node, TypeScript, and MySQL.** The canonical table is [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) § Core stack and it is the source of truth — TypeScript everywhere, Node plus Express for the API, TypeORM, and Aurora (MySQL-compatible) as the primary datastore. This rule adds only the negative case that table leaves unstated:
+
+- **A second language runtime requires an ADR.** Python, Go, or anything else **MUST NOT** enter the build, the runtime, or CI unless it is the only or clearly best way to accomplish the task. "It is the language I know for this" is not a reason. A second runtime doubles the toolchain, the container surface, the dependency-audit surface, and the set of things a reviewer must understand — a large and permanent cost against a one-time convenience.
+- **A different relational database requires an ADR.** PostgreSQL is a fine database and is not our database. Divergence would fork migrations, the ORM configuration, and operational knowledge for no product benefit.
+- **SQLite and DuckDB are explicitly welcome** for the targeted cases the canonical table names: local and dev ergonomics, embedded analytics, and OLAP-shaped work. Per that table each use needs a one-line rationale in the feature plan or an ADR, and if the store can hold sensitive data you **MUST** document sync boundaries, PHI handling, and organization scope.
+- **Adopting a managed AWS service is a stack decision too,** and R0.3 applies: do not add a service ahead of the load that justifies it.
+
+Note the asymmetry, because it is the point of the rule: an auxiliary embedded store for analytics is a small, contained, reversible decision, while a second runtime or a second RDBMS is neither.  
+_Tier:_ Reviewable — the codebase currently complies. There is no Python in the build (the single `.py` file lives in the gitignored `_sandbox/`, which R9.9 already bars from tests and production code) and no PostgreSQL anywhere.
 
 ---
 
@@ -186,14 +248,24 @@ _Tier:_ Aspirational — 77 `console.*` calls remain and there is no logger yet.
 **R7.2 — PHI MUST NOT be logged.** This includes EHR patient identifiers, names, dates of birth, contact details, and clinical values — and it includes response body snippets, which can contain any of them. Log internal ids and counts, which is what debugging an ingest actually needs.  
 _Tier:_ Reviewable, and the highest-consequence rule in this section. Known violations at [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) lines 1439–1441 and [`scripts/smoke.ts`](../../scripts/smoke.ts) line 31. See **CRAFT-025**. Once R7.1 lands, configure redaction so protection is the default rather than per-call-site.
 
-**R7.3 — Long-running work MUST NOT be fire-and-forget on a request-serving process.** `void someAsyncWork()` in a handler is prohibited. Use a queue and a worker process, or the existing scheduled-task pattern in [`infra/modules/ecs_scheduled_precompute`](../../infra/modules/ecs_scheduled_precompute).  
-_Tier:_ Aspirational — CDR harvest violates this. See **CRAFT-026**.
+**R7.3 — Background work on a request-serving process is an accepted tradeoff, and it MUST be tracked and drainable.** Running long work in the API process — rather than standing up a queue and a worker service — is a deliberate R0.1 decision recorded in the accepted tradeoff register. It is not a violation and does not need to be argued each time.
 
-**R7.4 — Processes MUST shut down cleanly, and shutdown MUST account for in-flight work.** On `SIGTERM`: stop accepting new work, record in-flight work as interrupted **before** closing the database connection, drain within the platform stop timeout, then exit. Closing a connection out from under a running job converts a recoverable interruption into a silent partial write.  
-_Tier:_ Aspirational — the current handler closes the HTTP server and destroys the data source without knowing a harvest is running. See **CRAFT-026**.
+What the tradeoff buys you is simplicity, and what it costs is that the process can be killed mid-flight. So the conditions are not optional:
 
-**R7.5 — A failed background job MUST leave a record.** A run that neither completes nor fails is invisible, and invisible failures in clinical data ingest are the worst outcome in this system. Terminal states only.  
-_Tier:_ Reviewable
+- The work **MUST** be registered somewhere the shutdown path can see it, so R7.4 can do its job. A bare `void someAsyncWork()` with no handle is what this rule actually prohibits — not the in-process choice, but the untracked one.
+- It **MUST** have a terminal state on every path, including interruption (R7.5).
+- It **SHOULD** be bounded in duration and concurrency, so an interruption stays occasional rather than routine.
+
+Choose a separate process type when the work outgrows those conditions — the pattern already exists in [`infra/modules/ecs_scheduled_precompute`](../../infra/modules/ecs_scheduled_precompute), so the incremental cost is smaller than it looks once the trigger is hit. Until then, in-process is the house answer.  
+_Tier:_ Reviewable — CDR harvest is the accepted case. Its **tracking and drain conditions are currently unmet**, which is the real defect. See **CRAFT-026**.
+
+**R7.4 — Processes MUST shut down cleanly, and shutdown MUST account for in-flight work.** On `SIGTERM`: stop accepting new work, record in-flight work as interrupted **before** closing the database connection, drain within the platform stop timeout, then exit. Closing a connection out from under a running job converts a recoverable interruption into a silent partial write.
+
+This is the R0.4 line for R7.3's tradeoff, and it is where the cheap option earns the right to stay cheap. Note how much cheaper this is than the alternative: making shutdown harvest-aware is a contained change to one file, while moving to a queue and worker is a new deployable, new failure modes, and a permanent operational surface. Doing the cheap thing **and** meeting this condition gets almost all of the safety for a small fraction of the cost — which is the whole argument of R0.  
+_Tier:_ Aspirational — the current handler closes the HTTP server and destroys the data source without knowing a harvest is running. See **CRAFT-026**. This is a **blocking** condition on R7.3, not a nice-to-have.
+
+**R7.5 — A failed or interrupted background job MUST leave a record.** A run that neither completes nor fails is invisible, and an invisible failure in clinical data ingest is the worst outcome in this system — a patient record that is quietly incomplete, indistinguishable from a successful one. Terminal states only, and "interrupted by shutdown" is a terminal state that MUST be written.  
+_Tier:_ Reviewable, and per R0.4 this is not negotiable on cost grounds. Losing data quietly is the one thing a cheap design may never do.
 
 **R7.6 — Assume every action is audited.** All infrastructure and data access is logged to the `AA-Org-Trail`. Write code on the assumption that any action is attributable and reviewable after the fact.  
 _Tier:_ Reviewable (organizational control)
@@ -207,8 +279,10 @@ Per `.cursor/rules/aws-hipaa-cloud.mdc`. These are compliance rules, not prefere
 **R8.1 — HIPAA workloads MUST be in `us-east-2` or `us-west-2`.** `us-east-1` **MUST NOT** be used for the `AA-HIPAA-Production` account. The one exception is services that are global-only and require `us-east-1` by design — CloudFront certificates via ACM — which **MUST** be recorded in the exception register (R8.7).  
 _Tier:_ Reviewable
 
-**R8.2 — S3 buckets holding sensitive data MUST use the organization CMK.** `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b`. SSE-S3 (`AES-256`) **MUST NOT** be used for sensitive data.  
-_Tier:_ Reviewable
+**R8.2 — Sensitive data MUST be encrypted with the central customer-managed key; SSE-S3 (`AES-256`) MUST NOT be used.** The key identity is **environment, not a standard**, so this rule does not name it. Take it from `central_cmk_arn` in the environment composition — [`infra/envs/prod/main.tf`](../../infra/envs/prod/main.tf), [`infra/envs/test/main.tf`](../../infra/envs/test/main.tf), [`infra/envs/dev/main.tf`](../../infra/envs/dev/main.tf) — and pass it down to the module that needs it, as [`infra/modules/documents_bucket`](../../infra/modules/documents_bucket) does. In application code read it from configuration (`SECRETS_MANAGER_KMS_KEY_ARN`), per R6.
+
+A key ARN pasted into a rulebook is a copy that cannot be rotated: it goes stale the moment the key is replaced, and by then it has been copied into a dozen files by people who trusted it. The Terraform variable is the single definition; everything else references it.  
+_Tier:_ Reviewable. The authoritative statement of the requirement is `.cursor/rules/aws-hipaa-cloud.mdc`, which does name the current key — that rule wins on conflict, and it is the right place for the value because it is loaded as machine context rather than read as documentation.
 
 **R8.3 — IAM policies MUST NOT use `Resource: "*"` or `Action: "*"`** unless the API genuinely does not support resource-level permissions, in which case it goes in the exception register.  
 _Tier:_ Aspirational — both GitHub deploy roles attach `AdministratorAccess`. See **CRAFT-024**. This is the largest open gap against this section.
@@ -244,8 +318,8 @@ _Tier:_ Automated
 **R9.2 — `format:check` MUST be a CI gate.** Fast, deterministic, no false positives.  
 _Tier:_ Aspirational — the script exists and runs nowhere. See **CRAFT-004**.
 
-**R9.3 — Coverage MUST be measured with thresholds that only ratchet upward.** Set the initial threshold at the currently measured value, not an aspirational one, or the gate never gets adopted.  
-_Tier:_ Aspirational — no coverage configuration exists. See **CRAFT-003**.
+**R9.3 — Coverage MUST be measured, gated, and only ratchet upward.** The target is **90%** and the floor never moves down. See **R10** for what those tests have to actually do — a coverage number on its own is a metric a determined engineer can satisfy without testing anything.  
+_Tier:_ Aspirational — no coverage configuration exists. See **CRAFT-003** and **R10.3**.
 
 **R9.4 — The deploy path MUST be gated at least as strictly as the PR path.** `terraform plan` with a failure on unexpected changes, integration tests before the ECS update, and a dependency audit at an agreed severity. Gating the low-consequence path more tightly than the high-consequence one is backwards.  
 _Tier:_ Aspirational — see **CRAFT-030**.
@@ -273,6 +347,53 @@ _Tier:_ Reviewable
 
 ---
 
+## R10 — Testing
+
+**Tests are the cheap tier.** They cost hours and they buy the freedom to change things, which is why R0.6 explicitly bars citing cost to skip them. A 90% coverage bar is not ambitious for a codebase of this shape — it is what makes every other rule in this charter safe to act on, because a refactor you cannot verify is a refactor nobody will attempt.
+
+But coverage is a proxy, and a weak one on its own. This section exists because R9.3 alone would green-bar a suite that asserts nothing.
+
+**R10.1 — Every behavior change MUST ship with a test that would have failed without it.** This is the load-bearing rule of the section, and it is a blocker. Before you open the pull request, satisfy yourself that the test actually fails against the old behavior — revert your change locally, or write the test first and watch it go red. A test authored after the fact, against code that already works, demonstrates nothing except that the code does what it does.
+
+This generalizes done-bar item 7 in [`AGENTS.md`](../../AGENTS.md) beyond authz: there, the test must fail if the guard, client, or UI call were missing. Here, the same standard applies to every behavior change, including a bug fix — a fix without a test that reproduces the bug is an invitation to fix it again in six months.  
+_Tier:_ Reviewable, and the single most important thing a reviewer can ask for. "Would this test have failed before?" is a one-line review comment that catches most weak tests.
+
+**R10.2 — Test the requirement, not the implementation.** Assert the behavior the business asked for, expressed in the vocabulary of the requirement. Do not assert the shape of the code you happened to write.
+
+The failure this prevents is specific and common: a test written by reading the implementation will encode whatever the implementation does, **including its bugs**, and then pass. You end up with a green suite over a requirement that is not met — the worst of all states, because it is indistinguishable from correctness and it actively resists the fix. Concretely:
+
+- Assert on **outcomes** — the response a client receives, the row that ends up in the database, the state the user can observe. Not on how many times an internal collaborator was called.
+- Name the test after the **rule**, not the function. `rejects an appointment outside the practice's booking window` survives a refactor; `calls validateWindow with the right args` does not, and it never tested the rule in the first place.
+- Derive expected values from the **requirement**, not by running the code and pasting the output. A snapshot updated until it goes green is a record of current behavior, not a check on intended behavior.
+- Mock at **system boundaries** (the EHR API, the clock, S3), not at internal seams. Heavy internal mocking is usually the test telling you the code is hard to reach — fix the code, per R3.4.
+
+_Tier:_ Reviewable
+
+**R10.3 — Coverage target is 90%, measured per package, and the threshold never moves down.** Set the initial threshold at the **currently measured value** so the gate can be adopted today, then ratchet toward 90%. Weight it where the risk is: `src/services/` and `src/cdr/` own the domain rules and should sit above the line, and untested code paths in a PHI-bearing flow are the ones to chase first.
+
+Adopting a threshold below where you already are is the only way to land this without a flag day; setting it at 90% on day one just means someone disables it.  
+_Tier:_ Aspirational — no coverage configuration exists at all. See **CRAFT-003**.
+
+**R10.4 — A test that cannot fail MUST NOT count as coverage.** Prohibited: a test with no assertion, a test whose only assertion is that a call did not throw when throwing was never possible, a snapshot regenerated to match current output, and a test with its expectation copied from a failing run. These raise the coverage number while lowering the signal, which is worse than leaving the line uncovered — an uncovered line is honestly labeled.
+
+If you are pushing coverage up to satisfy R10.3 and find yourself writing one of these, stop. The number is not the goal.  
+_Tier:_ Reviewable
+
+**R10.5 — Test the negative case, not just the happy path.** A rule is not tested until you have shown it **rejects** what it should reject. For authorization that means a denial case, and [`AGENTS.md`](../../AGENTS.md) makes it a done-bar requirement — missing feature, wrong org, `canAccessPhi = false`, retired type rejected. The same applies to validation (bad input is refused), scoping (another org's row is not returned), and state machines (an illegal transition fails).
+
+Most security regressions pass the happy-path test. That is exactly why they ship.  
+_Tier:_ Reviewable
+
+**R10.6 — Testability is a design constraint, not a test-time problem.** If a rule can only be exercised by mounting an Express app, a React tree, and a database, the rule is in the wrong place — extract it (R3.4, CRAFT-016). Do not respond to hard-to-test code by writing an elaborate test harness; that locks in the structure that made testing hard.  
+_Tier:_ Reviewable
+
+**R10.7 — Tests MUST be deterministic and self-contained.** No dependence on wall-clock time, execution order, network access, or a developer's local state. Fixtures are inline or committed under `__tests__/` with fake identifiers — never read from `_sandbox/`, per R9.9, and never a real patient payload.
+
+A flaky test is worse than a missing one: it trains the team to re-run CI instead of reading failures, and once that habit forms the whole suite stops being believed.  
+_Tier:_ Reviewable, with the `_sandbox/` half Automated in effect (CI has no `_sandbox/`).
+
+---
+
 ## Adopting this charter
 
 The rules above describe a target state. The path is deliberately incremental.
@@ -287,8 +408,10 @@ The rules above describe a target state. The path is deliberately incremental.
 4. `switch-exhaustiveness-check` — enforces **R3.6**
 5. `format:check` in CI — enforces **R9.2**
 6. `dependency-cruiser` for the R1 boundary rules and the R5.2 `export *` ban
-7. Coverage thresholds at the measured baseline — enforces **R9.3**
+7. Coverage thresholds at the measured baseline, ratcheting toward 90% — enforces **R9.3** and **R10.3**
 
 Each is a small change that removes a class of review comment permanently, which is a better use of reviewer attention than catching the same violation repeatedly.
+
+**What automation cannot do.** R10.1, R10.2, and R10.4 — did this test exist before the change, does it test the requirement, could it ever fail — are not mechanizable, and they are the rules that decide whether the coverage number means anything. They stay Reviewable permanently, which makes them worth asking about explicitly rather than assuming. "Would this test have failed before your change?" is the highest-yield question in a Quiver code review.
 
 **Keeping this document honest.** When a CRAFT finding is closed, promote its rule from Aspirational to Automated or Reviewable and delete the cross-reference — the same delete-when-fixed convention the audits use. A charter that accumulates stale Aspirational rules stops being a description of the codebase and becomes a wish list, and the moment reviewers notice that, they stop citing it.

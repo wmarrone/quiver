@@ -8,13 +8,15 @@ These same pages are operator and developer documentation. Allowlisted files und
 
 - `docs/identity-and-auth-architecture.md` is the live identity, session, org-graph, guard, and audit contract. Implement from it.
 - `docs/identity-and-auth-operations.md` is the admin and ops guide (screens, runbooks, plain-language org vocabulary). Do not implement from it.
-- `docs/dev/audit.md` is a historical security-findings log (many items later fixed). It is not the live contract. Use identity §8 for audit.
+- `docs/dev/engineering-standards.md` is the live **code-quality** contract — layering, validation, config, observability, testing, and CI rules, numbered so a reviewer can cite one. Implement from it. It defers to this file and to identity architecture on anything authz, PHI, or tenancy related, so the two cannot disagree.
+- `docs/dev/audit.md` and the other `docs/dev/*audit*.md` files are **findings logs**: what is still open, not how the system works. They are not the live contract. Do not implement new behavior from them. Use identity §8 for audit.
 
 Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
 
 ## Starting a change
 
 1. Identify the product area from the pointer table and **open those pages**. Do not skip this because a human pasted a file path later.
+   Every change is also subject to `docs/dev/engineering-standards.md` — how code is layered, validated, configured, logged, and tested. Cite its rule numbers (`R3.2`, `R9.3`) in review rather than restating the principle.
 2. If the change is authz, session, org graph, guards, audit, `X-Org-Context`, or impersonation, implement from `docs/identity-and-auth-architecture.md` — not from `docs/identity-and-auth-operations.md` and not from `docs/dev/audit.md`.
 3. Keep the public identifier an opaque slug in `@quiver/types`. Feature keys live there; org type is not a permission.
 4. Wire the stack in order: types → route + guard → `packages/api-client` → UI import (or an explicit API-only note) → docs / `pnpm updocs` → PHI audit → a denial test that would fail if the guard, client, or UI call were missing.
@@ -28,6 +30,7 @@ Read the page in the right-hand column **before** changing the area on the left.
 | If you touch                                                                   | Read first                                                             |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
 | Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                              |
+| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                    |
 | Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                               |
 | Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md`                                    |
 | Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                             |
@@ -46,7 +49,7 @@ Do not call a change done until all of the following are true. “The helper wor
 4. **UI wired**, including loading / empty / error for user-visible flows — or the same API-only note.
 5. **Operator or feature doc updated** if behavior changed. Root `pnpm updocs` is the alias for `pnpm --filter @quiver/api docs:sync`. Either name is fine; do not invent a third pipeline. Run it when you change a doc that is copied into `apps/api/content/operator-docs`.
 6. **PHI read or write** emits `req.audit.log` (actor home user, effective org, resource, action, timestamp). No PHI in `details`.
-7. **A test that would fail** if the guard, client, or UI call were missing — not only a unit test of a helper you just wrote. Include a denial case (missing feature, wrong org, `canAccessPhi=false`, retired type rejected) where relevant.
+7. **A test that would have failed without this change.** Test the requirement, not the implementation — a test written to mirror the code you just wrote passes whether or not the business rule is satisfied. For authz work that means a test that fails if the guard, client, or UI call were missing, plus a denial case (missing feature, wrong org, `canAccessPhi=false`, retired type rejected) where relevant. Not only a unit test of a helper you just wrote. See `R10` in `docs/dev/engineering-standards.md` for the general rule, the negative-case requirement, and the coverage bar.
 
 ## Guard decision tree
 
@@ -86,4 +89,6 @@ Staff, clinic, and end-user training belongs under `docs/training/` (or a simila
 
 ## What this file is not
 
-This is a pointer layer and a done bar. It does not replace `planning/context/system-architecture.md` or `docs/identity-and-auth-architecture.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.
+This is a pointer layer and a done bar. It does not replace `planning/context/system-architecture.md`, `docs/identity-and-auth-architecture.md`, or `docs/dev/engineering-standards.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.
+
+**Precedence, so no one has to guess.** This file and the pages in the pointer table are one contract, not competing ones. Where they touch the same subject: the **hard lines** here and identity architecture win on anything authz, PHI, tenancy, or session related; `.cursor/rules/aws-hipaa-cloud.mdc` wins on AWS region, encryption, and IAM; `planning/context/system-architecture.md` wins on stack choices. `docs/dev/engineering-standards.md` governs everything else about how code is written, and defers to those pages by name rather than restating them.
