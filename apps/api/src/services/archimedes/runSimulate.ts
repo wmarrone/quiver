@@ -34,7 +34,8 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
   const throughputSource: ArchimedesThroughputSource = req.throughputSource ?? 'hours'
   // The base/Current line can be pinned independently of the scenario default
   // (Planner pins it to 'demand' so Current Actuals project measured opportunity
-  // counts). Falls back to throughputSource to preserve legacy Calculator base.
+  // counts). Falls back to throughputSource so Calculator Current tracks the
+  // same hours/demand mode as the rest of the request.
   const baseThroughputSource: ArchimedesThroughputSource =
     req.baseThroughputSource ?? throughputSource
   const difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> = {

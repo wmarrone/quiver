@@ -1,5 +1,5 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
-import { toastLiveFallbackIfNeeded } from '@/hooks/useVcpPlannerActuals'
+import { toastLiveFallbackIfNeeded } from '@/hooks/vcpPlannerLiveFallbackToast'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { VCP_ACTUALS_HORIZONS, type VcpActualsHorizon } from '@quiver/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'

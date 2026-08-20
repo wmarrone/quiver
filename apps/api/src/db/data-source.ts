@@ -121,6 +121,7 @@ import { RetireFranchiseAndBuyingGroup1745645100068 } from '../migrations/174564
 import { OperatingUnitGroupMembers1745645100069 } from '../migrations/1745645100069-OperatingUnitGroupMembers'
 import { OrgFeatureGrantFreeze1745645100070 } from '../migrations/1745645100070-OrgFeatureGrantFreeze'
 import { NetworkClinicalTemplate1745645100071 } from '../migrations/1745645100071-NetworkClinicalTemplate'
+import { RetireAcquisitionsFeatures1745645100072 } from '../migrations/1745645100072-RetireAcquisitionsFeatures'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -327,6 +328,7 @@ export const AppDataSource = new DataSource({
     OperatingUnitGroupMembers1745645100069,
     OrgFeatureGrantFreeze1745645100070,
     NetworkClinicalTemplate1745645100071,
+    RetireAcquisitionsFeatures1745645100072,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

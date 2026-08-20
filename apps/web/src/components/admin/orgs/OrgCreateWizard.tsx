@@ -953,7 +953,7 @@ function FamiliesStep({
       <FamilyToggle
         id="fam-financial"
         label="Financial"
-        description="Dashboards, acquisitions, and VCP."
+        description="Dashboards and VCP."
         checked={families.financial}
         onCheckedChange={(c) => onChange({ ...families, financial: c })}
       />

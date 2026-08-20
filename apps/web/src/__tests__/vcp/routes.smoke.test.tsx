@@ -57,7 +57,7 @@ vi.mock('@/hooks/useMyOrgs', () => ({
 vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: () => ({
     data: {
-      features: ['acquisitions.summary', 'vcp.calculator', 'vcp.planner'],
+      features: ['vcp.calculator', 'vcp.planner'],
     },
     isLoading: false,
     isError: false,

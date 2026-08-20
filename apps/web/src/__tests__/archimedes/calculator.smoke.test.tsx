@@ -1,6 +1,6 @@
 import type * as ApiClientProviderModule from '@/providers/ApiClientProvider'
 import { testApiBase } from '@/__tests__/test-utils'
-import { ArchimedesCalculatorView } from '@/components/archimedes/ArchimedesCalculatorView'
+import { ArchimedesCalculatorView } from '@/components/vcp/ArchimedesCalculatorView'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,

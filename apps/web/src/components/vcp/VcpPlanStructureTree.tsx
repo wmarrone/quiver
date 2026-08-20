@@ -1,29 +1,27 @@
-import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
-import { useLocationsList } from '@/hooks/useLocations'
-import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import {
   accumulateGroupBreakoutRollups,
   finalRevPerHourFromSim,
-  formatRelativeChangePct,
   hoursWeightedOps,
   opsFromSim,
-  relativeChange,
-  relativeChangeTone,
   type GroupBreakoutRollup,
-} from '@/components/vcp/vcpBreakoutMetrics'
+} from '@/lib/archimedes/breakoutMetrics'
+import { formatRelativeChangePct, relativeChange, relativeChangeTone } from '@/lib/format'
+import { fmt$, fmt$k, pct } from '@/lib/vcp/chartFormat'
+import { useLocationsList } from '@/hooks/useLocations'
+import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import {
   accumulateGroupDbTotals,
   dbGrowthKind,
   dbNowFromSim,
   sumUnitDbTotals,
   type DbGrowthKind,
-} from '@/components/vcp/vcpDbGrowth'
+} from '@/lib/archimedes/dbGrowth'
 import {
   accumulateGroupDriverRollups,
   unitDriverInputs,
   weightedRateAcrossUnits,
   type BreakoutDriverMetrics,
-} from '@/components/vcp/vcpPlanDriverMetrics'
+} from '@/lib/vcp/planDriverMetrics'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,

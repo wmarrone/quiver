@@ -5,9 +5,6 @@
  */
 
 export const FEATURE_KEYS = [
-  'acquisitions.summary',
-  'acquisitions.pnl-summary',
-  'acquisitions.parameters',
   'org-admin.users.manage',
   'org-admin.locations.manage',
   'cdr.clinical-review.read',
@@ -24,7 +21,6 @@ export const FEATURE_KEYS = [
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
 export type FeatureSetKey =
-  | 'acquisitions'
   | 'org-admin'
   | 'clinical-data'
   | 'vcp'
@@ -57,7 +53,6 @@ export type NavSectionKey =
   | 'organizations'
   | 'identity'
   | 'access-control'
-  | 'acquisitions'
   | 'org-admin'
   | 'clinical-data'
   | 'vcp'
@@ -95,7 +90,6 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     shells: ['operator'],
   },
   { key: 'org-admin', category: 'admin', label: 'Organization admin', sortOrder: 40 },
-  { key: 'acquisitions', category: 'financial', label: 'Acquisitions', sortOrder: 10 },
   { key: 'vcp', category: 'financial', label: 'VCP', sortOrder: 20 },
   { key: 'dashboard', category: 'financial', label: 'Dashboard', sortOrder: 30 },
   { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
@@ -121,12 +115,6 @@ export type FeatureSetDefinition = {
 
 /** Non-persisted grouping for Feature Access admin UI. */
 export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
-  {
-    key: 'acquisitions',
-    label: 'Acquisitions',
-    description: 'Valuation and P&L workflows.',
-    features: ['acquisitions.summary', 'acquisitions.pnl-summary', 'acquisitions.parameters'],
-  },
   {
     key: 'org-admin',
     label: 'Organization admin',
@@ -184,27 +172,6 @@ export type FeatureDefinition = {
 }
 
 export const FEATURES: readonly FeatureDefinition[] = [
-  {
-    key: 'acquisitions.summary',
-    label: 'Acquisition summary',
-    description: 'Acquisition summary dashboard.',
-    navSection: 'acquisitions',
-    platformStandalone: true,
-  },
-  {
-    key: 'acquisitions.pnl-summary',
-    label: 'P&L summary',
-    description: 'P&L summary view.',
-    navSection: 'acquisitions',
-    platformStandalone: true,
-  },
-  {
-    key: 'acquisitions.parameters',
-    label: 'P&L parameters',
-    description: 'P&L parameters / detail.',
-    navSection: 'acquisitions',
-    platformStandalone: true,
-  },
   {
     key: 'org-admin.users.manage',
     label: 'Manage users',

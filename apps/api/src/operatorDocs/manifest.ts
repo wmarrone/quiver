@@ -163,12 +163,6 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     sourceFile: 'vcp-planner-data-and-attribution.md',
     group: 'operations',
   },
-  {
-    slug: 'valuation-legacy-localstorage-reference',
-    title: 'Valuation legacy localStorage reference',
-    sourceFile: 'valuation-legacy-localstorage-reference.md',
-    group: 'reference',
-  },
 ] as const
 
 const BY_SLUG = new Map(OPERATOR_DOCS_MANIFEST.map((e) => [e.slug, e]))

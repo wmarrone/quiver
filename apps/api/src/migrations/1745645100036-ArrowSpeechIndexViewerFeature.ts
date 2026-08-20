@@ -1,3 +1,9 @@
+/**
+ * @migration-unregistered
+ * Never listed in `data-source.ts`. The feature was retired by
+ * `1745645100037-RetireArrowSpeechIndexFeature` before this file was wired in;
+ * registering it now would re-insert the key on already-migrated databases.
+ */
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**

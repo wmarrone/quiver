@@ -522,9 +522,9 @@ On the user create/edit dialog and the memberships panel, **Non-clinical access*
 
 | Grant | Effect |
 | ----- | ------ |
-| **None** (default; new invites) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, VCP planner, and acquisitions are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
+| **None** (default; new invites) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, and VCP planner are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
 | **Entire practice** / **Entire practice group** | Unrestricted within that hat, including future units and Unattributed / needs-assignment locations. Same stored enum (`practice`); UI label only. |
-| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. On a practice-group hat the checklist is **group units** only (expanded to member leaf locations). Unassigned locations are hidden. Plan CRUD, operating-unit create/deactivate, and acquisitions stay unrestricted-only. |
+| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. On a practice-group hat the checklist is **group units** only (expanded to member leaf locations). Unassigned locations are hidden. Plan CRUD and operating-unit create/deactivate stay unrestricted-only. |
 
 Who may write grants on a practice or practice-group membership:
 

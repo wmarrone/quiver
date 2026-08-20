@@ -602,7 +602,7 @@ The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetim
 
 Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Type templates** live in `feature_default` (create-time / explicit apply only). **Live grants** live in `org_feature_grant` — one explicit true/false row per org × role × feature, no `*` role. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) looks up the acting user's **own org** (`principal.orgId`) for any matching `role_key` with `enabled = true`.
 
-[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI plus org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `scope-units`, `no-operational-scope`) hide nav only.
+[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI plus org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `no-operational-scope`) hide nav only.
 
 Cross-org **tenancy**, **row scope**, and **PHI** stay on the target org (B). Capability does not. Guests resolve against the invited org + guest role and never go through the principal resolver.
 

@@ -47,7 +47,7 @@ export function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgTyp
     if (feature === 'financial.dashboard.portfolio') {
       return role === 'org_admin' || role === 'org_user'
     }
-    if (feature.startsWith('acquisitions.') || feature.startsWith('vcp.')) {
+    if (feature.startsWith('vcp.')) {
       return role === 'org_admin' || role === 'org_user'
     }
     return false
@@ -70,7 +70,7 @@ export function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgTyp
     return false
   }
 
-  if (feature.startsWith('acquisitions.') || feature.startsWith('vcp.')) {
+  if (feature.startsWith('vcp.')) {
     return true
   }
   if (feature === 'org-admin.users.manage') {

@@ -467,7 +467,7 @@ Findings are ordered by severity, then by category. IDs are `UI-00N` so they nev
 - **Category:** Visual Consistency
 - **Location:**
   - [`billingFormatters.ts`](../apps/web/src/components/clinicalReview/billingFormatters.ts) — `toLocaleDateString()` / `Intl.NumberFormat` USD cents
-  - [`archimedes/format.ts`](../apps/web/src/components/archimedes/format.ts) — manual `'$' + toLocaleString()`, `fmt$k`
+  - [`chartFormat.ts`](../apps/web/src/lib/vcp/chartFormat.ts) — manual `'$' + toLocaleString()`, `fmt$k`
   - Clinical cards: `toLocaleString()` timestamps; PatientList DOB often raw API string
   - Trend charts: explicit `timeZone: 'UTC'`
   - `date-fns` is a core-ui dependency but unused in `apps/web`
