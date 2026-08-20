@@ -19,7 +19,7 @@ Read [docs/identity-and-auth-architecture.md](../../docs/identity-and-auth-archi
 
 ## Guard decision tree
 
-- **Customer capability** → `requireFeature`. Use `requireFeatureOrOperator` **only** if a non-impersonating platform operator must administer this resource via `X-Org-Context`. Do not copy `OrOperator` onto every new route.
+- **Customer capability** → `requireFeature` or `requireAnyFeature`. There is **no operator variant** — `requireFeatureOrOperator` and `requireAnyFeatureOrOperator` were deleted. Operators hold real Platform-org grants and pass the same gate. See [docs/adr/0004-feature-catalog-authorization.md](../../docs/adr/0004-feature-catalog-authorization.md).
 - **Platform-only** (orgs, relationships, feature-access admin, internal) → `requireOperator`.
 - **Response or side effect includes PHI** → also `requirePhiAccess()`.
 - **Never invent a third guard.** Never “trust the SPA.”

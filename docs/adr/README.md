@@ -9,6 +9,9 @@ A record of decisions that shaped this system, written while the decision was li
 | ADR                                             | Decision                                                        | Status                        |
 | ----------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
 | [0001](0001-in-process-cdr-ingest-execution.md) | CDR ingest runs in the API process rather than a queue + worker | Accepted, one condition unmet |
+| [0002](0002-cognito-email-otp-lambda.md)        | Cognito email OTP runs on Lambda, not Fargate                   | Accepted                      |
+| [0003](0003-guest-auth-plane.md)                | Guest is its own auth plane and product surface                 | Accepted                      |
+| [0004](0004-feature-catalog-authorization.md)   | Feature catalog is authorization; org type is not               | Accepted                      |
 
 ## When an ADR is required
 

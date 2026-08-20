@@ -1,4 +1,11 @@
 ---
+name: ""
+overview: ""
+todos: []
+isProject: false
+---
+
+---
 name: Staff and employment module
 overview: "Add a user-centric staff/employment module to Quiver's IWMS: platform `user` rows remain the single person identity, with new normalized employment, credential, and license tables layered on top. Compensation, SSN, and classified HR documents sit behind an explicit per-employing-org grant model with no cascade or inheritance, issued only by platform operators, and are row-filtered by employment cost center — never by the roster location union. Operational staff files (licenses, certificates) stay on the roster feature key. Includes a prerequisite switch from Secrets Manager to KMS field-level encryption to make per-person secrets affordable."
 todos:

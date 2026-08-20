@@ -32,18 +32,18 @@ Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cl
 
 Read the page in the right-hand column **before** changing the area on the left. If two rows apply, read both.
 
-| If you touch                                                                   | Read first                                                                   |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                    |
-| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                          |
-| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                     |
-| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md`                                          |
-| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                                   |
-| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md`                                            |
-| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md` and `.cursor/rules/aws-hipaa-cloud.mdc`                |
-| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                          |
-| An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision |
-| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`       |
+| If you touch                                                                   | Read first                                                                               |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                                |
+| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                                      |
+| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                                 |
+| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md` and `docs/adr/0004-feature-catalog-authorization.md` |
+| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                                               |
+| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md` and `docs/adr/0003-guest-auth-plane.md`                |
+| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md` and `.cursor/rules/aws-hipaa-cloud.mdc`                            |
+| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                                      |
+| An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision             |
+| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                   |
 
 ## Implementation done bar
 
@@ -61,7 +61,7 @@ Do not call a change done until all of the following are true. “The helper wor
 
 Copy this tree into any new route. It is also in identity §6.1.
 
-- **Customer capability** → `requireFeature`. Use `requireFeatureOrOperator` **only** if a non-impersonating platform operator must administer this resource via `X-Org-Context`. Do not copy `OrOperator` onto every new route.
+- **Customer capability** → `requireFeature` or `requireAnyFeature`. There is **no operator variant** — `requireFeatureOrOperator` and `requireAnyFeatureOrOperator` were deleted. Operators hold real Platform-org grants and pass the same gate; a non-impersonating operator administers via `X-Org-Context` only when their own checklist grants that key. If an operator is blocked, the fix is a grant, not a guard. See `docs/adr/0004-feature-catalog-authorization.md`.
 - **Platform-only** (orgs, relationships, feature-access admin, internal) → `requireOperator`.
 - **Response or side effect includes PHI** → also `requirePhiAccess()`.
 - **Never invent a third guard.** Never “trust the SPA.”
