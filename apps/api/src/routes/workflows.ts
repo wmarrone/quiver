@@ -1,12 +1,12 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createWorkflowsController } from '../controllers/workflowsController'
-import { requireFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireFeature } from '../services/authz/featureGuards'
 
 export function createWorkflowsRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const c = createWorkflowsController(dataSource)
-  r.use(requireFeatureOrOperator(dataSource, 'guest-workflow-access'))
+  r.use(requireFeature(dataSource, 'guest-workflow-access'))
   r.get('/definitions', c.listDefinitions)
   r.get('/assignments', c.list)
   r.post('/assignments', c.create)

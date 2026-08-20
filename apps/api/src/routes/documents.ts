@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createDocumentController } from '../controllers/documentController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 import type { DocumentStorageService } from '../services/documents/DocumentStorageService'
 
 export function createDocumentsRouter(
@@ -11,7 +11,7 @@ export function createDocumentsRouter(
   const r = Router()
   const c = createDocumentController(dataSource, storage)
   r.use(
-    requireAnyFeatureOrOperator(dataSource, [
+    requireAnyFeature(dataSource, [
       'operational.facilities.manage',
       'operational.equipment.manage',
     ]),

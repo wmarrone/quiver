@@ -29,7 +29,6 @@ import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { VendorContract } from '../entities/VendorContract'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { isOperator } from '../services/authz/operatorAccess'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import { resolveOpsScope, resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
@@ -71,12 +70,11 @@ const FACILITIES_DOCUMENT_HOST_KEYS: readonly DocumentHostTypeKey[] = [
   'ops_license',
 ]
 
-/** `null` means all host types (operators). Empty array means none. */
+/** Empty array means none. */
 async function allowedDocumentHostTypeCodes(
   dataSource: DataSource,
   p: Principal,
-): Promise<number[] | null> {
-  if (isOperator(p)) return null
+): Promise<number[]> {
   const resolver = new FeatureAccessResolver(dataSource, p)
   const codes: number[] = []
   if (await resolver.isFeatureEnabled('operational.facilities.manage')) {
@@ -99,9 +97,6 @@ async function assertHostFeature(
   req: Request,
   res: Response,
 ): Promise<boolean> {
-  if (isOperator(p)) {
-    return true
-  }
   const featureKey = hostFeatureKey(hostType)
   const resolver = new FeatureAccessResolver(dataSource, p)
   if (await resolver.isFeatureEnabled(featureKey)) {
@@ -556,13 +551,11 @@ export function createDocumentController(
           }
         } else {
           const allowed = await allowedDocumentHostTypeCodes(dataSource, p)
-          if (allowed != null) {
-            if (allowed.length === 0) {
-              res.json([])
-              return
-            }
-            qb.andWhere('d.hostType IN (:...allowedHostTypes)', { allowedHostTypes: allowed })
+          if (allowed.length === 0) {
+            res.json([])
+            return
           }
+          qb.andWhere('d.hostType IN (:...allowedHostTypes)', { allowedHostTypes: allowed })
         }
       } else {
         const hostDef = DOCUMENT_HOST_TYPE_BY_KEY.get(hostTypeQ ?? '')

@@ -9,7 +9,7 @@ import {
 } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { Vendor } from '../../entities/Vendor'
@@ -68,12 +68,12 @@ function adminPrincipal(userId: number, org: Org): Principal {
 }
 
 async function enableFacilitiesFeature(orgId: number): Promise<void> {
-  const ovr = new OrgFeatureOverride()
+  const ovr = new OrgFeatureGrant()
   ovr.orgId = orgId
-  ovr.roleKey = '*'
+  ovr.roleKey = 'practice_manager'
   ovr.featureKey = 'operational.facilities.manage'
   ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
 }
 
 async function makeOrg(name: string, type: number): Promise<Org> {

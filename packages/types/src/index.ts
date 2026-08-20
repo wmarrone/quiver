@@ -482,9 +482,25 @@ export {
 } from './featureCatalog.js'
 export {
   buildFeatureDefaultRows,
+  defaultFeatureEnabled,
   roleKeysForOrgType,
   type FeatureDefaultRow,
 } from './featureAccessDefaults.js'
+export {
+  buildOrgGrantRows,
+  buildPlatformAdminGrantRows,
+  grantEnabledFromTemplate,
+  type OrgFeatureGrantRow,
+} from './featureAccessGrants.js'
+export {
+  ENFORCING_DENY_REASONS,
+  PHI_FEATURE_KEYS,
+  isFeatureGranted,
+  isFeatureVisible,
+  isPhiFeatureKey,
+  type FeatureDecision,
+  type FeatureDenyReason,
+} from './featureAccessDecisions.js'
 export { generateSlug } from './slug.js'
 export type {
   AccessFamiliesRequest,
@@ -809,8 +825,12 @@ export type {
   OperatorDocListResponse,
 } from './api/operatorDocs.js'
 export type {
+  ApplyFeatureTemplateRequest,
+  ApplyFeatureTemplateResponse,
   FeatureAccessDefaultsPayload,
   FeatureAccessResponse,
+  FeatureTemplateDiff,
+  FeatureTemplateDiffRow,
   OrgFeatureAccessOverridesPayload,
   PutFeatureAccessDefaultsRequest,
   PutOrgFeatureAccessOverridesRequest,
@@ -950,6 +970,7 @@ export {
 export { orgNetworkContextKeysSchema, orgNetworkQuerySchema } from './schemas/orgNetwork.js'
 export type { OrgNetworkQuery } from './schemas/orgNetwork.js'
 export {
+  applyFeatureTemplateRequestSchema,
   putFeatureAccessDefaultsRequestSchema,
   putOrgFeatureAccessOverridesRequestSchema,
   roleKeyOrWildcardSchema,

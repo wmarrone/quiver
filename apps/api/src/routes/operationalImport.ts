@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createOperationalImportController } from '../controllers/operationalImportController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 
 /**
  * Downloadable IWMS import assets (Cowork skill zip + TSV templates).
@@ -11,7 +11,7 @@ export function createOperationalImportRouter(dataSource: DataSource): ReturnTyp
   const r = Router()
   const c = createOperationalImportController()
   r.use(
-    requireAnyFeatureOrOperator(dataSource, [
+    requireAnyFeature(dataSource, [
       'org-admin.locations.manage',
       'operational.facilities.manage',
       'operational.equipment.manage',

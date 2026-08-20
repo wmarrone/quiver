@@ -1,6 +1,4 @@
-import { canAccessFeature } from '@/lib/featureAccess'
-import { isPhiFeatureKey } from '@/lib/phiFeatures'
-import { sessionCanAccessPhi } from '@/lib/phiAccess'
+import { isFeatureNavVisible } from '@/lib/featureAccess'
 import { isPlatformStaff } from '@/lib/platformAdmin'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
@@ -8,8 +6,6 @@ import {
   featuresInNavSection,
   navCategoriesOrdered,
   navSectionsInCategory,
-  ORG_TYPE_BY_KEY,
-  productFamilyForFeature,
 } from '@quiver/types'
 import type { SessionPrincipal } from '@quiver/types'
 import {
@@ -38,7 +34,6 @@ export type BuildFeatureNavGroupsOptions = {
   shell: NavShellKey
   principal: SessionPrincipal
   features: FeatureAccessResponse
-  includeLocations: boolean
 }
 
 /** Sections whose links render as flat top-level items instead of a collapsed group. */
@@ -80,65 +75,8 @@ function sectionToNavItems(links: NavLinkDefinition[], sectionLabel: string): Na
   ]
 }
 
-const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
-
-function nonclinicalNavKind(
-  principal: SessionPrincipal,
-): 'unrestricted' | 'none' | 'units' {
-  return principal.nonclinicalScopeKind ?? 'unrestricted'
-}
-
-function shouldIncludeFeature(
-  featureKey: FeatureKey,
-  shell: NavShellKey,
-  ac: FeatureAccessResponse,
-  includeLocations: boolean,
-  operationalScopeOrgCount: number,
-  canAccessPhi: boolean,
-  scopeKind: 'unrestricted' | 'none' | 'units',
-  isPracticeGroup: boolean,
-  orgType: number,
-): boolean {
-  if (scopeKind === 'none') {
-    if (featureKey === 'vcp.calculator') {
-      return canAccessFeature(ac, featureKey)
-    }
-    if (productFamilyForFeature(featureKey) === 'business') {
-      return false
-    }
-  }
-  if (scopeKind === 'units' && featureKey.startsWith('acquisitions.')) {
-    return false
-  }
-  if (featureKey === 'org-admin.locations.manage' && !includeLocations) {
-    return false
-  }
-  if (
-    (featureKey === 'operational.facilities.manage' ||
-      featureKey === 'operational.equipment.manage') &&
-    operationalScopeOrgCount === 0
-  ) {
-    return false
-  }
-  if (featureKey === 'financial.dashboard.practice' && shell !== 'practice') {
-    return false
-  }
-  if (featureKey === 'financial.dashboard.portfolio' && shell !== 'portfolio') {
-    return false
-  }
-  if (isPhiFeatureKey(featureKey) && !canAccessPhi) {
-    return false
-  }
-  if (productFamilyForFeature(featureKey) === 'clinical') {
-    const allowClinicalNav =
-      shell === 'practice' ||
-      shell === 'operator' ||
-      (shell === 'portfolio' && (isPracticeGroup || orgType === SUPPORT_SERVICE_ORG_TYPE))
-    if (!allowClinicalNav) {
-      return false
-    }
-  }
-  return canAccessFeature(ac, featureKey)
+function shouldIncludeFeature(featureKey: FeatureKey, ac: FeatureAccessResponse): boolean {
+  return isFeatureNavVisible(ac, featureKey)
 }
 
 function buildSectionLinks(
@@ -160,23 +98,9 @@ function buildSectionLinks(
   // SHOW_LEGACY_VCP_NAV_EXTRAS (sidebar hidden; routes kept).
   const includeExtras = SHOW_LEGACY_VCP_NAV_EXTRAS && isPlatformStaff(principal)
 
-  const canAccessPhi = sessionCanAccessPhi(principal)
-  const scopeKind = nonclinicalNavKind(principal)
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
-    if (
-      !shouldIncludeFeature(
-        feat.key,
-        shell,
-        ac,
-        opts.includeLocations,
-        opts.principal.operationalScopeOrgCount ?? 1,
-        canAccessPhi,
-        scopeKind,
-        opts.principal.isPracticeGroup === true,
-        opts.principal.orgType,
-      )
-    ) {
+    if (!shouldIncludeFeature(feat.key, ac)) {
       continue
     }
     const flat = FEATURE_NAV_FLAT_LINKS[feat.key]
@@ -193,18 +117,16 @@ function buildSectionLinks(
   if (
     sectionKey === 'org-admin' &&
     shell === 'practice' &&
-    scopeKind !== 'none' &&
-    (canAccessFeature(ac, 'org-admin.users.manage') ||
-      canAccessFeature(ac, 'org-admin.locations.manage'))
+    (isFeatureNavVisible(ac, 'org-admin.users.manage') ||
+      isFeatureNavVisible(ac, 'org-admin.locations.manage'))
   ) {
     links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
     links.push(FEE_MAPPING_NAV_LINK)
   }
   if (
     sectionKey === 'facilities' &&
-    (opts.principal.operationalScopeOrgCount ?? 1) > 0 &&
-    (canAccessFeature(ac, 'operational.facilities.manage') ||
-      canAccessFeature(ac, 'operational.equipment.manage'))
+    (isFeatureNavVisible(ac, 'operational.facilities.manage') ||
+      isFeatureNavVisible(ac, 'operational.equipment.manage'))
   ) {
     // Operator shell legacy flat path. Practice/portfolio use buildOperationalGroups.
     links.push(CONTACTS_NAV_LINK)
@@ -213,8 +135,7 @@ function buildSectionLinks(
   }
   if (
     sectionKey === 'vcp' &&
-    scopeKind === 'unrestricted' &&
-    (canAccessFeature(ac, 'vcp.calculator') || canAccessFeature(ac, 'vcp.planner'))
+    (isFeatureNavVisible(ac, 'vcp.calculator') || isFeatureNavVisible(ac, 'vcp.planner'))
   ) {
     // Insert Plans after Calculator / Planner feature links (once).
     if (!links.some((l) => l.url === VCP_PLANS_NAV_LINK.url)) {
@@ -231,16 +152,8 @@ function buildSectionLinks(
  */
 function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
   const ac = opts.features
-  if (nonclinicalNavKind(opts.principal) === 'none') {
-    return []
-  }
-  const scopeCount = opts.principal.operationalScopeOrgCount ?? 1
-  if (scopeCount === 0) {
-    return []
-  }
-
-  const hasFacilities = canAccessFeature(ac, 'operational.facilities.manage')
-  const hasEquipment = canAccessFeature(ac, 'operational.equipment.manage')
+  const hasFacilities = isFeatureNavVisible(ac, 'operational.facilities.manage')
+  const hasEquipment = isFeatureNavVisible(ac, 'operational.equipment.manage')
   if (!hasFacilities && !hasEquipment) {
     return []
   }

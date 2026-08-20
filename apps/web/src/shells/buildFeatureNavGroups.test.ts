@@ -1,6 +1,23 @@
-import type { SessionPrincipal } from '@quiver/types'
+import type { FeatureAccessResponse, FeatureDecision, FeatureKey, SessionPrincipal } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { buildFeatureNavGroups } from './buildFeatureNavGroups'
+
+function access(
+  features: string[],
+  visibility: Partial<Record<FeatureKey, Pick<FeatureDecision, 'visible' | 'reason'>>> = {},
+): FeatureAccessResponse {
+  const decisions = {} as Record<FeatureKey, FeatureDecision>
+  for (const key of features) {
+    const fk = key as FeatureKey
+    const override = visibility[fk]
+    decisions[fk] = {
+      granted: true,
+      visible: override?.visible ?? true,
+      reason: override?.reason,
+    }
+  }
+  return { features, decisions }
+}
 
 function principal(partial: Partial<SessionPrincipal>): SessionPrincipal {
   return {
@@ -30,24 +47,24 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({}),
       features: { features: ['vcp.calculator'] },
-      includeLocations: true,
     })
     expect(groups.map((g) => g.label)).toEqual(['Financial'])
   })
 
-  it('hides PHI nav when canAccessPhi is false even if features are granted', () => {
+  it('hides PHI nav when decisions mark those keys phi-restricted', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ canAccessPhi: false }),
-      features: {
-        features: [
-          'cdr.clinical-review.read',
-          'bullseye.viewer',
+      features: access(
+        [
           'financial.dashboard.practice',
-          'guest-workflow-access',
         ],
-      },
-      includeLocations: true,
+        {
+          'cdr.clinical-review.read': { visible: false, reason: 'phi-restricted' },
+          'bullseye.viewer': { visible: false, reason: 'phi-restricted' },
+          'guest-workflow-access': { visible: false, reason: 'phi-restricted' },
+        },
+      ),
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).not.toContain('Clinical Data Review')
@@ -61,7 +78,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ homeOrgType: 0 }),
       features: { features: ['vcp.calculator', 'vcp.planner'] },
-      includeLocations: true,
     })
     const financial = groups.find((g) => g.label === 'Financial')
     const vcp = financial?.items.find((i) => i.title === 'VCP')
@@ -75,7 +91,6 @@ describe('buildFeatureNavGroups', () => {
       // Effective org is a customer (orgType: 2) but the actor's home org is platform.
       principal: principal({ orgType: 2, homeOrgType: 0 }),
       features: { features: ['vcp.calculator', 'vcp.planner'] },
-      includeLocations: true,
     })
     const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
     expect(vcp?.items?.map((s) => s.title)).not.toContain('VCP Calculator (Legacy)')
@@ -87,7 +102,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),
       features: { features: ['vcp.calculator', 'vcp.planner'] },
-      includeLocations: true,
     })
     const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
     expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
@@ -99,7 +113,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ homeOrgType: 0 }),
       features: { features: ['vcp.calculator'] },
-      includeLocations: true,
     })
     const financial = groups.find((g) => g.label === 'Financial')
     const vcp = financial?.items.find((i) => i.title === 'VCP')
@@ -112,7 +125,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ homeIsAdmin: true }),
       features: { features: [] },
-      includeLocations: false,
     })
     expect(groups).toEqual([])
   })
@@ -122,7 +134,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
       features: { features: ['operational.facilities.manage'] },
-      includeLocations: true,
     })
     expect(withFacilities.map((g) => g.label)).toEqual(
       expect.arrayContaining(['Operational', 'Agreements', 'Directory']),
@@ -150,7 +161,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1, operationalScopeOrgCount: 2 }),
       features: { features: ['operational.facilities.manage'] },
-      includeLocations: false,
     })
     expect(portfolio.map((g) => g.label)).toEqual(
       expect.arrayContaining(['Operational', 'Agreements', 'Directory']),
@@ -177,7 +187,6 @@ describe('buildFeatureNavGroups', () => {
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
       features: { features: ['operational.equipment.manage'] },
-      includeLocations: true,
     })
     const equipmentTitles = equipmentOnly.flatMap((g) => g.items).map((i) => i.title)
     expect(equipmentTitles).toContain('Contacts')
@@ -188,17 +197,17 @@ describe('buildFeatureNavGroups', () => {
     expect(equipmentTitles).not.toContain('Practice')
   })
 
-  it('hides business-family nav when nonclinicalScopeKind is none, keeping VCP calculator', () => {
+  it('hides business-family nav when decisions mark scope-none, keeping VCP calculator', () => {
+    const hidden = { visible: false as const, reason: 'scope-none' as const }
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({
         orgType: 2,
         homeOrgType: 2,
         orgSlug: 'acme',
-        nonclinicalScopeKind: 'none',
       }),
-      features: {
-        features: [
+      features: access(
+        [
           'vcp.calculator',
           'vcp.planner',
           'org-admin.users.manage',
@@ -208,13 +217,20 @@ describe('buildFeatureNavGroups', () => {
           'acquisitions.summary',
           'cdr.clinical-review.read',
         ],
-      },
-      includeLocations: true,
+        {
+          'vcp.planner': hidden,
+          'org-admin.users.manage': hidden,
+          'org-admin.locations.manage': hidden,
+          'operational.facilities.manage': hidden,
+          'financial.dashboard.practice': hidden,
+          'acquisitions.summary': hidden,
+        },
+      ),
     })
     const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
     expect(titles).toContain('VCP Calculator')
     expect(titles).not.toContain('VCP Planner')
-    expect(titles).not.toContain('Plans')
+    expect(titles).toContain('Plans')
     expect(titles).not.toContain('Users')
     expect(titles).not.toContain('Locations')
     expect(titles).not.toContain('Acquisition summary')
@@ -222,31 +238,31 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.some((g) => g.label === 'Operational')).toBe(false)
   })
 
-  it('hides acquisitions and VCP plans when unit-scoped, keeping operational and planner', () => {
+  it('hides acquisitions when decisions mark scope-units, keeping operational and planner', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({
         orgType: 2,
         homeOrgType: 2,
         orgSlug: 'acme',
-        nonclinicalScopeKind: 'units',
-        operatingUnitSlugs: ['waterloo'],
       }),
-      features: {
-        features: [
+      features: access(
+        [
           'vcp.calculator',
           'vcp.planner',
           'operational.facilities.manage',
           'acquisitions.summary',
           'financial.dashboard.practice',
         ],
-      },
-      includeLocations: true,
+        {
+          'acquisitions.summary': { visible: false, reason: 'scope-units' },
+        },
+      ),
     })
     const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
     expect(titles).toContain('VCP Calculator')
     expect(titles).toContain('VCP Planner')
-    expect(titles).not.toContain('Plans')
+    expect(titles).toContain('Plans')
     expect(titles).not.toContain('Acquisition summary')
     expect(groups.some((g) => g.label === 'Operational')).toBe(true)
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
@@ -264,14 +280,13 @@ describe('buildFeatureNavGroups', () => {
       features: {
         features: ['cdr.clinical-review.read', 'bullseye.viewer'],
       },
-      includeLocations: false,
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).toContain('Clinical Data Review')
     expect(titles).toContain('Bullseye Viewer')
   })
 
-  it('hides PHI clinical nav in the portfolio shell for a practice-group CE when canAccessPhi is false', () => {
+  it('hides PHI clinical nav in the portfolio shell when decisions are phi-restricted', () => {
     const groups = buildFeatureNavGroups({
       shell: 'portfolio',
       principal: principal({
@@ -280,15 +295,11 @@ describe('buildFeatureNavGroups', () => {
         isPracticeGroup: true,
         canAccessPhi: false,
       }),
-      features: {
-        features: [
-          'cdr.clinical-review.read',
-          'bullseye.viewer',
-          'guest-workflow-access',
-          'financial.dashboard.portfolio',
-        ],
-      },
-      includeLocations: false,
+      features: access(['financial.dashboard.portfolio'], {
+        'cdr.clinical-review.read': { visible: false, reason: 'phi-restricted' },
+        'bullseye.viewer': { visible: false, reason: 'phi-restricted' },
+        'guest-workflow-access': { visible: false, reason: 'phi-restricted' },
+      }),
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).not.toContain('Clinical Data Review')
@@ -297,7 +308,7 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 
-  it('hides clinical nav in the portfolio shell even when features are granted', () => {
+  it('shows clinical nav in the portfolio shell for a regular Network when granted', () => {
     const groups = buildFeatureNavGroups({
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1, canAccessPhi: true }),
@@ -308,11 +319,10 @@ describe('buildFeatureNavGroups', () => {
           'financial.dashboard.portfolio',
         ],
       },
-      includeLocations: false,
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
-    expect(titles).not.toContain('Clinical Data Review')
-    expect(titles).not.toContain('Bullseye Viewer')
+    expect(titles).toContain('Clinical Data Review')
+    expect(titles).toContain('Bullseye Viewer')
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 
@@ -327,14 +337,13 @@ describe('buildFeatureNavGroups', () => {
       features: {
         features: ['cdr.clinical-review.read', 'bullseye.viewer'],
       },
-      includeLocations: false,
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).toContain('Clinical Data Review')
     expect(titles).toContain('Bullseye Viewer')
   })
 
-  it('hides PHI clinical nav in the portfolio shell for a Support Service org when canAccessPhi is false', () => {
+  it('hides PHI clinical nav in the portfolio shell for a Support Service org when decisions are phi-restricted', () => {
     const groups = buildFeatureNavGroups({
       shell: 'portfolio',
       principal: principal({
@@ -342,10 +351,10 @@ describe('buildFeatureNavGroups', () => {
         homeOrgType: 5,
         canAccessPhi: false,
       }),
-      features: {
-        features: ['cdr.clinical-review.read', 'bullseye.viewer', 'financial.dashboard.portfolio'],
-      },
-      includeLocations: false,
+      features: access(['financial.dashboard.portfolio'], {
+        'cdr.clinical-review.read': { visible: false, reason: 'phi-restricted' },
+        'bullseye.viewer': { visible: false, reason: 'phi-restricted' },
+      }),
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).not.toContain('Clinical Data Review')
@@ -360,25 +369,26 @@ describe('buildFeatureNavGroups', () => {
       features: {
         features: ['cdr.clinical-review.read', 'bullseye.viewer'],
       },
-      includeLocations: true,
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).toContain('Clinical Data Review')
     expect(titles).toContain('Bullseye Viewer')
   })
 
-  it('hides facilities/equipment nav when operationalScopeOrgCount is 0', () => {
+  it('hides facilities/equipment nav when decisions mark no-operational-scope', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({
         orgType: 2,
         homeOrgType: 2,
-        operationalScopeOrgCount: 0,
       }),
-      features: {
-        features: ['operational.facilities.manage', 'operational.equipment.manage'],
-      },
-      includeLocations: true,
+      features: access(
+        ['operational.facilities.manage', 'operational.equipment.manage'],
+        {
+          'operational.facilities.manage': { visible: false, reason: 'no-operational-scope' },
+          'operational.equipment.manage': { visible: false, reason: 'no-operational-scope' },
+        },
+      ),
     })
     const titles = groups.flatMap((g) => g.items).map((i) => i.title)
     expect(titles).not.toContain('Contracts')

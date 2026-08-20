@@ -11,7 +11,8 @@ import { setActiveOrgRequestSchema } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
+import { resolveEffectiveFeatures } from '../services/featureAccess/resolveEffectiveFeatures'
+import { isOperator } from '../services/authz/operatorAccess'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import {
   computeNeedsOrgSelection,
@@ -49,6 +50,7 @@ function principalToSessionPrincipal(
     needsOrgSelection: extras.needsOrgSelection,
     operationalScopeOrgCount: extras.operationalScopeOrgCount,
     isPracticeGroup: extras.isPracticeGroup,
+    phiElevated: extras.phiElevated,
     ...sessionFieldsFromNonclinicalScope(p.nonclinicalScope),
   }
 }
@@ -128,6 +130,7 @@ export function createMeController(dataSource: DataSource): {
           needsOrgSelection,
           operationalScopeOrgCount,
           isPracticeGroup,
+          phiElevated: p.actingAsUserId != null || (isOperator(p) && p.isCrossOrg),
         }),
       }
 
@@ -141,9 +144,7 @@ export function createMeController(dataSource: DataSource): {
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
         return
       }
-      const resolver = new FeatureAccessResolver(dataSource, p)
-      const { features } = await resolver.getAccess()
-      const body: FeatureAccessResponse = { features }
+      const body: FeatureAccessResponse = await resolveEffectiveFeatures(dataSource, p)
       res.json(body)
     },
 

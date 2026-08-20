@@ -96,7 +96,7 @@ export function LocationList({
   appointmentTypesPath,
 }: LocationListProps) {
   const { data: session } = useSessionQuery()
-  const featureAccess = useFeatureAccessQuery({ scope: 'route' })
+  const featureAccess = useFeatureAccessQuery()
   const canManageCredentials = canAccessFeature(
     featureAccess.data,
     'operational.facilities.manage',

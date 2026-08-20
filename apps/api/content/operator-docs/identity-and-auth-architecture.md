@@ -534,16 +534,16 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 ### 6.1 Route guards
 
-**Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) instantiates a per-request [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) and consults DB-backed **feature** defaults and per-org overrides (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. **Platform operators** who are not impersonating receive an empty resolved feature set from the resolver by design.
+**Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) calls [resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) and reads **`granted` only** (never `visible`). Capability is the acting user's own org grant checklist (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. Operators hold real Platform-org grants; there is no feature-axis operator bypass.
 
-| Guard                                       | Allows                                                                                                                                    | Mounted on (representative)                                                                                                                                                       |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireFeature(dataSource, key)`           | Resolved feature enabled for `principal` in effective org context                                                                         | (available for routes that must never bypass on operators)                                                                                                                        |
-| `requireFeatureOrOperator(dataSource, key)` | Same as `requireFeature`, or allow if [`isOperator`](../apps/api/src/services/authz/operatorAccess.ts) (platform admin not impersonating) | `/api/users`, `/api/locations` — operators have no resolved customer features but administer via `X-Org-Context`                                                                  |
-| `requirePhiAccess()`                        | `principal.canAccessPhi === true`                                                                                                         | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
-| `requireOrgType(codes)`                     | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                                                                                                |
+| Guard                             | Allows                                                                                                                                    | Mounted on (representative)                                                                                                                                                       |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireFeature(dataSource, key)` | `decision.granted === true` for that key                                                                                                  | `/api/users`, `/api/locations`, `/api/equipment`, `/api/vcp`, `/api/cdr`, …                                                                                                        |
+| `requireAnyFeature(dataSource, keys)` | Any listed key is granted                                                                                                              | Locations read (locations **or** facilities **or** planner); documents; CDR read                                                                                                  |
+| `requirePhiAccess()`              | `principal.canAccessPhi === true`                                                                                                         | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
+| `requireOrgType(codes)`           | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                                                                                                |
 
-**Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. `/api/users` and `/api/locations` use [requireFeatureOrOperator](../apps/api/src/services/authz/featureGuards.ts) so customer orgs still need the feature while **non-impersonating** platform operators can administer with `X-Org-Context` despite an empty resolved feature set.
+**Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. Customer APIs use `requireFeature` / `requireAnyFeature`; a non-impersonating operator administers via `X-Org-Context` only when their Platform checklist grants the key.
 
 ### 6.2 Two-tier admin model
 
@@ -600,24 +600,15 @@ The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetim
 
 ### 6.5 Feature access (customer capabilities)
 
-Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Global defaults** live in `feature_default`; **per-organization overrides** in `org_feature_override`. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) evaluates, for the principal's **role keys** (derived from the **effective** user's home org type plus `is_admin` / `is_provider`):
+Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Type templates** live in `feature_default` (create-time / explicit apply only). **Live grants** live in `org_feature_grant` — one explicit true/false row per org × role × feature, no `*` role. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) looks up the acting user's **own org** (`principal.orgId`) for any matching `role_key` with `enabled = true`.
 
-When **not** cross-org (`effectiveOrgId` is the user's home org):
+[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI plus org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `scope-units`, `no-operational-scope`) hide nav only.
 
-1. Per-org override rows on `effectiveOrgId` scoped to a matching `role_key`, if any.
-2. Org-wide override rows (wildcard role key `*` in the API layer).
-3. Global default rows for `(effectiveOrgType, role_key, feature_key)`.
-4. Otherwise **disabled**.
+Cross-org **tenancy**, **row scope**, and **PHI** stay on the target org (B). Capability does not. Guests resolve against the invited org + guest role and never go through the principal resolver.
 
-When **cross-org** (`X-Org-Context` is another reachable org):
+Org create materializes the full per-role checklist from the stored template (wizard family overlay when used). Operators apply the template to existing orgs via `GET/POST /api/internal/feature-access/apply-template` with a per-org diff preview.
 
-1. Target-org overrides on `effectiveOrgId` are a **deny-only kill switch**.
-2. Then override / default lookup uses the acting user's **home** org (`principal.orgId` / `principal.orgType`) — not the practice they opened, and not Passport `homeOrg*` (that is the operator while impersonating).
-3. Otherwise **disabled**.
-
-The New organization wizard writes `*` family overrides (clinical / financial / operational) on created orgs. Investor creates are locked to financial-only. List-launched creates do not attach an upward parent; children created from a parent org send `parentOrgSlug` on `POST /api/orgs/from-scenario`.
-
-There is **no persisted "app" layer** — capabilities are feature keys only. **Platform operators** (`home` platform admin, not impersonating) get **no** customer features from this resolver (empty list). The SPA calls `GET /api/me/feature-access` (see §9) for `{ features: string[] }`. Operators edit defaults and overrides via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides` behind `requireOperator`. Business-oriented documentation: [features-roles-and-shells.md](features-roles-and-shells.md).
+There is **no persisted "app" layer** — capabilities are feature keys only. The SPA calls `GET /api/me/feature-access` (see §9) for `{ features, decisions }`. Session `phiElevated` is true when impersonation or the operator cross-org grant raised PHI. Operators edit the template and per-org grants via `/api/internal/feature-access/defaults` and `/api/orgs/:slug/feature-access/overrides` behind `requireOperator`. Business-oriented documentation: [features-roles-and-shells.md](features-roles-and-shells.md).
 
 ### 6.6 Email-domain enforcement on user creation
 
@@ -801,12 +792,12 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 | GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner     |
 | GET    | `/api/me/orgs`                   | Caller's active org memberships (org switcher / login picker)                |
 | POST   | `/api/me/active-org`             | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
-| GET    | `/api/me/feature-access`         | Resolved `{ features: string[] }` for the effective org context              |
+| GET    | `/api/me/feature-access`         | `{ features, decisions }` for the acting user's own org                      |
 | GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                      |
 | POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field       |
 | DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                        |
 
-### 9.3 Org administration (`requireFeatureOrOperator` — `org-admin.users.manage` / `org-admin.locations.manage`)
+### 9.3 Org administration (`requireFeature` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
 | Method               | Path                                    | Purpose                                                         |
 | -------------------- | --------------------------------------- | --------------------------------------------------------------- |

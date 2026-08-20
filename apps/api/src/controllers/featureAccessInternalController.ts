@@ -1,14 +1,28 @@
 import type { Request, RequestHandler, Response } from 'express'
-import type { DataSource } from 'typeorm'
-import type { FeatureAccessDefaultsPayload } from '@quiver/types'
-import { putFeatureAccessDefaultsRequestSchema } from '@quiver/types'
+import { In, IsNull, type DataSource } from 'typeorm'
+import type {
+  ApplyFeatureTemplateResponse,
+  FeatureAccessDefaultsPayload,
+  FeatureTemplateDiff,
+} from '@quiver/types'
+import {
+  applyFeatureTemplateRequestSchema,
+  putFeatureAccessDefaultsRequestSchema,
+} from '@quiver/types'
 import { FeatureDefault } from '../entities/FeatureDefault'
+import { Org } from '../entities/Org'
+import { OrgFeatureGrant } from '../entities/OrgFeatureGrant'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
   SUPPORT_SERVICE_ORG_TYPE_CODE,
   isClinicalFeatureEnabledRow,
 } from '../services/featureAccess/supportServiceClinicalBa'
+import {
+  grantsFromStoredTemplate,
+  loadFeatureDefaultEnabledSet,
+  replaceOrgFeatureGrants,
+} from '../services/featureAccess/materializeOrgFeatureGrants'
 import { diffFeatureDefaults, type FeatureDefaultAuditRow } from '../util/featureAccessAuditDiff'
 import { parseBody } from '../util/zodBody'
 
@@ -16,6 +30,8 @@ export function createFeatureAccessInternalController(dataSource: DataSource): {
   getDefaults: RequestHandler
   putDefaults: RequestHandler
   deleteDefaults: RequestHandler
+  previewApplyTemplate: RequestHandler
+  applyTemplate: RequestHandler
 } {
   return {
     getDefaults: async (_req: Request, res: Response) => {
@@ -127,5 +143,78 @@ export function createFeatureAccessInternalController(dataSource: DataSource): {
       }
       res.status(204).send()
     },
+
+    previewApplyTemplate: async (req: Request, res: Response) => {
+      const slugs = String(req.query.orgSlugs ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+      if (slugs.length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', 'orgSlugs is required')
+        return
+      }
+      const diffs = await buildTemplateDiffs(dataSource, slugs)
+      const body: ApplyFeatureTemplateResponse = { diffs }
+      res.json(body)
+    },
+
+    applyTemplate: async (req: Request, res: Response) => {
+      const parsed = parseBody(req.body, applyFeatureTemplateRequestSchema, {})
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const diffs = await buildTemplateDiffs(dataSource, parsed.value.orgSlugs)
+      await dataSource.transaction(async (em) => {
+        for (const diff of diffs) {
+          const org = await em.getRepository(Org).findOne({
+            where: { slug: diff.orgSlug, deactivatedAt: IsNull() },
+          })
+          if (org == null) continue
+          await replaceOrgFeatureGrants(em, org.id, org.type, null)
+        }
+      })
+      const audit = req.audit
+      const p = req.principal
+      if (audit && p != null) {
+        await audit.log(
+          {
+            action: 'FEATURE_OVERRIDE_UPDATED',
+            resourceType: 'feature_access',
+            resourceId: 0,
+            details: { mode: 'apply-template', orgSlugs: parsed.value.orgSlugs },
+          },
+          p,
+        )
+      }
+      const body: ApplyFeatureTemplateResponse = { diffs }
+      res.json(body)
+    },
   }
+}
+
+async function buildTemplateDiffs(
+  dataSource: DataSource,
+  slugs: string[],
+): Promise<FeatureTemplateDiff[]> {
+  const orgs = await dataSource.getRepository(Org).find({
+    where: { slug: In(slugs), deactivatedAt: IsNull() },
+  })
+  const enabledSet = await loadFeatureDefaultEnabledSet(dataSource.manager)
+  const diffs: FeatureTemplateDiff[] = []
+  for (const org of orgs) {
+    const current = await dataSource.getRepository(OrgFeatureGrant).find({ where: { orgId: org.id } })
+    const currentMap = new Map(current.map((r) => [`${r.roleKey}\0${r.featureKey}`, r.enabled]))
+    const next = grantsFromStoredTemplate(org.type, enabledSet, null)
+    const changes = next
+      .filter((cell) => (currentMap.get(`${cell.roleKey}\0${cell.featureKey}`) ?? false) !== cell.enabled)
+      .map((cell) => ({
+        roleKey: cell.roleKey,
+        featureKey: cell.featureKey,
+        current: currentMap.get(`${cell.roleKey}\0${cell.featureKey}`) ?? false,
+        next: cell.enabled,
+      }))
+    diffs.push({ orgSlug: org.slug, orgName: org.name, changes })
+  }
+  return diffs
 }

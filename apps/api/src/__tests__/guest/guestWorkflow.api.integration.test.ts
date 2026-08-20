@@ -10,7 +10,7 @@ import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
 import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
@@ -70,13 +70,13 @@ async function makeUser(orgId: number): Promise<User> {
 }
 
 async function enableGuestFeature(orgId: number): Promise<void> {
-  const row = AppDataSource.getRepository(OrgFeatureOverride).create({
+  const row = AppDataSource.getRepository(OrgFeatureGrant).create({
     orgId,
-    roleKey: '*',
+    roleKey: 'practice_manager',
     featureKey: 'guest-workflow-access',
     enabled: true,
   })
-  await AppDataSource.getRepository(OrgFeatureOverride).save(row)
+  await AppDataSource.getRepository(OrgFeatureGrant).save(row)
 }
 
 async function makeCdrPatient(

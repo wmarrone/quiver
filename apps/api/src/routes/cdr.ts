@@ -7,7 +7,7 @@ import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingContr
 import { createCdrEhrUserController } from '../controllers/cdrEhrUserController'
 import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
@@ -20,13 +20,13 @@ export type MountCdrRoutesDeps = {
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
   const r = Router()
-  const read = requireAnyFeatureOrOperator(d.dataSource, [
+  const read = requireAnyFeature(d.dataSource, [
     'cdr.clinical-review.read',
     'bullseye.viewer',
   ])
   const phi = requirePhiAccess()
   const operator = requireOperator()
-  const orgAdmin = requireAnyFeatureOrOperator(d.dataSource, [
+  const orgAdmin = requireAnyFeature(d.dataSource, [
     'org-admin.users.manage',
     'org-admin.locations.manage',
   ])

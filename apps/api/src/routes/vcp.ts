@@ -2,7 +2,7 @@ import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createVcpPlanController } from '../controllers/vcpPlanController'
 import { createVcpPlannerController } from '../controllers/vcpPlannerController'
-import { requireAnyFeatureOrOperator, requireFeature } from '../services/authz/featureGuards'
+import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 
 export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
@@ -10,7 +10,7 @@ export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Route
   const planner = createVcpPlannerController(dataSource)
   r.get('/planner/actuals', plannerGuard, planner.getActuals)
 
-  const plansGuard = requireAnyFeatureOrOperator(dataSource, ['vcp.calculator', 'vcp.planner'])
+  const plansGuard = requireAnyFeature(dataSource, ['vcp.calculator', 'vcp.planner'])
   const plans = createVcpPlanController(dataSource)
   r.get('/plans', plansGuard, plans.list)
   r.post('/plans', plansGuard, plans.create)

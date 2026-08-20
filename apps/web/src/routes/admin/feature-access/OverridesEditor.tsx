@@ -1,12 +1,5 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@quiver/core-ui/components/ui/dialog'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
@@ -22,8 +15,8 @@ import { toast } from 'sonner'
 import {
   clearNavSectionInOverridesMatrix,
   cloneOverridesMatrix,
-  enableNavSectionInOverridesMatrix,
   emptyOverridesMatrix,
+  enableNavSectionInOverridesMatrix,
   matrixToOverridesPayload,
   overrideRoleColumnsForOrgType,
   overridesMatricesEqual,
@@ -33,6 +26,7 @@ import {
 } from './buildOverridesState'
 import { AppFeatureAccessAccordion } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
+import { TemplateApplyDialog, type TemplateDialogMode } from './TemplateDiffList'
 
 function setOverrideFeatureCell(
   matrix: OverridesMatrix,
@@ -57,9 +51,6 @@ function setOverrideFeatureCell(
 }
 
 function roleColumnLabel(role: string): string {
-  if (role === '*') {
-    return 'All Roles'
-  }
   return roleKeyDisplayLabel(role as RoleKey)
 }
 
@@ -86,7 +77,10 @@ export function OverridesEditor() {
   })
   const [matrix, setMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
   const [savedMatrix, setSavedMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [dialog, setDialog] = useState<{ open: boolean; mode: TemplateDialogMode }>({
+    open: false,
+    mode: 'apply',
+  })
 
   useEffect(() => {
     if (overridesQuery.data != null) {
@@ -114,18 +108,24 @@ export function OverridesEditor() {
     onError: () => toast.error('Could not save overrides.'),
   })
 
-  const deleteOverrides = useMutation({
-    mutationFn: () => client.orgs.deleteFeatureAccessOverrides(orgSlug),
-    onSuccess: async () => {
-      toast.success('Overrides cleared for this organization.')
-      const empty = emptyOverridesMatrix()
-      setMatrix(empty)
-      setSavedMatrix(cloneOverridesMatrix(empty))
-      setAdvancedOpen(false)
+  const previewApply = useQuery({
+    queryKey: ['featureAccessApplyPreview', orgSlug],
+    queryFn: () => client.internalFeatureAccess.previewApplyTemplate([orgSlug]),
+    enabled: orgSlug.length > 0,
+  })
+  const driftedCells = previewApply.data?.diffs[0]?.changes ?? []
+
+  const applyTemplate = useMutation({
+    mutationFn: () => client.internalFeatureAccess.applyTemplate({ orgSlugs: [orgSlug] }),
+    onSuccess: async (res) => {
+      const n = res.diffs[0]?.changes.filter((c) => c.current !== c.next).length ?? 0
+      toast.success(`Template applied (${n} cell${n === 1 ? '' : 's'} changed).`)
+      setDialog({ open: false, mode: 'apply' })
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
+      await qc.invalidateQueries({ queryKey: ['featureAccessApplyPreview', orgSlug] })
     },
-    onError: () => toast.error('Could not clear overrides.'),
+    onError: () => toast.error('Could not apply template.'),
   })
 
   const discardChanges = () => {
@@ -139,9 +139,9 @@ export function OverridesEditor() {
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground text-sm">
-        Per-organization rows override global defaults. <strong>On</strong> writes an explicit allow
-        row; <strong>off</strong> means inherit (no row for that cell). <strong>All Roles</strong>{' '}
-        applies org-wide before role-specific columns are considered.
+        This grid is the live grant list for the organization. <strong>On</strong> means granted;{' '}
+        <strong>off</strong> means not granted. Type defaults do not cascade after create — use
+        Apply template to copy the current template onto this org.
       </p>
       <div className="flex max-w-md flex-col gap-2">
         <Label htmlFor="org-select">Organization</Label>
@@ -188,51 +188,42 @@ export function OverridesEditor() {
             }
             onClick={() => putOverrides.mutate()}
           >
-            {putOverrides.isPending ? 'Saving…' : 'Save overrides'}
+            {putOverrides.isPending ? 'Saving…' : 'Save grants'}
           </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!orgSelected}
-          onClick={() => setAdvancedOpen(true)}
-        >
-          Advanced
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          {orgSelected && driftedCells.length > 0 ? (
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
+              onClick={() => setDialog({ open: true, mode: 'inspect' })}
+            >
+              Differs from template ({driftedCells.length} cell
+              {driftedCells.length === 1 ? '' : 's'})
+            </button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!orgSelected}
+            onClick={() => setDialog({ open: true, mode: 'apply' })}
+          >
+            Apply template
+          </Button>
+        </div>
       </div>
 
-      <Dialog open={advancedOpen} onOpenChange={setAdvancedOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Advanced</DialogTitle>
-            <DialogDescription className="sr-only">
-              Clear feature access overrides for the selected organization.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <p className="text-muted-foreground text-sm">
-              <strong>Clear overrides</strong> deletes every feature access override row for{' '}
-              <strong>{selectedOrgName}</strong> in the database immediately. After clearing, this
-              organization falls back to global defaults only—nothing in the editor is saved
-              separately.
-            </p>
-            <p className="text-muted-foreground text-sm">
-              This action is audited on the server and cannot be undone from the UI. Any unsaved
-              edits in the editor will also be lost when the page reloads from the server.
-            </p>
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={deleteOverrides.isPending}
-                onClick={() => deleteOverrides.mutate()}
-              >
-                {deleteOverrides.isPending ? 'Clearing…' : 'Clear overrides'}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <TemplateApplyDialog
+        open={dialog.open}
+        onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
+        mode={dialog.mode}
+        orgName={selectedOrgName}
+        changes={driftedCells}
+        loading={previewApply.isLoading}
+        error={previewApply.isError}
+        applying={applyTemplate.isPending}
+        onApply={() => applyTemplate.mutate()}
+      />
 
       {orgSlug.length === 0 ? (
         <p className="text-muted-foreground text-sm">Select an organization to edit overrides.</p>
@@ -244,9 +235,8 @@ export function OverridesEditor() {
         <AppFeatureAccessAccordion
           roles={overrideColumns}
           roleLabel={roleColumnLabel}
-          effectiveOrgType={selectedOrg?.type}
           getFeatureAccess={(featureKey, role) =>
-            matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'inherit'
+            matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
           }
           onFeatureAccessChange={(featureKey, role, next) =>
             setMatrix((m) =>

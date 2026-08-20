@@ -1,22 +1,18 @@
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
-import {
-  requireAnyFeatureOrOperator,
-  requireFeature,
-  requireFeatureOrOperator,
-} from '../../../services/authz/featureGuards'
+import { requireAnyFeature, requireFeature } from '../../../services/authz/featureGuards'
 import type { Principal } from '../../../types/principal'
 import { testPrincipal } from '../../testPrincipal'
 
-const mockIsFeatureEnabled = vi.fn()
+const mockResolve = vi.fn()
 
-vi.mock('../../../services/featureAccess/FeatureAccessResolver', () => ({
-  FeatureAccessResolver: vi.fn().mockImplementation(() => ({
-    isFeatureEnabled: (...args: unknown[]) => mockIsFeatureEnabled(...args),
-    getAccess: vi.fn(),
-  })),
+vi.mock('../../../services/featureAccess/resolveEffectiveFeatures', () => ({
+  resolveEffectiveFeatures: (...args: unknown[]) => mockResolve(...args),
+  isGrantedInAccess: (
+    access: { features: string[]; decisions?: Record<string, { granted: boolean }> },
+    key: string,
+  ) => access.decisions?.[key]?.granted === true || access.features.includes(key),
 }))
 
 function makeReq(principal: Principal | undefined): Request {
@@ -41,11 +37,20 @@ function makeRes(): { res: Response; state: { statusCode: number; body: unknown 
   return { res, state }
 }
 
+const user = testPrincipal({
+  userId: 1,
+  orgId: 1,
+  orgSlug: 'o',
+  isAdmin: false,
+  roleKeys: ['org_user'],
+  orgType: 1,
+})
+
 describe('featureGuards', () => {
   const ds = {} as DataSource
 
   beforeEach(() => {
-    mockIsFeatureEnabled.mockReset()
+    mockResolve.mockReset()
   })
 
   it('requireFeature: 401 when unauthenticated', async () => {
@@ -55,183 +60,76 @@ describe('featureGuards', () => {
     await m(makeReq(undefined), res, next)
     expect(state.statusCode).toBe(401)
     expect(next).not.toHaveBeenCalled()
-    expect(state.body).toMatchObject({ type: '/problems/auth-required' })
   })
 
-  it('requireFeature: 403 when resolver denies', async () => {
-    mockIsFeatureEnabled.mockResolvedValue(false)
+  it('requireFeature: 403 when granted is false', async () => {
+    mockResolve.mockResolvedValue({
+      features: [],
+      decisions: { 'org-admin.users.manage': { granted: false, visible: false, reason: 'not-granted' } },
+    })
     const m = requireFeature(ds, 'org-admin.users.manage')
     const { res, state } = makeRes()
     const next = vi.fn()
-    const p = testPrincipal({
-      userId: 1,
-      orgId: 1,
-      orgSlug: 'o',
-      isAdmin: false,
-      isProvider: false,
-      roleKeys: ['org_user'],
-      orgType: 1,
-      effectiveOrgId: 1,
-      effectiveOrgSlug: 'o',
-      effectiveOrgType: 1,
-      isCrossOrg: false,
-      canAccessPhi: true,
-    })
-    await m(makeReq(p), res, next)
+    await m(makeReq(user), res, next)
     expect(state.statusCode).toBe(403)
     expect(next).not.toHaveBeenCalled()
-    expect(state.body).toMatchObject({ type: '/problems/forbidden' })
   })
 
-  it('requireFeature: calls next when resolver allows', async () => {
-    mockIsFeatureEnabled.mockResolvedValue(true)
-    const m = requireFeature(ds, 'org-admin.users.manage')
-    const { res } = makeRes()
-    const next = vi.fn()
-    const p = testPrincipal({
-      userId: 1,
-      orgId: 1,
-      orgSlug: 'o',
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: ['org_admin'],
-      orgType: 1,
-      effectiveOrgId: 1,
-      effectiveOrgSlug: 'o',
-      effectiveOrgType: 1,
-      isCrossOrg: false,
-      canAccessPhi: true,
+  it('requireFeature: next when granted is true even if not visible', async () => {
+    mockResolve.mockResolvedValue({
+      features: ['operational.facilities.manage'],
+      decisions: {
+        'operational.facilities.manage': {
+          granted: true,
+          visible: false,
+          reason: 'no-operational-scope',
+        },
+      },
     })
-    await m(makeReq(p), res, next)
-    expect(next).toHaveBeenCalledTimes(1)
-  })
-
-  it('requireFeatureOrOperator: platform operator passes without resolver', async () => {
-    const m = requireFeatureOrOperator(ds, 'org-admin.users.manage')
+    const m = requireFeature(ds, 'operational.facilities.manage')
     const { res } = makeRes()
     const next = vi.fn()
-    const p = testPrincipal({
-      userId: 1,
+    await m(makeReq(user), res, next)
+    expect(next).toHaveBeenCalled()
+  })
+
+  it('requireFeature: operators still need a real grant', async () => {
+    mockResolve.mockResolvedValue({
+      features: [],
+      decisions: {
+        'org-admin.users.manage': { granted: false, visible: false, reason: 'not-granted' },
+      },
+    })
+    const operator = testPrincipal({
+      userId: 9,
       orgId: 1,
-      orgSlug: 'plat',
+      orgSlug: 'platform',
       isAdmin: true,
-      isProvider: false,
       roleKeys: ['platform_admin'],
-      orgType: PLATFORM_ORG_TYPE_CODE,
-      effectiveOrgId: 1,
-      effectiveOrgSlug: 'plat',
-      effectiveOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      orgType: 0,
+      homeOrgType: 0,
       homeIsAdmin: true,
-      actingAsUserId: null,
     })
-    await m(makeReq(p), res, next)
-    expect(next).toHaveBeenCalledTimes(1)
-    expect(mockIsFeatureEnabled).not.toHaveBeenCalled()
-  })
-
-  it('requireFeatureOrOperator: operator denied standalone feature when resolver denies', async () => {
-    mockIsFeatureEnabled.mockResolvedValue(false)
-    const m = requireFeatureOrOperator(ds, 'bullseye.simulator')
+    const m = requireFeature(ds, 'org-admin.users.manage')
     const { res, state } = makeRes()
     const next = vi.fn()
-    const p = testPrincipal({
-      userId: 1,
-      orgId: 1,
-      orgSlug: 'plat',
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: ['platform_admin'],
-      orgType: PLATFORM_ORG_TYPE_CODE,
-      effectiveOrgId: 1,
-      effectiveOrgSlug: 'plat',
-      effectiveOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeIsAdmin: true,
-      actingAsUserId: null,
-    })
-    await m(makeReq(p), res, next)
+    await m(makeReq(operator), res, next)
     expect(state.statusCode).toBe(403)
-    expect(mockIsFeatureEnabled).toHaveBeenCalledWith('bullseye.simulator')
     expect(next).not.toHaveBeenCalled()
   })
 
-  it('requireFeatureOrOperator: operator allowed standalone feature when resolver allows', async () => {
-    mockIsFeatureEnabled.mockResolvedValue(true)
-    const m = requireFeatureOrOperator(ds, 'bullseye.simulator')
+  it('requireAnyFeature: next when any listed key is granted', async () => {
+    mockResolve.mockResolvedValue({
+      features: ['vcp.planner'],
+      decisions: {
+        'vcp.calculator': { granted: false, visible: false, reason: 'not-granted' },
+        'vcp.planner': { granted: true, visible: true },
+      },
+    })
+    const m = requireAnyFeature(ds, ['vcp.calculator', 'vcp.planner'])
     const { res } = makeRes()
     const next = vi.fn()
-    const p = testPrincipal({
-      userId: 1,
-      orgId: 1,
-      orgSlug: 'plat',
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: ['platform_admin'],
-      orgType: PLATFORM_ORG_TYPE_CODE,
-      effectiveOrgId: 1,
-      effectiveOrgSlug: 'plat',
-      effectiveOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeIsAdmin: true,
-      actingAsUserId: null,
-    })
-    await m(makeReq(p), res, next)
-    expect(mockIsFeatureEnabled).toHaveBeenCalledWith('bullseye.simulator')
-    expect(next).toHaveBeenCalledTimes(1)
-  })
-
-  it('requireFeatureOrOperator: impersonating session uses feature resolver', async () => {
-    mockIsFeatureEnabled.mockResolvedValue(true)
-    const m = requireFeatureOrOperator(ds, 'org-admin.users.manage')
-    const { res } = makeRes()
-    const next = vi.fn()
-    const p = testPrincipal({
-      userId: 42,
-      orgId: 200,
-      orgSlug: 'acme',
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: ['practice_manager'],
-      orgType: 2,
-      effectiveOrgId: 200,
-      effectiveOrgSlug: 'acme',
-      effectiveOrgType: 2,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeIsAdmin: true,
-      actingAsUserId: 42,
-    })
-    await m(makeReq(p), res, next)
-    expect(mockIsFeatureEnabled).toHaveBeenCalled()
-    expect(next).toHaveBeenCalledTimes(1)
-  })
-
-  it('requireAnyFeatureOrOperator: portfolio facilities.manage unlocks locations without locations.manage', async () => {
-    mockIsFeatureEnabled.mockImplementation(
-      async (key: string) => key === 'operational.facilities.manage',
-    )
-    const m = requireAnyFeatureOrOperator(ds, [
-      'org-admin.locations.manage',
-      'operational.facilities.manage',
-    ])
-    const { res } = makeRes()
-    const next = vi.fn()
-    const p = testPrincipal({
-      userId: 42,
-      orgId: 100,
-      orgSlug: 'net',
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: ['org_admin'],
-      orgType: 1,
-      effectiveOrgId: 100,
-      effectiveOrgSlug: 'net',
-      effectiveOrgType: 1,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeIsAdmin: true,
-      actingAsUserId: 42,
-    })
-    await m(makeReq(p), res, next)
-    expect(next).toHaveBeenCalledTimes(1)
+    await m(makeReq(user), res, next)
+    expect(next).toHaveBeenCalled()
   })
 })

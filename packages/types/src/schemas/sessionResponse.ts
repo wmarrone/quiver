@@ -13,6 +13,7 @@ export const sessionPrincipalSchema = z.object({
   isProvider: z.boolean(),
   cognitoSub: z.string().nullable(),
   canAccessPhi: z.boolean(),
+  phiElevated: z.boolean().optional(),
   homeUserId: z.number().int(),
   homeOrgId: z.number().int(),
   homeOrgType: z.number().int(),

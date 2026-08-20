@@ -916,11 +916,11 @@ export class VcpPlanService {
       return { targetOrgId: null, locationId: null, operatingUnitId: null, scopeKey: null }
     }
 
-    if (orgId !== principal.effectiveOrgId && !isOperator(principal)) {
+    if (orgId !== principal.effectiveOrgId) {
       const resolver = new CrossOrgAccessResolver(this.dataSource)
       const grants = await resolver.resolveAccess(principal.effectiveOrgId, orgId, {
         isAdmin: principal.isAdmin,
-        isPlatformAdmin: false,
+        isPlatformAdmin: isOperator(principal),
       })
       const grant = grants[0]
       if (grant == null || grant.accessLevel !== 'full') {
@@ -931,11 +931,7 @@ export class VcpPlanService {
     }
 
     const scopeOrgIds = await resolveOpsScopeOrgIds(this.dataSource, principal.effectiveOrgId)
-    if (
-      !scopeOrgIds.includes(orgId) &&
-      orgId !== principal.effectiveOrgId &&
-      !isOperator(principal)
-    ) {
+    if (!scopeOrgIds.includes(orgId) && orgId !== principal.effectiveOrgId && !isOperator(principal)) {
       throw new VcpPlanForbiddenError('Target organization is outside portfolio scope')
     }
 

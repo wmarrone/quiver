@@ -3,7 +3,7 @@ import { IsNull, type DataSource } from 'typeorm'
 import type { OrgFeatureAccessOverridesPayload } from '@quiver/types'
 import { putOrgFeatureAccessOverridesRequestSchema } from '@quiver/types'
 import { Org } from '../entities/Org'
-import { OrgFeatureOverride } from '../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../entities/OrgFeatureGrant'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
@@ -12,6 +12,11 @@ import {
   loadActiveOutgoingSupportServiceEdges,
   supportServiceClinicalRequiresAllOutgoingBa,
 } from '../services/featureAccess/supportServiceClinicalBa'
+import {
+  completeGrantChecklist,
+  replaceOrgFeatureGrants,
+  replaceOrgFeatureGrantsFromCells,
+} from '../services/featureAccess/materializeOrgFeatureGrants'
 import {
   diffOrgFeatureOverrides,
   type OrgFeatureOverrideAuditRow,
@@ -37,11 +42,11 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      const featureOverrides = await dataSource
-        .getRepository(OrgFeatureOverride)
+      const grants = await dataSource
+        .getRepository(OrgFeatureGrant)
         .find({ where: { orgId: org.id }, order: { id: 'ASC' } })
       const body: OrgFeatureAccessOverridesPayload = {
-        featureOverrides: featureOverrides.map((r) => ({
+        featureOverrides: grants.map((r) => ({
           roleKey: r.roleKey,
           featureKey: r.featureKey,
           enabled: r.enabled,
@@ -68,9 +73,9 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
         return
       }
 
+      const cells = completeGrantChecklist(org.type, parsed.value.featureOverrides)
       const wantsClinical =
-        org.type === SUPPORT_SERVICE_ORG_TYPE_CODE &&
-        parsed.value.featureOverrides.some(isClinicalFeatureEnabledRow)
+        org.type === SUPPORT_SERVICE_ORG_TYPE_CODE && cells.some(isClinicalFeatureEnabledRow)
       if (wantsClinical) {
         const edges = await loadActiveOutgoingSupportServiceEdges(dataSource, org.id)
         if (
@@ -93,7 +98,7 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
 
       const { featureChanges } = await dataSource.transaction(async (em) => {
         const beforeFeat = await em
-          .getRepository(OrgFeatureOverride)
+          .getRepository(OrgFeatureGrant)
           .find({ where: { orgId: org.id }, order: { id: 'ASC' } })
 
         const beforeFeatRows: OrgFeatureOverrideAuditRow[] = beforeFeat.map((r) => ({
@@ -102,18 +107,10 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
           enabled: r.enabled,
         }))
 
-        await em.delete(OrgFeatureOverride, { orgId: org.id })
-        for (const row of parsed.value.featureOverrides) {
-          await em.insert(OrgFeatureOverride, {
-            orgId: org.id,
-            roleKey: row.roleKey,
-            featureKey: row.featureKey,
-            enabled: row.enabled,
-          })
-        }
+        await replaceOrgFeatureGrantsFromCells(em, org.id, cells)
 
         return {
-          featureChanges: diffOrgFeatureOverrides(beforeFeatRows, parsed.value.featureOverrides),
+          featureChanges: diffOrgFeatureOverrides(beforeFeatRows, cells),
         }
       })
 
@@ -151,9 +148,9 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
       }
       const { priorFeatureOverrideCount } = await dataSource.transaction(async (em) => {
         const priorFeatureOverrideCount = await em
-          .getRepository(OrgFeatureOverride)
+          .getRepository(OrgFeatureGrant)
           .count({ where: { orgId: org.id } })
-        await em.delete(OrgFeatureOverride, { orgId: org.id })
+        await replaceOrgFeatureGrants(em, org.id, org.type, null)
         return { priorFeatureOverrideCount }
       })
       const audit = req.audit
@@ -165,7 +162,7 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
             resourceType: 'organization',
             resourceId: org.id,
             details: {
-              mode: 'cleared',
+              mode: 'reset-to-template',
               orgSlug: org.slug,
               priorFeatureOverrideCount,
             },

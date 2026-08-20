@@ -1,14 +1,12 @@
 import { ORG_TYPES } from '@quiver/types'
-import type { SessionPrincipal } from '@quiver/types'
+import type { FeatureAccessResponse, SessionPrincipal } from '@quiver/types'
 import type { NavGroup } from '@quiver/core-ui/layouts'
 import { describe, expect, it } from 'vitest'
-import {
-  buildShellNav,
-  isPlatformPathAllowed,
-  isShellPathAllowed,
-  platformDefaultPath,
-  shellDefaultPath,
-} from './buildShellNav'
+import { buildShellNav, platformDefaultPath, shellDefaultPath } from './buildShellNav'
+
+function access(features: string[]): FeatureAccessResponse {
+  return { features }
+}
 
 const PLATFORM = ORG_TYPES.find((t) => t.key === 'platform')!.code
 
@@ -41,7 +39,7 @@ function groupLabels(
   p: SessionPrincipal,
   features: string[],
 ): string[] {
-  return buildShellNav({ shell, principal: p, features })
+  return buildShellNav({ shell, principal: p, features: access(features) })
     .map((g) => g.label)
     .filter((l): l is string => l != null && l !== '')
 }
@@ -105,7 +103,7 @@ describe('buildShellNav', () => {
     const practiceNav = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
-      features: operationalFeatures,
+      features: access(operationalFeatures),
     })
     const practiceTitles = flattenNavTitles(practiceNav)
     expect(practiceTitles).toContain('Practice')
@@ -129,26 +127,12 @@ describe('buildShellNav', () => {
       practiceNav.flatMap((g) => g.items).some((i) => i.url === '/operational/practices'),
     ).toBe(false)
     expect(
-      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }), {
-        features: operationalFeatures,
-      }),
+      shellDefaultPath(
+        'practice',
+        principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
+        access(operationalFeatures),
+      ),
     ).toBe('/operational/practices/acme')
-    expect(
-      isShellPathAllowed(
-        'practice',
-        '/operational/practices/acme',
-        principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
-        { features: operationalFeatures },
-      ),
-    ).toBe(true)
-    expect(
-      isShellPathAllowed(
-        'practice',
-        '/operational/practices',
-        principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
-        { features: operationalFeatures },
-      ),
-    ).toBe(false)
 
     const portfolioLabels = groupLabels(
       'portfolio',
@@ -161,7 +145,7 @@ describe('buildShellNav', () => {
     const portfolioNav = buildShellNav({
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1 }),
-      features: operationalFeatures,
+      features: access(operationalFeatures),
     })
     const portfolioTitles = flattenNavTitles(portfolioNav)
     expect(portfolioTitles).toContain('Practices')
@@ -190,16 +174,18 @@ describe('buildShellNav', () => {
       portfolioNav.flatMap((g) => g.items).some((i) => i.url === '/operational/location-tags'),
     ).toBe(true)
     expect(
-      shellDefaultPath('portfolio', principal({ orgType: 1, homeOrgType: 1 }), {
-        features: operationalFeatures,
-      }),
+      shellDefaultPath(
+        'portfolio',
+        principal({ orgType: 1, homeOrgType: 1 }),
+        access(operationalFeatures),
+      ),
     ).toBe('/operational/practices')
 
     const practiceGroupTitles = flattenNavTitles(
       buildShellNav({
         shell: 'portfolio',
         principal: principal({ orgType: 1, homeOrgType: 1, isPracticeGroup: true }),
-        features: operationalFeatures,
+        features: access(operationalFeatures),
       }),
     )
     expect(practiceGroupTitles).toContain('Practice profile')
@@ -212,7 +198,7 @@ describe('buildShellNav', () => {
       buildShellNav({
         shell: 'practice',
         principal: principal({ orgType: 2, homeOrgType: 2 }),
-        features: ['operational.equipment.manage'],
+        features: access(['operational.equipment.manage']),
       }),
     )
     expect(titles).toContain('Contacts')
@@ -229,7 +215,7 @@ describe('buildShellNav', () => {
     const groups = buildShellNav({
       shell: 'operator',
       principal: principal({ homeIsAdmin: true }),
-      features: ['bullseye.simulator'],
+      features: access(['bullseye.simulator']),
     })
     const admin = categoryGroup(groups, 'Admin')
     expect(admin).toBeDefined()
@@ -257,7 +243,7 @@ describe('buildShellNav', () => {
       buildShellNav({
         shell: 'operator',
         principal: principal({ homeIsAdmin: false }),
-        features: ['bullseye.simulator'],
+        features: access(['bullseye.simulator']),
       }),
     )
     expect(t).not.toContain('Organizations')
@@ -268,7 +254,7 @@ describe('buildShellNav', () => {
     const groups = buildShellNav({
       shell: 'operator',
       principal: principal({ homeIsAdmin: true }),
-      features: ['acquisitions.summary', 'bullseye.simulator'],
+      features: access(['acquisitions.summary', 'bullseye.simulator']),
     })
     expect(
       groupLabels('operator', principal({ homeIsAdmin: true }), [
@@ -289,7 +275,7 @@ describe('buildShellNav', () => {
     const practice = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),
-      features,
+      features: access(features),
     })
     expect(practice.map((g) => g.label)).toEqual(['Admin'])
     expect(categoryGroup(practice, 'Admin')?.items.map((i) => i.title)).toEqual([
@@ -305,12 +291,16 @@ describe('buildShellNav', () => {
     const portfolio = buildShellNav({
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1, operationalScopeOrgCount: 2 }),
-      features,
+      features: access(features),
     })
     expect(portfolio.map((g) => g.label)).toEqual(['Admin'])
-    // Only Users remains → section collapses to a single flat link (no Organization admin group).
-    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual(['Users'])
-    expect(flattenNavTitles(portfolio)).not.toContain('Locations')
+    expect(categoryGroup(portfolio, 'Admin')?.items.map((i) => i.title)).toEqual([
+      'Organization admin',
+    ])
+    expect(categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title)).toEqual([
+      'Users',
+      'Locations & scheduling',
+    ])
     expect(flattenNavTitles(portfolio)).not.toContain('Appointment types')
     expect(flattenNavTitles(portfolio)).not.toContain('TPA fee mappings')
   })
@@ -320,7 +310,7 @@ describe('buildShellNav', () => {
     const practice = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' }),
-      features,
+      features: access(features),
     })
     const practiceAdminTitles =
       categoryGroup(practice, 'Admin')?.items[0]?.items?.map((s) => s.title) ?? []
@@ -334,7 +324,7 @@ describe('buildShellNav', () => {
     const portfolio = buildShellNav({
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1, operationalScopeOrgCount: 2 }),
-      features,
+      features: access(features),
     })
     const portfolioAdminTitles =
       categoryGroup(portfolio, 'Admin')?.items[0]?.items?.map((s) => s.title) ?? []
@@ -347,7 +337,7 @@ describe('buildShellNav', () => {
     const groups = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: PLATFORM }),
-      features: ['cdr.clinical-review.read', 'vcp.calculator'],
+      features: access(['cdr.clinical-review.read', 'vcp.calculator']),
     })
     expect(groups.map((g) => g.label)).toEqual(['Clinical', 'Financial'])
     expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
@@ -361,7 +351,7 @@ describe('buildShellNav', () => {
     const groups = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: PLATFORM }),
-      features: ['vcp.calculator', 'vcp.planner'],
+      features: access(['vcp.calculator', 'vcp.planner']),
     })
     const vcp = categoryGroup(groups, 'Financial')?.items[0]
     expect(vcp?.title).toBe('VCP')
@@ -373,7 +363,7 @@ describe('buildShellNav', () => {
     const groups = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),
-      features: ['vcp.calculator', 'vcp.planner'],
+      features: access(['vcp.calculator', 'vcp.planner']),
     })
     const vcp = categoryGroup(groups, 'Financial')?.items[0]
     expect(vcp?.title).toBe('VCP')
@@ -385,7 +375,17 @@ describe('buildShellNav', () => {
     const practice = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),
-      features: ['financial.dashboard.practice', 'financial.dashboard.portfolio'],
+      features: {
+        features: ['financial.dashboard.practice'],
+        decisions: {
+          'financial.dashboard.practice': { granted: true, visible: true },
+          'financial.dashboard.portfolio': {
+            granted: false,
+            visible: false,
+            reason: 'org-type-not-applicable',
+          },
+        },
+      } as FeatureAccessResponse,
     })
     const practiceTitles = flattenNavTitles(practice)
     expect(practiceTitles).toContain('Practice dashboard')
@@ -394,7 +394,17 @@ describe('buildShellNav', () => {
     const portfolio = buildShellNav({
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1 }),
-      features: ['financial.dashboard.practice', 'financial.dashboard.portfolio'],
+      features: {
+        features: ['financial.dashboard.portfolio'],
+        decisions: {
+          'financial.dashboard.portfolio': { granted: true, visible: true },
+          'financial.dashboard.practice': {
+            granted: false,
+            visible: false,
+            reason: 'org-type-not-applicable',
+          },
+        },
+      } as FeatureAccessResponse,
     })
     const portfolioTitles = flattenNavTitles(portfolio)
     expect(portfolioTitles).toContain('Portfolio dashboard')
@@ -402,132 +412,31 @@ describe('buildShellNav', () => {
   })
 })
 
-describe('shell routing helpers', () => {
-  it('defaults operator admins to /admin/orgs and non-admins to first nav item', () => {
-    expect(shellDefaultPath('operator', principal({ homeIsAdmin: true }), { features: [] })).toBe(
+
+describe('shell landing paths', () => {
+  it('defaults operator admins to /admin/orgs and empty nav to /no-access', () => {
+    expect(shellDefaultPath('operator', principal({ homeIsAdmin: true }), access([]))).toBe(
       '/admin/orgs',
     )
+    expect(shellDefaultPath('operator', principal({ homeIsAdmin: false }), access([]))).toBe(
+      '/no-access',
+    )
     expect(
-      shellDefaultPath('operator', principal({ homeIsAdmin: false }), {
-        features: ['bullseye.simulator'],
-      }),
+      shellDefaultPath('operator', principal({ homeIsAdmin: false }), access(['bullseye.simulator'])),
     ).toBe('/bullseye/simulator')
-    expect(platformDefaultPath(principal({ homeIsAdmin: true }), { features: [] })).toBe(
-      '/admin/orgs',
-    )
+    expect(platformDefaultPath(principal({ homeIsAdmin: true }), access([]))).toBe('/admin/orgs')
   })
 
-  it('defaults practice users to first nav item', () => {
+  it('defaults practice users to the first visible nav item', () => {
     expect(
-      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2 }), {
-        features: ['cdr.clinical-review.read'],
-      }),
+      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2 }), access(['cdr.clinical-review.read'])),
     ).toBe('/clinical-review')
-  })
-
-  it('allows /admin for operator admins and standalone tool paths from nav', () => {
     expect(
-      isShellPathAllowed('operator', '/admin/orgs', principal({ homeIsAdmin: true }), {
-        features: [],
-      }),
-    ).toBe(true)
-    expect(
-      isShellPathAllowed('operator', '/admin/orgs', principal({ homeIsAdmin: false }), {
-        features: ['bullseye.simulator'],
-      }),
-    ).toBe(false)
-    expect(
-      isShellPathAllowed('operator', '/bullseye/simulator', principal({ homeIsAdmin: false }), {
-        features: ['bullseye.simulator'],
-      }),
-    ).toBe(true)
-    expect(
-      isPlatformPathAllowed('/valuation', principal({ homeIsAdmin: true }), {
-        features: ['acquisitions.summary'],
-      }),
-    ).toBe(true)
-  })
-
-  it('denies practice users paths outside their nav', () => {
-    const p = principal({ orgType: 2, homeOrgType: 2 })
-    const features = { features: ['cdr.clinical-review.read'] as string[] }
-    expect(isShellPathAllowed('practice', '/valuation', p, features)).toBe(false)
-    expect(isShellPathAllowed('practice', '/clinical-review', p, features)).toBe(true)
-    expect(isShellPathAllowed('practice', '/clinical-review/invoices', p, features)).toBe(true)
-  })
-
-  it('allows clinical paths in the portfolio shell for a practice-group CE', () => {
-    const p = principal({ orgType: 1, homeOrgType: 1, isPracticeGroup: true })
-    const features = {
-      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
-    }
-    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(true)
-    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(true)
-    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(true)
-  })
-
-  it('denies clinical paths in the portfolio shell for a regular Network', () => {
-    const p = principal({ orgType: 1, homeOrgType: 1 })
-    const features = {
-      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
-    }
-    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(false)
-    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(false)
-    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(false)
-  })
-
-  it('allows clinical paths in the portfolio shell for a Support Service org', () => {
-    const p = principal({ orgType: 5, homeOrgType: 5 })
-    const features = {
-      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
-    }
-    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(true)
-    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(true)
-    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(true)
-  })
-
-  it('denies clinical paths in the portfolio shell for a practice-group CE when canAccessPhi is false', () => {
-    const p = principal({
-      orgType: 1,
-      homeOrgType: 1,
-      isPracticeGroup: true,
-      canAccessPhi: false,
-    })
-    const features = {
-      features: ['cdr.clinical-review.read', 'bullseye.viewer'] as string[],
-    }
-    expect(isShellPathAllowed('portfolio', '/clinical-review', p, features)).toBe(false)
-    expect(isShellPathAllowed('portfolio', '/clinical-review/invoices', p, features)).toBe(false)
-    expect(isShellPathAllowed('portfolio', '/bullseye', p, features)).toBe(false)
-  })
-
-  it('allows /reporting-hours when locations.manage is granted without adding it to nav defaults', () => {
-    const p = principal({ orgType: 2, homeOrgType: 2 })
-    const features = { features: ['org-admin.locations.manage'] as string[] }
-    expect(isShellPathAllowed('practice', '/reporting-hours', p, features)).toBe(true)
-    expect(isShellPathAllowed('practice', '/locations', p, features)).toBe(true)
-    expect(shellDefaultPath('practice', p, features)).toBe('/locations')
-    expect(shellDefaultPath('practice', p, features)).not.toBe('/reporting-hours')
-  })
-
-  it('does not allow /reporting-hours without locations.manage', () => {
-    const p = principal({ orgType: 2, homeOrgType: 2 })
-    const features = { features: ['org-admin.users.manage'] as string[] }
-    expect(isShellPathAllowed('practice', '/reporting-hours', p, features)).toBe(false)
-  })
-
-  it('allows nested equipment import paths under category list nav urls', () => {
-    const p = principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme' })
-    const features = { features: ['operational.equipment.manage'] as string[] }
-    expect(isShellPathAllowed('practice', '/operational/equipment/audiology', p, features)).toBe(
-      true,
-    )
-    expect(
-      isShellPathAllowed('practice', '/operational/equipment/audiology/import', p, features),
-    ).toBe(true)
-    expect(
-      isShellPathAllowed('practice', '/operational/equipment/business/import', p, features),
-    ).toBe(true)
-    expect(isShellPathAllowed('practice', '/operational/equipment/import', p, features)).toBe(false)
+      shellDefaultPath(
+        'practice',
+        principal({ orgType: 2, homeOrgType: 2 }),
+        access(['org-admin.locations.manage']),
+      ),
+    ).toBe('/locations')
   })
 })

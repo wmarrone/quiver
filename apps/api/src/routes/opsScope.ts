@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createOpsScopeController } from '../controllers/opsScopeController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 
 /**
  * Read-only IWMS scope helpers. Gated by either facilities or equipment manage
@@ -11,7 +11,7 @@ export function createOpsScopeRouter(dataSource: DataSource): ReturnType<typeof 
   const r = Router()
   const c = createOpsScopeController(dataSource)
   r.use(
-    requireAnyFeatureOrOperator(dataSource, [
+    requireAnyFeature(dataSource, [
       'operational.facilities.manage',
       'operational.equipment.manage',
     ]),

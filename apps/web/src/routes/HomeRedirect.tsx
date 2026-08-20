@@ -8,7 +8,7 @@ import { Navigate } from 'react-router-dom'
 /** Resolves `/` (and unknown shell routes) to the first nav item the user can access. */
 export function HomeRedirect() {
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
-  const { data: access, isLoading: accessLoading } = useFeatureAccessQuery({ scope: 'shell' })
+  const { data: access, isLoading: accessLoading } = useFeatureAccessQuery()
 
   const principal = session?.principal
   const impersonation = session?.impersonation ?? null

@@ -12,17 +12,21 @@ import { ApiError } from '@quiver/api-client'
 export function ImpersonationBanner({
   impersonation,
   orgName,
+  phiElevated,
 }: {
   impersonation: SessionImpersonation | null
-  /** Current effective org name (or slug fallback) while impersonating. */
+  /** Current effective org name (or slug fallback) while impersonating or elevated. */
   orgName?: string
+  /** PHI elevated above the graph (impersonation or operator cross-org grant). */
+  phiElevated?: boolean
 }) {
   const client = useApiClient()
   const qc = useQueryClient()
   const [pinned, setPinned] = useState(false)
   const [stopping, setStopping] = useState(false)
 
-  if (impersonation == null) {
+  const impersonating = impersonation != null
+  if (!impersonating && phiElevated !== true) {
     return null
   }
 
@@ -35,6 +39,10 @@ export function ImpersonationBanner({
     ) : null
 
   const ariaOrg = orgName != null && orgName.length > 0 ? ` in ${orgName}` : ''
+
+  const label = impersonating
+    ? `Viewing as ${impersonation.actingAsEmail}${ariaOrg}. PHI access is elevated. Show or hide details.`
+    : `PHI access is elevated for this organization${ariaOrg}. Show or hide details.`
 
   return (
     <div
@@ -50,38 +58,49 @@ export function ImpersonationBanner({
       onMouseLeave={() => setPinned(false)}
     >
       <span className="min-w-0 flex-1 truncate">
-        Viewing as <strong>{impersonation.actingAsEmail}</strong>
-        {orgSuffix} (signed in as {impersonation.actorEmail})
+        {impersonating ? (
+          <>
+            Viewing as <strong>{impersonation.actingAsEmail}</strong>
+            {orgSuffix} (signed in as {impersonation.actorEmail}). PHI access is elevated.
+          </>
+        ) : (
+          <>
+            PHI access is elevated for this organization
+            {orgSuffix} via the platform cross-org grant.
+          </>
+        )}
       </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="border-warning-border bg-background/80 shrink-0"
-        disabled={stopping}
-        onClick={async () => {
-          setStopping(true)
-          try {
-            await client.me.stopImpersonation()
-            await resetAllQueries(qc)
-            window.location.assign('/admin/orgs')
-          } catch (e) {
-            const msg =
-              e instanceof ApiError ? (e.detail ?? e.title) : 'Could not exit impersonation.'
-            toast.error(msg)
-            setStopping(false)
-          }
-        }}
-      >
-        {stopping ? 'Exiting…' : 'Exit impersonation'}
-      </Button>
+      {impersonating ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="border-warning-border bg-background/80 shrink-0"
+          disabled={stopping}
+          onClick={async () => {
+            setStopping(true)
+            try {
+              await client.me.stopImpersonation()
+              await resetAllQueries(qc)
+              window.location.assign('/admin/orgs')
+            } catch (e) {
+              const msg =
+                e instanceof ApiError ? (e.detail ?? e.title) : 'Could not exit impersonation.'
+              toast.error(msg)
+              setStopping(false)
+            }
+          }}
+        >
+          {stopping ? 'Exiting…' : 'Exit impersonation'}
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="ghost"
         size="icon"
         className="text-warning-foreground hover:bg-warning-border/30 size-10 shrink-0 rounded-bl-none rounded-tl-none rounded-tr-md"
         aria-expanded={pinned}
-        aria-label={`Viewing as ${impersonation.actingAsEmail}${ariaOrg}. Show or hide impersonation details.`}
+        aria-label={label}
         onClick={() => setPinned((prev) => !prev)}
       >
         <UserRound className="size-4" aria-hidden />

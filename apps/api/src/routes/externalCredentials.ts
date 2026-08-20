@@ -2,7 +2,7 @@ import { Router } from 'express'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import type { DataSource } from 'typeorm'
 import { createExternalCredentialController } from '../controllers/externalCredentialController'
-import { requireAnyFeatureOrOperator } from '../services/authz/featureGuards'
+import { requireAnyFeature } from '../services/authz/featureGuards'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 
 export type ExternalCredentialsRouterDeps = {
@@ -17,7 +17,7 @@ export function createExternalCredentialsRouter(
   const r = Router()
   const c = createExternalCredentialController(deps)
   r.use(
-    requireAnyFeatureOrOperator(deps.dataSource, [
+    requireAnyFeature(deps.dataSource, [
       'operational.facilities.manage',
       'operational.equipment.manage',
     ]),

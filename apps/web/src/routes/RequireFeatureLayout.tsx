@@ -1,4 +1,5 @@
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { canAccessFeature } from '@/lib/featureAccess'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import type { FeatureKey } from '@quiver/types'
 import { Outlet } from 'react-router-dom'
@@ -18,7 +19,7 @@ export function RequireFeatureLayout({ feature }: RequireFeatureLayoutProps) {
       </div>
     )
   }
-  if (q.isError || !q.data.features.includes(feature)) {
+  if (q.isError || !canAccessFeature(q.data, feature)) {
     return (
       <div className="w-full space-y-2 py-12">
         <h1 className="text-xl font-semibold">Access denied</h1>

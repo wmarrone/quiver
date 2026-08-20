@@ -10,7 +10,7 @@ import {
 import { AppDataSource } from '../../db/data-source'
 import { Contact } from '../../entities/Contact'
 import { Org } from '../../entities/Org'
-import { OrgFeatureOverride } from '../../entities/OrgFeatureOverride'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgOperationalProfile } from '../../entities/OrgOperationalProfile'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
@@ -60,12 +60,12 @@ function adminPrincipal(userId: number, org: Org): Principal {
 }
 
 async function enableFacilitiesFeature(orgId: number): Promise<void> {
-  const ovr = new OrgFeatureOverride()
+  const ovr = new OrgFeatureGrant()
   ovr.orgId = orgId
-  ovr.roleKey = '*'
+  ovr.roleKey = 'practice_manager'
   ovr.featureKey = 'operational.facilities.manage'
   ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureOverride).save(ovr)
+  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
 }
 
 async function makeOrg(
@@ -330,12 +330,12 @@ describeOrSkip('org-profile API (set QUIVER_INTEGRATION_DB=1)', () => {
   it('returns 403 when operational.facilities.manage is disabled for the org', async () => {
     const org = await makeOrg('OP No Feature', practiceType, false, { enableFacilities: false })
     // Feature defaults enable facilities for practice_manager; explicitly deny via override.
-    const deny = new OrgFeatureOverride()
+    const deny = new OrgFeatureGrant()
     deny.orgId = org.id
-    deny.roleKey = '*'
+    deny.roleKey = 'practice_manager'
     deny.featureKey = 'operational.facilities.manage'
     deny.enabled = false
-    await AppDataSource.getRepository(OrgFeatureOverride).save(deny)
+    await AppDataSource.getRepository(OrgFeatureGrant).save(deny)
 
     const user = await makeUser(org)
     principal = adminPrincipal(user.id, org)

@@ -11,13 +11,14 @@ import {
 import { Org } from './Org'
 
 /**
- * Per-org feature access override. `roleKey` of `'*'` means all roles in that org.
+ * Authoritative per-org feature grant. One explicit true/false row per
+ * (org, role, feature). No wildcard role.
  */
-@Entity('org_feature_override')
-@Index('UQ_org_feature_override_org_role_feature', ['orgId', 'roleKey', 'featureKey'], {
+@Entity('org_feature_grant')
+@Index('UQ_org_feature_grant_org_role_feature', ['orgId', 'roleKey', 'featureKey'], {
   unique: true,
 })
-export class OrgFeatureOverride {
+export class OrgFeatureGrant {
   @PrimaryGeneratedColumn()
   id!: number
 

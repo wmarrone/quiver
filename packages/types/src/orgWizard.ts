@@ -53,9 +53,9 @@ export const SUPPORT_SERVICE_DEFAULT_FAMILIES: AccessFamilies = {
   operational: true,
 }
 
-/** Ownership Network (non-CE): clinical off so PHI tools do not travel into clinics by default. */
+/** Ownership Network: clinical on (viewer + CDR). Simulator stays platform. */
 export const NETWORK_DEFAULT_FAMILIES: AccessFamilies = {
-  clinical: false,
+  clinical: true,
   financial: true,
   operational: true,
 }
@@ -84,8 +84,8 @@ export function defaultAccessFamiliesForScenario(
 }
 
 /**
- * `*` override rows for wizard-created orgs.
- * Skips `org-admin.users.manage` (type defaults) and `bullseye.simulator` (operator-only).
+ * Family overlay used when materializing a per-org checklist.
+ * `bullseye.simulator` is omitted (always follows the type template).
  * `org-admin.locations.manage` follows the operational family.
  */
 export function featureOverridesForAccessFamilies(
@@ -93,7 +93,7 @@ export function featureOverridesForAccessFamilies(
 ): readonly { featureKey: FeatureKey; enabled: boolean }[] {
   const out: { featureKey: FeatureKey; enabled: boolean }[] = []
   for (const key of FEATURE_KEYS) {
-    if (key === 'org-admin.users.manage' || key === 'bullseye.simulator') {
+    if (key === 'bullseye.simulator') {
       continue
     }
     const family = key === 'org-admin.locations.manage' ? 'operational' : accessFamilyForFeature(key)

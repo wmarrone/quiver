@@ -1,4 +1,5 @@
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { canAccessFeature } from '@/lib/featureAccess'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import type { FeatureKey } from '@quiver/types'
 import { Outlet } from 'react-router-dom'
@@ -18,7 +19,7 @@ export function RequireAnyFeatureLayout({ features }: RequireAnyFeatureLayoutPro
       </div>
     )
   }
-  const allowed = features.some((feature) => q.data.features.includes(feature))
+  const allowed = features.some((feature) => canAccessFeature(q.data, feature))
   if (q.isError || !allowed) {
     return (
       <div className="w-full space-y-2 py-12">
