@@ -1,3 +1,5 @@
+> **This file is a historical security-findings log** (many items struck through or later fixed). It is **not** the live architecture contract. Agents and implementers: use [docs/identity-and-auth-architecture.md](../identity-and-auth-architecture.md) §6–§8 and [AGENTS.md](../../AGENTS.md). Do not implement new behavior from this file.
+
 # Quiver Application Security Audit
 
 **Original audit:** 2026-08-05  
