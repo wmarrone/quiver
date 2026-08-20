@@ -1,6 +1,6 @@
 # Engineering docs
 
-Audit and standards documents for people writing code in this repository. Architecture and operations documentation lives one level up in [`docs/`](..).
+Audit and standards documents for people writing code in this repository. Architecture and operations documentation lives one level up in [`docs/`](..), and the decisions behind it are recorded in [`docs/adr/`](../adr/README.md).
 
 **Last consolidated:** 2026-08-20
 
@@ -18,6 +18,8 @@ The two are companions. The audit says what is wrong and why it matters; the cha
 **Contract versus findings log.** The charter is a contract — implement from it. Everything else in this folder is a findings log: what is still open, not how the system works. Do not implement new behavior from an audit. For identity, session, guards, and audit the contract is [`docs/identity-and-auth-architecture.md`](../identity-and-auth-architecture.md).
 
 **Cost is part of the standard.** The charter's § R0 says to prefer the cheapest option that meets the requirement and can be evolved, and it carries a register of accepted tradeoffs — deliberate "good for now" choices, each with the condition that would reopen it. A decision in that register is **not** a defect and the audits do not file it as one. The single boundary: a cheap design may not lose data quietly.
+
+The register is the short form. The long form — context, alternatives, consequences, and what would reopen the decision — is an ADR in [`docs/adr/`](../adr/README.md), starting with [ADR-0001](../adr/0001-in-process-cdr-ingest-execution.md) on running CDR ingest in the API process.
 
 ## Audits by domain
 

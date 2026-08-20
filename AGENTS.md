@@ -20,24 +20,30 @@ Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cl
 2. If the change is authz, session, org graph, guards, audit, `X-Org-Context`, or impersonation, implement from `docs/identity-and-auth-architecture.md` — not from `docs/identity-and-auth-operations.md` and not from `docs/dev/audit.md`.
 3. Keep the public identifier an opaque slug in `@quiver/types`. Feature keys live there; org type is not a permission.
 4. Wire the stack in order: types → route + guard → `packages/api-client` → UI import (or an explicit API-only note) → docs / `pnpm updocs` → PHI audit → a denial test that would fail if the guard, client, or UI call were missing.
-5. Work on a **feature branch** and **open a PR**. Do not push to `master`. Do not merge your own PR. Mark reviews locally and merges.
+5. **Never commit or push to `master`. Never merge your own PR.** That holds in every mode. How you _deliver_ depends on how you were launched:
+   - **Attended** (a human is in the session): leave the change in the working tree. The diff they read is the review. Do not create a branch, commit, or open a PR unless asked — packaging is theirs to decide.
+   - **Unattended** (cloud or background agent): a feature branch and one coherent PR are the only handoff you have. Use them.
+
+   An approved human reviews and merges either way. Attendance changes the handoff, never the done bar.
+
 6. Stop when the done bar is true. Do not announce done after a helper unit test alone.
 
 ## Pointer table
 
 Read the page in the right-hand column **before** changing the area on the left. If two rows apply, read both.
 
-| If you touch                                                                   | Read first                                                             |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                              |
-| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                    |
-| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                               |
-| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md`                                    |
-| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                             |
-| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md`                                      |
-| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md` and `.cursor/rules/aws-hipaa-cloud.mdc`          |
-| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                    |
-| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md` |
+| If you touch                                                                   | Read first                                                                   |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                    |
+| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                          |
+| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                     |
+| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md`                                          |
+| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                                   |
+| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md`                                            |
+| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md` and `.cursor/rules/aws-hipaa-cloud.mdc`                |
+| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                          |
+| An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision |
+| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`       |
 
 ## Implementation done bar
 

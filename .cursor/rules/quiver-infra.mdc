@@ -13,4 +13,4 @@ Read [AWS_ARCHITECTURE.md](../../AWS_ARCHITECTURE.md) and honor [.cursor/rules/a
 - HIPAA workloads use HIPAA-eligible services in `us-east-2` or `us-west-2`.
 - Least-privilege IAM roles (Identity Center; no IAM users or access keys).
 - No secrets in the repository.
-- No raw EC2 for core workloads without an ADR. Fargate / managed building blocks are the default.
+- No raw EC2 for core workloads without an ADR in [docs/adr/](../../docs/adr/README.md). Fargate / managed building blocks are the default.
