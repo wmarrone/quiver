@@ -53,14 +53,6 @@ export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): 
   }
 }
 
-/** @deprecated Use {@link requireFeature}. Operators hold real grants. */
-export function requireFeatureOrOperator(
-  dataSource: DataSource,
-  featureKey: FeatureKey,
-): RequestHandler {
-  return requireFeature(dataSource, featureKey)
-}
-
 /** Pass when the principal has any of the listed features (`granted` only). */
 export function requireAnyFeature(
   dataSource: DataSource,
@@ -88,12 +80,4 @@ export function requireAnyFeature(
       'You do not have access to this capability.',
     )
   }
-}
-
-/** @deprecated Use {@link requireAnyFeature}. Operators hold real grants. */
-export function requireAnyFeatureOrOperator(
-  dataSource: DataSource,
-  featureKeys: readonly FeatureKey[],
-): RequestHandler {
-  return requireAnyFeature(dataSource, featureKeys)
 }

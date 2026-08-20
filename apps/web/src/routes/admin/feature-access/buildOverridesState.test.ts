@@ -3,6 +3,7 @@ import {
   matrixToOverridesPayload,
   overridesMatricesEqual,
   overridesPayloadToMatrix,
+  partitionTemplateDiff,
   type OverridesMatrix,
 } from './buildOverridesState'
 
@@ -41,5 +42,25 @@ describe('overrides matrix round-trip', () => {
     })
     const empty: OverridesMatrix = { features: {} }
     expect(overridesMatricesEqual(withDeny, empty, columns)).toBe(true)
+  })
+})
+
+describe('partitionTemplateDiff', () => {
+  it('splits turn-ons and turn-offs and ignores unchanged cells', () => {
+    const { turnOns, turnOffs } = partitionTemplateDiff([
+      { roleKey: 'org_admin', featureKey: 'vcp.calculator', current: false, next: true },
+      { roleKey: 'org_admin', featureKey: 'bullseye.viewer', current: true, next: false },
+      { roleKey: 'org_user', featureKey: 'vcp.planner', current: true, next: true },
+    ])
+    expect(turnOns).toEqual([
+      { roleKey: 'org_admin', featureKey: 'vcp.calculator', current: false, next: true },
+    ])
+    expect(turnOffs).toEqual([
+      { roleKey: 'org_admin', featureKey: 'bullseye.viewer', current: true, next: false },
+    ])
+  })
+
+  it('returns empty groups for an empty changes list', () => {
+    expect(partitionTemplateDiff([])).toEqual({ turnOns: [], turnOffs: [] })
   })
 })

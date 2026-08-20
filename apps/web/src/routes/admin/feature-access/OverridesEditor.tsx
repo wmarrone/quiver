@@ -1,12 +1,5 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@quiver/core-ui/components/ui/dialog'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
@@ -33,6 +26,7 @@ import {
 } from './buildOverridesState'
 import { AppFeatureAccessAccordion } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
+import { TemplateApplyDialog, type TemplateDialogMode } from './TemplateDiffList'
 
 function setOverrideFeatureCell(
   matrix: OverridesMatrix,
@@ -83,7 +77,10 @@ export function OverridesEditor() {
   })
   const [matrix, setMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
   const [savedMatrix, setSavedMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [dialog, setDialog] = useState<{ open: boolean; mode: TemplateDialogMode }>({
+    open: false,
+    mode: 'apply',
+  })
 
   useEffect(() => {
     if (overridesQuery.data != null) {
@@ -114,17 +111,19 @@ export function OverridesEditor() {
   const previewApply = useQuery({
     queryKey: ['featureAccessApplyPreview', orgSlug],
     queryFn: () => client.internalFeatureAccess.previewApplyTemplate([orgSlug]),
-    enabled: advancedOpen && orgSlug.length > 0,
+    enabled: orgSlug.length > 0,
   })
+  const driftedCells = previewApply.data?.diffs[0]?.changes ?? []
 
   const applyTemplate = useMutation({
     mutationFn: () => client.internalFeatureAccess.applyTemplate({ orgSlugs: [orgSlug] }),
     onSuccess: async (res) => {
       const n = res.diffs[0]?.changes.filter((c) => c.current !== c.next).length ?? 0
       toast.success(`Template applied (${n} cell${n === 1 ? '' : 's'} changed).`)
-      setAdvancedOpen(false)
+      setDialog({ open: false, mode: 'apply' })
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
+      await qc.invalidateQueries({ queryKey: ['featureAccessApplyPreview', orgSlug] })
     },
     onError: () => toast.error('Could not apply template.'),
   })
@@ -192,58 +191,39 @@ export function OverridesEditor() {
             {putOverrides.isPending ? 'Saving…' : 'Save grants'}
           </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!orgSelected}
-          onClick={() => setAdvancedOpen(true)}
-        >
-          Apply template
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          {orgSelected && driftedCells.length > 0 ? (
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
+              onClick={() => setDialog({ open: true, mode: 'inspect' })}
+            >
+              Differs from template ({driftedCells.length} cell
+              {driftedCells.length === 1 ? '' : 's'})
+            </button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!orgSelected}
+            onClick={() => setDialog({ open: true, mode: 'apply' })}
+          >
+            Apply template
+          </Button>
+        </div>
       </div>
 
-      <Dialog open={advancedOpen} onOpenChange={setAdvancedOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Apply template</DialogTitle>
-            <DialogDescription>
-              Replace {selectedOrgName}&apos;s checklist with the current type defaults. Cells that
-              will turn off are listed below.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {previewApply.isLoading ? (
-              <p className="text-muted-foreground text-sm">Loading diff…</p>
-            ) : previewApply.isError ? (
-              <p className="text-destructive text-sm">Could not load the template diff.</p>
-            ) : (
-              <ul className="text-muted-foreground max-h-48 list-disc overflow-auto pl-5 text-sm">
-                {(previewApply.data?.diffs[0]?.changes ?? [])
-                  .filter((c) => c.current && !c.next)
-                  .map((c) => (
-                    <li key={`${c.roleKey}:${c.featureKey}`}>
-                      {c.featureKey} · {c.roleKey} — will turn off
-                    </li>
-                  ))}
-                {(previewApply.data?.diffs[0]?.changes ?? []).filter((c) => c.current && !c.next)
-                  .length === 0 ? (
-                  <li>No cells will turn off.</li>
-                ) : null}
-              </ul>
-            )}
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={applyTemplate.isPending || previewApply.isLoading}
-                onClick={() => applyTemplate.mutate()}
-              >
-                {applyTemplate.isPending ? 'Applying…' : 'Apply template to this org'}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <TemplateApplyDialog
+        open={dialog.open}
+        onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
+        mode={dialog.mode}
+        orgName={selectedOrgName}
+        changes={driftedCells}
+        loading={previewApply.isLoading}
+        error={previewApply.isError}
+        applying={applyTemplate.isPending}
+        onApply={() => applyTemplate.mutate()}
+      />
 
       {orgSlug.length === 0 ? (
         <p className="text-muted-foreground text-sm">Select an organization to edit overrides.</p>

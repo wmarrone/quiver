@@ -10,30 +10,148 @@ const appSrc = readFileSync(
   'utf8',
 )
 
-/** Paths that used to depend on the nav allowlist now live behind route feature guards. */
-const ROUTE_FEATURE_GUARDS: Array<{ path: string; feature: FeatureKey }> = [
-  { path: '/valuation', feature: 'acquisitions.summary' },
-  { path: '/clinical-review', feature: 'cdr.clinical-review.read' },
-  { path: '/bullseye', feature: 'bullseye.viewer' },
-  { path: '/bullseye/simulator', feature: 'bullseye.simulator' },
-  { path: '/locations', feature: 'org-admin.locations.manage' },
-  { path: '/reporting-hours', feature: 'org-admin.locations.manage' },
-  { path: '/users', feature: 'org-admin.users.manage' },
-  { path: '/operational/equipment', feature: 'operational.equipment.manage' },
+function featuresFromOpenTag(openTag: string): string[] | null {
+  const single = openTag.match(/<RequireFeatureLayout\s+feature="([^"]+)"/)
+  if (single?.[1] != null) return [single[1]]
+  const any = openTag.match(/<RequireAnyFeatureLayout\s+features=\{\[([^\]]+)\]\}/)
+  if (any?.[1] != null) {
+    return [...any[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1])
+  }
+  return null
+}
+
+function routeOpenTagEnd(src: string, routeStart: number): { end: number; selfClosing: boolean } {
+  let i = routeStart + 5
+  let expr = 0
+  let quote: string | null = null
+  while (i < src.length) {
+    const c = src[i]
+    if (quote != null) {
+      if (c === quote && src[i - 1] !== '\\') quote = null
+      i += 1
+      continue
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      quote = c
+      i += 1
+      continue
+    }
+    if (c === '{') {
+      expr += 1
+      i += 1
+      continue
+    }
+    if (c === '}') {
+      expr -= 1
+      i += 1
+      continue
+    }
+    if (expr === 0 && c === '/' && src[i + 1] === '>') {
+      return { end: i + 2, selfClosing: true }
+    }
+    if (expr === 0 && c === '>') {
+      return { end: i + 1, selfClosing: false }
+    }
+    i += 1
+  }
+  return { end: src.length, selfClosing: false }
+}
+
+function firstChildLayout(src: string, from: number): string[] | null {
+  const after = src.slice(from, from + 800)
+  const childSingle = after.match(/<RequireFeatureLayout\s+feature="([^"]+)"/)
+  const childAny = after.match(/<RequireAnyFeatureLayout\s+features=\{\[([^\]]+)\]\}/)
+  const singleIdx = childSingle?.index ?? Number.POSITIVE_INFINITY
+  const anyIdx = childAny?.index ?? Number.POSITIVE_INFINITY
+  if (childSingle?.[1] != null && singleIdx < anyIdx) {
+    if (!after.slice(0, singleIdx).includes('path="')) return [childSingle[1]]
+  }
+  if (childAny?.[1] != null && anyIdx < singleIdx) {
+    if (!after.slice(0, anyIdx).includes('path="')) {
+      return [...childAny[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1])
+    }
+  }
+  return null
+}
+
+function nearestEnclosingGuard(src: string, pathIdx: number): string[] {
+  let searchFrom = pathIdx
+  for (let hop = 0; hop < 12; hop++) {
+    const routeStart = src.lastIndexOf('<Route', searchFrom)
+    if (routeStart < 0) return []
+    const open = routeOpenTagEnd(src, routeStart)
+    const openTag = src.slice(routeStart, open.end)
+    const fromOpen = featuresFromOpenTag(openTag)
+    if (fromOpen != null) return fromOpen
+    if (hop === 0 && !open.selfClosing) {
+      const child = firstChildLayout(src, open.end)
+      if (child != null) return child
+    }
+    searchFrom = routeStart - 1
+  }
+  return []
+}
+
+/** Each `path="..."` occurrence and the nearest enclosing feature-layout guard. */
+function guardsForPath(src: string, path: string): string[][] {
+  const needle = `path="${path}"`
+  const out: string[][] = []
+  let from = 0
+  while (true) {
+    const idx = src.indexOf(needle, from)
+    if (idx < 0) break
+    out.push(nearestEnclosingGuard(src, idx))
+    from = idx + needle.length
+  }
+  return out
+}
+
+const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
+  { path: '/valuation', features: ['acquisitions.summary'] },
+  { path: '/clinical-review', features: ['cdr.clinical-review.read'] },
+  { path: '/bullseye', features: ['bullseye.viewer'] },
+  { path: '/bullseye/simulator', features: ['bullseye.simulator'] },
+  { path: '/locations', features: ['org-admin.locations.manage'] },
+  { path: '/reporting-hours', features: ['org-admin.locations.manage'] },
+  { path: '/users', features: ['org-admin.users.manage'] },
+  { path: '/operational/equipment', features: ['operational.equipment.manage'] },
+  { path: 'operating-units', features: ['operational.facilities.manage'] },
+  { path: 'operating-units/:unitSlug', features: ['operational.facilities.manage'] },
+  { path: 'location-tags', features: ['operational.facilities.manage'] },
+  {
+    path: '/appointment-types',
+    features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
+  {
+    path: 'appointment-types',
+    features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
+  {
+    path: '/fee-mappings',
+    features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
+  {
+    path: 'fee-mappings',
+    features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
+  { path: 'reporting-hours', features: ['org-admin.locations.manage'] },
+  { path: 'bullseye', features: ['bullseye.viewer'] },
 ]
 
 describe('App.tsx feature route guards', () => {
-  it.each(ROUTE_FEATURE_GUARDS)('guards $path with $feature', ({ feature }) => {
-    expect(appSrc).toContain(`feature="${feature}"`)
+  it.each(ROUTE_FEATURE_GUARDS)('guards $path with $features', ({ path, features }) => {
+    const found = guardsForPath(appSrc, path)
+    expect(found.length).toBeGreaterThan(0)
+    for (const guard of found) {
+      expect(guard).toEqual(features)
+    }
   })
 
   it('wraps admin clinical-review in both PHI and the clinical-review feature', () => {
     const adminBlock = appSrc.slice(appSrc.indexOf('<Route path="/admin"'))
     expect(adminBlock).toContain('path="clinical-review"')
-    expect(adminBlock).toContain('feature="cdr.clinical-review.read"')
+    expect(guardsForPath(adminBlock, 'clinical-review')[0]).toEqual(['cdr.clinical-review.read'])
     expect(adminBlock).toContain('RequirePhiAccess')
-    expect(adminBlock).toContain('feature="org-admin.users.manage"')
-    expect(adminBlock).toContain('feature="org-admin.locations.manage"')
   })
 })
 

@@ -70,11 +70,11 @@ const FACILITIES_DOCUMENT_HOST_KEYS: readonly DocumentHostTypeKey[] = [
   'ops_license',
 ]
 
-/** `null` means all host types (operators). Empty array means none. */
+/** Empty array means none. */
 async function allowedDocumentHostTypeCodes(
   dataSource: DataSource,
   p: Principal,
-): Promise<number[] | null> {
+): Promise<number[]> {
   const resolver = new FeatureAccessResolver(dataSource, p)
   const codes: number[] = []
   if (await resolver.isFeatureEnabled('operational.facilities.manage')) {
@@ -551,13 +551,11 @@ export function createDocumentController(
           }
         } else {
           const allowed = await allowedDocumentHostTypeCodes(dataSource, p)
-          if (allowed != null) {
-            if (allowed.length === 0) {
-              res.json([])
-              return
-            }
-            qb.andWhere('d.hostType IN (:...allowedHostTypes)', { allowedHostTypes: allowed })
+          if (allowed.length === 0) {
+            res.json([])
+            return
           }
+          qb.andWhere('d.hostType IN (:...allowedHostTypes)', { allowedHostTypes: allowed })
         }
       } else {
         const hostDef = DOCUMENT_HOST_TYPE_BY_KEY.get(hostTypeQ ?? '')

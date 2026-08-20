@@ -172,7 +172,11 @@ export function ShellSelector() {
 
   return (
     <>
-      <ImpersonationBanner impersonation={impersonation} orgName={activeOrgName} />
+      <ImpersonationBanner
+        impersonation={impersonation}
+        orgName={activeOrgName}
+        phiElevated={principal.phiElevated}
+      />
       {isOperator ? (
         <>
           <div className="fixed bottom-3 left-3 z-40">

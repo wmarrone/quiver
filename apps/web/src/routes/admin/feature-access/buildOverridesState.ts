@@ -1,4 +1,4 @@
-import type { OrgFeatureAccessOverridesPayload } from '@quiver/types'
+import type { FeatureTemplateDiffRow, OrgFeatureAccessOverridesPayload } from '@quiver/types'
 import {
   FEATURE_KEYS,
   featuresInNavSection,
@@ -137,4 +137,20 @@ export function overridesMatricesEqual(
 
 export function cloneOverridesMatrix(matrix: OverridesMatrix): OverridesMatrix {
   return structuredClone(matrix)
+}
+
+export function partitionTemplateDiff(changes: readonly FeatureTemplateDiffRow[]): {
+  turnOns: FeatureTemplateDiffRow[]
+  turnOffs: FeatureTemplateDiffRow[]
+} {
+  const turnOns: FeatureTemplateDiffRow[] = []
+  const turnOffs: FeatureTemplateDiffRow[] = []
+  for (const c of changes) {
+    if (!c.current && c.next) {
+      turnOns.push(c)
+    } else if (c.current && !c.next) {
+      turnOffs.push(c)
+    }
+  }
+  return { turnOns, turnOffs }
 }
