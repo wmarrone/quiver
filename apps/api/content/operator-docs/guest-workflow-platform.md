@@ -2,6 +2,8 @@
 
 > Provisional defaults for INFRA-40 build-session decisions (see INFRA-40 §9).
 > Last updated: 2026-06-26
+>
+> Guest is its own auth plane — separate cookie, `/guest` router, `GuestPrincipal`, and CloudFront apps for Care and Apex. That decision is ADR-0003.
 
 ## Time-to-live defaults
 

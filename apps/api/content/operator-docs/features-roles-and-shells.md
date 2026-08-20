@@ -3,7 +3,7 @@
 > Audience: business users, customer success, and platform support staff.  
 > Related: [Identity & Authentication — Operations](identity-and-auth-operations.md), [Identity & Authentication — Architecture](identity-and-auth-architecture.md), [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md) (clinical vs business feature families — design).
 
-This document explains **who can see and do what** in Quiver beyond a simple “admin vs not admin.” It covers organization types, **practice personas**, the **features-only** access model (no separate “Apps” layer), **type templates** vs **per-organization grants**, how **platform operators** use the product (operator shell + impersonation), and how the **web UI shell** (operator / practice / portfolio) is chosen from org type.
+This document explains **who can see and do what** in Quiver beyond a simple “admin vs not admin.” It covers organization types, **practice personas**, the **features-only** access model (no separate “Apps” layer), **type templates** vs **per-organization grants**, how **platform operators** use the product (operator shell + impersonation), and how the **web UI shell** (operator / practice / portfolio) is chosen from org type. Feature catalog as authorization — org type is not a permission — is ADR-0004.
 
 ---
 
