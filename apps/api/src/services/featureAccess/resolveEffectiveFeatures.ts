@@ -71,9 +71,6 @@ export async function resolveEffectiveFeatures(
     if (scopeKind === 'none' && key !== 'vcp.calculator' && productFamilyForFeature(key) === 'business') {
       visible = false
       reason = 'scope-none'
-    } else if (scopeKind === 'units' && key.startsWith('acquisitions.')) {
-      visible = false
-      reason = 'scope-units'
     } else if (
       (key === 'operational.facilities.manage' || key === 'operational.equipment.manage') &&
       operationalScopeOrgCount === 0

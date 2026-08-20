@@ -4,6 +4,7 @@ export {
   type TrendLineChartProps,
   type TrendLineChartTooltipExtra,
 } from './trend-line-chart.js'
+export { DriverPanel, MixDonut, MixLegend } from './driver-visuals.js'
 
 /**
  * Recharts primitives are re-exported through core-ui so app packages compose

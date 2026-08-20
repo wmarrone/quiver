@@ -1,4 +1,4 @@
-import { ArchimedesCalculatorView } from '@/components/archimedes/ArchimedesCalculatorView'
+import { ArchimedesCalculatorView } from '@/components/vcp/ArchimedesCalculatorView'
 
 export default function VcpCalculatorRoute() {
   return <ArchimedesCalculatorView />

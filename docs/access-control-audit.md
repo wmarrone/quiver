@@ -78,13 +78,13 @@ These decide whether a feature key is on for the current principal.
 | Feature Access admin UI (platform column filter) | [`apps/web/src/routes/admin/feature-access/platformFeatureAccessUi.ts`](../apps/web/src/routes/admin/feature-access/platformFeatureAccessUi.ts) 4–20 | `isPlatformStandaloneFeature` when column org type is Platform | Hides non-standalone toggles in the matrix. Presentation of the grant editor, not a runtime gate |
 | Wizard skip list | [`packages/types/src/orgWizard.ts`](../packages/types/src/orgWizard.ts) 96–102 | Hardcoded skip of `org-admin.users.manage` and `bullseye.simulator`, plus any `admin`-family key | Those keys never get `*` override rows at org create; they fall through to type defaults |
 
-`platformStandalone` keys, from [`packages/types/src/featureCatalog.ts`](../packages/types/src/featureCatalog.ts) 186–251:
+`platformStandalone` keys, from [`packages/types/src/featureCatalog.ts`](../packages/types/src/featureCatalog.ts):
 
-- `acquisitions.summary`
-- `acquisitions.pnl-summary`
-- `acquisitions.parameters`
 - `vcp.calculator`
 - `bullseye.simulator`
+
+The `acquisitions.*` suite was retired (catalog + grants deleted). Historical seed/freeze
+migrations still mention those keys; they are no longer live catalog members.
 
 Runtime precedence in `FeatureAccessResolver.computeFeature` (54–98):
 
@@ -163,7 +163,7 @@ the grant itself.
 | Ops-scope / master-data org boundary | `resolveOpsScopeOrgIds`, `resolveMasterDataScopeOrgIds` | Effective org's operational graph | Slug outside the graph → 404 |
 | Cross-org IWMS write | [`apps/api/src/services/operational/opsScopeWriteTarget.ts`](../apps/api/src/services/operational/opsScopeWriteTarget.ts) 124–152 | `isOperator` bypass; else grant `accessLevel === 'full'` and support-service effective type | 403 `/problems/cross-org-denied`; out-of-portfolio slug → 404 |
 | VCP plan unit binding | [`apps/api/src/services/vcp/vcpPlanService.ts`](../apps/api/src/services/vcp/vcpPlanService.ts) 919–939 | Cross-org `full` grant, ops-scope org ids, `isOperator` | `VcpPlanForbiddenError` → 403 `/problems/cross-org-denied` |
-| Client nonclinical nav | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts) 102–112, 234–236 | `nonclinicalScopeKind` | `none` hides all business-family nav except `vcp.calculator`; `units` hides `acquisitions.*`; operational groups vanish when `none` |
+| Client nonclinical nav | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts) | `nonclinicalScopeKind` | `none` hides all business-family nav except `vcp.calculator`; operational groups vanish when `none` |
 | Client operational scope count | same file, 116–122, 237–240 | `operationalScopeOrgCount === 0` | Hides facilities and equipment nav |
 
 Clinical / CDR / Bullseye / guest-workflow routes are documented as practice-wide and
@@ -242,11 +242,6 @@ full presentation surface.
 | `buildOrgDetailNav` | [`apps/web/src/shells/buildOrgDetailNav.tsx`](../apps/web/src/shells/buildOrgDetailNav.tsx) 32–175 | Org type; feature checks only on Analytics | Nav only, on `/admin/orgs/:slug/…` |
 | `buildOperationalGroups` | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts) 232–299 | Shell, `isPracticeGroup`, scope count | Relabels Practice vs Practices; adds Practice profile for practice-group CEs. Also feeds the allowlist |
 | Feature Access query scope split | [`apps/web/src/hooks/useFeatureAccess.ts`](../apps/web/src/hooks/useFeatureAccess.ts) 6–23 | `scope: 'route'` sends `X-Org-Context`; `scope: 'shell'` does not | Nav and route guards can resolve against different orgs |
-
-`RequirePlatformStaffLayout` exists
-([`apps/web/src/routes/RequirePlatformStaffLayout.tsx`](../apps/web/src/routes/RequirePlatformStaffLayout.tsx))
-but is unwired. Legacy VCP routes that would have used it are commented out in
-[`apps/web/src/App.tsx`](../apps/web/src/App.tsx).
 
 ### 2.7 Operator identity (not one of the six)
 
@@ -830,7 +825,6 @@ hits the route guard.
 | Locations nav | `includeLocations` (= practice shell) | `buildShellNav.tsx` 33; `buildFeatureNavGroups.ts` 113–115 | **Yes** for `/locations` in portfolio |
 | Operational features, zero scope | `operationalScopeOrgCount === 0` | `buildFeatureNavGroups.ts` 116–122 | **Yes** |
 | Nonclinical `none` hides business | `nonclinicalScopeKind` | same, 102–108 | **Yes** (except `vcp.calculator`) |
-| Nonclinical `units` hides acquisitions | `nonclinicalScopeKind` | same, 110–112 | **Yes** |
 | PHI nav filter | `canAccessPhi` | same, 129–131 | **Yes**, and `RequirePhiAccess` also blocks the route |
 | Operator admin blanket | `homeIsAdmin` | `buildShellNav.tsx` 43–44, 77–80 | Inverse: **adds** reachability the nav does not list |
 | Practice-only admin routes | fetched `org.type` | `orgDetailUtils.tsx` 31–32 | **Yes** (redirect) |
@@ -1007,7 +1001,6 @@ bounce paths; `RequireFeatureLayout` reads `granted`.
 
 | Path | Guards |
 |---|---|
-| `/valuation`, `/valuation/pnl-summary`, `/valuation/parameters` | `RequireFeatureLayout` per sub-route |
 | `/vcp` | `vcp.calculator` |
 | `/vcp/planner` | `vcp.planner` |
 | `/vcp/plans`, `/vcp/plans/:slug` | any of calculator, planner |

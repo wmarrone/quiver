@@ -10,10 +10,10 @@ This document explains **who can see and do what** in Quiver beyond a simple “
 ## 1. Three layers
 
 1. **Who someone is in their organization** — the **Organization admin** and **Clinical provider** flags on the user record (see §3).
-2. **Which capabilities are on** — **Features** (stable keys such as `acquisitions.summary`, `org-admin.users.manage`). The catalog is fixed per release; each org holds an explicit **grant checklist**. Type **templates** (`feature_default`) seed new orgs and can be applied later by an operator.
+2. **Which capabilities are on** — **Features** (stable keys such as `vcp.calculator`, `org-admin.users.manage`). The catalog is fixed per release; each org holds an explicit **grant checklist**. Type **templates** (`feature_default`) seed new orgs and can be applied later by an operator.
 3. **How the product is framed in the browser** — **Shells** (layout + navigation): **Operator** (Quiver staff admin tools), **Practice** (audiology / ENT practice orgs), **Portfolio** (network, support service, investor). Shell choice follows org type and whether the user is a non-impersonating platform operator.
 
-Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. Acquisitions, Organization admin) instead — not persisted rows.
+Engineering also defines **feature sets** in the catalog (legacy key groupings). The **Feature Access** admin UI and sidebar use **nav categories** (Admin, Financial, Operational, Clinical) and **nav sections** (e.g. VCP, Organization admin) instead — not persisted rows.
 
 **Product families:** Feature Access is grouped by two **product families** (clinical tooling vs business tooling), aligned with `a:ClinicalSuite` / `a:BusinessSuite` (+ `a:IWMS`). The family is **derived** via `productFamilyForFeature()` from each feature's existing nav category (`clinical` → clinical; `operational` / `financial` / `admin` → business) rather than stored as a new per-feature field. See [org-multi-capacity-and-lifecycle.md](org-multi-capacity-and-lifecycle.md) §8 and §11.4.
 
@@ -80,12 +80,12 @@ Capabilities are **feature keys** only (examples):
 
 | Area               | Examples (human label)                                  |
 | ------------------ | ------------------------------------------------------- |
-| Acquisitions       | Acquisition summary, P&L summary, P&L detail/parameters |
+| VCP                | VCP Calculator, VCP Planner                             |
 | Organization admin | Manage users, Manage locations                          |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
-Some features are marked **`platformStandalone`** in the catalog (`acquisitions.*`, `vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and can appear under **Tools** in the operator-shell nav when enabled for `platform_admin` / `platform_user`.
+Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and can appear under **Tools** in the operator-shell nav when enabled for `platform_admin` / `platform_user`.
 
 ---
 
@@ -112,7 +112,7 @@ Org-type inputs (the practice vs portfolio dashboard split) read the **home org*
 Not every reason is enforcing:
 
 - **Enforcing** (`granted = false`): `not-granted`, `phi-restricted`, `org-type-not-applicable`. Route guards 403 on these.
-- **Advisory** (`visible = false`, `granted = true`): `scope-none`, `scope-units`, `no-operational-scope`. Nav hides the item so a user with no locations or units can still create the first one.
+- **Advisory** (`visible = false`, `granted = true`): `scope-none`, `no-operational-scope`. Nav hides the item so a user with no locations or units can still create the first one.
 
 Networks may hold clinical grants (`cdr.clinical-review.read`, `bullseye.viewer`). `bullseye.simulator` stays platform-only. Support Service clinical still requires a HIPAA BA on every outgoing Support Service edge. There is **no parent “app”** gate.
 
@@ -141,9 +141,9 @@ Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and 
 **Sidebar headings** use two levels in `@quiver/types`:
 
 1. **Nav categories** (`NAV_CATEGORIES`) — **Admin**, **Financial**, **Operational**, **Clinical**. Empty categories (e.g. Operational today) are omitted.
-2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. Acquisitions and VCP under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin). Bullseye includes its fitting-quality chart and Arrow Speech Index panels under `bullseye.viewer` / `bullseye.simulator`: [clinical overview](./bullseye-clinical.md), [engineering spec](./bullseye-engineering.md), [ASI engineering](./arrow-speech-index-engineering.md).
+2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. VCP and Dashboard under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin). Bullseye includes its fitting-quality chart and Arrow Speech Index panels under `bullseye.viewer` / `bullseye.simulator`: [clinical overview](./bullseye-clinical.md), [engineering spec](./bullseye-engineering.md), [ASI engineering](./arrow-speech-index-engineering.md).
 
-They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. acquisitions) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
+They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. VCP) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.
 
 Shells (`operator` / `practice` / `portfolio`) choose labels, grouping, and order. They do **not** veto reachability. Nav reads `decisions[key].visible`. Empty nav lands on `/no-access`, never a PHI tool.
 

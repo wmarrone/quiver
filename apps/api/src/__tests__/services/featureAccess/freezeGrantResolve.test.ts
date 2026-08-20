@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FEATURE_KEYS } from '@quiver/types'
 import { FeatureAccessResolver } from '../../../services/featureAccess/FeatureAccessResolver'
 import {
   buildFrozenGrantRows,
@@ -124,9 +125,11 @@ describe('freeze backfill resolve', () => {
     const onlyBefore = [...before].filter((k) => !after.has(k)).sort()
     expect(onlyBefore).toEqual([])
 
-    const platformAdminAllOn = FREEZE_FEATURE_KEYS.map((f) =>
-      cellKey(10, 'platform_admin', f),
-    ).sort()
+    const platformAdminAllOn = FREEZE_FEATURE_KEYS.filter((f) =>
+      (FEATURE_KEYS as readonly string[]).includes(f),
+    )
+      .map((f) => cellKey(10, 'platform_admin', f))
+      .sort()
     expect(onlyAfter).toEqual(platformAdminAllOn)
     expect(platformAdminAllOn.length).toBeGreaterThan(0)
     for (const k of platformAdminAllOn) {

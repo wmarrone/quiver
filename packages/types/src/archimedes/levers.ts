@@ -270,7 +270,7 @@ export type ArchimedesInputs = Record<ArchimedesLeverKey, number> & {
    * Existing-visit-load calibration factor. Existing-patient provider load is
    * `activeDatabase × existingSeenRate × (timeOnExisting / 12)` per month.
    *
-   * Defaults to `1` (legacy Calculator: whole DB seen once/year). The Planner
+   * Defaults to `1` (every active-database patient is seen once per year). The Planner
    * prefers to solve it from the hours residual — measured used hours minus
    * modelled new + repurchase load — so measured opportunity counts reproduce
    * measured utilization. Falls back to

@@ -18,10 +18,10 @@ export function simulateArchimedes(inputs: ArchimedesInputs, months: number): Ar
   const tpaShare = totalNewIn > 0 ? oppTpaIn / totalNewIn : 0
   const tpaClose = clamp((p.tpaCloseRate || 0) / 100, 0, 1)
   const minutesAvail = p.availableHours * 60
-  // Existing-visit-load calibration factor. Defaults to 1 (legacy: whole DB seen
-  // once/year). The Planner prefers to solve this from the hours residual so
-  // measured opportunity counts reproduce measured used hours; see
-  // hydrateArchimedesFromPlannerActuals.
+  // Existing-visit-load calibration factor. Defaults to 1 (every active-database
+  // patient is seen once per year). The Planner prefers to solve this from the
+  // hours residual so measured opportunity counts reproduce measured used hours;
+  // see hydrateArchimedesFromPlannerActuals.
   const existSeenRate = p.existingSeenRate == null ? 1 : clamp(p.existingSeenRate, 0, 24)
   const existPerMo = (p.timeOnExisting / 12) * existSeenRate
   const tHelpedPriv = p.timeNewHelped

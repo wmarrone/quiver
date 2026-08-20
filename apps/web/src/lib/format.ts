@@ -186,3 +186,23 @@ export function formatPercent(value: number, options?: FormatPercentOptions): st
     minimumFractionDigits: min ?? 0,
   })}%`
 }
+
+/** Relative change from baseline → plan. Positive when plan > baseline. Null when baseline is ~0. */
+export function relativeChange(baseline: number, plan: number): number | null {
+  if (!(baseline > 0)) return null
+  return (plan - baseline) / baseline
+}
+
+/** Format relative change (`+20%`, `−12%`, `0%`). */
+export function formatRelativeChangePct(change: number): string {
+  const pct = Math.round(change * 100)
+  if (pct === 0) return '0%'
+  const sign = pct > 0 ? '+' : '−'
+  return `${sign}${Math.abs(pct)}%`
+}
+
+export function relativeChangeTone(change: number): 'up' | 'down' | 'flat' {
+  const pct = Math.round(change * 100)
+  if (pct === 0) return 'flat'
+  return pct > 0 ? 'up' : 'down'
+}

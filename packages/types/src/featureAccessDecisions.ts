@@ -6,7 +6,6 @@ export type FeatureDenyReason =
   | 'phi-restricted'
   | 'org-type-not-applicable'
   | 'scope-none'
-  | 'scope-units'
   | 'no-operational-scope'
 
 export type FeatureDecision = {

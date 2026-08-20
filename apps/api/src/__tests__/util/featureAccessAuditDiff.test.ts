@@ -9,22 +9,22 @@ import {
 describe('featureAccessAuditDiff', () => {
   it('diffFeatureDefaults: added, removed, changed, no-op', () => {
     const before: FeatureDefaultAuditRow[] = [
-      { orgType: 1, roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: true },
+      { orgType: 1, roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: true },
       { orgType: 1, roleKey: 'org_admin', featureKey: 'org-admin.users.manage', enabled: false },
     ]
     const after: FeatureDefaultAuditRow[] = [
-      { orgType: 1, roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: false },
-      { orgType: 1, roleKey: 'org_user', featureKey: 'acquisitions.summary', enabled: true },
+      { orgType: 1, roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: false },
+      { orgType: 1, roleKey: 'org_user', featureKey: 'vcp.calculator', enabled: true },
     ]
     const d = diffFeatureDefaults(before, after)
     expect(d.added).toEqual([
-      { orgType: 1, roleKey: 'org_user', featureKey: 'acquisitions.summary', enabled: true },
+      { orgType: 1, roleKey: 'org_user', featureKey: 'vcp.calculator', enabled: true },
     ])
     expect(d.changed).toEqual([
       {
         orgType: 1,
         roleKey: 'org_admin',
-        featureKey: 'acquisitions.summary',
+        featureKey: 'vcp.calculator',
         enabled: false,
         previousEnabled: true,
         newEnabled: false,
@@ -52,15 +52,15 @@ describe('featureAccessAuditDiff', () => {
 
   it('diffOrgFeatureOverrides: wildcard * is a distinct key', () => {
     const before: OrgFeatureOverrideAuditRow[] = [
-      { roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: false },
+      { roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: false },
     ]
     const after: OrgFeatureOverrideAuditRow[] = [
-      { roleKey: '*', featureKey: 'acquisitions.summary', enabled: true },
+      { roleKey: '*', featureKey: 'vcp.calculator', enabled: true },
     ]
     const d = diffOrgFeatureOverrides(before, after)
-    expect(d.added).toEqual([{ roleKey: '*', featureKey: 'acquisitions.summary', enabled: true }])
+    expect(d.added).toEqual([{ roleKey: '*', featureKey: 'vcp.calculator', enabled: true }])
     expect(d.removed).toEqual([
-      { roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: false },
+      { roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: false },
     ])
     expect(d.changed).toEqual([])
   })
@@ -70,7 +70,7 @@ describe('featureAccessAuditDiff', () => {
     const after: FeatureDefaultAuditRow[] = Array.from({ length: 250 }, (_, i) => ({
       orgType: 1,
       roleKey: `org_user_${i}`,
-      featureKey: 'acquisitions.summary',
+      featureKey: 'vcp.calculator',
       enabled: true,
     }))
     const d = diffFeatureDefaults(before, after, 200)
