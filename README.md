@@ -78,9 +78,18 @@ packages/
 | `pnpm format`       | Run Prettier on the repo (write)          |
 | `pnpm format:check` | Check formatting (e.g. in CI)             |
 
+## Engineering standards and audits
+
+- [docs/dev/](docs/dev/README.md) — index of engineering docs.
+- [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) — the charter: numbered rules a reviewer can cite by number. **Start here before writing code.**
+- [docs/dev/craftsmanship-audit.md](docs/dev/craftsmanship-audit.md) — open structural findings (SOLID, DRY, interface design, Twelve-Factor).
+- [docs/dev/audit.md](docs/dev/audit.md) — security audit · [docs/dev/audit-ui.md](docs/dev/audit-ui.md) — UI and accessibility · [docs/dev/access-control-audit.md](docs/dev/access-control-audit.md) — authorization mechanics.
+
 ## Code style
 
 **Prettier** (single-quoted strings, no semicolons) formats the repo; **ESLint** lints with shared rules from `packages/eslint-config`. The [`.vscode/extensions.json`](.vscode/extensions.json) in this repo recommends the Prettier, ESLint, and Tailwind CSS IntelliSense extensions for Cursor/VS Code.
+
+Conventions beyond formatting — layering, validation, config, and infrastructure rules — are in [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md).
 
 ## Git blame and the bulk format commit
 
