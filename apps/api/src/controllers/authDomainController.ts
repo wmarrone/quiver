@@ -1,7 +1,11 @@
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import type { Request, RequestHandler } from 'express'
 import { IsNull, type DataSource } from 'typeorm'
-import type { AuthDomainResponse, PostVerifyResponse } from '@quiver/types'
+import type {
+  AuthDomainResponse,
+  AuthDomainUserListResponse,
+  PostVerifyResponse,
+} from '@quiver/types'
 import {
   createAuthDomainRequestSchema,
   generateSlug,
@@ -25,9 +29,11 @@ import { verifyAuthDomainTxtRecord } from '../services/authDomainSync/DnsVerifie
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import {
+  listUsersForAuthDomain,
   seedOwnerMembership,
   syncOwnerMembershipJitFlags,
 } from '../services/authDomains/AuthDomainMembershipService'
+import { parseBoolQuery } from '../util/requestQuery'
 
 function isOidcLike(providerType: string): boolean {
   return (
@@ -97,6 +103,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
   deleteBySlug: RequestHandler
   verifyBySlug: RequestHandler
   reconcile: RequestHandler
+  listUsers: RequestHandler
 } {
   return {
     listByOrg: async (req, res) => {
@@ -255,6 +262,24 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
         )
       }
       res.status(201).json(toResponse(ad, { includeVerificationRecord: !impersonationOnly }))
+    },
+
+    listUsers: async (req, res) => {
+      const slug = requireSlugParam(req, res, 'Auth domain', 'format-only')
+      if (slug == null) {
+        return
+      }
+      const ad = await d.dataSource
+        .getRepository(AuthDomain)
+        .findOne({ where: { slug, deactivatedAt: IsNull() } })
+      if (ad == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Auth domain not found')
+        return
+      }
+      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const users = await listUsersForAuthDomain(d.dataSource, ad, includeDeactivated)
+      const body: AuthDomainUserListResponse = { users }
+      res.json(body)
     },
 
     getBySlug: async (req, res) => {

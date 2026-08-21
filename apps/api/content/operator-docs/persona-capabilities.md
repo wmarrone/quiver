@@ -57,7 +57,7 @@
 | **Patient Care Coordinator** (`p:PCC`)                  | Front office                        | Clinical Data Review, patient/visit/invoice search, guest workflow packets                   |
 | **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management (can be unit-scoped) |
 | **Back-office Finance** (`p:Finance`)                   | Billing & reconciliation            | Billing/payments ingest & review, fee mappings, financial dashboards, Sage export            |
-| **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, acquisitions valuation, Value Creation Plans                           |
+| **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, Value Creation Plans                                                   |
 | **Investor** (`p:Investor`)                             | View-only stakeholder               | Read-only portfolio & financial rollups — **no PHI/clinical access**                         |
 | **Acquisition / Integration** (`p:Integrator`)          | Onboards acquired practices         | EHR/NOAH ingest, org graph modeling, billing backfill, data-fidelity tooling                 |
 | **Operations Support** (`p:OpsSupport`)                 | Facilities & assets                 | Facilities (lease/ownership/maintenance) and equipment/calibration management                |
@@ -196,7 +196,7 @@ review stays practice-wide (accepted residual — see [IWMS §2a](iwms-operation
 
 **Feature keys (default-on for practice manager):** all provider/PCC clinical features **plus**
 `org-admin.users.manage`, `org-admin.locations.manage`, `financial.dashboard.practice`, and
-acquisitions/VCP where enabled.
+VCP where enabled.
 
 | Capability                         | Status  | Notes                                                                |
 | ---------------------------------- | ------- | -------------------------------------------------------------------- |
@@ -215,7 +215,7 @@ acquisitions/VCP where enabled.
 Accounting, billing, reconciliation. Practice or Portfolio shell depending on org.
 
 **Feature keys:** `financial.dashboard.practice` / `financial.dashboard.portfolio`;
-`cdr.clinical-review.read` for billing detail; acquisitions/VCP where enabled.
+`cdr.clinical-review.read` for billing detail; VCP where enabled.
 
 | Capability                                | Status                        | Notes                                                                                      |
 | ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
@@ -235,14 +235,11 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 
 Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio shell.
 
-**Feature keys:** `financial.dashboard.portfolio`, `acquisitions.summary`,
-`acquisitions.pnl-summary`, `acquisitions.parameters`, `vcp.calculator`, `vcp.planner`.
+**Feature keys:** `financial.dashboard.portfolio`, `vcp.calculator`, `vcp.planner`.
 
 | Capability                             | Status                    | Notes                                                                                    |
 | -------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
 | Portfolio financial dashboard          | Shipped                   | Cross-clinic roll-up view                                                                |
-| Acquisition summary                    | Shipped                   | Acquisition summary dashboard                                                            |
-| P&L summary & parameters/detail        | Shipped                   | Valuation P&L views with tunable parameters                                              |
 | Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                              |
 | VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                                  |
 | Model the org graph for M&A            | Shipped                   | Networks, holdings, portfolio/support edges, overlay collections (edges-first) |
@@ -264,7 +261,7 @@ include Clinical and they open an owned practice (`X-Org-Context`); Investor pat
 | Capability                       | Status            | Notes                                                               |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------- |
 | Portfolio financial dashboard    | Shipped           | `financial.dashboard.portfolio` default-on for investor org roles   |
-| Acquisitions & VCP read          | Shipped           | `acquisitions.*` / `vcp.*` available to investor roles by default   |
+| VCP read                         | Shipped           | `vcp.*` available to investor roles by default                      |
 | Self-serve results & performance | Shipped           | No dependence on others for updates                                 |
 | Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off |
 
@@ -365,9 +362,6 @@ Defaults are enabled per org-type and role; every cell can be overridden per org
 | `bullseye.simulator`            | Bullseye Simulator    | Clinical             | platform (standalone)                              |
 | `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC                  |
 | `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) |
-| `acquisitions.summary`          | Acquisition summary   | Financial            | non-practice customer roles; platform standalone   |
-| `acquisitions.pnl-summary`      | P&L summary           | Financial            | non-practice customer roles; platform standalone   |
-| `acquisitions.parameters`       | P&L parameters/detail | Financial            | non-practice customer roles; platform standalone   |
 | `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone                |
 | `vcp.planner`                   | VCP Planner           | Financial            | customer roles                                     |
 | `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |

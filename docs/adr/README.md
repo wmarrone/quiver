@@ -1,0 +1,46 @@
+# Architecture decision records
+
+A record of decisions that shaped this system, written while the decision was live. Each one states what was decided, what it cost, and what would make us change our minds.
+
+**Why this directory exists.** Several places in this repository require an ADR and, until now, none of them said where to put it: [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) requires one for an auxiliary datastore, a non-Fargate compute model, and a parallel styling stack; [`.cursor/rules/quiver-infra.mdc`](../../.cursor/rules/quiver-infra.mdc) requires one for raw EC2 on a core workload; and the charter's **R0.5** and **R1.6** in [`docs/dev/engineering-standards.md`](../dev/engineering-standards.md) require one for an accepted tradeoff and for a stack addition. This is that place, and the pointer table in [`AGENTS.md`](../../AGENTS.md) names it.
+
+## Index
+
+| ADR                                             | Decision                                                        | Status                        |
+| ----------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
+| [0001](0001-in-process-cdr-ingest-execution.md) | CDR ingest runs in the API process rather than a queue + worker | Accepted, one condition unmet |
+| [0002](0002-cognito-email-otp-lambda.md)        | Cognito email OTP runs on Lambda, not Fargate                   | Accepted                      |
+| [0003](0003-guest-auth-plane.md)                | Guest is its own auth plane and product surface                 | Accepted                      |
+| [0004](0004-feature-catalog-authorization.md)   | Feature catalog is authorization; org type is not               | Accepted                      |
+
+## When an ADR is required
+
+- **An accepted tradeoff** — a deliberate "good for now" choice over the better or more scalable option (**R0.5**). The tradeoff register in the charter is the short form; an ADR is the long form, and anything with real consequences deserves the long form.
+- **A stack addition** — a second language runtime, a different relational database, or an auxiliary datastore (**R1.6** and the core stack table in `system-architecture.md`).
+- **A compute or platform deviation** — anything other than ECS on Fargate for a core workload, a parallel styling stack, DB-enforced row rules, or a third-party APM that would process PHI-adjacent data.
+
+Below that bar, a comment at the code site and a row in the charter's register is enough. An ADR is for a decision whose _reasoning_ is expensive to reconstruct, not for every choice.
+
+## Conventions
+
+**Numbering** is four digits, assigned in order, and never reused. The file name is `NNNN-short-kebab-title.md`.
+
+**Status** is one of:
+
+| Status               | Meaning                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `Proposed`           | Written, under discussion, not yet acted on                                        |
+| `Accepted`           | In force. This is the decision the code reflects, or is being changed to reflect   |
+| `Superseded by NNNN` | A later ADR replaced it. The file stays, unedited, so the reasoning trail survives |
+
+An accepted ADR **is not edited into a different decision.** Fix a typo, add a link, correct a line number — but if the decision itself changes, write a new ADR that supersedes it and set this one's status. The value of the directory is the trail, and rewriting history erases exactly the thing that made it worth keeping.
+
+An ADR **may** record that one of its own conditions is currently unmet, with a link to the finding that tracks it. That is more honest than either overstating compliance or holding the ADR back until the code catches up.
+
+## On backfilling
+
+CRAFT-032 in [`craftsmanship-audit.md`](../dev/craftsmanship-audit.md) says not to backfill ADRs, and ADR-0001 is about a decision that already shipped. Those are not in conflict, because "backfilling" means something narrower than "writing about the past."
+
+What is discouraged is **archaeology**: reconstructing the reasoning behind a decision nobody remembers making, from the code that resulted. The output is a plausible story rather than a record, and a plausible story is worse than no story, because the next reader cannot tell which it is.
+
+What is worthwhile is **transcription**: writing down a decision that is still live — one being actively argued, cited, or worked around today. ADR-0001 qualifies on all three counts. So the test is not "has this shipped yet" but "is the reasoning still in someone's head." If it is, write it down now. If it is not, do not invent it.

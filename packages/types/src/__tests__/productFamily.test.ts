@@ -15,7 +15,7 @@ describe('productFamilyForFeature', () => {
   })
 
   it('maps operational / financial / admin features to business family', () => {
-    expect(productFamilyForFeature('acquisitions.summary')).toBe('business')
+    expect(productFamilyForFeature('vcp.calculator')).toBe('business')
     expect(productFamilyForFeature('financial.dashboard.portfolio')).toBe('business')
     expect(productFamilyForFeature('org-admin.users.manage')).toBe('business')
     expect(productFamilyForFeature('operational.facilities.manage')).toBe('business')

@@ -1,14 +1,22 @@
-import { fmt$, fmt$k, pct } from '@/components/archimedes/format'
-import { ArchimedesDifficultyBadge } from '@/components/archimedes/ArchimedesLeverRow'
+import { fmt$, fmt$k, pct } from '@/lib/vcp/chartFormat'
+import { ArchimedesDifficultyBadge } from '@/components/vcp/ArchimedesLeverRow'
 import {
   dbNowFromSim,
   isDbGrowing,
   isDbShrinking,
   sumUnitDbTotals,
-} from '@/components/vcp/vcpDbGrowth'
-import { DriverPanel, MixDonut, MixLegend } from '@/components/vcp/vcpDriverVisuals'
-import { rollupPlanDrivers, type PlanDriverRollup } from '@/components/vcp/vcpPlanDriverMetrics'
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from '@quiver/core-ui/components/charts'
+} from '@/lib/archimedes/dbGrowth'
+import { rollupPlanDrivers, type PlanDriverRollup } from '@/lib/vcp/planDriverMetrics'
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  DriverPanel,
+  MixDonut,
+  MixLegend,
+  XAxis,
+  YAxis,
+} from '@quiver/core-ui/components/charts'
 import {
   ChartContainer,
   ChartLegend,

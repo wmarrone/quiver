@@ -18,15 +18,12 @@ import {
   Landmark,
   Layers,
   LayoutDashboard,
-  LayoutGrid,
   MapPin,
   Settings2,
   Store,
   Stethoscope,
-  Table2,
   Tags,
   Target,
-  TrendingUp,
   Users,
   Wrench,
 } from 'lucide-react'
@@ -134,33 +131,6 @@ export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
 }
 
 /**
- * Extra nav links shown in addition to {@link FEATURE_NAV_LINKS} when the feature
- * is enabled. Used during migrations that keep legacy tools reachable under the
- * same grant (e.g. equilibrium VCP alongside Archimedes).
- *
- * Flip {@link SHOW_LEGACY_VCP_NAV_EXTRAS} to re-expose these in the sidebar.
- * Temporarily false for demo; route modules remain in the tree.
- */
-export const SHOW_LEGACY_VCP_NAV_EXTRAS = false
-
-export const FEATURE_NAV_EXTRA_LINKS: Partial<Record<FeatureKey, readonly NavLinkDefinition[]>> = {
-  'vcp.calculator': [
-    {
-      title: 'VCP Calculator (Legacy)',
-      url: '/vcp/legacy',
-      icon: <Calculator className="size-4" />,
-    },
-  ],
-  'vcp.planner': [
-    {
-      title: 'VCP Planner (Legacy)',
-      url: '/vcp/legacy/planner',
-      icon: <Calculator className="size-4" />,
-    },
-  ],
-}
-
-/**
  * When present, these links replace the single {@link FEATURE_NAV_LINKS} entry for
  * the feature and are emitted as flat top-level nav items (see FLAT_SECTIONS).
  */
@@ -197,21 +167,6 @@ export const FEATURE_NAV_FLAT_LINKS: Partial<Record<FeatureKey, readonly NavLink
 }
 
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
-  'acquisitions.summary': {
-    title: 'Acquisition summary',
-    url: '/valuation',
-    icon: <TrendingUp className="size-4" />,
-  },
-  'acquisitions.pnl-summary': {
-    title: 'P&L summary',
-    url: '/valuation/pnl-summary',
-    icon: <Table2 className="size-4" />,
-  },
-  'acquisitions.parameters': {
-    title: 'P&L detail',
-    url: '/valuation/parameters',
-    icon: <LayoutGrid className="size-4" />,
-  },
   'org-admin.users.manage': {
     title: 'Users',
     url: '/users',

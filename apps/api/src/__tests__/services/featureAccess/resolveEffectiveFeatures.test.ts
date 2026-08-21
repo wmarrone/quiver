@@ -88,25 +88,5 @@ describe('resolveEffectiveFeatures', () => {
     expect(access.features).toContain('org-admin.users.manage')
   })
 
-  it('advisory: scope-units hides acquisitions but leaves granted true', async () => {
-    mockIsEnabled.mockResolvedValue(true)
-    const p = testPrincipal({
-      userId: 1,
-      orgId: 1,
-      orgType: 2,
-      isAdmin: true,
-      roleKeys: ['practice_manager'],
-      nonclinicalScope: {
-        kind: 'units',
-        operatingUnitIds: [1],
-        operatingUnitSlugs: ['ou-1'],
-        locationIds: [1],
-      },
-    })
-    const access = await resolveEffectiveFeatures(ds, p)
-    expect(access.decisions?.['acquisitions.summary']?.granted).toBe(true)
-    expect(access.decisions?.['acquisitions.summary']?.visible).toBe(false)
-    expect(access.decisions?.['acquisitions.summary']?.reason).toBe('scope-units')
-  })
 })
 

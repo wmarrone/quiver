@@ -2,6 +2,8 @@
 
 This document is the **default technical contract** for the product codenamed **Quiver**. Feature specs and implementation plans should **defer here** unless they explicitly record an exception or ADR (Architecture Decision Record).
 
+**Where ADRs live:** [`docs/adr/`](../../docs/adr/README.md), one file per decision, with a template and the conventions for numbering and superseding. Every "unless an ADR" in this document means a document in that directory.
+
 **Audience:** engineers, planners, and AI agents building feature documentation and code.
 
 **Domain language** (practices, locations, roles, clinical/business substrates) lives elsewhere—use it for terminology alignment, not for stack decisions:
@@ -245,7 +247,7 @@ Every feature spec should address the following where applicable:
 
 ## Open questions / ADR queue
 
-Decisions to record explicitly rather than diverge silently:
+Decisions to record explicitly rather than diverge silently. When one of these is settled, write it up in [`docs/adr/`](../../docs/adr/README.md) and remove it from this queue:
 
 - Per-organization vs pooled Cognito app clients.
 - Preferred **OIDC vs SAML** (or hybrid) for Google vs Microsoft in production.

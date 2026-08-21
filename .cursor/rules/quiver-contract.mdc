@@ -1,0 +1,16 @@
+---
+alwaysApply: true
+---
+
+# Quiver agent contract
+
+Read [AGENTS.md](../../AGENTS.md) before implementing. That file is the pointer layer; the pages it names are the live contract.
+
+- Honor the **pointer table**. Do not re-derive authz, slugs, the org graph, or shells.
+- Honor the **implementation done bar**. Do not call a change done until those seven items are true.
+- These docs are **dual-purpose** (agents and operators / developers, including in-product `/admin/docs`). Do not create a parallel agent-only architecture.
+- **Implement from architecture, not from operations or the findings log.** Do not implement new behavior from `docs/identity-and-auth-operations.md` or `docs/dev/audit.md`. Identity, session, guards, and audit live in `docs/identity-and-auth-architecture.md`.
+- **Code quality has a contract too:** `docs/dev/engineering-standards.md`, named in the pointer table. Layering, validation, config, logging, testing, and CI rules are numbered — cite them (`R3.2`, `R10.1`) instead of restating the principle. It defers to identity architecture and `aws-hipaa-cloud.mdc` where they overlap, so there is one contract, not two.
+- **Cost is a real constraint.** Prefer the cheapest option that meets the requirement and can be evolved (§ R0). Accepted tradeoffs are recorded in that charter's register and are not defects. The one hard boundary: a cheap design may not lose data quietly.
+
+Do not duplicate the full architecture in this rule. Open the page the pointer table names.

@@ -85,6 +85,35 @@ describe('authDomains', () => {
     await expect(client.authDomains.delete('ad-slug')).resolves.toBeUndefined()
   })
 
+  it('listUsers', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/auth-domains/ad-slug/users`, ({ request }) => {
+        const u = new URL(request.url)
+        expect(u.searchParams.get('includeDeactivated')).toBe('true')
+        return HttpResponse.json({
+          users: [
+            {
+              slug: 'usr',
+              email: 'a@example.com',
+              firstName: 'Pending',
+              lastName: 'User',
+              provisioningStatus: 'invited',
+              deactivatedAt: null,
+              homeOrgSlug: 'acme',
+              homeOrgName: 'Acme',
+              homeOrgAffiliated: true,
+              memberships: [{ orgSlug: 'acme', orgName: 'Acme' }],
+            },
+          ],
+        })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const r = await client.authDomains.listUsers('ad-slug', { includeDeactivated: true })
+    expect(r.users[0]?.slug).toBe('usr')
+    expect(r.users[0]?.homeOrgAffiliated).toBe(true)
+  })
+
   it('verify', async () => {
     server.use(
       http.post(`${baseUrl}/api/auth-domains/ad-slug/verify`, () =>

@@ -442,6 +442,23 @@ describe('userOrgMembershipController', () => {
       )
     })
 
+    it('returns 409 when removing the user’s home-org membership', async () => {
+      const acme = makeOrg(10, 'acme')
+      const beta = makeOrg(20, 'beta')
+      const user = makeUser(5, 'u5', 10, 'u5@acme.com')
+      const store = makeStore({
+        orgs: [acme, beta],
+        users: [user],
+        memberships: [makeMembership(5, 10), makeMembership(5, 20)],
+      })
+      const { app } = makeApp(store.dataSource, adminPrincipal(10))
+
+      const res = await request(app).delete('/api/users/u5/memberships/acme')
+      expect(res.status).toBe(409)
+      const home = store.memberships.find((m) => m.orgId === 10)!
+      expect(home.deactivatedAt).toBeNull()
+    })
+
     it('returns 409 when removing the user’s last active membership', async () => {
       const acme = makeOrg(10, 'acme')
       const user = makeUser(5, 'u5', 10, 'u5@acme.com')

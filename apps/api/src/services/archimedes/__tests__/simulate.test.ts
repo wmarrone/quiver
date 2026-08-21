@@ -66,7 +66,7 @@ describe('simulateArchimedes', () => {
     expect(calibrated.utilNow).toBeLessThan(saturated.utilNow)
   })
 
-  it('existingSeenRate defaults to 1 (legacy behavior) when omitted', () => {
+  it('existingSeenRate defaults to 1 (whole DB seen once per year) when omitted', () => {
     const base = {
       ...DEFAULT_INPUTS,
       activeDatabase: 2000,

@@ -104,14 +104,14 @@ describe('createFeatureAccessInternalController', () => {
     const auditLog = vi.fn().mockResolvedValue(undefined)
     const ds = mockDataSourceForPutDefaults({
       beforeFeat: [
-        { orgType: 1, roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: true },
+        { orgType: 1, roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: true },
       ],
     })
     const c = createFeatureAccessInternalController(ds)
     const body = {
       featureDefaults: [
-        { orgType: 1, roleKey: 'org_admin', featureKey: 'acquisitions.summary', enabled: false },
-        { orgType: 1, roleKey: 'org_user', featureKey: 'acquisitions.summary', enabled: true },
+        { orgType: 1, roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: false },
+        { orgType: 1, roleKey: 'org_user', featureKey: 'vcp.calculator', enabled: true },
       ],
     }
     const req = makeReq(body, { log: auditLog }, principal)
@@ -139,7 +139,7 @@ describe('createFeatureAccessInternalController', () => {
         {
           orgType: 0,
           roleKey: 'platform_admin',
-          featureKey: 'acquisitions.summary',
+          featureKey: 'vcp.calculator',
           enabled: true,
         },
       ],

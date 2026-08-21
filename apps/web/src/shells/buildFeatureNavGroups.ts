@@ -1,5 +1,4 @@
 import { isFeatureNavVisible } from '@/lib/featureAccess'
-import { isPlatformStaff } from '@/lib/platformAdmin'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
 import {
@@ -10,8 +9,6 @@ import {
 import type { SessionPrincipal } from '@quiver/types'
 import {
   FEATURE_NAV_LINKS,
-  FEATURE_NAV_EXTRA_LINKS,
-  SHOW_LEGACY_VCP_NAV_EXTRAS,
   FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
@@ -92,12 +89,6 @@ function buildSectionLinks(
     return [...OPERATOR_NAV_LINKS[sectionKey]]
   }
 
-  // Extra links (e.g. legacy Equilibrium VCP tools) are only exposed to platform
-  // staff, including while they impersonate another org. Customer users never see
-  // them even though they share the same feature grant. Currently also gated by
-  // SHOW_LEGACY_VCP_NAV_EXTRAS (sidebar hidden; routes kept).
-  const includeExtras = SHOW_LEGACY_VCP_NAV_EXTRAS && isPlatformStaff(principal)
-
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
     if (!shouldIncludeFeature(feat.key, ac)) {
@@ -108,10 +99,6 @@ function buildSectionLinks(
       links.push(...flat)
     } else {
       links.push(FEATURE_NAV_LINKS[feat.key])
-    }
-    const extras = FEATURE_NAV_EXTRA_LINKS[feat.key]
-    if (extras != null && includeExtras) {
-      links.push(...extras)
     }
   }
   if (

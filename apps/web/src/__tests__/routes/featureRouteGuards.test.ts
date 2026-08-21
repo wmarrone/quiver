@@ -107,7 +107,6 @@ function guardsForPath(src: string, path: string): string[][] {
 }
 
 const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
-  { path: '/valuation', features: ['acquisitions.summary'] },
   { path: '/clinical-review', features: ['cdr.clinical-review.read'] },
   { path: '/bullseye', features: ['bullseye.viewer'] },
   { path: '/bullseye/simulator', features: ['bullseye.simulator'] },

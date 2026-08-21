@@ -1,0 +1,34 @@
+---
+description: Authz, session, org context, and PHI audit when editing API guards and middleware
+globs:
+  - apps/api/src/routes/**
+  - apps/api/src/middleware/**
+  - apps/api/src/services/authz/**
+  - apps/api/src/services/featureAccess/**
+  - apps/api/src/services/cdr/**
+  - apps/api/src/services/audit/**
+  - apps/api/src/services/documents/**
+  - apps/api/src/services/questionnaires/**
+  - apps/api/src/services/workflows/**
+alwaysApply: false
+---
+
+# API authorization
+
+Read [docs/identity-and-auth-architecture.md](../../docs/identity-and-auth-architecture.md) (especially §4, §6.1, and §8) and [AGENTS.md](../../AGENTS.md) before changing routes, middleware, or authz services.
+
+## Guard decision tree
+
+- **Customer capability** → `requireFeature` or `requireAnyFeature`. There is **no operator variant** — `requireFeatureOrOperator` and `requireAnyFeatureOrOperator` were deleted. Operators hold real Platform-org grants and pass the same gate. See [docs/adr/0004-feature-catalog-authorization.md](../../docs/adr/0004-feature-catalog-authorization.md).
+- **Platform-only** (orgs, relationships, feature-access admin, internal) → `requireOperator`.
+- **Response or side effect includes PHI** → also `requirePhiAccess()`.
+- **Never invent a third guard.** Never “trust the SPA.”
+- **Do not use `requireOrgType` as authz.** Features and the relationship graph win. Org type is not a permission.
+
+## Hard lines
+
+- **`X-Org-Context` is a request to switch.** Controllers must not read that header to select rows. Use `principal.effectiveOrgId` after org-context middleware and `CrossOrgAccessResolver`.
+- **PHI read or write** emits `req.audit.log` (actor home user, effective org, resource, action, timestamp). No PHI in `details`.
+- **`canAccessPhi === false` means no PHI in the JSON** (redact or 403). Hiding a nav item is not enough. Do not copy impersonation’s `canAccessPhi = true` elevation onto any other path.
+- **Guest is isolated:** cookie `quiver.guest.sid`, router `/guest`, no staff principal. Do not reuse guest tokens on staff or product-agent paths. Do not mount guest under `/api`.
+- **Soft-delete** org graph, grants, and audit-adjacent rows. Hard-delete of remaining relationship contexts is legacy, not a pattern to copy.

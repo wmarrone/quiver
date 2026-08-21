@@ -2,7 +2,7 @@
 
 Audience: engineers working on `GET /planner/actuals` latency.
 
-The planner UI ([`VcpPlannerView`](../apps/web/src/components/vcp/VcpPlannerView.tsx)) loads a single response from [`VcpPlannerActualsService.getActuals()`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts). Nearly all perceived slowness is server-side query work for the trailing T3/T12 window across practice rollups.
+The planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx)) loads actuals from [`VcpPlannerActualsService.getActuals()`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts) (informational panel) and hydrates Archimedes inputs separately. Nearly all perceived slowness is server-side query work for the trailing T3/T12 window across practice rollups.
 
 **Base unit of measurement:** **location + month**. Practice and holding totals are rollups over locations (additive metrics sum; patient-distinct metrics use one attributed location per patient so `COUNT(DISTINCT patient)` is unchanged). Plain-language attribution rules for business readers: [VCP Planner — data sources and location attribution](./vcp-planner-data-and-attribution.md).
 
@@ -11,8 +11,8 @@ The planner UI ([`VcpPlannerView`](../apps/web/src/components/vcp/VcpPlannerView
 ## Request flow
 
 ```text
-VcpPlannerView
-  → useVcpPlannerActualsQuery({ horizon, locationId? | operatingUnitSlug? | tagSlug? })
+ArchimedesPlannerView
+  → useArchimedesPlannerActuals(horizon) / useArchimedesPlannerHydrate(horizon)
   → GET /vcp/planner/actuals?horizon=T3|T12
        [&locationId=N | &operatingUnitSlug=… | &tagSlug=…]
   → controller resolves OU/tag → location id set (mutually exclusive with locationId)
@@ -22,13 +22,13 @@ VcpPlannerView
        → on miss/stale: live Promise.all of metric queries (source=live + toast)
 ```
 
-**Scope (API):** [`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts) accepts at most one of `locationId`, `operatingUnitSlug`, or `tagSlug`. Absent → practice rollup. Present → every metric is scoped to the resolved location id set within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). The UI scope picker (Practice / operating unit / location / tag) lives in [`VcpPlannerView`](../apps/web/src/components/vcp/VcpPlannerView.tsx); incomplete secondary selection does not fetch practice totals.
+**Scope (API):** [`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts) accepts at most one of `locationId`, `operatingUnitSlug`, or `tagSlug`. Absent → practice rollup. Present → every metric is scoped to the resolved location id set within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). The UI scope picker (Practice / operating unit / location / tag) lives in [`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx); incomplete secondary selection does not fetch practice totals.
 
 `locationId` / resolved sets are validated against the practice rollup and return **404** when out of scope or when an OU/tag resolves to zero locations; `0` (unattributed) is accepted only for explicit location scope because it is a bucket rather than a `location` row. Operating-unit and tag scopes **exclude** unattributed activity; the response `scope` block discloses that (`excludesUnattributed`).
 
 **Dual paths:** snapshot assemble is the happy path (including N-slice merge for unit/tag sets); live `Promise.all` of metric queries is the miss fallback. An empty `locationIds` array short-circuits before live SQL. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data, including two-location operating-unit rollups.
 
-Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior data only when scope dimensions match (horizon toggles within the same scope), and the alternate horizon is prefetched on mount ([`useVcpPlannerActuals.ts`](../apps/web/src/hooks/useVcpPlannerActuals.ts)).
+Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior data only when scope dimensions match (horizon toggles within the same scope), and the alternate horizon is prefetched on mount ([`useArchimedesPlannerActuals.ts`](../apps/web/src/hooks/useArchimedesPlannerActuals.ts)). Live-fallback toasts use [`vcpPlannerLiveFallbackToast.ts`](../apps/web/src/hooks/vcpPlannerLiveFallbackToast.ts).
 
 ---
 
@@ -151,7 +151,7 @@ Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR 
 
 ### Archimedes planner request flow
 
-The Archimedes Planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/archimedes/ArchimedesPlannerView.tsx)) splits org actuals from CPU-only simulation:
+The Archimedes Planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx)) splits org actuals from CPU-only simulation:
 
 ```text
 ArchimedesPlannerView
@@ -159,14 +159,14 @@ ArchimedesPlannerView
        → hydrateArchimedesFromPlannerActuals — pulls measured levers + existingSeenRate calibration
   → POST /archimedes/planner/simulate                  (useArchimedesPlannerSimulate)
        → simulate only — must stay free of getActuals / CDR reads
-  → GET /vcp/planner/actuals?horizon=…                 (useVcpPlannerActuals — informational panel only)
+  → GET /vcp/planner/actuals?horizon=…                 (useArchimedesPlannerActuals — informational panel only)
 ```
 
 | Request           | Purpose                                                                                                                         | Cache today                                                                                                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Hydrate GET**   | Build locked Current Actuals inputs from planner actuals (including residual `existingSeenRate`)                                | React Query, `staleTime` 60s ([`useArchimedesPlannerHydrate`](../apps/web/src/hooks/useArchimedesPlannerHydrate.ts))                                                   |
 | **Simulate POST** | Run Archimedes projection for `base` + scenario lever deltas; payload omits scenario `name` / `color` (joined from local state) | React Query, `staleTime: Infinity` — deterministic for a given lever payload ([`useArchimedesPlannerSimulate`](../apps/web/src/hooks/useArchimedesPlannerSimulate.ts)) |
-| **Actuals GET**   | Informational planning metrics (show rate, appointment outcomes, opportunistic testing) — not fed into the engine               | React Query, `staleTime` 60s ([`useVcpPlannerActuals`](../apps/web/src/hooks/useVcpPlannerActuals.ts))                                                                 |
+| **Actuals GET**   | Informational planning metrics (show rate, appointment outcomes, opportunistic testing) — not fed into the engine               | React Query, `staleTime` 60s ([`useArchimedesPlannerActuals`](../apps/web/src/hooks/useArchimedesPlannerActuals.ts))                                                   |
 
 Simulate must remain a pure function of the posted inputs. Hydrate owns all measured-lever derivation; renaming or recoloring a scenario must not refetch simulate.
 

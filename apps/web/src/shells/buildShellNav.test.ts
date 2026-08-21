@@ -64,7 +64,7 @@ describe('buildShellNav', () => {
       {
         shell: 'operator',
         p: principal({ homeIsAdmin: true }),
-        features: ['acquisitions.summary', 'bullseye.simulator'],
+        features: ['vcp.calculator', 'bullseye.simulator'],
       },
       {
         shell: 'operator',
@@ -250,21 +250,21 @@ describe('buildShellNav', () => {
     expect(t).toEqual(['Bullseye Simulator'])
   })
 
-  it('places acquisitions under Financial and bullseye under Clinical', () => {
+  it('places VCP under Financial and bullseye under Clinical', () => {
     const groups = buildShellNav({
       shell: 'operator',
       principal: principal({ homeIsAdmin: true }),
-      features: access(['acquisitions.summary', 'bullseye.simulator']),
+      features: access(['vcp.calculator', 'bullseye.simulator']),
     })
     expect(
       groupLabels('operator', principal({ homeIsAdmin: true }), [
-        'acquisitions.summary',
+        'vcp.calculator',
         'bullseye.simulator',
       ]),
     ).toEqual(expect.arrayContaining(['Admin', 'Financial', 'Clinical']))
 
     const financial = categoryGroup(groups, 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['Acquisition summary'])
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP'])
 
     const clinical = categoryGroup(groups, 'Clinical')
     expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
@@ -347,19 +347,7 @@ describe('buildShellNav', () => {
     expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
   })
 
-  it('collapses calculator and planner under VCP for platform staff (legacy nav extras hidden)', () => {
-    const groups = buildShellNav({
-      shell: 'practice',
-      principal: principal({ orgType: 2, homeOrgType: PLATFORM }),
-      features: access(['vcp.calculator', 'vcp.planner']),
-    })
-    const vcp = categoryGroup(groups, 'Financial')?.items[0]
-    expect(vcp?.title).toBe('VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
-  })
-
-  it('collapses calculator and planner under VCP for customers without legacy links', () => {
+  it('collapses calculator and planner under VCP', () => {
     const groups = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),

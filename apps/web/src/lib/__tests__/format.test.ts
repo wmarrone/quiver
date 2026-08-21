@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { formatUsdCompactFromCents, formatUsdFromCents } from '../format'
+import {
+  formatRelativeChangePct,
+  formatUsdCompactFromCents,
+  formatUsdFromCents,
+  relativeChange,
+  relativeChangeTone,
+} from '../format'
 
 describe('formatUsdFromCents', () => {
   it('formats positive cents as currency', () => {
@@ -24,5 +30,20 @@ describe('formatUsdCompactFromCents', () => {
     // 12_000_000 cents = $120,000 → compact $120k
     expect(formatUsdCompactFromCents(-12_000_000)).toBe('-$120k')
     expect(formatUsdCompactFromCents('-50000')).toBe('-$500')
+  })
+})
+
+describe('relativeChange', () => {
+  it('formats plan-vs-baseline relative change', () => {
+    expect(relativeChange(/* baseline */ 2_700_000, /* plan */ 2_847_696)).toBeCloseTo(
+      (2_847_696 - 2_700_000) / 2_700_000,
+    )
+    expect(relativeChange(100, 80)).toBeCloseTo(-0.2)
+    expect(formatRelativeChangePct(0.2)).toBe('+20%')
+    expect(formatRelativeChangePct(-0.125)).toBe('−12%')
+    expect(formatRelativeChangePct(-0.126)).toBe('−13%')
+    expect(formatRelativeChangePct(0.001)).toBe('0%')
+    expect(relativeChangeTone(0.2)).toBe('up')
+    expect(relativeChangeTone(-0.1)).toBe('down')
   })
 })

@@ -78,9 +78,19 @@ packages/
 | `pnpm format`       | Run Prettier on the repo (write)          |
 | `pnpm format:check` | Check formatting (e.g. in CI)             |
 
+## Engineering standards and audits
+
+- [AGENTS.md](AGENTS.md) — the entry point for Cursor agents, cloud agents, and the humans who launch them. Its pointer table names the live contract for each area.
+- [docs/dev/](docs/dev/README.md) — index of engineering docs.
+- [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) — the code-quality contract `AGENTS.md` points at: numbered rules a reviewer can cite by number.
+- [docs/dev/craftsmanship-audit.md](docs/dev/craftsmanship-audit.md) — open structural findings (SOLID, DRY, interface design, Twelve-Factor).
+- [docs/dev/audit.md](docs/dev/audit.md) — security audit · [docs/dev/audit-ui.md](docs/dev/audit-ui.md) — UI and accessibility · [docs/dev/access-control-audit.md](docs/dev/access-control-audit.md) — authorization mechanics.
+
 ## Code style
 
 **Prettier** (single-quoted strings, no semicolons) formats the repo; **ESLint** lints with shared rules from `packages/eslint-config`. The [`.vscode/extensions.json`](.vscode/extensions.json) in this repo recommends the Prettier, ESLint, and Tailwind CSS IntelliSense extensions for Cursor/VS Code.
+
+Conventions beyond formatting — layering, validation, config, and infrastructure rules — are in [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md).
 
 ## Git blame and the bulk format commit
 
@@ -141,6 +151,7 @@ Migrations live in [`apps/api/src/migrations/`](apps/api/src/migrations/). `sync
 
 ## Identity & authentication
 
+- Cursor / cloud agents start at [AGENTS.md](AGENTS.md).
 - [docs/identity-and-auth-architecture.md](docs/identity-and-auth-architecture.md) — engineer / architect reference for the principals, auth-domain, and audit subsystems.
 - [docs/identity-and-auth-operations.md](docs/identity-and-auth-operations.md) — admin / ops guide covering customer onboarding, day-2 operations, and configuration.
 - [docs/features-roles-and-shells.md](docs/features-roles-and-shells.md) — features, practice personas, shells, and operator impersonation.

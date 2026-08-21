@@ -204,13 +204,13 @@ describe('OrgCreateWizard', () => {
     expect(screen.getByText(/hipaa ba is required/i)).toBeInTheDocument()
   })
 
-  it('starts ownership Network clinical off', async () => {
+  it('starts ownership Network clinical on (D1 type template)', async () => {
     const user = userEvent.setup()
     renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /ownership network \(parent\)/i }))
     await user.type(screen.getByLabelText(/^name$/i), 'Acme Holdings')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByLabelText('Clinical')).not.toBeChecked()
+    expect(screen.getByLabelText('Clinical')).toBeChecked()
     expect(screen.getByLabelText('Financial')).toBeChecked()
     expect(screen.getByLabelText('Operational')).toBeChecked()
   })

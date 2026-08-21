@@ -448,7 +448,7 @@ The redirect URL is built by [AuthDomainResolver](../apps/api/src/services/auth/
 
 When the matched row is `cognito_native`, the response also includes `signInOptions: { emailOtp, cognitoHosted: true }` where `emailOtp` mirrors `auth_domain.email_otp_login_enabled`, so the SPA can branch between hosted sign-in and the OTP path.
 
-**Email OTP (optional):** `POST /auth/otp/start` and `POST /auth/otp/verify` ([apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts)) complete Cognito **custom authentication** using the same app client as the OAuth flow (`ALLOW_CUSTOM_AUTH` + `SECRET_HASH`). The API persists Cognito’s ephemeral `Session` in `auth_otp_attempt` (15-minute row TTL) instead of exposing it to the browser. SES sends a themed HTML email from Cognito Lambda triggers (`infra/modules/cognito/lambda_otp.tf`, bundle `pnpm --filter @quiver/cognito-email-otp-lambda build`). Rate limits: [authOtpRateLimit.ts](../apps/api/src/middleware/authOtpRateLimit.ts).
+**Email OTP (optional):** `POST /auth/otp/start` and `POST /auth/otp/verify` ([apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts)) complete Cognito **custom authentication** using the same app client as the OAuth flow (`ALLOW_CUSTOM_AUTH` + `SECRET_HASH`). The API persists Cognito’s ephemeral `Session` in `auth_otp_attempt` (15-minute row TTL) instead of exposing it to the browser. SES sends a themed HTML email from Cognito Lambda triggers (`infra/modules/cognito/lambda_otp.tf`, bundle `pnpm --filter @quiver/cognito-email-otp-lambda build`). Rate limits: [authOtpRateLimit.ts](../apps/api/src/middleware/authOtpRateLimit.ts). The Lambda vs Fargate exception is ADR-0002.
 
 ### 5.2 `GET /auth/callback`
 
@@ -534,7 +534,7 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 ### 6.1 Route guards
 
-**Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) calls [resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) and reads **`granted` only** (never `visible`). Capability is the acting user's own org grant checklist (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. Operators hold real Platform-org grants; there is no feature-axis operator bypass.
+**Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) calls [resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) and reads **`granted` only** (never `visible`). Capability is the acting user's own org grant checklist (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. Operators hold real Platform-org grants; there is no feature-axis operator bypass. Feature catalog as authorization — not org type — is ADR-0004.
 
 | Guard                             | Allows                                                                                                                                    | Mounted on (representative)                                                                                                                                                       |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -602,7 +602,7 @@ The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetim
 
 Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Type templates** live in `feature_default` (create-time / explicit apply only). **Live grants** live in `org_feature_grant` — one explicit true/false row per org × role × feature, no `*` role. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) looks up the acting user's **own org** (`principal.orgId`) for any matching `role_key` with `enabled = true`.
 
-[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI plus org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `scope-units`, `no-operational-scope`) hide nav only.
+[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI plus org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `no-operational-scope`) hide nav only.
 
 Cross-org **tenancy**, **row scope**, and **PHI** stay on the target org (B). Capability does not. Guests resolve against the invited org + guest role and never go through the principal resolver.
 
@@ -612,7 +612,11 @@ There is **no persisted "app" layer** — capabilities are feature keys only. Th
 
 ### 6.6 Email-domain enforcement on user creation
 
-When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). The check is **skipped** for the platform org. Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` and `X-Org-Context` when multiple memberships apply. Failures return `422` with type `/problems/domain-not-allowed`.
+When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). **If an active auth domain exists for the email, Platform is not exempt** — a customer email cannot be homed on Platform. The Platform skip applies only when no active auth domain is bound to that email (operator staff invites). Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` (which includes `isPrimaryForJit`) and `X-Org-Context`; the invite dialog defaults to the Primary JIT org. Failures return `422` with type `/problems/domain-not-allowed`.
+
+`DELETE /api/users/:slug/memberships/:orgSlug` returns `409` when the membership is the user's **home org** (`user.org_id`). Change home org first. Platform operators move home org with `PUT /api/users/:slug/home-org` `{ "orgSlug" }` (`requireOperator` — not a customer feature; impersonating sessions are denied).
+
+A move carries the user's role into the destination so it cannot quietly demote someone: a membership that does not exist yet (or was previously retired) is created with the user's current `is_admin`, and a membership that is already active keeps the flags someone set for that org deliberately. Clinical provider is practice-only, so `is_provider` survives a move only when the destination is a practice org type.
 
 ---
 
@@ -805,7 +809,7 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 | GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
 | GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
 | GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
-| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership                          |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership (409 if home org)        |
 | GET / POST           | `/api/locations`                        | List / create locations in `effectiveOrg`                       |
 | GET / PATCH / DELETE | `/api/locations/:slug`                  | Read / update / soft-delete a location                          |
 
@@ -821,6 +825,8 @@ These routes require a **platform operator** (see §6.1). They are **not** gated
 | GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org                                           |
 | GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete                                                     |
 | GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships                                            |
+| GET                  | `/api/auth-domains/:slug/users`                | Users whose email domain matches this auth domain (cross-org roster)            |
+| PUT                  | `/api/users/:slug/home-org`                    | Move a user's home org (operator only; target must be an affiliated co-tenant)  |
 | PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant                                             |
 | POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision                                                        |
 | GET / POST           | `/api/org-relationships`                       | List / create relationships                                                     |

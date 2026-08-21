@@ -98,7 +98,7 @@ The projection needs to know how much provider time existing patients consume wi
 
 When hours data is available, the Planner **prefers a residual calibration**: it subtracts modelled new-patient and repurchase load from measured used hours, then solves for the share of the active database that must be seen to explain the remainder. That yields `existingSeenRate` (0–1 scale in the engine). The **Current Actuals** line then reconciles measured utilization instead of assuming 100% of the database is seen annually.
 
-If residual inputs are missing or capacity-clipped, hydration falls back to `existing patients seen ÷ active database`. The Calculator (no synced actuals) keeps the legacy default of 100% (`existingSeenRate = 1`).
+If residual inputs are missing or capacity-clipped, hydration falls back to `existing patients seen ÷ active database`. The Calculator (no synced actuals) defaults to 100% (`existingSeenRate = 1` — every active-database patient is seen once per year).
 
 ---
 

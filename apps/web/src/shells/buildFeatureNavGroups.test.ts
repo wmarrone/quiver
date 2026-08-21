@@ -73,7 +73,7 @@ describe('buildFeatureNavGroups', () => {
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 
-  it('emits primary VCP links for platform staff (legacy nav extras currently hidden)', () => {
+  it('emits primary VCP links for calculator and planner grants', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ homeOrgType: 0 }),
@@ -81,29 +81,6 @@ describe('buildFeatureNavGroups', () => {
     })
     const financial = groups.find((g) => g.label === 'Financial')
     const vcp = financial?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
-  })
-
-  it('hides legacy VCP links from platform staff while impersonating (SHOW_LEGACY_VCP_NAV_EXTRAS off)', () => {
-    const groups = buildFeatureNavGroups({
-      shell: 'practice',
-      // Effective org is a customer (orgType: 2) but the actor's home org is platform.
-      principal: principal({ orgType: 2, homeOrgType: 0 }),
-      features: { features: ['vcp.calculator', 'vcp.planner'] },
-    })
-    const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).not.toContain('VCP Calculator (Legacy)')
-    expect(vcp?.items?.map((s) => s.title)).not.toContain('VCP Planner (Legacy)')
-  })
-
-  it('hides legacy VCP links from non-platform (customer) users', () => {
-    const groups = buildFeatureNavGroups({
-      shell: 'practice',
-      principal: principal({ orgType: 2, homeOrgType: 2 }),
-      features: { features: ['vcp.calculator', 'vcp.planner'] },
-    })
-    const vcp = groups.find((g) => g.label === 'Financial')?.items.find((i) => i.title === 'VCP')
     expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
     expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
   })
@@ -214,7 +191,6 @@ describe('buildFeatureNavGroups', () => {
           'org-admin.locations.manage',
           'operational.facilities.manage',
           'financial.dashboard.practice',
-          'acquisitions.summary',
           'cdr.clinical-review.read',
         ],
         {
@@ -223,7 +199,6 @@ describe('buildFeatureNavGroups', () => {
           'org-admin.locations.manage': hidden,
           'operational.facilities.manage': hidden,
           'financial.dashboard.practice': hidden,
-          'acquisitions.summary': hidden,
         },
       ),
     })
@@ -233,39 +208,8 @@ describe('buildFeatureNavGroups', () => {
     expect(titles).toContain('Plans')
     expect(titles).not.toContain('Users')
     expect(titles).not.toContain('Locations')
-    expect(titles).not.toContain('Acquisition summary')
     expect(titles).toContain('Clinical Data Review')
     expect(groups.some((g) => g.label === 'Operational')).toBe(false)
-  })
-
-  it('hides acquisitions when decisions mark scope-units, keeping operational and planner', () => {
-    const groups = buildFeatureNavGroups({
-      shell: 'practice',
-      principal: principal({
-        orgType: 2,
-        homeOrgType: 2,
-        orgSlug: 'acme',
-      }),
-      features: access(
-        [
-          'vcp.calculator',
-          'vcp.planner',
-          'operational.facilities.manage',
-          'acquisitions.summary',
-          'financial.dashboard.practice',
-        ],
-        {
-          'acquisitions.summary': { visible: false, reason: 'scope-units' },
-        },
-      ),
-    })
-    const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
-    expect(titles).toContain('VCP Calculator')
-    expect(titles).toContain('VCP Planner')
-    expect(titles).toContain('Plans')
-    expect(titles).not.toContain('Acquisition summary')
-    expect(groups.some((g) => g.label === 'Operational')).toBe(true)
-    expect(groups.some((g) => g.label === 'Financial')).toBe(true)
   })
 
   it('shows clinical nav in the portfolio shell for a practice-group CE', () => {

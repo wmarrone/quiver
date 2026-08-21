@@ -9,6 +9,7 @@ import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createLocationsRouter } from '../../routes/locations'
@@ -258,6 +259,20 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
     expect(res.status).toBe(400)
   })
 
+  it('POST user 422 when Platform context invites a customer-domain email', async () => {
+    const app = makeTestApp(() => platformPrincipal)
+    const email = `plat-leak-${generateSlug()}@${allowedDomain}`
+    const res = await request(app).post('/api/users').send({
+      email,
+      isAdmin: false,
+      locationIds: [],
+    })
+    expect(res.status).toBe(422)
+    expect(res.body.type).toContain('domain-not-allowed')
+    const created = await AppDataSource.getRepository(User).findOne({ where: { email } })
+    expect(created).toBeNull()
+  })
+
   it('platform org may create user with arbitrary email without auth_domain', async () => {
     const app = makeTestApp(() => platformPrincipal)
     const email = `plat-${generateSlug()}@no-auth-domain-here.example`
@@ -419,5 +434,117 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
     const res = await request(app).get('/api/users/invite-domains')
     expect(res.status).toBe(200)
     expect(res.body.domains).toEqual([])
+  })
+
+  it('PUT /api/users/:slug/home-org moves a platform-homed user to an affiliated co-tenant', async () => {
+    const stranded = await makeUser(
+      platformOrg.id,
+      false,
+      `stranded-${generateSlug()}@${allowedDomain}`,
+    )
+    await AppDataSource.getRepository(UserOrgMembership).save(
+      Object.assign(new UserOrgMembership(), {
+        userId: stranded.id,
+        orgId: platformOrg.id,
+        isAdmin: false,
+        isProvider: false,
+        nonclinicalScope: 0,
+        deactivatedAt: null,
+      }),
+    )
+
+    const app = makeTestApp(() => platformPrincipal)
+    const res = await request(app)
+      .put(`/api/users/${stranded.slug}/home-org`)
+      .send({ orgSlug: practiceOrg.slug })
+
+    expect(res.status).toBe(200)
+    expect(res.body.orgId).toBe(practiceOrg.id)
+    const moved = await AppDataSource.getRepository(User).findOne({ where: { id: stranded.id } })
+    expect(moved?.orgId).toBe(practiceOrg.id)
+    const membership = await AppDataSource.getRepository(UserOrgMembership).findOne({
+      where: { userId: stranded.id, orgId: practiceOrg.id },
+    })
+    expect(membership?.deactivatedAt).toBeNull()
+    const audit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'USER_HOME_ORG_CHANGED', resourceId: stranded.id },
+      order: { id: 'DESC' },
+    })
+    expect(audit).not.toBeNull()
+    expect(JSON.stringify(audit?.details ?? {})).not.toContain(stranded.email)
+  })
+
+  it('PUT /api/users/:slug/home-org keeps the user’s admin role in the new org', async () => {
+    const admin = await makeUser(platformOrg.id, true, `admin-${generateSlug()}@${allowedDomain}`)
+    await AppDataSource.getRepository(UserOrgMembership).save(
+      Object.assign(new UserOrgMembership(), {
+        userId: admin.id,
+        orgId: platformOrg.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: 0,
+        deactivatedAt: null,
+      }),
+    )
+
+    const app = makeTestApp(() => platformPrincipal)
+    const res = await request(app)
+      .put(`/api/users/${admin.slug}/home-org`)
+      .send({ orgSlug: practiceOrg.slug })
+
+    expect(res.status).toBe(200)
+    expect(res.body.isAdmin).toBe(true)
+    const membership = await AppDataSource.getRepository(UserOrgMembership).findOne({
+      where: { userId: admin.id, orgId: practiceOrg.id },
+    })
+    expect(membership?.isAdmin).toBe(true)
+  })
+
+  it('PUT /api/users/:slug/home-org 422 when the target org is not on the email’s auth domain', async () => {
+    const unaffiliated = await makeOrg(`Unaffiliated ${generateSlug()}`, 2)
+    const u = await makeUser(practiceOrg.id, false, `move-${generateSlug()}@${allowedDomain}`)
+
+    const app = makeTestApp(() => platformPrincipal)
+    const res = await request(app)
+      .put(`/api/users/${u.slug}/home-org`)
+      .send({ orgSlug: unaffiliated.slug })
+
+    expect(res.status).toBe(422)
+    expect(res.body.type).toContain('domain-not-allowed')
+    const unmoved = await AppDataSource.getRepository(User).findOne({ where: { id: u.id } })
+    expect(unmoved?.orgId).toBe(practiceOrg.id)
+  })
+
+  it('DELETE membership 409 when it is the user’s home org', async () => {
+    const u = await makeUser(practiceOrg.id, false, `home-${generateSlug()}@${allowedDomain}`)
+    const other = await makeOrg(`Other ${generateSlug()}`, 2)
+    const repo = AppDataSource.getRepository(UserOrgMembership)
+    await repo.save(
+      Object.assign(new UserOrgMembership(), {
+        userId: u.id,
+        orgId: practiceOrg.id,
+        isAdmin: false,
+        isProvider: false,
+        nonclinicalScope: 0,
+        deactivatedAt: null,
+      }),
+    )
+    await repo.save(
+      Object.assign(new UserOrgMembership(), {
+        userId: u.id,
+        orgId: other.id,
+        isAdmin: false,
+        isProvider: false,
+        nonclinicalScope: 0,
+        deactivatedAt: null,
+      }),
+    )
+
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app).delete(`/api/users/${u.slug}/memberships/${practiceOrg.slug}`)
+
+    expect(res.status).toBe(409)
+    const home = await repo.findOne({ where: { userId: u.id, orgId: practiceOrg.id } })
+    expect(home?.deactivatedAt).toBeNull()
   })
 })
