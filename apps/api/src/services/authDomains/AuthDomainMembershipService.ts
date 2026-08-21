@@ -1,8 +1,11 @@
 import { In, IsNull, type DataSource, type EntityManager } from 'typeorm'
-import type { AuthDomainEligibleOrgResponse } from '@quiver/types'
+import type { AuthDomainEligibleOrgResponse, AuthDomainUserResponse } from '@quiver/types'
+import { USER_PROVISIONING_STATUS_BY_CODE } from '@quiver/types'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
 import { Org } from '../../entities/Org'
+import { User } from '../../entities/User'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import type { Principal } from '../../types/principal'
 import { isOperator } from '../authz/operatorAccess'
 import { emailDomain } from '../users/DomainMatchValidator'
@@ -152,6 +155,7 @@ export async function listEligibleOrgsForInviteEmail(
         orgSlug: org.slug,
         orgName: org.name,
         isOwner: m.isOwner,
+        isPrimaryForJit: m.isPrimaryForJit,
       }
     })
     .filter((r): r is AuthDomainEligibleOrgResponse => r != null)
@@ -172,6 +176,76 @@ export async function orgHasAuthDomainMembership(
     .andWhere('ad.deactivatedAt IS NULL')
     .getOne()
   return row != null
+}
+
+/**
+ * Every user whose email domain matches this auth domain, whatever org they call home.
+ *
+ * `homeOrgAffiliated` is false when the home org has no membership row on this domain —
+ * the drift an operator has to correct with `PUT /api/users/:slug/home-org`.
+ */
+export async function listUsersForAuthDomain(
+  dataSource: DataSource,
+  authDomain: AuthDomain,
+  includeDeactivated: boolean,
+): Promise<AuthDomainUserResponse[]> {
+  const domain = authDomain.domain.toLowerCase()
+  const qb = dataSource
+    .getRepository(User)
+    .createQueryBuilder('u')
+    .where('u.email IS NOT NULL')
+    .andWhere("LOWER(SUBSTRING_INDEX(u.email, '@', -1)) = :domain", { domain })
+    .orderBy('u.email', 'ASC')
+  if (!includeDeactivated) {
+    qb.andWhere('u.deactivatedAt IS NULL')
+  }
+  const users = await qb.getMany()
+  if (users.length === 0) {
+    return []
+  }
+  const affiliateRows = await dataSource.getRepository(AuthDomainOrgMembership).find({
+    where: { authDomainId: authDomain.id },
+  })
+  const affiliatedOrgIds = new Set(affiliateRows.map((m) => m.orgId))
+  const userIds = users.map((u) => u.id)
+  const homeOrgIds = [...new Set(users.map((u) => u.orgId))]
+  const orgs = await dataSource.getRepository(Org).find({
+    where: { id: In(homeOrgIds) },
+  })
+  const orgById = new Map(orgs.map((o) => [o.id, o]))
+  const membershipRows = await dataSource
+    .getRepository(UserOrgMembership)
+    .createQueryBuilder('m')
+    .innerJoin(Org, 'o', 'o.id = m.orgId AND o.deactivatedAt IS NULL')
+    .select('m.userId', 'userId')
+    .addSelect('o.slug', 'orgSlug')
+    .addSelect('o.name', 'orgName')
+    .where('m.userId IN (:...userIds)', { userIds })
+    .andWhere('m.deactivatedAt IS NULL')
+    .orderBy('o.name', 'ASC')
+    .getRawMany<{ userId: number; orgSlug: string; orgName: string }>()
+  const membershipsByUser = new Map<number, { orgSlug: string; orgName: string }[]>()
+  for (const row of membershipRows) {
+    const list = membershipsByUser.get(row.userId) ?? []
+    list.push({ orgSlug: row.orgSlug, orgName: row.orgName })
+    membershipsByUser.set(row.userId, list)
+  }
+  return users.map((u) => {
+    const home = orgById.get(u.orgId)
+    return {
+      slug: u.slug,
+      email: u.email,
+      firstName: u.firstName,
+      lastName: u.lastName,
+      provisioningStatus:
+        USER_PROVISIONING_STATUS_BY_CODE.get(u.provisioningStatus)?.key ?? 'active',
+      deactivatedAt: u.deactivatedAt != null ? u.deactivatedAt.toISOString() : null,
+      homeOrgSlug: home?.slug ?? null,
+      homeOrgName: home?.name ?? null,
+      homeOrgAffiliated: affiliatedOrgIds.has(u.orgId),
+      memberships: membershipsByUser.get(u.id) ?? [],
+    }
+  })
 }
 
 /**

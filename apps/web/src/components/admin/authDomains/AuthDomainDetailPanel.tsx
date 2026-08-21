@@ -1,4 +1,5 @@
 import { AuthDomainMembershipsPanel } from '@/components/admin/authDomains/AuthDomainMembershipsPanel'
+import { AuthDomainUsersPanel } from '@/components/admin/authDomains/AuthDomainUsersPanel'
 import { AuthDomainDeleteDialog } from '@/components/admin/authDomains/AuthDomainDeleteDialog'
 import { AuthDomainEditDialog } from '@/components/admin/authDomains/AuthDomainEditDialog'
 import { DnsVerificationStep } from '@/components/admin/authDomains/DnsVerificationStep'
@@ -206,6 +207,8 @@ export function AuthDomainDetailPanel({
       {orgDirectory.length > 0 ? (
         <AuthDomainMembershipsPanel authDomain={authDomain} orgDirectory={orgDirectory} />
       ) : null}
+
+      <AuthDomainUsersPanel authDomainSlug={authDomain.slug} />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">

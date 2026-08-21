@@ -56,3 +56,8 @@ export type PatchUserRequest = {
 export type EnsureUserFromEhrUserRequest = {
   ehrUserSlug: string
 }
+
+/** PUT /api/users/:slug/home-org — platform operator only. */
+export type SetUserHomeOrgRequest = {
+  orgSlug: string
+}

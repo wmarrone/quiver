@@ -1,6 +1,10 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { CreateUserOrgMembershipRequest, PatchUserOrgMembershipRequest } from '@quiver/types'
+import type {
+  CreateUserOrgMembershipRequest,
+  PatchUserOrgMembershipRequest,
+  SetUserHomeOrgRequest,
+} from '@quiver/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
@@ -94,6 +98,22 @@ export function usePatchUserMembershipMutation(userSlug: string) {
       client.users.patchMembership(userSlug, orgSlug, body, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['user-memberships', userSlug] })
+      void qc.invalidateQueries({ queryKey: ['user', userSlug] })
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    },
+  })
+}
+
+export function useSetUserHomeOrgMutation(userSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: (body: SetUserHomeOrgRequest) =>
+      client.users.setHomeOrg(userSlug, body, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['user-memberships', userSlug] })
+      void qc.invalidateQueries({ queryKey: ['invite-eligible-orgs'] })
       void qc.invalidateQueries({ queryKey: ['user', userSlug] })
       void qc.invalidateQueries({ queryKey: ['users'] })
     },

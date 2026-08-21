@@ -4,6 +4,7 @@ import type {
   AuthDomainReconcileResponse,
   AuthDomainResponse,
   AuthDomainSetupHintsResponse,
+  AuthDomainUserListResponse,
   CreateAuthDomainMembershipRequest,
   CreateAuthDomainRequest,
   PatchAuthDomainMembershipRequest,
@@ -46,6 +47,11 @@ export type AuthDomainsApi = {
     xOrgContext?: string,
   ): Promise<AuthDomainMembershipResponse>
   deleteMembership(slug: string, orgSlug: string, xOrgContext?: string): Promise<void>
+  listUsers(
+    slug: string,
+    query?: { includeDeactivated?: boolean },
+    xOrgContext?: string,
+  ): Promise<AuthDomainUserListResponse>
 }
 
 export function createAuthDomainsApi(client: ApiRequester): AuthDomainsApi {
@@ -143,6 +149,20 @@ export function createAuthDomainsApi(client: ApiRequester): AuthDomainsApi {
         'DELETE',
         `/api/auth-domains/${encodeURIComponent(slug)}/memberships/${encodeURIComponent(orgSlug)}`,
         ctx(xOrgContext),
+      )
+    },
+
+    listUsers(slug, query, xOrgContext) {
+      return client.request<AuthDomainUserListResponse>(
+        'GET',
+        `/api/auth-domains/${encodeURIComponent(slug)}/users`,
+        {
+          ...ctx(xOrgContext),
+          query:
+            query?.includeDeactivated != null
+              ? { includeDeactivated: query.includeDeactivated }
+              : undefined,
+        },
       )
     },
   }

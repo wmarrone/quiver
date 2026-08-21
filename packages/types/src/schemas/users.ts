@@ -136,6 +136,15 @@ export const addUserFormSchema = z
   })
   .superRefine(refineUnitsNeedSlugs)
 
+/**
+ * PUT /api/users/:slug/home-org — operator only; target is an auth-domain co-tenant.
+ */
+export const setUserHomeOrgRequestSchema = z
+  .object({
+    orgSlug: slugField,
+  })
+  .strict()
+
 export function composeAddUserEmail(values: {
   splitEmail: boolean
   localPart: string

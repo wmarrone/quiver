@@ -612,7 +612,11 @@ There is **no persisted "app" layer** — capabilities are feature keys only. Th
 
 ### 6.6 Email-domain enforcement on user creation
 
-When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). The check is **skipped** for the platform org. Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` and `X-Org-Context` when multiple memberships apply. Failures return `422` with type `/problems/domain-not-allowed`.
+When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). **If an active auth domain exists for the email, Platform is not exempt** — a customer email cannot be homed on Platform. The Platform skip applies only when no active auth domain is bound to that email (operator staff invites). Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` (which includes `isPrimaryForJit`) and `X-Org-Context`; the invite dialog defaults to the Primary JIT org. Failures return `422` with type `/problems/domain-not-allowed`.
+
+`DELETE /api/users/:slug/memberships/:orgSlug` returns `409` when the membership is the user's **home org** (`user.org_id`). Change home org first. Platform operators move home org with `PUT /api/users/:slug/home-org` `{ "orgSlug" }` (`requireOperator` — not a customer feature; impersonating sessions are denied).
+
+A move carries the user's role into the destination so it cannot quietly demote someone: a membership that does not exist yet (or was previously retired) is created with the user's current `is_admin`, and a membership that is already active keeps the flags someone set for that org deliberately. Clinical provider is practice-only, so `is_provider` survives a move only when the destination is a practice org type.
 
 ---
 
@@ -805,7 +809,7 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 | GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
 | GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
 | GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
-| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership                          |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership (409 if home org)        |
 | GET / POST           | `/api/locations`                        | List / create locations in `effectiveOrg`                       |
 | GET / PATCH / DELETE | `/api/locations/:slug`                  | Read / update / soft-delete a location                          |
 
@@ -821,6 +825,8 @@ These routes require a **platform operator** (see §6.1). They are **not** gated
 | GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org                                           |
 | GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete                                                     |
 | GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships                                            |
+| GET                  | `/api/auth-domains/:slug/users`                | Users whose email domain matches this auth domain (cross-org roster)            |
+| PUT                  | `/api/users/:slug/home-org`                    | Move a user's home org (operator only; target must be an affiliated co-tenant)  |
 | PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant                                             |
 | POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision                                                        |
 | GET / POST           | `/api/org-relationships`                       | List / create relationships                                                     |

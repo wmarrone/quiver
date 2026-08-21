@@ -94,6 +94,19 @@ describe('users', () => {
     expect(u.email).toBe('new@example.com')
   })
 
+  it('setHomeOrg', async () => {
+    server.use(
+      http.put(`${baseUrl}/api/users/usr/home-org`, async ({ request }) => {
+        const body = (await request.json()) as { orgSlug: string }
+        expect(body.orgSlug).toBe('acme')
+        return HttpResponse.json({ ...user, orgId: 8 })
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const u = await client.users.setHomeOrg('usr', { orgSlug: 'acme' })
+    expect(u.orgId).toBe(8)
+  })
+
   it('remove', async () => {
     server.use(
       http.delete(`${baseUrl}/api/users/usr`, () => new HttpResponse(null, { status: 204 })),

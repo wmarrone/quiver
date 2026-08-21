@@ -473,7 +473,11 @@ For each end user the customer needs:
 
 1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx).
 2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations. Set **Non-clinical access** separately: **None** (default), **Entire practice**, or **Selected operating units**. Location checklists are “where they work” and do not change access.
-3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list (unless the org is the Platform org). For shared domains, pick the correct org in the invite dialog when prompted. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list. Platform is **not** a valid home org for a customer email domain. For shared domains, the invite dialog defaults to the **Primary JIT** organization; confirm or change it before saving. When the domain has exactly one eligible organization and you are working in a different one, the dialog names the organization the user will land in — the invite follows the email domain, not the page you are on. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+
+The auth-domain detail page lists every user whose email is on that domain, including their home org, with **Show deactivated** for users who have been soft-deleted. If a user was homed on the wrong org (or on Platform before the affiliation check), open them from that roster and use **Change home organization**. That action is platform-operator only. Removing the home-org membership is blocked until you move home first.
+
+**Change home organization** keeps the user an admin if they were one, and moves you to the user's page under the new organization when you also remove the previous membership. Clinical provider is a practice-only role, so it is dropped when the destination is not a practice.
 
 **Go-live grant checklist (before the first cohort signs in):**
 

@@ -541,6 +541,9 @@ export type {
   AuthDomainEligibleOrgsResponse,
   AuthDomainMembershipListResponse,
   AuthDomainMembershipResponse,
+  AuthDomainUserListResponse,
+  AuthDomainUserMembership,
+  AuthDomainUserResponse,
   CreateAuthDomainMembershipRequest,
   InviteAuthDomainResponse,
   InviteAuthDomainsResponse,
@@ -550,6 +553,7 @@ export type {
   CreateUserRequest,
   EnsureUserFromEhrUserRequest,
   PatchUserRequest,
+  SetUserHomeOrgRequest,
   UserResponse,
 } from './api/users.js'
 export type {
@@ -879,6 +883,7 @@ export {
   editUserFormSchema,
   ensureUserFromEhrUserRequestSchema,
   patchUserRequestSchema,
+  setUserHomeOrgRequestSchema,
 } from './schemas/users.js'
 export {
   createLocationRequestSchema,

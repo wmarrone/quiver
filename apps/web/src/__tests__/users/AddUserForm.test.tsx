@@ -54,13 +54,28 @@ const loc: LocationResponse = {
 const postBodies: { email: string }[] = []
 const postHeaders: Headers[] = []
 let inviteDomains: { domain: string }[] = [{ domain: 'allowed.example' }]
+let eligibleOrgs: {
+  orgId: number
+  orgSlug: string
+  orgName: string
+  isOwner: boolean
+  isPrimaryForJit: boolean
+}[] = [
+  {
+    orgId: 1,
+    orgSlug: 'home',
+    orgName: 'Home',
+    isOwner: true,
+    isPrimaryForJit: true,
+  },
+]
 
 const server = setupServer(
   http.get(`${testApiBase}/api/users/invite-domains`, () =>
     HttpResponse.json({ domains: inviteDomains }),
   ),
   http.get(`${testApiBase}/api/users/invite-eligible-orgs`, () =>
-    HttpResponse.json({ orgs: [] }),
+    HttpResponse.json({ orgs: eligibleOrgs }),
   ),
   http.post(`${testApiBase}/api/users`, async ({ request }) => {
     postHeaders.push(request.headers)
@@ -103,6 +118,15 @@ afterEach(() => {
   postHeaders.length = 0
   postBodies.length = 0
   inviteDomains = [{ domain: 'allowed.example' }]
+  eligibleOrgs = [
+    {
+      orgId: 1,
+      orgSlug: 'home',
+      orgName: 'Home',
+      isOwner: true,
+      isPrimaryForJit: true,
+    },
+  ]
 })
 afterAll(() => server.close())
 
@@ -147,13 +171,22 @@ describe('AddUserForm', () => {
     await user.click(screen.getByRole('button', { name: /^add user$/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(postBodies[0]?.email).toBe('new@allowed.example')
-    expect(postHeaders[0]?.get('X-Org-Context')).toBeNull()
+    expect(postHeaders[0]?.get('X-Org-Context')).toBe('home')
   })
 
   it('maps 422 domain problem to inline local-part error', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
     inviteDomains = [{ domain: 'evil-not-allowed.example' }]
+    eligibleOrgs = [
+      {
+        orgId: 1,
+        orgSlug: 'home',
+        orgName: 'Home',
+        isOwner: true,
+        isPrimaryForJit: true,
+      },
+    ]
     renderForm('/users', '/users', onOpenChange)
     const localPart = await screen.findByPlaceholderText(/username/i)
     await user.type(localPart, 'x')
@@ -169,6 +202,15 @@ describe('AddUserForm', () => {
   it('sends X-Org-Context when mounted under platform org users route', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
+    eligibleOrgs = [
+      {
+        orgId: 8,
+        orgSlug: 'acme-practice',
+        orgName: 'Acme',
+        isOwner: true,
+        isPrimaryForJit: true,
+      },
+    ]
     renderForm('/admin/orgs/acme-practice/users', '/admin/orgs/:slug/users', onOpenChange)
     const localPart = await screen.findByPlaceholderText(/username/i)
     await user.type(localPart, 'new')
@@ -182,6 +224,7 @@ describe('AddUserForm', () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
     inviteDomains = []
+    eligibleOrgs = []
     renderForm('/users', '/users', onOpenChange)
     const email = await screen.findByLabelText(/^email$/i)
     await waitFor(() => expect(email).toHaveAttribute('type', 'email'))
@@ -201,9 +244,7 @@ describe('AddUserForm', () => {
       ),
     )
     renderForm('/users', '/users', onOpenChange)
-    expect(
-      await screen.findByText(/Could not load email domains/i),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Could not load email domains/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^retry$/i })).toBeInTheDocument()
     const email = await screen.findByLabelText(/^email$/i)
     expect(email).toHaveAttribute('type', 'email')
@@ -212,5 +253,73 @@ describe('AddUserForm', () => {
     await user.click(screen.getByRole('button', { name: /^add user$/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(postBodies[0]?.email).toBe('fallback@allowed.example')
+  })
+
+  it('defaults X-Org-Context to the Primary JIT org on a shared domain', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    eligibleOrgs = [
+      {
+        orgId: 2,
+        orgSlug: 'sibling',
+        orgName: 'Sibling',
+        isOwner: false,
+        isPrimaryForJit: false,
+      },
+      {
+        orgId: 3,
+        orgSlug: 'jit-home',
+        orgName: 'JIT Home',
+        isOwner: true,
+        isPrimaryForJit: true,
+      },
+    ]
+    renderForm('/admin/orgs/sibling/users', '/admin/orgs/:slug/users', onOpenChange)
+    const localPart = await screen.findByPlaceholderText(/username/i)
+    await user.type(localPart, 'new')
+    expect(await screen.findByText(/^Home organization$/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /^add user$/i })).toBeEnabled())
+    expect(screen.getByRole('combobox', { name: /home organization/i })).toHaveTextContent(
+      /JIT Home \(Primary JIT\)/i,
+    )
+    await user.click(screen.getByRole('button', { name: /^add user$/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(postHeaders[0]?.get('X-Org-Context')).toBe('jit-home')
+  })
+
+  it('names the home organization when the only eligible org is not the one being browsed', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    eligibleOrgs = [
+      {
+        orgId: 3,
+        orgSlug: 'acme-practice',
+        orgName: 'Acme Practice',
+        isOwner: true,
+        isPrimaryForJit: true,
+      },
+    ]
+    renderForm('/admin/orgs/platform/users', '/admin/orgs/:slug/users', onOpenChange)
+    const localPart = await screen.findByPlaceholderText(/username/i)
+    await user.type(localPart, 'new')
+
+    expect(await screen.findByText(/^Acme Practice$/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^add user$/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(postHeaders[0]?.get('X-Org-Context')).toBe('acme-practice')
+  })
+
+  it('does not submit when a configured domain has no eligible orgs', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    eligibleOrgs = []
+    renderForm('/admin/orgs/acme-practice/users', '/admin/orgs/:slug/users', onOpenChange)
+    const localPart = await screen.findByPlaceholderText(/username/i)
+    await user.type(localPart, 'new')
+    expect(await screen.findByText(/no eligible organizations/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^add user$/i })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /^add user$/i }))
+    expect(postBodies).toHaveLength(0)
+    expect(onOpenChange).not.toHaveBeenCalledWith(false)
   })
 })

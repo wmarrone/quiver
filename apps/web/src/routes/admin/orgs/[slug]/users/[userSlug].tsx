@@ -11,9 +11,10 @@ import {
 } from '@quiver/core-ui/components/ui/breadcrumb'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quiver/core-ui/components/ui/tabs'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 export default function PlatformOrgUserDetailRoute() {
+  const navigate = useNavigate()
   const { slug: orgSlugParam, userSlug: userSlugParam } = useParams()
   const orgSlug = orgSlugParam != null ? decodeURIComponent(orgSlugParam) : ''
   const userSlug = userSlugParam != null ? decodeURIComponent(userSlugParam) : ''
@@ -75,7 +76,18 @@ export default function PlatformOrgUserDetailRoute() {
               <TabsTrigger value="memberships">Memberships</TabsTrigger>
             </TabsList>
             <TabsContent value="memberships" className="mt-4">
-              <UserMembershipsPanel userSlug={user.slug} userEmail={user.email} />
+              <UserMembershipsPanel
+                userSlug={user.slug}
+                userEmail={user.email}
+                homeOrgId={user.orgId}
+                showOperatorActions
+                onHomeOrgChanged={(toOrgSlug) => {
+                  navigate(
+                    `/admin/orgs/${encodeURIComponent(toOrgSlug)}/users/${encodeURIComponent(user.slug)}`,
+                    { replace: true },
+                  )
+                }}
+              />
             </TabsContent>
           </Tabs>
         </>

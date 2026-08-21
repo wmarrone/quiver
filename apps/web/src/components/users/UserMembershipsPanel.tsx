@@ -1,4 +1,5 @@
 import { AddUserMembershipDialog } from '@/components/users/AddUserMembershipDialog'
+import { ChangeHomeOrgDialog } from '@/components/users/ChangeHomeOrgDialog'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import {
   useCanAddUserMembership,
@@ -33,6 +34,12 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
@@ -148,16 +155,77 @@ function MembershipRoleFlags({
   )
 }
 
+/**
+ * A disabled button swallows pointer events, so the reason has to live on a wrapper the
+ * tooltip can still hear. Without it the operator sees a dead Remove and no explanation.
+ */
+function RemoveMembershipButton({
+  isHomeOrg,
+  isOnlyMembership,
+  onClick,
+}: {
+  isHomeOrg: boolean
+  isOnlyMembership: boolean
+  onClick: () => void
+}) {
+  const reason = isHomeOrg
+    ? 'Change the user’s home organization before removing this membership.'
+    : isOnlyMembership
+      ? 'A user needs at least one organization membership.'
+      : null
+  const button = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="text-destructive"
+      disabled={reason != null}
+      onClick={onClick}
+    >
+      Remove
+    </Button>
+  )
+  if (reason == null) {
+    return button
+  }
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0}>{button}</span>
+        </TooltipTrigger>
+        <TooltipContent>{reason}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 type UserMembershipsPanelProps = {
   userSlug: string
   userEmail: string | null
+  /** User default org (`user.org_id`). Used to badge and protect the home membership. */
+  homeOrgId?: number
+  /** Operator-only actions (change home org). Defaults off — customer user detail never opts in. */
+  showOperatorActions?: boolean
+  /**
+   * Called with the new home org slug after a move completes. The operator route reads the user
+   * through the old org's `X-Org-Context`, so it has to follow the user to the new org.
+   */
+  onHomeOrgChanged?: (toOrgSlug: string) => void
 }
 
-export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPanelProps) {
+export function UserMembershipsPanel({
+  userSlug,
+  userEmail,
+  homeOrgId,
+  showOperatorActions = false,
+  onHomeOrgChanged,
+}: UserMembershipsPanelProps) {
   const client = useApiClient()
   const query = useUserMemberships(userSlug)
   const deleteMut = useDeleteUserMembershipMutation(userSlug)
   const [addOpen, setAddOpen] = useState(false)
+  const [changeHomeOpen, setChangeHomeOpen] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<UserOrgMembershipResponse | null>(null)
 
   const orgDirectoryQuery = useQuery({
@@ -175,6 +243,7 @@ export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPan
   )
 
   const showAddMembership = query.isSuccess && !eligibleLoading && canAdd
+  const homeMembership = activeMemberships.find((m) => m.orgId === homeOrgId)
 
   async function confirmRemove() {
     if (removeTarget == null) {
@@ -201,11 +270,23 @@ export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPan
             Admin → Organizations).
           </p>
         </div>
-        {showAddMembership ? (
-          <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(true)}>
-            Add membership
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {showOperatorActions ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setChangeHomeOpen(true)}
+            >
+              Change home organization
+            </Button>
+          ) : null}
+          {showAddMembership ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+              Add membership
+            </Button>
+          ) : null}
+        </div>
       </CardHeader>
       <CardContent>
         {query.isLoading ? (
@@ -227,12 +308,17 @@ export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPan
               {memberships.map((m) => (
                 <TableRow key={`${m.orgId}-${m.deactivatedAt ?? 'active'}`}>
                   <TableCell>
-                    <Link
-                      to={`/admin/orgs/${encodeURIComponent(m.orgSlug)}`}
-                      className="text-primary font-medium underline-offset-4 hover:underline"
-                    >
-                      {m.orgName}
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/admin/orgs/${encodeURIComponent(m.orgSlug)}`}
+                        className="text-primary font-medium underline-offset-4 hover:underline"
+                      >
+                        {m.orgName}
+                      </Link>
+                      {homeOrgId != null && m.orgId === homeOrgId && m.deactivatedAt == null ? (
+                        <Badge variant="secondary">Home</Badge>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
                     {ORG_TYPE_BY_CODE.get(m.orgType)?.name ?? `Type ${m.orgType}`}
@@ -249,16 +335,11 @@ export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPan
                   </TableCell>
                   <TableCell className="text-right">
                     {m.deactivatedAt == null ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive"
-                        disabled={activeMemberships.length <= 1}
+                      <RemoveMembershipButton
+                        isHomeOrg={homeOrgId != null && m.orgId === homeOrgId}
+                        isOnlyMembership={activeMemberships.length <= 1}
                         onClick={() => setRemoveTarget(m)}
-                      >
-                        Remove
-                      </Button>
+                      />
                     ) : null}
                   </TableCell>
                 </TableRow>
@@ -267,6 +348,26 @@ export function UserMembershipsPanel({ userSlug, userEmail }: UserMembershipsPan
           </Table>
         )}
       </CardContent>
+
+      {showOperatorActions ? (
+        <ChangeHomeOrgDialog
+          userSlug={userSlug}
+          userEmail={userEmail}
+          currentHomeOrgSlug={homeMembership?.orgSlug}
+          open={changeHomeOpen}
+          onOpenChange={setChangeHomeOpen}
+          onMoved={async ({ fromOrgSlug, toOrgSlug, removePrevious }) => {
+            if (removePrevious && fromOrgSlug != null) {
+              try {
+                await deleteMut.mutateAsync(fromOrgSlug)
+              } catch (err) {
+                toast.error(removeErrorMessage(err))
+              }
+            }
+            onHomeOrgChanged?.(toOrgSlug)
+          }}
+        />
+      ) : null}
 
       {showAddMembership ? (
         <AddUserMembershipDialog

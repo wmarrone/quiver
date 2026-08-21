@@ -48,6 +48,7 @@ export function createAuthDomainsApiRouter(
   r.get('/', (_req, res) => {
     res.status(200).json([])
   })
+  r.get('/:slug/users', c.listUsers)
   r.get('/:slug/memberships', mc.list)
   r.post('/:slug/memberships', mc.create)
   r.patch('/:slug/memberships/:orgSlug', mc.patch)

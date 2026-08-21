@@ -11,6 +11,7 @@ import {
   isPracticeOrgTypeCode,
   orgUsesNonclinicalGrants,
   patchUserRequestSchema,
+  setUserHomeOrgRequestSchema,
   USER_PROVISIONING_STATUS_BY_KEY,
 } from '@quiver/types'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
@@ -214,6 +215,7 @@ export function createUserController(dataSource: DataSource): {
   remove: RequestHandler
   ensureFromEhrUser: RequestHandler
   grantPracticeWide: RequestHandler
+  setHomeOrg: RequestHandler
 } {
   return {
     inviteEligibleOrgs: async (req: Request, res: Response) => {
@@ -323,7 +325,10 @@ export function createUserController(dataSource: DataSource): {
       )
       const out: UserResponse[] = []
       for (const u of users) {
-        const grant = grants.get(u.id) ?? { nonclinicalScope: 'none' as const, operatingUnitSlugs: [] }
+        const grant = grants.get(u.id) ?? {
+          nonclinicalScope: 'none' as const,
+          operatingUnitSlugs: [],
+        }
         if (!subjectIsVisibleToCaller(p, grant)) continue
         const lids = await loadActiveLocationIds(dataSource, u.id, orgId)
         out.push(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null, grant))
@@ -539,11 +544,7 @@ export function createUserController(dataSource: DataSource): {
       const grantFieldsPresent =
         parsed.value.nonclinicalScope != null || parsed.value.operatingUnitSlugs != null
       if (subjectIsReadOnlyForCaller(p, currentGrant)) {
-        if (
-          parsed.value.isAdmin != null ||
-          parsed.value.isProvider != null ||
-          grantFieldsPresent
-        ) {
+        if (parsed.value.isAdmin != null || parsed.value.isProvider != null || grantFieldsPresent) {
           await forbidGrantWrite(
             req,
             res,
@@ -702,7 +703,6 @@ export function createUserController(dataSource: DataSource): {
       res.json(userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? null, grant))
     },
 
-
     ensureFromEhrUser: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
@@ -818,6 +818,97 @@ export function createUserController(dataSource: DataSource): {
         )
       }
       res.status(204).send()
+    },
+
+    setHomeOrg: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const userSlug = requireSlugParam(req, res, 'User', 'format-only')
+      if (userSlug == null) {
+        return
+      }
+      const parsed = parseBody(req.body, setUserHomeOrgRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      const user = await dataSource.getRepository(User).findOne({ where: { slug: userSlug } })
+      if (user == null || user.deactivatedAt != null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'User not found')
+        return
+      }
+      const target = await dataSource.getRepository(Org).findOne({
+        where: { slug: parsed.value.orgSlug, deactivatedAt: IsNull() },
+      })
+      if (target == null) {
+        problems.orgNotFound(res)
+        return
+      }
+      if (user.email != null) {
+        try {
+          await assertEmailMatchesOrgAuthDomain(dataSource, target.id, user.email)
+        } catch (e) {
+          if (e instanceof DomainNotAllowedError) {
+            problems.domainNotAllowed(res)
+            return
+          }
+          throw e
+        }
+      }
+      const fromOrg = await dataSource.getRepository(Org).findOne({ where: { id: user.orgId } })
+      if (target.id !== user.orgId) {
+        await dataSource.transaction(async (em) => {
+          const repo = em.getRepository(UserOrgMembership)
+          // A move must not quietly demote. Carry the user's current role into a hat that does
+          // not exist yet (or was retired), the way seedMembershipForUser does on create. An
+          // already-active hat keeps the flags someone set for that org deliberately. Clinical
+          // provider is practice-only, so it cannot survive a move to another org type.
+          const carriedIsProvider = user.isProvider && isPracticeOrgTypeCode(target.type)
+          let row = await repo.findOne({ where: { userId: user.id, orgId: target.id } })
+          if (row == null) {
+            row = repo.create({
+              userId: user.id,
+              orgId: target.id,
+              isAdmin: user.isAdmin,
+              isProvider: carriedIsProvider,
+              deactivatedAt: null,
+            })
+          } else if (row.deactivatedAt != null) {
+            row.deactivatedAt = null
+            row.isAdmin = user.isAdmin
+            row.isProvider = carriedIsProvider
+          }
+          const saved = await em.save(row)
+          user.orgId = target.id
+          user.isAdmin = saved.isAdmin
+          user.isProvider = saved.isProvider
+          await em.save(user)
+        })
+      }
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'USER_HOME_ORG_CHANGED',
+            resourceType: 'user',
+            resourceId: user.id,
+            details: {
+              userSlug: user.slug,
+              fromOrgSlug: fromOrg?.slug ?? null,
+              toOrgSlug: target.slug,
+            },
+          },
+          p,
+        )
+      }
+      const lids = await loadActiveLocationIds(dataSource, user.id, target.id)
+      const grant = await loadGrantDisplay(dataSource, user.id, target.id)
+      const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, target.id, [user.id])
+      res.json(userToResponseWithMeta(user, lids, ehrSlugByUserId.get(user.id) ?? null, grant))
     },
 
     grantPracticeWide: async (req: Request, res: Response) => {
