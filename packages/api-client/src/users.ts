@@ -6,6 +6,7 @@ import type {
   InviteAuthDomainsResponse,
   PatchUserOrgMembershipRequest,
   PatchUserRequest,
+  SetUserHomeOrgRequest,
   UserOrgMembershipListResponse,
   UserOrgMembershipResponse,
   UserResponse,
@@ -49,6 +50,7 @@ export type UsersApi = {
   ): Promise<UserOrgMembershipResponse>
   removeMembership(userSlug: string, orgSlug: string, xOrgContext?: string): Promise<void>
   grantPracticeWide(xOrgContext?: string): Promise<{ updated: number }>
+  setHomeOrg(slug: string, body: SetUserHomeOrgRequest, xOrgContext?: string): Promise<UserResponse>
 }
 
 export function createUsersApi(client: ApiRequester): UsersApi {
@@ -155,6 +157,14 @@ export function createUsersApi(client: ApiRequester): UsersApi {
       return client.request<{ updated: number }>('POST', '/api/users/grant-practice-wide', {
         ...ctx(xOrgContext),
       })
+    },
+
+    setHomeOrg(slug, body, xOrgContext) {
+      return client.request<UserResponse>(
+        'PUT',
+        `/api/users/${encodeURIComponent(slug)}/home-org`,
+        { ...ctx(xOrgContext), body },
+      )
     },
   }
 }

@@ -260,11 +260,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       }
       const grantFieldsPresent =
         parsed.value.nonclinicalScope != null || parsed.value.operatingUnitSlugs != null
-      if (
-        parsed.value.isAdmin == null &&
-        parsed.value.isProvider == null &&
-        !grantFieldsPresent
-      ) {
+      if (parsed.value.isAdmin == null && parsed.value.isProvider == null && !grantFieldsPresent) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', 'No fields to update')
         return
       }
@@ -288,11 +284,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       }
       const currentGrant = await loadGrantDisplay(dataSource, user.id, org.id)
       if (subjectIsReadOnlyForCaller(p, currentGrant)) {
-        if (
-          parsed.value.isAdmin != null ||
-          parsed.value.isProvider != null ||
-          grantFieldsPresent
-        ) {
+        if (parsed.value.isAdmin != null || parsed.value.isProvider != null || grantFieldsPresent) {
           await forbidGrantWrite(
             req,
             res,
@@ -342,7 +334,10 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       }
       await dataSource.transaction(async (em) => {
         await em.save(row)
-        if (org.id === user.orgId && (changed.includes('isAdmin') || changed.includes('isProvider'))) {
+        if (
+          org.id === user.orgId &&
+          (changed.includes('isAdmin') || changed.includes('isProvider'))
+        ) {
           await em.getRepository(User).update(
             { id: user.id },
             {
@@ -352,7 +347,13 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           )
         }
         if (preparedGrant != null) {
-          await replaceMembershipGrants(em, user.id, org.id, preparedGrant.write, preparedGrant.unitIds)
+          await replaceMembershipGrants(
+            em,
+            user.id,
+            org.id,
+            preparedGrant.write,
+            preparedGrant.unitIds,
+          )
         }
       })
       await auditW(req).log({
@@ -412,6 +413,16 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       })
       if (row == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Membership not found')
+        return
+      }
+      if (org.id === user.orgId) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Conflict',
+          'Change the user’s home organization before removing this membership.',
+        )
         return
       }
       try {

@@ -52,6 +52,21 @@ import { PENDING_ACTION } from '@/lib/actionVerbs'
 
 type AddUserFormValues = z.infer<typeof addUserFormSchema>
 
+function defaultHomeOrgSlug(
+  orgs: AuthDomainEligibleOrgResponse[],
+  routeOrgSlug: string | undefined,
+): string | undefined {
+  if (orgs.length === 1) {
+    return orgs[0]!.orgSlug
+  }
+  if (orgs.length > 1) {
+    const primary = orgs.find((o) => o.isPrimaryForJit)
+    const inRoute = routeOrgSlug != null ? orgs.find((o) => o.orgSlug === routeOrgSlug) : undefined
+    return (primary ?? inRoute)?.orgSlug
+  }
+  return undefined
+}
+
 type AddUserFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -92,7 +107,8 @@ export function AddUserForm({
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const createMut = useCreateUserMutation()
-  const [inviteOrgSlug, setInviteOrgSlug] = useState<string | undefined>(undefined)
+  const [inviteOrgSlugOverride, setInviteOrgSlugOverride] = useState<string | undefined>(undefined)
+  const [homeOrgError, setHomeOrgError] = useState<string | null>(null)
 
   const form = useForm<AddUserFormValues>({
     resolver: zodResolver(addUserFormSchema),
@@ -135,12 +151,25 @@ export function AddUserForm({
     [eligibleOrgsQuery.data],
   )
   const showOrgPicker = eligibleOrgs.length > 1
+  const inviteOrgSlug =
+    inviteOrgSlugOverride != null && eligibleOrgs.some((o) => o.orgSlug === inviteOrgSlugOverride)
+      ? inviteOrgSlugOverride
+      : defaultHomeOrgSlug(eligibleOrgs, xOrgContext)
+  const eligibleReady =
+    !composedEmail.includes('@') || composedEmail.length <= 3 || eligibleOrgsQuery.isFetched
+  const noEligibleForConfiguredDomain =
+    eligibleOrgsQuery.isSuccess && eligibleOrgs.length === 0 && inviteDomains.length > 0
+  // One eligible org that is not the org being browsed: the invite silently retargets, so say so.
+  const soleEligibleOrg =
+    eligibleOrgs.length === 1 && eligibleOrgs[0]!.orgSlug !== xOrgContext ? eligibleOrgs[0]! : null
+  const missingHomeOrg = showOrgPicker && (inviteOrgSlug == null || inviteOrgSlug.length === 0)
 
   useEffect(() => {
     if (!open) {
       return
     }
-    setInviteOrgSlug(undefined)
+    setInviteOrgSlugOverride(undefined)
+    setHomeOrgError(null)
     if (!domainsReady) {
       form.reset(emptyDefaults)
       return
@@ -154,17 +183,30 @@ export function AddUserForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when dialog opens / domains resolve
   }, [open, domainsReady, domainsFailed, domainKey])
 
-  useEffect(() => {
-    if (eligibleOrgs.length === 1) {
-      setInviteOrgSlug(eligibleOrgs[0]!.orgSlug)
-    } else if (eligibleOrgs.length > 1 && inviteOrgSlug == null) {
-      const preferred = eligibleOrgs.find((o) => o.orgSlug === xOrgContext)
-      setInviteOrgSlug(preferred?.orgSlug ?? eligibleOrgs[0]!.orgSlug)
-    }
-  }, [eligibleOrgs, inviteOrgSlug, xOrgContext])
-
   async function onSubmit(values: AddUserFormValues) {
-    const targetOrgSlug = showOrgPicker ? inviteOrgSlug : xOrgContext
+    if (eligibleOrgsQuery.isFetching) {
+      return
+    }
+    if (noEligibleForConfiguredDomain) {
+      setHomeOrgError('This email domain has no eligible organizations.')
+      return
+    }
+    if (showOrgPicker && (inviteOrgSlug == null || inviteOrgSlug.length === 0)) {
+      setHomeOrgError('Select a home organization.')
+      return
+    }
+    const eligibleSlugs = new Set(eligibleOrgs.map((o) => o.orgSlug))
+    const targetOrgSlug =
+      inviteOrgSlug != null && eligibleSlugs.has(inviteOrgSlug)
+        ? inviteOrgSlug
+        : eligibleOrgs.length === 0
+          ? xOrgContext
+          : undefined
+    if (eligibleOrgs.length > 0 && targetOrgSlug == null) {
+      setHomeOrgError('Select a home organization.')
+      return
+    }
+    setHomeOrgError(null)
     try {
       await createMut.mutateAsync({
         body: {
@@ -306,31 +348,57 @@ export function AddUserForm({
                           void field.onBlur()
                         }}
                       />
-                      {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
+                      {fieldState.error ? (
+                        <FieldError>{fieldState.error.message}</FieldError>
+                      ) : null}
                     </Field>
                   )}
                 />
               )}
               {showOrgPicker ? (
-                <Field>
-                  <FieldLabel>Organization</FieldLabel>
+                <Field data-invalid={homeOrgError != null || undefined}>
+                  <FieldLabel htmlFor="add-user-home-org">Home organization</FieldLabel>
                   <FieldDescription>
-                    This email domain is shared across multiple organizations. Choose where to
-                    pre-provision the user.
+                    This email domain is shared across multiple organizations. New users default to
+                    the Primary JIT organization.
                   </FieldDescription>
-                  <Select value={inviteOrgSlug ?? ''} onValueChange={setInviteOrgSlug}>
-                    <FieldSelectTrigger className="mt-2">
+                  <Select
+                    value={inviteOrgSlug ?? ''}
+                    onValueChange={(v) => {
+                      setInviteOrgSlugOverride(v)
+                      setHomeOrgError(null)
+                    }}
+                  >
+                    <FieldSelectTrigger id="add-user-home-org" className="mt-2">
                       <SelectValue placeholder="Select organization" />
                     </FieldSelectTrigger>
                     <SelectContent>
                       {eligibleOrgs.map((o) => (
                         <SelectItem key={o.orgSlug} value={o.orgSlug}>
                           {o.orgName}
+                          {o.isPrimaryForJit ? ' (Primary JIT)' : ''}
                           {o.isOwner ? ' (domain owner)' : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  {homeOrgError != null ? <FieldError>{homeOrgError}</FieldError> : null}
+                </Field>
+              ) : noEligibleForConfiguredDomain ? (
+                <Field>
+                  <FieldDescription className="text-destructive">
+                    This email domain has no eligible organizations. Add a co-tenant on the auth
+                    domain first.
+                  </FieldDescription>
+                </Field>
+              ) : soleEligibleOrg != null ? (
+                <Field>
+                  <FieldLabel>Home organization</FieldLabel>
+                  <p className="text-sm font-medium">{soleEligibleOrg.orgName}</p>
+                  <FieldDescription>
+                    The only organization on this email domain. The new user lands there even though
+                    you are working in another organization.
+                  </FieldDescription>
                 </Field>
               ) : null}
             </FieldSet>
@@ -375,8 +443,8 @@ export function AddUserForm({
                           Clinical provider
                         </FieldLabel>
                         <FieldDescription>
-                          Licensed staff who perform clinical services. Can be combined with practice
-                          manager.
+                          Licensed staff who perform clinical services. Can be combined with
+                          practice manager.
                         </FieldDescription>
                       </div>
                     </Field>
@@ -431,7 +499,17 @@ export function AddUserForm({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createMut.isPending || !domainsReady}>
+            <Button
+              type="submit"
+              disabled={
+                createMut.isPending ||
+                !domainsReady ||
+                !eligibleReady ||
+                eligibleOrgsQuery.isFetching ||
+                noEligibleForConfiguredDomain ||
+                missingHomeOrg
+              }
+            >
               {createMut.isPending ? PENDING_ACTION.add : 'Add user'}
             </Button>
           </DialogFooter>
