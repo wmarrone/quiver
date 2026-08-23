@@ -10,6 +10,11 @@ locals {
   # Secrets Manager / log group encrypts with this key. Never SSE-S3.
   central_cmk_arn = "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
 
+  # Per-environment app-fields CMK (ADR-0005). Must be the key ARN, never an
+  # alias ARN — IAM Resource matching ignores aliases (Decrypt sends no KeyId).
+  # Paste from: cd infra/security-audit && terraform output -raw app_fields_test_key_arn
+  app_fields_kms_key_arn = "arn:aws:kms:us-east-2:828078129782:key/d20e5a13-c2c2-4bb1-a1f0-a1c492fec381"
+
   # State bucket from infra/bootstrap. Used to scope the GitHub OIDC roles.
   state_bucket_name = "quiver-tfstate-mgmt-us-east-2"
   state_bucket_arn  = "arn:aws:s3:::${local.state_bucket_name}"

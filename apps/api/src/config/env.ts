@@ -7,13 +7,14 @@ export function getAwsRegion(): string {
 }
 
 /**
- * Central CMK for Secrets Manager CreateSecret (HIPAA workloads).
- * Required — inject via SECRETS_MANAGER_KMS_KEY_ARN on the API task (see ecs_service.tf).
+ * Per-environment app-fields CMK for direct KMS Encrypt/Decrypt of org-scoped DB columns.
+ * Fail-closed — inject via APP_FIELDS_KMS_KEY_ARN (test/scratch key locally; never prod).
+ * @see docs/adr/0005-application-field-encryption.md
  */
-export function getSecretsManagerKmsKeyArn(): string {
-  const arn = process.env.SECRETS_MANAGER_KMS_KEY_ARN
+export function getAppFieldsKmsKeyArn(): string {
+  const arn = process.env.APP_FIELDS_KMS_KEY_ARN
   if (arn == null || arn.length === 0) {
-    throw new Error('SECRETS_MANAGER_KMS_KEY_ARN is required for external credential secrets')
+    throw new Error('APP_FIELDS_KMS_KEY_ARN is required for application field encryption')
   }
   return arn
 }

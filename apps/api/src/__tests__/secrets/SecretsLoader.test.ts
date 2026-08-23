@@ -47,13 +47,22 @@ describe('SecretsLoader', () => {
     expect(callCount).toBe(2)
   })
 
-  it('naming helpers produce the expected Secrets Manager paths', () => {
+  it('naming helpers cover only system-wide secrets', () => {
     expect(SecretsLoader.secretNameDbCredentials('prod')).toBe('quiver/prod/db-credentials')
-    expect(SecretsLoader.secretNameAuthDomainClientSecret('staging', 'abc12')).toBe(
-      'quiver/staging/auth-domain/abc12/client_secret',
+    expect(SecretsLoader.secretNameSessionSecret('prod')).toBe('quiver/prod/session-secret')
+    expect(SecretsLoader.secretNameCognitoAppClient('prod')).toBe('quiver/prod/cognito-app-client')
+  })
+
+  it('has no naming helpers for org-scoped secrets', () => {
+    // Org-scoped values live in encrypted columns (ADR-0005). A helper here
+    // would be the first step back toward per-org Secrets Manager entries.
+    const statics = Object.getOwnPropertyNames(SecretsLoader).filter((n) =>
+      n.startsWith('secretName'),
     )
-    expect(
-      SecretsLoader.secretNameOrgExternalCredential('prod', 'orgslug123456789012345', 'credslug'),
-    ).toBe('quiver/prod/org/orgslug123456789012345/external-credential/credslug')
+    expect(statics.sort()).toEqual([
+      'secretNameCognitoAppClient',
+      'secretNameDbCredentials',
+      'secretNameSessionSecret',
+    ])
   })
 })

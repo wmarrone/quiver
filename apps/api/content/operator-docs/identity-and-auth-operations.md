@@ -434,7 +434,7 @@ UI route: [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/inde
 
 **3b — Provide provider-specific configuration.**
 
-The wizard shows the right fields for the provider type chosen. When the provider is OIDC-flavored, the `client_secret` is sent up but **never stored on the auth-domain row** — the API immediately writes it to AWS Secrets Manager and keeps only the secret's ARN.
+The wizard shows the right fields for the provider type chosen. When the provider is OIDC-flavored, the `client_secret` is sent up but **never stored in readable form** — the API encrypts it into a dedicated column and strips the raw value from the provider configuration it saves. Nothing reads it back for a human: list and detail responses contain neither the secret nor any pointer to it, and there is no reveal action. Only Cognito provisioning decrypts it, on the server.
 
 The API endpoint underneath is `POST /api/orgs/:orgSlug/auth-domains`. Audit row: `AUTH_DOMAIN_CREATED`.
 
@@ -558,10 +558,10 @@ When a customer rotates their OIDC application's client secret, you can update Q
 
 1. UI: open the auth domain in `/admin/auth-domains/:slug`, choose **Edit**, and supply the new `client_secret`.
 2. API endpoint: `PATCH /api/auth-domains/:slug` with `{ "providerConfig": { ..., "client_secret": "<new>" } }`.
-3. Quiver writes the new secret to Secrets Manager (overwriting the existing one), strips the raw value from the request, and tells Cognito to update the IdP's `client_secret`. Both happen in a single transaction; if Cognito fails, the DB is rolled back and the response is `502 /problems/upstream-error`.
+3. Quiver encrypts the new secret into the auth-domain row (replacing the old ciphertext in place), strips the raw value from the request, and tells Cognito to update the IdP's `client_secret`. Both happen in a single transaction; if Cognito fails, the DB is rolled back and the response is `502 /problems/upstream-error`.
 4. Audit: `AUTH_DOMAIN_UPDATED` on success.
 
-The Secrets Manager path is `quiver/{env}/auth-domain/{slug}/client_secret`. In-process the API caches secrets for 5 minutes, so a fresh login attempt may briefly use the old secret; the cache is forcibly cleared after the rotation write.
+The secret is capped at 256 characters (measured IdP secrets are 41 characters; ~6× headroom); a longer value is rejected as a `400` before anything is stored. Because the value lives in the row rather than a cached Secrets Manager entry, the change takes effect immediately — there is no cache window in which a login could still use the old secret.
 
 ### 9.7 Rotating the API's session secret
 
@@ -641,14 +641,15 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 
 ### 11.3 Secrets Manager paths
 
-All four are managed by the API at runtime:
+All three are read by the API at runtime, and all three are **system-wide** — one per environment, not one per customer:
 
-| Path                                            | Contents                                                                                                        |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `quiver/{env}/db-credentials`                   | DB user / password JSON. Read at startup.                                                                       |
-| `quiver/{env}/session-secret`                   | Express session signing secret. Read at startup; cached.                                                        |
-| `quiver/{env}/cognito-app-client`               | `{ clientId, clientSecret }` JSON for the central app client.                                                   |
-| `quiver/{env}/auth-domain/<slug>/client_secret` | OIDC `client_secret` for one auth domain. Created on first auth-domain create; updated on PATCH; never deleted. |
+| Path                              | Contents                                                     |
+| --------------------------------- | ------------------------------------------------------------ |
+| `quiver/{env}/db-credentials`     | DB user / password JSON. Read at startup.                     |
+| `quiver/{env}/session-secret`     | Express session signing secret. Read at startup; cached.      |
+| `quiver/{env}/cognito-app-client` | `{ clientId, clientSecret }` JSON for the central app client. |
+
+Per-auth-domain OIDC client secrets used to live here, one Secrets Manager entry per domain. They are now encrypted columns on the auth-domain row, so there is nothing per-customer to find in Secrets Manager and nothing to clean up when a domain is deleted. See [Secrets and encryption](secrets-and-encryption.md).
 
 ### 11.4 Cognito user pool prerequisites
 
@@ -667,7 +668,8 @@ The API does **not** create the user pool or its app client; those are infrastru
 The role needs:
 
 - `cognito-idp` permissions for `Describe`, `List`, `Create`, `Update`, `Delete` on identity providers within the configured user pool; `DescribeUserPoolClient` and `UpdateUserPoolClient` on the same user pool (to attach new federated IdPs to the central app client after DNS verify); plus `InitiateAuth` for refresh-token flow.
-- `secretsmanager` permissions for `GetSecretValue`, `CreateSecret`, `PutSecretValue`, `DescribeSecret` on the four name patterns above.
+- `secretsmanager:GetSecretValue` on the system-wide names above. `CreateSecret` and `PutSecretValue` are no longer needed — no request path writes a secret.
+- `kms` permissions for `Encrypt`, `Decrypt`, and `DescribeKey` on the per-environment app-fields key, with the encryption context that key policy requires.
 - Standard CloudWatch Logs write.
 
 A reference policy is at [../docs/iam/api-task-role.policy.json](iam/api-task-role.policy.json).

@@ -1,10 +1,12 @@
 import { z } from 'zod'
 
-export const putBearerTokenSchema = z.object({
-  bearerToken: z.string().min(16, 'Bearer token must be at least 16 characters'),
-})
-
-export type PutBearerTokenRequest = z.infer<typeof putBearerTokenSchema>
+/** Request schema lives in `schemas/` per R4.5; re-exported here for callers of the API barrel. */
+export {
+  BEARER_TOKEN_MAX_BYTES,
+  BEARER_TOKEN_MAX_LENGTH,
+  putBearerTokenSchema,
+  type PutBearerTokenRequest,
+} from '../schemas/orgEhrConnections.js'
 
 export type OrgEhrConnectionTestResponse = {
   status: 'success'

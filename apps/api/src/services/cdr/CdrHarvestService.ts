@@ -1,11 +1,7 @@
 import type { DataSource, EntityTarget, ObjectLiteral } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type { AppointmentWindowResult, HarvestState, IncrementalHarvestKind } from '@quiver/types'
-import {
-  CDR_IMPORT_MECHANISM_BY_KEY,
-  EHR_SYSTEM_BY_CODE,
-  INCREMENTAL_HARVEST_KINDS,
-} from '@quiver/types'
+import { CDR_IMPORT_MECHANISM_BY_KEY, INCREMENTAL_HARVEST_KINDS } from '@quiver/types'
 import {
   SunoClient,
   hashSunoAppointmentTypeV1Payload,
@@ -57,13 +53,12 @@ import {
   getSunoNoahPatientBatchSize,
 } from '../../config/env'
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
-import { getOrgEhrBearerToken } from './OrgEhrSecretWriter'
+import { getOrgEhrBearerTokenPlaintext } from './OrgEhrSecretStore'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { harvestKindErrorFromException } from './harvestKindError'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
-import type { SecretsLoader } from '../secrets/SecretsLoader'
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import {
   computeAppointmentRangeWindows,
   APPOINTMENT_WINDOW_MAX_DAYS,
@@ -252,13 +247,21 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
 
 export type CdrHarvestServiceDeps = {
   dataSource: DataSource
-  secrets: SecretsLoader
-  secretsManagerClient: SecretsManagerClient
+  encryptedFields: EncryptedFieldService
   createSunoClient?: (token: string) => SunoClient
 }
 
 export class CdrHarvestService {
   constructor(private readonly deps: CdrHarvestServiceDeps) {}
+
+  /** Decrypts the org's EHR bearer token; throws loudly rather than harvesting blind. */
+  private async resolveBearerToken(org: Org, connection: OrgEhrConnection): Promise<string> {
+    return getOrgEhrBearerTokenPlaintext(
+      this.deps.encryptedFields,
+      org.slug,
+      connection.bearerTokenCiphertext,
+    )
+  }
 
   async runHarvest(
     orgId: number,
@@ -393,9 +396,7 @@ export class CdrHarvestService {
     const kindsSucceeded = new Set<IncrementalHarvestKind>()
 
     try {
-      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
-        forceRefresh: true,
-      })
+      const token = await this.resolveBearerToken(org, connection)
       const client =
         this.deps.createSunoClient?.(token) ??
         new SunoClient({
@@ -576,9 +577,7 @@ export class CdrHarvestService {
     let appointmentWindows: AppointmentWindowResult[] = []
 
     try {
-      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
-        forceRefresh: true,
-      })
+      const token = await this.resolveBearerToken(org, connection)
       const client =
         this.deps.createSunoClient?.(token) ??
         new SunoClient({
@@ -652,9 +651,7 @@ export class CdrHarvestService {
     let noahClinicalStats: NoahClinicalPatientStats[] = []
 
     try {
-      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
-        forceRefresh: true,
-      })
+      const token = await this.resolveBearerToken(org, connection)
       const client =
         this.deps.createSunoClient?.(token) ??
         new SunoClient({
@@ -738,9 +735,7 @@ export class CdrHarvestService {
     let noahClinicalStats: NoahClinicalPatientStats[] = []
 
     try {
-      const token = await getOrgEhrBearerToken(this.deps.secrets, connection.bearerTokenSecretArn, {
-        forceRefresh: true,
-      })
+      const token = await this.resolveBearerToken(org, connection)
       const client =
         this.deps.createSunoClient?.(token) ??
         new SunoClient({
@@ -1827,11 +1822,6 @@ export class CdrHarvestService {
       requestMethod: 'POST',
     })
   }
-}
-
-export function ehrKeyForOrg(org: Org): string {
-  if (org.ehrSystem == null) return 'unknown'
-  return EHR_SYSTEM_BY_CODE.get(org.ehrSystem)?.key ?? 'unknown'
 }
 
 export { HARVEST_ORDER }

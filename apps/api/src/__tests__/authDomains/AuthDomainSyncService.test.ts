@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuthDomainSyncService } from '../../services/authDomainSync/AuthDomainSyncService'
 import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
+import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import { CognitoSyncError } from '../../services/cognito/types'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
 import type { Principal } from '../../types/principal'
@@ -18,12 +19,23 @@ function makeAd(overrides: Partial<AuthDomain> = {}): AuthDomain {
   ad.providerType = 'google_workspace'
   ad.cognitoIdpName = null
   ad.providerConfig = { client_id: 'x' }
+  ad.oidcClientSecretCiphertext = 'v1:stored-ciphertext'
   ad.verificationToken = null
   ad.verifiedAt = new Date()
   ad.syncStatus = 'verified'
   ad.deactivatedAt = null
   Object.assign(ad, overrides)
   return ad
+}
+
+const DECRYPTED_CLIENT_SECRET = 'idp-client-secret'
+
+/** Fake KMS: asserts the encryption context this row should be bound to. */
+function makeEncryptedFields(): EncryptedFieldService {
+  return {
+    encrypt: vi.fn(),
+    decrypt: vi.fn().mockResolvedValue(DECRYPTED_CLIENT_SECRET),
+  } as unknown as EncryptedFieldService
 }
 
 describe('AuthDomainSyncService', () => {
@@ -73,7 +85,7 @@ describe('AuthDomainSyncService', () => {
     const audit = {
       log: vi.fn().mockResolvedValue(undefined),
     } as unknown as AuditLogWriter
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.provisionAfterVerify(1, audit, principal)
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'COGNITO_SYNC_FAILED' }),
@@ -111,7 +123,7 @@ describe('AuthDomainSyncService', () => {
       }),
     } as unknown as DataSource
     const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.provisionAfterVerify(1, audit, principal)
     expect(cognito.attachIdpToAppClient).toHaveBeenCalledWith('idp-x')
     expect(out.syncStatus).toBe('active')
@@ -148,7 +160,7 @@ describe('AuthDomainSyncService', () => {
       }),
     } as unknown as DataSource
     const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.provisionAfterVerify(1, audit, principal)
     expect(cognito.deleteIdentityProvider).toHaveBeenCalledWith('idp-x')
     expect(out.syncStatus).toBe('verified')
@@ -197,7 +209,7 @@ describe('AuthDomainSyncService', () => {
       }),
     } as unknown as DataSource
     const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.provisionAfterVerify(1, audit, principal)
     expect(out.syncStatus).toBe('verified')
     const calls = (audit.log as ReturnType<typeof vi.fn>).mock.calls
@@ -251,7 +263,7 @@ describe('AuthDomainSyncService', () => {
       }),
     } as unknown as DataSource
     const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     await sync.provisionAfterVerify(1, audit, principal)
     const phases = (audit.log as ReturnType<typeof vi.fn>).mock.calls.map(
       (c) => (c[0] as { details?: { phase?: string } }).details?.phase,
@@ -275,7 +287,7 @@ describe('AuthDomainSyncService', () => {
       deleteIdentityProvider: del,
     } as unknown as CognitoProvisioningService
     const audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
-    const sync = new AuthDomainSyncService({} as DataSource, cognito)
+    const sync = new AuthDomainSyncService({} as DataSource, cognito, makeEncryptedFields())
     await sync.deleteCognitoIdp(
       makeAd({ cognitoIdpName: 'idp-x', providerType: 'google_workspace' }),
       audit,
@@ -296,7 +308,7 @@ describe('AuthDomainSyncService', () => {
       listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [{ ProviderName: 'other' }] }),
       listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue([]),
     } as unknown as CognitoProvisioningService
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const drift = await sync.listDrift()
     expect(drift).toHaveLength(1)
     expect(drift[0]!.issue).toBe('cognito_idp_missing')
@@ -313,7 +325,7 @@ describe('AuthDomainSyncService', () => {
       listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [{ ProviderName: 'idp-f' }] }),
       listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
     } as unknown as CognitoProvisioningService
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const drift = await sync.listDrift()
     expect(drift).toHaveLength(1)
     expect(drift[0]!.issue).toBe('cognito_idp_unattached')
@@ -332,7 +344,7 @@ describe('AuthDomainSyncService', () => {
       listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
       attachIdpToAppClient,
     } as unknown as CognitoProvisioningService
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.repairAppClientIdpAttachments()
     expect(attachIdpToAppClient).toHaveBeenCalledWith('idp-f')
     expect(out.repaired).toEqual([{ slug: 'acme-entra', cognitoIdpName: 'idp-f' }])
@@ -352,7 +364,7 @@ describe('AuthDomainSyncService', () => {
       listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
       attachIdpToAppClient,
     } as unknown as CognitoProvisioningService
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.repairAppClientIdpAttachments()
     expect(attachIdpToAppClient).not.toHaveBeenCalled()
     expect(out.repaired).toEqual([])
@@ -372,7 +384,7 @@ describe('AuthDomainSyncService', () => {
       listAppClientSupportedIdentityProviders: vi.fn().mockResolvedValue(['COGNITO']),
       attachIdpToAppClient,
     } as unknown as CognitoProvisioningService
-    const sync = new AuthDomainSyncService(dataSource, cognito)
+    const sync = new AuthDomainSyncService(dataSource, cognito, makeEncryptedFields())
     const out = await sync.repairAppClientIdpAttachments()
     expect(out.repaired).toEqual([])
     expect(out.errors).toEqual([

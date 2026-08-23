@@ -16,22 +16,17 @@ import {
   CDR_IMPORT_MECHANISM_BY_CODE,
   INCREMENTAL_HARVEST_KINDS,
 } from '@quiver/types'
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { SunoClient, SunoAuthError } from '../cdr/adapters/suno'
-import {
-  getEnvName,
-  getSunoApiBaseUrl,
-  getSunoAppointmentBackfillEarliestEpoch,
-} from '../config/env'
+import { getSunoApiBaseUrl, getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { Org } from '../entities/Org'
 import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
-import { previewBearerToken } from '../services/cdr/bearerTokenPreview'
-import { CdrHarvestService, ehrKeyForOrg } from '../services/cdr/CdrHarvestService'
+import { previewBearerToken } from '../services/crypto/bearerTokenPreview'
+import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
 import {
   extractAppointmentWindows,
   extractKindErrors,
@@ -40,11 +35,10 @@ import {
   extractRunFatal,
 } from '../services/cdr/ingestionRunSummary'
 import {
-  deleteOrgEhrBearerToken,
-  getOrgEhrBearerToken,
-  putOrgEhrBearerToken,
-} from '../services/cdr/OrgEhrSecretWriter'
-import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+  getOrgEhrBearerTokenPlaintext,
+  putOrgEhrBearerTokenCiphertext,
+} from '../services/cdr/OrgEhrSecretStore'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 
 import { CdrBillingCsvImportService } from '../services/cdr/CdrBillingCsvImportService'
@@ -63,8 +57,7 @@ import {
 
 export type OrgEhrConnectionControllerDeps = {
   dataSource: DataSource
-  secrets: SecretsLoader
-  secretsManagerClient: SecretsManagerClient
+  encryptedFields: EncryptedFieldService
 }
 
 function emptyCountsByKind() {
@@ -341,15 +334,23 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       const preview = previewBearerToken(body.value.bearerToken)
-      const ehrKey = ehrKeyForOrg(org)
-      const { secretArn } = await putOrgEhrBearerToken(
-        deps.secretsManagerClient,
-        deps.secrets,
-        getEnvName(),
-        org.slug,
-        ehrKey,
-        body.value.bearerToken,
-      )
+      let ciphertext: string
+      try {
+        ciphertext = await putOrgEhrBearerTokenCiphertext(
+          deps.encryptedFields,
+          org.slug,
+          body.value.bearerToken,
+        )
+      } catch {
+        sendProblem(
+          res,
+          502,
+          PROBLEM_TYPES.upstreamError,
+          'Secret unavailable',
+          'Could not encrypt the bearer token. Try again.',
+        )
+        return
+      }
 
       const repo = deps.dataSource.getRepository(OrgEhrConnection)
       let connection = await repo.findOne({ where: { orgId: org.id } })
@@ -357,12 +358,12 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       if (connection == null) {
         connection = repo.create({
           orgId: org.id,
-          bearerTokenSecretArn: secretArn,
+          bearerTokenCiphertext: ciphertext,
           bearerTokenPreview: preview,
           bearerTokenRotatedAt: now,
         })
       } else {
-        connection.bearerTokenSecretArn = secretArn
+        connection.bearerTokenCiphertext = ciphertext
         connection.bearerTokenPreview = preview
         connection.bearerTokenRotatedAt = now
       }
@@ -396,11 +397,8 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         res.status(204).end()
         return
       }
-      await deleteOrgEhrBearerToken(
-        deps.secretsManagerClient,
-        deps.secrets,
-        connection.bearerTokenSecretArn,
-      )
+      // The ciphertext is a column, so it is removed with the row. No second
+      // store to clean up and no orphan left behind.
       await deps.dataSource.getRepository(OrgEhrConnection).remove(connection)
 
       if (req.audit != null) {
@@ -431,9 +429,11 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       try {
-        const token = await getOrgEhrBearerToken(deps.secrets, connection.bearerTokenSecretArn, {
-          forceRefresh: true,
-        })
+        const token = await getOrgEhrBearerTokenPlaintext(
+          deps.encryptedFields,
+          org.slug,
+          connection.bearerTokenCiphertext,
+        )
         const client = new SunoClient({ baseUrl: getSunoApiBaseUrl(), token })
         const result = await client.verifyCredentials()
         const now = new Date()

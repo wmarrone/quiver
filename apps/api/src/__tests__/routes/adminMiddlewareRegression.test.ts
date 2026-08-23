@@ -142,6 +142,7 @@ describe('admin route middleware is invoked (not factory reference)', () => {
         dataSource: thinDataSource(),
         secrets: {} as SecretsLoader,
         secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
         cognito,
       }),
     )
@@ -163,6 +164,7 @@ describe('admin route middleware is invoked (not factory reference)', () => {
         dataSource: thinDataSource(),
         secrets: {} as SecretsLoader,
         secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
         cognito,
       }),
     )

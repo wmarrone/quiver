@@ -1,4 +1,3 @@
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import express, { type RequestHandler } from 'express'
 import { Router } from 'express'
 import request from 'supertest'
@@ -12,17 +11,11 @@ import { createAuthDomainController } from '../../controllers/authDomainControll
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import type { AuthDomainSyncService } from '../../services/authDomainSync/AuthDomainSyncService'
-import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
+import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import type { AuditLogWriter } from '../../services/audit/AuditLogWriter'
 
-const putSecret = vi.hoisted(() =>
-  vi.fn().mockResolvedValue({ secretArn: 'arn:aws:secretsmanager:us-east-2:1:secret:test' }),
-)
 const verifyTxt = vi.hoisted(() => vi.fn())
-
-vi.mock('../../services/authDomainSync/AuthDomainSecretWriter', () => ({
-  putAuthDomainOidcClientSecret: putSecret,
-}))
+const encryptField = vi.hoisted(() => vi.fn().mockResolvedValue('v1:client-secret-ciphertext'))
 
 vi.mock('../../services/authDomainSync/DnsVerifier', () => ({
   verifyAuthDomainTxtRecord: verifyTxt,
@@ -300,16 +293,16 @@ function makeApp(
       auditLog.push(e)
     }),
   }
-  const secrets = { clearCache: vi.fn() } as unknown as SecretsLoader
   const fullSync = {
     repairAppClientIdpAttachments: vi.fn().mockResolvedValue({ repaired: [], errors: [] }),
     ...sync,
   }
   const c = createAuthDomainController({
     dataSource,
-    secrets,
-    secretsManagerClient: {} as unknown as SecretsManagerClient,
-    envName: 'test',
+    encryptedFields: {
+      encrypt: encryptField,
+      decrypt: vi.fn(),
+    } as unknown as EncryptedFieldService,
     sync: fullSync as AuthDomainSyncService,
   })
   const r = Router()
@@ -334,11 +327,11 @@ function makeApp(
 
 describe('auth domain HTTP handlers', () => {
   beforeEach(() => {
-    putSecret.mockClear()
+    encryptField.mockClear()
     verifyTxt.mockClear()
   })
 
-  it('POST create OIDC stores secret ARN, unverified, verification_record', async () => {
+  it('POST create OIDC encrypts the client secret, unverified, verification_record', async () => {
     const { domains, dataSource } = makeStore()
     const o = new Org()
     o.slug = 'acme'
@@ -370,13 +363,20 @@ describe('auth domain HTTP handlers', () => {
     expect(auditLog.some((e) => (e as { action: string }).action === 'AUTH_DOMAIN_CREATED')).toBe(
       true,
     )
-    expect(putSecret).toHaveBeenCalled()
+    expect(encryptField).toHaveBeenCalledWith(
+      'supersecret',
+      expect.objectContaining({ purpose: 'auth_domain.oidc_client_secret' }),
+    )
     expect(res.body.syncStatus).toBe('unverified')
     expect(res.body.verificationRecord?.host).toBe('_quiver-verify.mail.acme.com')
     expect(res.body.verificationRecord?.value).toMatch(/^quiver-verify=/)
-    expect(res.body.providerConfig.oidc_client_secret_secret_arn).toContain('arn:')
     expect(res.body.providerConfig.client_secret).toBeUndefined()
+    expect(res.body.providerConfig.oidc_client_secret_secret_arn).toBeUndefined()
     expect(domains).toHaveLength(1)
+    // The plaintext never lands in provider_config, and the ciphertext lives in
+    // its own column so it cannot ride along in that allow-by-default bag.
+    expect(domains[0]!.providerConfig).not.toHaveProperty('client_secret')
+    expect(domains[0]!.oidcClientSecretCiphertext).toBe('v1:client-secret-ciphertext')
   })
 
   it('POST verify happy path: DNS ok then provision → active', async () => {
@@ -904,7 +904,7 @@ describe('auth domain HTTP handlers', () => {
       expect(res.body.syncStatus).toBe('active')
       expect(res.body.impersonationOnly).toBe(true)
       expect(res.body.verificationRecord).toBeNull()
-      expect(putSecret).not.toHaveBeenCalled()
+      expect(encryptField).not.toHaveBeenCalled()
       expect(domains[0]!.syncStatus).toBe('active')
       expect(domains[0]!.verificationToken).toBeNull()
     } finally {
@@ -983,7 +983,7 @@ describe('auth domain HTTP handlers', () => {
           },
         })
       expect(res.status).toBe(400)
-      expect(putSecret).not.toHaveBeenCalled()
+      expect(encryptField).not.toHaveBeenCalled()
     } finally {
       if (prev === undefined) {
         delete process.env.QUIVER_ENV
@@ -991,5 +991,81 @@ describe('auth domain HTTP handlers', () => {
         process.env.QUIVER_ENV = prev
       }
     }
+  })
+
+  // The DTO is a whitelist, so this fails the moment someone spreads the entity
+  // into a response — the mistake that would ship the client secret to the
+  // operator UI (ADR-0005 rule 4).
+  describe('response DTO carries no secret material', () => {
+    async function seeded() {
+      const { domains, dataSource } = makeStore()
+      const o = new Org()
+      o.id = 1
+      o.slug = 'acme'
+      o.name = 'Acme'
+      o.type = 1
+      o.isHipaaCe = false
+      o.deactivatedAt = null
+      await (dataSource.getRepository(Org) as { save: (x: Org) => Promise<Org> }).save(o)
+
+      const ad = new AuthDomain()
+      ad.id = 1
+      ad.slug = 'authdomainslug1234567890'
+      ad.orgId = 1
+      ad.domain = 'mail.acme.com'
+      ad.providerType = 'oidc_generic'
+      ad.cognitoIdpName = 'idp-acme'
+      // A row that still carries the pre-migration pointer alongside the new
+      // column, which is exactly the state the backfill leaves behind.
+      ad.providerConfig = {
+        client_id: 'cid',
+        oidc_issuer: 'https://issuer.example',
+        oidc_client_secret_secret_arn: 'arn:aws:secretsmanager:us-east-2:1:secret:legacy',
+      }
+      ad.oidcClientSecretCiphertext = 'v1:should-never-be-serialized'
+      ad.verificationToken = null
+      ad.verifiedAt = new Date('2026-01-01T00:00:00.000Z')
+      ad.syncStatus = 'active'
+      ad.allowJitProvisioning = false
+      ad.emailOtpLoginEnabled = false
+      ad.deactivatedAt = null
+      ad.createdAt = new Date('2026-01-01T00:00:00.000Z')
+      ad.updatedAt = new Date('2026-01-01T00:00:00.000Z')
+      domains.push(ad)
+
+      const sync = {
+        provisionAfterVerify: vi.fn(),
+        updateCognitoIdp: vi.fn(),
+        deleteCognitoIdp: vi.fn(),
+        listDrift: vi.fn().mockResolvedValue([]),
+      }
+      return makeApp(dataSource, sync)
+    }
+
+    function expectNoSecrets(body: Record<string, unknown>): void {
+      expect(body).not.toHaveProperty('oidcClientSecretCiphertext')
+      expect(body).not.toHaveProperty('oidc_client_secret_ciphertext')
+      const config = body.providerConfig as Record<string, unknown>
+      expect(config).not.toHaveProperty('client_secret')
+      expect(config).not.toHaveProperty('oidc_client_secret_secret_arn')
+      expect(JSON.stringify(body)).not.toContain('should-never-be-serialized')
+      expect(JSON.stringify(body)).not.toContain('arn:aws:secretsmanager')
+    }
+
+    it('GET /auth-domains/:slug omits ciphertext and legacy ARN', async () => {
+      const { app } = await seeded()
+      const res = await request(app).get('/auth-domains/authdomainslug1234567890')
+      expect(res.status).toBe(200)
+      expect(res.body.providerConfig.client_id).toBe('cid')
+      expectNoSecrets(res.body as Record<string, unknown>)
+    })
+
+    it('GET /orgs/:orgSlug/auth-domains omits ciphertext and legacy ARN', async () => {
+      const { app } = await seeded()
+      const res = await request(app).get('/orgs/acme/auth-domains')
+      expect(res.status).toBe(200)
+      expect(res.body).toHaveLength(1)
+      expectNoSecrets(res.body[0] as Record<string, unknown>)
+    })
   })
 })

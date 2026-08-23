@@ -1,6 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import type {
   ExternalCredentialHostTypeKey,
   ExternalCredentialResponse,
@@ -16,7 +15,6 @@ import {
   patchExternalCredentialRequestSchema,
   rotateExternalCredentialSecretRequestSchema,
 } from '@quiver/types'
-import { getEnvName } from '../config/env'
 import { Equipment } from '../entities/Equipment'
 import { ExternalCredential } from '../entities/ExternalCredential'
 import { ExternalCredentialRotation } from '../entities/ExternalCredentialRotation'
@@ -37,12 +35,11 @@ import {
 } from '../services/authz/resolveNonclinicalScope'
 import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
 import {
-  deleteExternalCredentialSecret,
-  getExternalCredentialSecret,
-  putExternalCredentialSecret,
-} from '../services/externalCredentials/ExternalCredentialSecretWriter'
-import { previewPassword } from '../services/externalCredentials/passwordPreview'
-import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+  getExternalCredentialPassword,
+  putExternalCredentialPassword,
+} from '../services/externalCredentials/ExternalCredentialSecretStore'
+import { previewPassword } from '../services/crypto/passwordPreview'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
@@ -357,8 +354,33 @@ async function appendRotation(
 
 export type ExternalCredentialControllerDeps = {
   dataSource: DataSource
-  secrets: SecretsLoader
-  secretsManagerClient: SecretsManagerClient
+  encryptedFields: EncryptedFieldService
+}
+
+/**
+ * Encryption and decryption failures are upstream (KMS) failures, not bad
+ * requests. A corrupt or unreadable ciphertext must never render as a blank
+ * password (ADR-0005 rule 3), so every path that touches the store maps failure
+ * onto the same 502.
+ */
+function sendSecretUnavailable(res: Response): void {
+  sendProblem(
+    res,
+    502,
+    PROBLEM_TYPES.upstreamError,
+    'Secret unavailable',
+    'Could not load the credential secret. Try rotating it.',
+  )
+}
+
+function sendSecretWriteFailed(res: Response): void {
+  sendProblem(
+    res,
+    502,
+    PROBLEM_TYPES.upstreamError,
+    'Secret unavailable',
+    'Could not encrypt the credential password. Try again.',
+  )
 }
 
 export function createExternalCredentialController(deps: ExternalCredentialControllerDeps): {
@@ -370,7 +392,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
   reveal: RequestHandler
   remove: RequestHandler
 } {
-  const { dataSource, secrets, secretsManagerClient } = deps
+  const { dataSource, encryptedFields } = deps
 
   return {
     list: async (req: Request, res: Response) => {
@@ -520,23 +542,20 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
 
-      const org = await dataSource.getRepository(Org).findOne({ where: { id: host.orgId } })
-      if (org == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-        return
-      }
-
       const credentialSlug = generateSlug()
       const preview = previewPassword(v.password)
       const username = v.username ?? null
-      const { secretArn } = await putExternalCredentialSecret(
-        secretsManagerClient,
-        secrets,
-        getEnvName(),
-        org.slug,
-        credentialSlug,
-        { username, password: v.password },
-      )
+      let passwordCiphertext: string
+      try {
+        passwordCiphertext = await putExternalCredentialPassword(
+          encryptedFields,
+          credentialSlug,
+          v.password,
+        )
+      } catch {
+        sendSecretWriteFailed(res)
+        return
+      }
 
       const now = new Date()
       const hostTypeCode = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(hostType)!.code
@@ -548,7 +567,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         label: v.label,
         portalUrl: v.portalUrl ?? null,
         username,
-        passwordSecretArn: secretArn,
+        passwordCiphertext,
         passwordPreview: preview,
         passwordRotatedAt: now,
         notes: v.notes ?? null,
@@ -558,11 +577,8 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       try {
         saved = await dataSource.getRepository(ExternalCredential).save(row)
       } catch (err) {
-        try {
-          await deleteExternalCredentialSecret(secretsManagerClient, secrets, secretArn)
-        } catch {
-          // best-effort cleanup
-        }
+        // Nothing to roll back: the ciphertext only ever existed on the row that
+        // failed to insert. There is no second store to clean up.
         if (isMysqlDuplicateKeyError(err)) {
           sendProblem(res, 409, PROBLEM_TYPES.conflict, 'External credential conflict')
           return
@@ -646,47 +662,10 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         changed.push('portalUrl')
       }
       if (v.username !== undefined) {
+        // The username is a plain column, and the ciphertext holds only the
+        // password, so a rename no longer has to decrypt and re-encrypt anything.
         row.username = v.username
         changed.push('username')
-        // Keep SM username in sync when metadata username changes (password unchanged).
-        if (row.passwordSecretArn == null || row.passwordSecretArn.length === 0) {
-          sendProblem(
-            res,
-            502,
-            PROBLEM_TYPES.upstreamError,
-            'Secret unavailable',
-            'Could not sync username to the credential secret. Try rotating it.',
-          )
-          return
-        }
-        try {
-          const current = await getExternalCredentialSecret(secrets, row.passwordSecretArn, {
-            forceRefresh: true,
-          })
-          const org = await dataSource.getRepository(Org).findOne({ where: { id: row.orgId } })
-          if (org == null) {
-            sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-            return
-          }
-          await putExternalCredentialSecret(
-            secretsManagerClient,
-            secrets,
-            getEnvName(),
-            org.slug,
-            row.slug,
-            { username: v.username, password: current.password },
-            { allowOverwrite: true },
-          )
-        } catch {
-          sendProblem(
-            res,
-            502,
-            PROBLEM_TYPES.upstreamError,
-            'Secret unavailable',
-            'Could not sync username to the credential secret. Try rotating it.',
-          )
-          return
-        }
       }
       if (v.notes !== undefined) {
         row.notes = v.notes
@@ -757,26 +736,21 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
 
-      const org = await dataSource.getRepository(Org).findOne({ where: { id: row.orgId } })
-      if (org == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+      const preview = previewPassword(v.password)
+      let rotatedCiphertext: string
+      try {
+        rotatedCiphertext = await putExternalCredentialPassword(
+          encryptedFields,
+          row.slug,
+          v.password,
+        )
+      } catch {
+        sendSecretWriteFailed(res)
         return
       }
 
-      const username = v.username !== undefined ? v.username : row.username
-      const preview = previewPassword(v.password)
-      const { secretArn } = await putExternalCredentialSecret(
-        secretsManagerClient,
-        secrets,
-        getEnvName(),
-        org.slug,
-        row.slug,
-        { username, password: v.password },
-        { allowOverwrite: true },
-      )
-
       const now = new Date()
-      row.passwordSecretArn = secretArn
+      row.passwordCiphertext = rotatedCiphertext
       row.passwordPreview = preview
       row.passwordRotatedAt = now
       if (v.username !== undefined) {
@@ -886,30 +860,11 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
 
-      if (row.passwordSecretArn == null || row.passwordSecretArn.length === 0) {
-        sendProblem(
-          res,
-          502,
-          PROBLEM_TYPES.upstreamError,
-          'Secret unavailable',
-          'Could not load the credential secret. Try rotating it.',
-        )
-        return
-      }
-
-      let payload: { username: string | null; password: string }
+      let password: string
       try {
-        payload = await getExternalCredentialSecret(secrets, row.passwordSecretArn, {
-          forceRefresh: true,
-        })
+        password = await getExternalCredentialPassword(encryptedFields, row.slug, row)
       } catch {
-        sendProblem(
-          res,
-          502,
-          PROBLEM_TYPES.upstreamError,
-          'Secret unavailable',
-          'Could not load the credential secret. Try rotating it.',
-        )
+        sendSecretUnavailable(res)
         return
       }
 
@@ -932,9 +887,8 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
 
       res.setHeader('Cache-Control', 'no-store')
       const body: RevealExternalCredentialResponse = {
-        // DB username is the display source of truth; SM carries the password.
         username: row.username,
-        password: payload.password,
+        password,
       }
       res.json(body)
     },
@@ -971,19 +925,8 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
 
       const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
-      if (row.passwordSecretArn != null && row.passwordSecretArn.length > 0) {
-        try {
-          await deleteExternalCredentialSecret(
-            secretsManagerClient,
-            secrets,
-            row.passwordSecretArn,
-          )
-        } catch {
-          // Continue soft-delete even if secret already gone.
-        }
-      }
       row.deactivatedAt = new Date()
-      row.passwordSecretArn = null
+      row.passwordCiphertext = null
       await dataSource.getRepository(ExternalCredential).save(row)
 
       if (req.audit) {

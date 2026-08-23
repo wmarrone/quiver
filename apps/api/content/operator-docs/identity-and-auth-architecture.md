@@ -178,7 +178,7 @@ One row per email-domain → identity-provider binding. Each row owns the lifecy
 
 `org_id` is the **owning org** (Cognito + DNS lifecycle, shown first in admin UI). Additional orgs that may invite users or receive JIT sign-ins are linked via `auth_domain_org_membership` (§2.5.1).
 
-OIDC `client_secret` values are **never** stored in `provider_config`. They are written to AWS Secrets Manager and the row keeps only the secret ARN (key `oidc_client_secret_secret_arn`). See §7.4.
+OIDC `client_secret` values are **never** stored in `provider_config`. They are encrypted into the row's own `oidc_client_secret_ciphertext` column (purpose `auth_domain.oidc_client_secret`, subject = the domain slug). A dedicated column rather than a `provider_config` key, because `provider_config` is an allow-by-default bag of operator-supplied values that is serialized into API responses. See §7.4 and [Secrets and encryption](secrets-and-encryption.md).
 
 **Source:** [apps/api/src/entities/AuthDomain.ts](../apps/api/src/entities/AuthDomain.ts).
 
@@ -643,7 +643,7 @@ stateDiagram-v2
 1. Resolve owning org by slug.
 2. Validate body via Zod ([createAuthDomainRequestSchema](../packages/types/src/schemas/authDomains.ts)). Provider-specific rules (OIDC needs `client_id` + `client_secret`; SAML needs metadata) are enforced by `superRefine`. For `cognito_native`, optional `email_otp_login_enabled` is persisted on the row (column `email_otp_login_enabled`) when true.
 3. Generate a verification token: `quiver-verify=<32-char base32>` ([newAuthDomainDnsVerificationValue](../apps/api/src/util/verificationToken.ts)).
-4. For OIDC providers: write `client_secret` to Secrets Manager at `quiver/{env}/auth-domain/{slug}/client_secret` ([putAuthDomainOidcClientSecret](../apps/api/src/services/authDomainSync/AuthDomainSecretWriter.ts)). Store the secret ARN in `provider_config.oidc_client_secret_secret_arn` and **strip** the raw secret from the row.
+4. For OIDC providers: encrypt `client_secret` into `oidc_client_secret_ciphertext` ([putAuthDomainClientSecret](../apps/api/src/services/authDomainSync/AuthDomainSecretStore.ts)) and **strip** the raw secret from `provider_config`. The secret is capped at 256 characters by the schema (measured IdP secrets are 41 characters) so an oversized value fails as a `400` rather than inside KMS.
 5. Insert the row with `sync_status = 'unverified'`.
 6. Audit `AUTH_DOMAIN_CREATED`.
 7. Return the row, including the `verificationRecord` (host = `_quiver-verify.<domain>`, value = the token).
@@ -663,7 +663,7 @@ Synchronous one-call verification.
 [AuthDomainSyncService.provisionAfterVerify](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) and [CognitoProvisioningService](../apps/api/src/services/cognito/CognitoProvisioningService.ts):
 
 - For `cognito_native`, no Cognito IdP is created; row goes from `verified` to `active` directly with `cognito_idp_name = null`.
-- For OIDC: `CreateIdentityProvider` with `ProviderType: 'OIDC'`, sourcing `client_secret` from Secrets Manager and `oidc_issuer` from config (or built-in defaults for `google_workspace` / `microsoft_entra` with `tenant_id`).
+- For OIDC: `CreateIdentityProvider` with `ProviderType: 'OIDC'` and `oidc_issuer` from config (or built-in defaults for `google_workspace` / `microsoft_entra` with `tenant_id`). `AuthDomainSyncService` decrypts the client secret from the row and passes it in on `AuthDomainCognitoInput`; `CognitoProvisioningService` reads no store of its own. A missing or unreadable ciphertext fails the sync loudly (`COGNITO_SYNC_FAILED`) rather than configuring an IdP with an empty secret, which would break every federated sign-in through it.
 - For SAML: `CreateIdentityProvider` with `ProviderType: 'SAML'` and either `MetadataURL` or `MetadataFile`.
 - The Cognito `ProviderName` is normalized as `idp-<slug>` truncated to 20 characters (Cognito limit).
 - After a federated IdP is created, Quiver calls `UpdateUserPoolClient` to append that `ProviderName` to the central app client's `SupportedIdentityProviders` (Managed Login). Without this, users would hit Cognito `/error` ("Login option is not available") when Quiver passes `identity_provider=<cognitoIdpName>`. The app client id comes from `COGNITO_APP_CLIENT_ID`.
@@ -675,7 +675,7 @@ On Cognito failure, the row is reverted to `verified` and an audit row of action
 
 Only `provider_config` is mutable. The PATCH body shape is constrained by `patchAuthDomainRequestSchema(currentProviderType)` so provider type cannot be changed in place.
 
-- If `client_secret` is included for an OIDC row, it is written to Secrets Manager and stripped from `provider_config`; the ARN is updated.
+- If `client_secret` is included for an OIDC row, it is re-encrypted into `oidc_client_secret_ciphertext` in place and stripped from `provider_config`.
 - The DB save and `cognito.UpdateIdentityProvider` happen inside one transaction; on failure the response is `502` `/problems/upstream-error` with no DB changes.
 - Audit `AUTH_DOMAIN_UPDATED` on success; `COGNITO_SYNC_FAILED` (`phase: 'update'`) on failure.
 
@@ -874,25 +874,27 @@ All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env
 | `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                          |
 | `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                               |
 | `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                               |
+| `APP_FIELDS_KMS_KEY_ARN`                                        | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)       |
 
 ### 10.2 Secrets Manager paths
 
 Names are constructed by static helpers on [SecretsLoader](../apps/api/src/services/secrets/SecretsLoader.ts):
 
-| Helper                                        | Name template                                   | Contents                             |
-| --------------------------------------------- | ----------------------------------------------- | ------------------------------------ |
-| `secretNameDbCredentials(env)`                | `quiver/{env}/db-credentials`                   | DB user / password (JSON)            |
-| `secretNameSessionSecret(env)`                | `quiver/{env}/session-secret`                   | Express session signing secret       |
-| `secretNameCognitoAppClient(env)`             | `quiver/{env}/cognito-app-client`               | `{ clientId, clientSecret }` JSON    |
-| `secretNameAuthDomainClientSecret(env, slug)` | `quiver/{env}/auth-domain/{slug}/client_secret` | OIDC `client_secret` per auth domain |
+| Helper                            | Name template                     | Contents                          |
+| --------------------------------- | --------------------------------- | --------------------------------- |
+| `secretNameDbCredentials(env)`    | `quiver/{env}/db-credentials`     | DB user / password (JSON)         |
+| `secretNameSessionSecret(env)`    | `quiver/{env}/session-secret`     | Express session signing secret    |
+| `secretNameCognitoAppClient(env)` | `quiver/{env}/cognito-app-client` | `{ clientId, clientSecret }` JSON |
+
+Only **system-wide** secrets live here. There is deliberately no helper for a per-org or per-auth-domain name: org-scoped values (OIDC client secrets, EHR bearer tokens, portal passwords) are encrypted columns instead — see [Secrets and encryption](secrets-and-encryption.md).
 
 `SecretsLoader` caches values in-process for 5 minutes (configurable). Call `clearCache()` after a rotation, or pass `forceRefresh: true` per call.
 
 ### 10.3 AWS resources used at runtime
 
 - **Cognito User Pool** — single pool per environment. Holds the central App Client and one IdP per active non-native auth domain. Region-locked to `us-east-2` / `us-west-2` for HIPAA workloads (per [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) §4).
-- **Secrets Manager** — session secret, DB credentials, Cognito app client, per-domain OIDC client secrets.
-- **KMS** — Customer Managed Key (see [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) §3) protects S3-stored audit-trail copies (CloudTrail). The application's database encryption is the RDS / Aurora KMS key.
+- **Secrets Manager** — session secret, DB credentials, Cognito app client. System-wide values only.
+- **KMS** — Customer Managed Key (see [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md) §3) protects S3-stored audit-trail copies (CloudTrail). The application's database encryption is the RDS / Aurora KMS key. A separate per-environment **app-fields** key backs the encrypted columns, including each auth domain's OIDC client secret.
 - **DNS (public)** — read-only TXT lookups against the customer's domain at `_quiver-verify.<domain>` (no AWS resource).
 
 ### 10.4 Identity (IAM)
@@ -901,7 +903,8 @@ The API runs under an ECS task role; there are no IAM users or static access key
 
 - `cognito-idp:DescribeUserPool`, `cognito-idp:CreateIdentityProvider`, `UpdateIdentityProvider`, `DeleteIdentityProvider`, `DescribeIdentityProvider`, `ListIdentityProviders` on the configured user pool.
 - `cognito-idp:InitiateAuth` (used for refresh-token flow when the app client is confidential).
-- `secretsmanager:GetSecretValue`, `CreateSecret`, `PutSecretValue`, `DescribeSecret` on the four name patterns above.
+- `secretsmanager:GetSecretValue` on the system-wide name patterns above. The role no longer needs `CreateSecret` or `PutSecretValue`: nothing in a request path writes a secret any more.
+- `kms:Encrypt`, `kms:Decrypt`, `kms:DescribeKey` on the per-environment app-fields key, subject to the required encryption context.
 - Standard logging permissions to CloudWatch Logs.
 
 Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-role.policy.json).

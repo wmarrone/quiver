@@ -10,12 +10,15 @@ locals {
       replace(
         replace(
           replace(
-            file("${path.module}/../../../docs/iam/api-task-role.policy.json"),
-            "<env>", local.env
+            replace(
+              file("${path.module}/../../../docs/iam/api-task-role.policy.json"),
+              "<env>", local.env
+            ),
+            "<pool-id>", module.cognito.user_pool_id
           ),
-          "<pool-id>", module.cognito.user_pool_id
+          "<hipaa-prod-account-id>", local.hipaa_account_id
         ),
-        "<hipaa-prod-account-id>", local.hipaa_account_id
+        "<app-fields-kms-key-arn>", local.app_fields_kms_key_arn
       )
     )
   })
@@ -104,8 +107,8 @@ module "ecs_service" {
     # docs/operational-documents-storage.md.
     DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
 
-    # Central CMK for Secrets Manager CreateSecret (external credentials, etc.).
-    SECRETS_MANAGER_KMS_KEY_ARN = local.central_cmk_arn
+    # App-fields CMK for org-scoped DB field encryption (ADR-0005).
+    APP_FIELDS_KMS_KEY_ARN = local.app_fields_kms_key_arn
   }
 
   # ECS injects each JSON key from the db-credentials secret as the named env

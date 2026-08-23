@@ -353,8 +353,8 @@ export function ExternalCredentialRowActions({ credential }: ExternalCredentialR
           <DialogHeader>
             <DialogTitle>Deactivate credential</DialogTitle>
             <DialogDescription>
-              Removes the stored password from Secrets Manager. Rotation history is kept. This
-              cannot be undone without creating a new credential.
+              Erases the stored encrypted password. Rotation history is kept. This cannot be undone
+              without creating a new credential.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

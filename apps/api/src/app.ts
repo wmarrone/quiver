@@ -1,3 +1,4 @@
+import { KMSClient } from '@aws-sdk/client-kms'
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { S3Client } from '@aws-sdk/client-s3'
 import cookieParser from 'cookie-parser'
@@ -10,6 +11,7 @@ import type { DataSource } from 'typeorm'
 import passport from 'passport'
 import {
   getApiPublicBaseUrl,
+  getAppFieldsKmsKeyArn,
   getAppVersion,
   getCognitoAppClientId,
   getCognitoUserPoolId,
@@ -60,6 +62,7 @@ import {
   type CognitoProvisioningService,
 } from './services/cognito/CognitoProvisioningService'
 import { SecretsLoader } from './services/secrets/SecretsLoader'
+import { EncryptedFieldService } from './services/crypto/EncryptedFieldService'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
@@ -83,6 +86,8 @@ export type CreateAppOptions = {
   dataSource: DataSource
   secrets: SecretsLoader
   secretsManagerClient: SecretsManagerClient
+  /** Org-scoped field encryption (ADR-0005). Constructed in bootstrap or by the test harness. */
+  encryptedFields: EncryptedFieldService
   /**
    * Integration/E2E only: skip live Cognito JWKS and inject a mock provisioning service.
    * When set, both overrides must be provided.
@@ -115,7 +120,7 @@ export async function resolveSessionMaterial(
 export async function createApp(
   opts: CreateAppOptions,
 ): Promise<{ app: ReturnType<typeof express> }> {
-  const { dataSource, secrets, secretsManagerClient } = opts
+  const { dataSource, secrets, secretsManagerClient, encryptedFields } = opts
   const envName = getEnvName()
   const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
   const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
@@ -132,10 +137,8 @@ export async function createApp(
       getAwsRegion(),
       getCognitoUserPoolId(),
       getCognitoAppClientId(),
-      secrets,
-      envName,
     )
-  const authDomainSync = new AuthDomainSyncService(dataSource, prov)
+  const authDomainSync = new AuthDomainSyncService(dataSource, prov, encryptedFields)
   try {
     const { repaired, errors } = await authDomainSync.repairAppClientIdpAttachments()
     for (const r of repaired) {
@@ -248,6 +251,7 @@ export async function createApp(
     dataSource,
     secrets,
     secretsManagerClient,
+    encryptedFields,
     cognito: prov,
   }
   app.use('/api', ...apiPrincipalStack)
@@ -273,9 +277,9 @@ export async function createApp(
   app.use('/api/documents', createDocumentsRouter(dataSource, documentStorage))
   app.use(
     '/api/external-credentials',
-    createExternalCredentialsRouter({ dataSource, secrets, secretsManagerClient }),
+    createExternalCredentialsRouter({ dataSource, encryptedFields }),
   )
-  app.use('/api/cdr', createCdrRouter({ dataSource, secrets, secretsManagerClient }))
+  app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
@@ -304,10 +308,16 @@ export async function createApp(
 export async function bootstrapWithDefaultDataSource(): Promise<{
   app: ReturnType<typeof express>
 }> {
-  const secretsManagerClient = new SecretsManagerClient({ region: getAwsRegion() })
+  const region = getAwsRegion()
+  const secretsManagerClient = new SecretsManagerClient({ region })
   const secrets = new SecretsLoader(secretsManagerClient)
+  const encryptedFields = new EncryptedFieldService({
+    kms: new KMSClient({ region }),
+    keyArn: getAppFieldsKmsKeyArn(),
+    env: getEnvName(),
+  })
   if (!AppDataSource.isInitialized) {
     await AppDataSource.initialize()
   }
-  return createApp({ dataSource: AppDataSource, secrets, secretsManagerClient })
+  return createApp({ dataSource: AppDataSource, secrets, secretsManagerClient, encryptedFields })
 }

@@ -51,8 +51,7 @@ function emptyKindCounts(): KindCounts {
 function makeService(dataSource: DataSource): CdrHarvestService {
   return new CdrHarvestService({
     dataSource,
-    secrets: {} as never,
-    secretsManagerClient: {} as never,
+    encryptedFields: {} as never,
   })
 }
 

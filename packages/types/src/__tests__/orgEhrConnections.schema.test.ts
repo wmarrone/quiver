@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import {
+  BEARER_TOKEN_MAX_BYTES,
+  BEARER_TOKEN_MAX_LENGTH,
+  putBearerTokenSchema,
+} from '../schemas/orgEhrConnections'
+
+describe('putBearerTokenSchema', () => {
+  it('accepts a token at the maximum character length', () => {
+    const token = 'a'.repeat(BEARER_TOKEN_MAX_LENGTH)
+    expect(putBearerTokenSchema.parse({ bearerToken: token }).bearerToken).toBe(token)
+  })
+
+  it('rejects a token one character over the cap', () => {
+    // The cap exists so an oversized token fails at the edge with a 400 instead
+    // of inside KMS, where the plaintext limit would surface as a 502.
+    const result = putBearerTokenSchema.safeParse({
+      bearerToken: 'a'.repeat(BEARER_TOKEN_MAX_LENGTH + 1),
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects a multibyte token under the character cap but over the byte cap', () => {
+    // Each 'あ' is 3 UTF-8 bytes. 200 chars → 600 bytes: under BEARER_TOKEN_MAX_LENGTH
+    // (512) but over BEARER_TOKEN_MAX_BYTES (512). The character-only gate would miss this.
+    const token = 'あ'.repeat(200)
+    expect(token.length).toBeLessThanOrEqual(BEARER_TOKEN_MAX_LENGTH)
+    expect(new TextEncoder().encode(token).length).toBeGreaterThan(BEARER_TOKEN_MAX_BYTES)
+    expect(putBearerTokenSchema.safeParse({ bearerToken: token }).success).toBe(false)
+  })
+
+  it('rejects a token below the minimum length', () => {
+    expect(putBearerTokenSchema.safeParse({ bearerToken: 'short' }).success).toBe(false)
+  })
+
+  it('rejects unknown keys so a secret cannot ride along', () => {
+    const result = putBearerTokenSchema.safeParse({
+      bearerToken: 'a'.repeat(32),
+      bearerTokenSecretArn: 'arn:aws:secretsmanager:us-east-2:1:secret:x',
+    })
+    expect(result.success).toBe(false)
+  })
+})

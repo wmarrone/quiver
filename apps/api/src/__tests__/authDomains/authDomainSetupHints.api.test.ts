@@ -13,6 +13,7 @@ function makeApp() {
     dataSource: {} as MountAuthDomainRoutesDeps['dataSource'],
     secrets: {} as MountAuthDomainRoutesDeps['secrets'],
     secretsManagerClient: {} as MountAuthDomainRoutesDeps['secretsManagerClient'],
+    encryptedFields: {} as MountAuthDomainRoutesDeps['encryptedFields'],
     cognito: {} as MountAuthDomainRoutesDeps['cognito'],
   }
   const platformOperator = testPrincipal({

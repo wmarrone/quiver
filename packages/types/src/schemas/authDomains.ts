@@ -26,6 +26,36 @@ export type AuthDomainSyncStatusValue = (typeof AUTH_DOMAIN_SYNC_STATUSES)[numbe
 /** Default OIDC authorize scopes for federated auth domains. */
 export const DEFAULT_OIDC_AUTHORIZE_SCOPES = 'openid email profile'
 
+/**
+ * Ceiling for an IdP OIDC client secret.
+ *
+ * Measured 2026-08-22 from live Secrets Manager entries (length only): Entra /
+ * generic OIDC secrets in test and prod are 41 characters / 41 bytes. Cap at
+ * 256 (~6×) so a longer IdP secret still fits, while staying well under the
+ * `EncryptedFieldService` 3072-byte plaintext guard. Oversized values are
+ * rejected at the edge with a 400 rather than failing inside KMS.
+ */
+export const OIDC_CLIENT_SECRET_MAX_LENGTH = 256
+
+/**
+ * UTF-8 byte ceiling. Kept equal to the character cap so a multibyte string that
+ * still fits the character limit cannot sail past Zod and fail inside KMS
+ * (`EncryptedFieldService.MAX_PLAINTEXT_BYTES` is the hard backstop at 3072).
+ */
+export const OIDC_CLIENT_SECRET_MAX_BYTES = 256
+
+const utf8ByteLength = (value: string): number => new TextEncoder().encode(value).length
+
+const clientSecretField = z
+  .string()
+  .max(
+    OIDC_CLIENT_SECRET_MAX_LENGTH,
+    `Client secret must be at most ${OIDC_CLIENT_SECRET_MAX_LENGTH} characters`,
+  )
+  .refine((v) => utf8ByteLength(v) <= OIDC_CLIENT_SECRET_MAX_BYTES, {
+    message: `Client secret must be at most ${OIDC_CLIENT_SECRET_MAX_BYTES} UTF-8 bytes`,
+  })
+
 /** Microsoft Entra v2.0 issuer URL pattern (tenant GUID or well-known alias). */
 const MICROSOFT_ENTRA_ISSUER_RE =
   /^https:\/\/login\.microsoftonline\.com\/(?:[0-9a-f-]+|common|organizations|consumers)\/v2\.0\/?$/i
@@ -63,7 +93,7 @@ export const createAuthDomainFormSchema = z
     providerType: providerTypeField,
     slug: z.union([slugField, z.literal('')]).optional(),
     clientId: z.string().optional(),
-    clientSecret: z.string().optional(),
+    clientSecret: clientSecretField.optional(),
     oidcIssuer: z.string().optional(),
     authorizeScopes: z.string().optional(),
     metadataUrl: z.string().optional(),
@@ -133,7 +163,7 @@ export const editAuthDomainFormSchema = z
   .object({
     providerType: providerTypeField,
     clientId: z.string().optional(),
-    clientSecret: z.string().optional(),
+    clientSecret: clientSecretField.optional(),
     oidcIssuer: z.string().optional(),
     authorizeScopes: z.string().optional(),
     metadataUrl: z.string().optional(),
@@ -206,6 +236,22 @@ function oidcConfigOk(
     }
   } else if (pc.client_secret != null && typeof pc.client_secret !== 'string') {
     errors.push('provider_config.client_secret must be a string if present')
+  }
+  if (
+    typeof pc.client_secret === 'string' &&
+    pc.client_secret.length > OIDC_CLIENT_SECRET_MAX_LENGTH
+  ) {
+    errors.push(
+      `provider_config.client_secret must be at most ${OIDC_CLIENT_SECRET_MAX_LENGTH} characters`,
+    )
+  }
+  if (
+    typeof pc.client_secret === 'string' &&
+    utf8ByteLength(pc.client_secret) > OIDC_CLIENT_SECRET_MAX_BYTES
+  ) {
+    errors.push(
+      `provider_config.client_secret must be at most ${OIDC_CLIENT_SECRET_MAX_BYTES} UTF-8 bytes`,
+    )
   }
   if (providerType === 'oidc_generic' || providerType === 'google_workspace') {
     if (
