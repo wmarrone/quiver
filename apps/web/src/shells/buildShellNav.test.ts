@@ -215,26 +215,34 @@ describe('buildShellNav', () => {
     const groups = buildShellNav({
       shell: 'operator',
       principal: principal({ homeIsAdmin: true }),
-      features: access(['bullseye.simulator']),
+      features: access(['bullseye.simulator', 'org-admin.users.manage']),
     })
     const admin = categoryGroup(groups, 'Administration')
     expect(admin).toBeDefined()
-    expect(admin?.items.map((i) => i.title)).toEqual(
+    const adminTitles = admin?.items.map((i) => i.title) ?? []
+    expect(adminTitles).toEqual(
       expect.arrayContaining([
         'Organizations',
         'Network Map',
         'Auth Domains',
         'Feature access',
+        'Platform Users',
+        'Platform settings',
         'Documentation',
       ]),
     )
+    expect(adminTitles.indexOf('Platform settings')).toBe(adminTitles.indexOf('Platform Users') + 1)
     expect(admin?.items.find((i) => i.title === 'Organizations')?.items).toBeUndefined()
+    expect(admin?.items.find((i) => i.title === 'Feature access')?.items).toBeUndefined()
+    expect(admin?.items.find((i) => i.title === 'Platform settings')?.items).toBeUndefined()
     const t = flattenNavTitles(groups)
     expect(t).toContain('Network Map')
     expect(t).not.toContain('Org network')
+    expect(t).not.toContain('Access')
     expect(t).toContain('Organizations')
     expect(t).toContain('Auth Domains')
     expect(t).toContain('Feature access')
+    expect(t).toContain('Platform settings')
     expect(t).toContain('Documentation')
     expect(categoryGroup(groups, 'Clinical')?.items.map((i) => i.title)).toContain(
       'Bullseye Simulator',

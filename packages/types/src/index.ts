@@ -285,6 +285,16 @@ export {
   type UserProvisioningStatusKey,
 } from './userProvisioningStatuses.js'
 export {
+  PLATFORM_SETTING_BY_KEY,
+  PLATFORM_SETTING_DEFINITIONS,
+  PLATFORM_SETTING_KEYS,
+  isPlatformSettingKey,
+  platformSettingCatalogDefault,
+  type PlatformSettingDefinition,
+  type PlatformSettingKey,
+  type PlatformSettingValueKind,
+} from './platformSettingsCatalog.js'
+export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
   EHR_SYSTEM_BY_KEY,
@@ -840,6 +850,12 @@ export type {
   PutFeatureAccessDefaultsRequest,
   PutOrgFeatureAccessOverridesRequest,
 } from './api/featureAccess.js'
+export type {
+  PlatformSettingSource,
+  PlatformSettingsMetaPayload,
+  PlatformSettingsPayload,
+  PutPlatformSettingsRequest,
+} from './api/platformSettings.js'
 export {
   accessFamiliesSchema,
   createOrgFormSchema,
@@ -984,6 +1000,10 @@ export {
   roleKeyOrWildcardSchema,
   roleKeySchema,
 } from './schemas/featureAccess.js'
+export {
+  platformSettingsMetaPayloadSchema,
+  putPlatformSettingsRequestSchema,
+} from './schemas/platformSettings.js'
 export {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,

@@ -36,6 +36,7 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
     createCdrRouter({
       dataSource: AppDataSource,
       encryptedFields: {} as never,
+      platformSettings: {} as never,
     }),
   )
   return app

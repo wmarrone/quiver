@@ -9,11 +9,12 @@ Where sensitive values live in Quiver, what operators see, and the rules enginee
 | Database credentials (`quiver/{env}/db-credentials`) | AWS Secrets Manager (ECS injects into the task) | The app cannot boot without them            |
 | Session signing secret                               | AWS Secrets Manager                             | System-wide, one per environment            |
 | Cognito app-client secret                            | AWS Secrets Manager                             | System-wide identity plumbing               |
+| Non-secret global tunables (Suno API client, etc.)   | Database `platform_setting` (plaintext)         | Operator-editable; never store a secret here |
 | External-credential portal passwords                 | Database column, KMS-encrypted                  | Org content; humans can reveal              |
 | EHR connection bearer tokens                         | Database column, KMS-encrypted                  | Org's own EHR credential; write-only        |
 | Auth-domain OIDC client secrets                      | Database column, KMS-encrypted                  | Belongs to a customer org's IdP; write-only |
 
-**Rule of thumb:** if the application needs the value to operate, or it is system-wide, it belongs in Secrets Manager. If it is data belonging to a user, an org, or their content, it belongs in the database under the encryption rules below.
+**Rule of thumb:** if the application needs the value to operate, or it is system-wide, it belongs in Secrets Manager. If it is data belonging to a user, an org, or their content, it belongs in the database under the encryption rules below. If it is a **non-secret global tunable** that operators should change without a redeploy, it belongs in `platform_setting` (Platform admin → Platform settings) — never put a secret there.
 
 The full decision record is [ADR-0005](adr/0005-application-field-encryption.md).
 

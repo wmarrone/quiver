@@ -7,6 +7,10 @@ import {
   createInternalFeatureAccessApi,
   type InternalFeatureAccessApi,
 } from './internalFeatureAccess.js'
+import {
+  createInternalPlatformSettingsApi,
+  type InternalPlatformSettingsApi,
+} from './internalPlatformSettings.js'
 import { createMeApi, type MeApi } from './me.js'
 import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
@@ -155,6 +159,7 @@ export class ApiClient implements ApiRequester {
   readonly auth: AuthApi
   readonly me: MeApi
   readonly internalFeatureAccess: InternalFeatureAccessApi
+  readonly internalPlatformSettings: InternalPlatformSettingsApi
   readonly orgs: OrgsApi
   readonly orgRelationships: OrgRelationshipsApi
   readonly authDomains: AuthDomainsApi
@@ -192,6 +197,7 @@ export class ApiClient implements ApiRequester {
     this.auth = createAuthApi(this)
     this.me = createMeApi(this)
     this.internalFeatureAccess = createInternalFeatureAccessApi(this)
+    this.internalPlatformSettings = createInternalPlatformSettingsApi(this)
     this.orgs = createOrgsApi(this)
     this.orgRelationships = createOrgRelationshipsApi(this)
     this.authDomains = createAuthDomainsApi(this)

@@ -10,10 +10,12 @@ import { requireAnyFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
 import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 
 export type MountCdrRoutesDeps = {
   dataSource: DataSource
   encryptedFields: EncryptedFieldService
+  platformSettings: PlatformSettingsService
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {

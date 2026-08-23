@@ -144,6 +144,13 @@ describe('admin route middleware is invoked (not factory reference)', () => {
         secretsManagerClient: {} as SecretsManagerClient,
         encryptedFields: {} as never,
         cognito,
+        platformSettings: {
+          getEffective: vi.fn(),
+          replaceAll: vi.fn(),
+          clearAll: vi.fn(),
+          clearCache: vi.fn(),
+          getSunoClientOptions: vi.fn(),
+        } as never,
       }),
     )
     const res = await request(app).get('/api/auth-domains/any-slug').timeout(3000)
@@ -166,9 +173,43 @@ describe('admin route middleware is invoked (not factory reference)', () => {
         secretsManagerClient: {} as SecretsManagerClient,
         encryptedFields: {} as never,
         cognito,
+        platformSettings: {
+          getEffective: vi.fn(),
+          replaceAll: vi.fn(),
+          clearAll: vi.fn(),
+          clearCache: vi.fn(),
+          getSunoClientOptions: vi.fn(),
+        } as never,
       }),
     )
     const res = await request(app).post('/api/internal/auth-domains/reconcile').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('internal platform-settings: GET without principal returns 401 quickly', async () => {
+    const cognito = {
+      listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [] }),
+    } as unknown as CognitoProvisioningService
+    const app = express()
+    mountNoPrincipal(
+      app,
+      '/api/internal',
+      createInternalAuthDomainsRouter({
+        dataSource: thinDataSource(),
+        secrets: {} as SecretsLoader,
+        secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
+        cognito,
+        platformSettings: {
+          getEffective: vi.fn(),
+          replaceAll: vi.fn(),
+          clearAll: vi.fn(),
+          clearCache: vi.fn(),
+          getSunoClientOptions: vi.fn(),
+        } as never,
+      }),
+    )
+    const res = await request(app).get('/api/internal/platform-settings').timeout(3000)
     expect(res.status).toBe(401)
   })
 })

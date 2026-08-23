@@ -60,6 +60,7 @@ describe('CDR lists stay practice-wide', () => {
     const c = createCdrPatientController({
       dataSource,
       encryptedFields: {} as never,
+      platformSettings: {} as never,
     })
     await c.list(
       { principal: unitPrincipal, query: {}, audit: undefined } as unknown as Request,
@@ -79,6 +80,7 @@ describe('CDR lists stay practice-wide', () => {
     const c = createCdrInvoiceController({
       dataSource,
       encryptedFields: {} as never,
+      platformSettings: {} as never,
     })
     await c.listInvoices(
       { principal: unitPrincipal, query: {}, audit: undefined } as unknown as Request,

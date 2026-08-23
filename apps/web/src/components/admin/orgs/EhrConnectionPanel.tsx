@@ -55,6 +55,7 @@ import {
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 type EhrConnectionPanelProps = {
@@ -314,7 +315,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               <CardDescription>
                 {bound
                   ? 'EHR tenant binding and API bearer token for this practice.'
-                  : 'Bind this practice to an EHR, then add an API bearer token to sync clinical data.'}
+                  : 'Bind this practice to an EHR, then add an API bearer token to sync clinical data.'}{' '}
+                Suno API client settings (base URL, retries, page delay) are on{' '}
+                <Link to="/admin/platform-settings" className="underline underline-offset-2">
+                  Platform settings
+                </Link>
+                .
               </CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => setBindingDialogOpen(true)}>

@@ -30,6 +30,7 @@ import {
   VENDORS_NAV_LINK,
   VCP_PLANS_NAV_LINK,
   PLATFORM_USERS_NAV_LINK,
+  PLATFORM_SETTINGS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   operationalSelfPracticeNavLink,
@@ -135,6 +136,9 @@ function buildSectionLinks(
     } else {
       links.push(FEATURE_NAV_LINKS[feat.key])
     }
+  }
+  if (sectionKey === 'org-admin' && shell === 'operator' && principal.homeIsAdmin) {
+    links.push(PLATFORM_SETTINGS_NAV_LINK)
   }
   if (
     sectionKey === 'org-admin' &&
@@ -249,7 +253,10 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
 
     for (const section of navSectionsInCategory(category.key, shell)) {
       const links = buildSectionLinks(opts, section.key)
-      if (FLAT_SECTIONS.has(section.key)) {
+      if (
+        FLAT_SECTIONS.has(section.key) ||
+        (shell === 'operator' && section.key === 'org-admin')
+      ) {
         categoryItems.push(...links.map(linkToNavItem))
       } else {
         categoryItems.push(...sectionToNavItems(links, section.label))

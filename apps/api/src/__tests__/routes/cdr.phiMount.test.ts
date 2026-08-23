@@ -10,6 +10,7 @@ describe('createCdrRouter PHI mounts', () => {
     const router = createCdrRouter({
       dataSource,
       encryptedFields: {} as never,
+      platformSettings: {} as never,
     })
 
     type Layer = {

@@ -8,10 +8,12 @@ import {
 } from '../controllers/authDomainController'
 import { createAuthDomainMembershipController } from '../controllers/authDomainMembershipController'
 import { createFeatureAccessInternalController } from '../controllers/featureAccessInternalController'
+import { createPlatformSettingsInternalController } from '../controllers/platformSettingsInternalController'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
 import type { CognitoProvisioningService } from '../services/cognito/CognitoProvisioningService'
 import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 
 /**
@@ -25,6 +27,7 @@ export type MountAuthDomainRoutesDeps = {
   secretsManagerClient: SecretsManagerClient
   encryptedFields: EncryptedFieldService
   cognito: CognitoProvisioningService
+  platformSettings: PlatformSettingsService
 }
 
 export function buildAuthDomainControllerDeps(
@@ -71,6 +74,7 @@ export function createInternalAuthDomainsRouter(
   const r = Router()
   const c = createAuthDomainController(buildAuthDomainControllerDeps(d))
   const fac = createFeatureAccessInternalController(d.dataSource)
+  const ps = createPlatformSettingsInternalController({ platformSettings: d.platformSettings })
   const operator = requireOperator()
   r.post('/auth-domains/reconcile', operator, c.reconcile)
   r.get('/auth-domains/setup-hints', operator, (_req, res) => {
@@ -82,5 +86,8 @@ export function createInternalAuthDomainsRouter(
   r.delete('/feature-access/defaults', operator, fac.deleteDefaults)
   r.get('/feature-access/apply-template', operator, fac.previewApplyTemplate)
   r.post('/feature-access/apply-template', operator, fac.applyTemplate)
+  r.get('/platform-settings', operator, ps.get)
+  r.put('/platform-settings', operator, ps.put)
+  r.delete('/platform-settings', operator, ps.clear)
   return r
 }

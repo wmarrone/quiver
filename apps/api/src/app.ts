@@ -63,6 +63,7 @@ import {
 } from './services/cognito/CognitoProvisioningService'
 import { SecretsLoader } from './services/secrets/SecretsLoader'
 import { EncryptedFieldService } from './services/crypto/EncryptedFieldService'
+import { PlatformSettingsService } from './services/platformSettings/PlatformSettingsService'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
@@ -247,12 +248,14 @@ export async function createApp(
     createImpersonationMiddleware(dataSource),
     createOrgContextMiddleware(dataSource),
   ]
+  const platformSettings = new PlatformSettingsService(dataSource)
   const authDomainRouteDeps = {
     dataSource,
     secrets,
     secretsManagerClient,
     encryptedFields,
     cognito: prov,
+    platformSettings,
   }
   app.use('/api', ...apiPrincipalStack)
   app.use('/api/me', createMeRouter(dataSource))
@@ -279,7 +282,7 @@ export async function createApp(
     '/api/external-credentials',
     createExternalCredentialsRouter({ dataSource, encryptedFields }),
   )
-  app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields }))
+  app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields, platformSettings }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
