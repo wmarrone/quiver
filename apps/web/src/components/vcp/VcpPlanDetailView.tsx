@@ -24,7 +24,8 @@ import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/togg
 import { VCP_PLAN_STATUS_TRANSITIONS, type VcpPlanStatus } from '@quiver/types'
 import { Pencil } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 
 const PLAN_HORIZONS = [12, 24, 36, 60] as const
 type PlanHorizon = (typeof PLAN_HORIZONS)[number]
@@ -34,16 +35,19 @@ function nextStatuses(status: VcpPlanStatus): VcpPlanStatus[] {
 }
 
 export function VcpPlanDetailView() {
-  const { slug } = useParams<{ slug: string }>()
-  const detailQuery = useVcpPlanDetailQuery(slug)
-  const mutations = useVcpPlanMutations(slug)
+  const { slug, planSlug } = useParams<{ slug?: string; planSlug?: string }>()
+  const planKey = planSlug ?? slug
+  const { pathname } = useLocation()
+  const { listPath } = vcpPlansPaths(pathname)
+  const detailQuery = useVcpPlanDetailQuery(planKey)
+  const mutations = useVcpPlanMutations(planKey)
   const navigate = useNavigate()
   const plan = detailQuery.data
   const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const horizon: PlanHorizon = horizonOverride ?? plan?.projectionMonths ?? 36
 
-  const projectQuery = useVcpPlanProjectQuery(slug, {
+  const projectQuery = useVcpPlanProjectQuery(planKey, {
     updatedAt: plan?.updatedAt,
     unitCount: plan?.units.length ?? 0,
     months: horizon,
@@ -78,7 +82,7 @@ export function VcpPlanDetailView() {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="text-muted-foreground mb-1 text-sm">
-            <Link to="/vcp/plans" className="hover:underline">
+            <Link to={listPath} className="hover:underline">
               Plans
             </Link>
             <span className="mx-1.5">/</span>
@@ -144,7 +148,7 @@ export function VcpPlanDetailView() {
               variant="destructive"
               disabled={mutations.deletePlan.isPending}
               onClick={() => {
-                void mutations.deletePlan.mutateAsync().then(() => navigate('/vcp/plans'))
+                void mutations.deletePlan.mutateAsync().then(() => navigate(listPath))
               }}
             >
               {mutations.deletePlan.isPending ? 'Deleting…' : 'Delete plan'}

@@ -301,6 +301,7 @@ describe('UserList', () => {
       { path: '/admin/orgs/:slug/users', initialEntries: ['/admin/orgs/platform-org/users'] },
     )
     await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.getByRole('heading', { name: 'Platform Users' })).toBeInTheDocument()
     const impersonateButtons = screen.getAllByRole('button', { name: /^Impersonate$/i })
     expect(impersonateButtons.length).toBeGreaterThanOrEqual(2)
     expect(impersonateButtons[0]).toBeDisabled()

@@ -211,19 +211,27 @@ describe('buildShellNav', () => {
     expect(titles).not.toContain('Practice profile')
   })
 
-  it('includes operator admin under Admin with section subgroups', () => {
+  it('includes operator admin under Administration as flat links', () => {
     const groups = buildShellNav({
       shell: 'operator',
       principal: principal({ homeIsAdmin: true }),
       features: access(['bullseye.simulator']),
     })
-    const admin = categoryGroup(groups, 'Admin')
+    const admin = categoryGroup(groups, 'Administration')
     expect(admin).toBeDefined()
     expect(admin?.items.map((i) => i.title)).toEqual(
-      expect.arrayContaining(['Organizations', 'Auth Domains', 'Feature access', 'Documentation']),
+      expect.arrayContaining([
+        'Organizations',
+        'Network Map',
+        'Auth Domains',
+        'Feature access',
+        'Documentation',
+      ]),
     )
+    expect(admin?.items.find((i) => i.title === 'Organizations')?.items).toBeUndefined()
     const t = flattenNavTitles(groups)
-    expect(t).toContain('Org network')
+    expect(t).toContain('Network Map')
+    expect(t).not.toContain('Org network')
     expect(t).toContain('Organizations')
     expect(t).toContain('Auth Domains')
     expect(t).toContain('Feature access')
@@ -261,13 +269,51 @@ describe('buildShellNav', () => {
         'vcp.calculator',
         'bullseye.simulator',
       ]),
-    ).toEqual(expect.arrayContaining(['Admin', 'Financial', 'Clinical']))
+    ).toEqual(['Administration', 'Clinical', 'Financial'])
 
     const financial = categoryGroup(groups, 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP'])
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator'])
+    expect(flattenNavTitles(groups)).not.toContain('Plans')
+    expect(financial?.items[0]?.items).toBeUndefined()
 
     const clinical = categoryGroup(groups, 'Clinical')
     expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+  })
+
+  it('omits org-scoped clinical tools from operator nav even when granted', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: access([
+        'bullseye.simulator',
+        'bullseye.viewer',
+        'cdr.clinical-review.read',
+        'guest-workflow-access',
+      ]),
+    })
+    const clinical = categoryGroup(groups, 'Clinical')
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+    expect(clinical?.items.find((i) => i.title === 'Bullseye Simulator')?.items).toBeUndefined()
+    const t = flattenNavTitles(groups)
+    expect(t).not.toContain('Bullseye Viewer')
+    expect(t).not.toContain('Clinical Data Review')
+    expect(t).not.toContain('Guest workflows')
+  })
+
+  it('shows a flat Platform Users link and omits locations in the operator shell', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: access(['org-admin.users.manage', 'org-admin.locations.manage']),
+    })
+    const titles = flattenNavTitles(groups)
+    expect(titles).toContain('Platform Users')
+    expect(titles).not.toContain('Users')
+    expect(titles).not.toContain('Organization admin')
+    expect(titles).not.toContain('Locations & scheduling')
+    expect(titles).not.toContain('Appointment types')
+    const admin = categoryGroup(groups, 'Administration')
+    expect(admin?.items.some((i) => i.title === 'Platform Users' && i.items == null)).toBe(true)
   })
 
   it('shows Admin Locations and CDR links only in the practice shell', () => {

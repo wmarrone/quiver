@@ -30,6 +30,54 @@ describe('AppShell accessibility', () => {
     expect(document.getElementById('main-content')).toBeTruthy()
     expect(document.getElementById('main-content')?.tagName).toBe('MAIN')
   })
+
+  it('marks the sidebar as operator tone when requested', () => {
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            element={
+              <AppShell
+                tone="operator"
+                config={{
+                  navGroups: [],
+                  user: { name: 'Test', email: 't@example.com', avatar: '' },
+                }}
+              />
+            }
+          >
+            <Route index element={<div>Page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(document.querySelector('[data-shell-tone="operator"]')).toBeTruthy()
+    expect(document.querySelector('[data-sidebar="content"]')).toHaveClass('pb-20')
+  })
+
+  it('does not mark the sidebar as operator by default', () => {
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            element={
+              <AppShell
+                config={{
+                  navGroups: [],
+                  user: { name: 'Test', email: 't@example.com', avatar: '' },
+                }}
+              />
+            }
+          >
+            <Route index element={<div>Page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(document.querySelector('[data-shell-tone="operator"]')).toBeNull()
+  })
 })
 
 describe('SidebarMenuButton aria-current', () => {

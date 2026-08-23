@@ -7,6 +7,7 @@ export { resolveNavTitle } from './app-shell/nav-main'
 export type {
   AppShellConfig,
   NavGroup,
+  NavGroupSurface,
   NavMainItem,
   NavSubItem,
   OrgSwitcherConfig,

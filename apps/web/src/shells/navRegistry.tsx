@@ -166,6 +166,13 @@ export const FEATURE_NAV_FLAT_LINKS: Partial<Record<FeatureKey, readonly NavLink
   ],
 }
 
+/** Operator-shell label for the Platform org's own user list. */
+export const PLATFORM_USERS_NAV_LINK: NavLinkDefinition = {
+  title: 'Platform Users',
+  url: '/users',
+  icon: <Users className="size-4" />,
+}
+
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   'org-admin.users.manage': {
     title: 'Users',
@@ -240,15 +247,15 @@ export type OperatorNavSectionKey =
 export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkDefinition[]> = {
   organizations: [
     {
-      title: 'Org network',
-      url: '/admin/org-network',
-      icon: <GitBranch className="size-4" />,
-    },
-    {
       title: 'Organizations',
       url: '/admin/orgs',
       icon: <Building2 className="size-4" />,
       matchEnd: true,
+    },
+    {
+      title: 'Network Map',
+      url: '/admin/org-network',
+      icon: <GitBranch className="size-4" />,
     },
   ],
   identity: [

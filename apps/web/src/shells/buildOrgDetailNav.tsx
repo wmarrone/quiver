@@ -6,6 +6,7 @@ import {
   Calculator,
   Calendar,
   CircleDollarSign,
+  ClipboardList,
   Clock,
   Database,
   FileUp,
@@ -58,6 +59,7 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
 
   const overviewGroup: NavGroup = {
     label: truncateLabel(orgName.length > 0 ? orgName : 'Organization'),
+    surface: 'org-context',
     items: [
       {
         title: 'Overview',
@@ -125,52 +127,60 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
     )
   }
 
-  const groups: NavGroup[] = [overviewGroup, { label: 'Administration', items: adminItems }]
+  const groups: NavGroup[] = [
+    overviewGroup,
+    { label: 'Administration', surface: 'org-context', items: adminItems },
+  ]
 
   if (practice) {
-    groups.push({
-      label: 'Clinical data',
-      items: [
-        {
-          title: 'EHR connection',
-          url: `${base}/ehr`,
-          icon: <Database className="size-4" />,
-        },
-        {
-          title: 'Data imports',
-          url: `${base}/data-imports`,
-          icon: <FileUp className="size-4" />,
-        },
-        {
-          title: 'Clinical review',
-          url: `${base}/clinical-review`,
-          icon: <Stethoscope className="size-4" />,
-        },
-        {
-          title: 'Patient cohort cache',
-          url: `${base}/cohort-cache`,
-          icon: <RefreshCw className="size-4" />,
-        },
-      ],
-    })
-
-    const analyticsItems: NavMainItem[] = []
+    const clinicalItems: NavMainItem[] = [
+      {
+        title: 'EHR connection',
+        url: `${base}/ehr`,
+        icon: <Database className="size-4" />,
+      },
+      {
+        title: 'Data imports',
+        url: `${base}/data-imports`,
+        icon: <FileUp className="size-4" />,
+      },
+      {
+        title: 'Clinical review',
+        url: `${base}/clinical-review`,
+        icon: <Stethoscope className="size-4" />,
+      },
+      {
+        title: 'Patient cohort cache',
+        url: `${base}/cohort-cache`,
+        icon: <RefreshCw className="size-4" />,
+      },
+    ]
     if (canAccessFeature(ac, 'bullseye.viewer')) {
-      analyticsItems.push({
-        title: 'Bullseye',
+      clinicalItems.push({
+        title: 'Bullseye Viewer',
         url: `${base}/bullseye`,
         icon: <Target className="size-4" />,
       })
     }
+    groups.push({ label: 'Clinical data', surface: 'org-context', items: clinicalItems })
+
+    const analyticsItems: NavMainItem[] = []
     if (canAccessFeature(ac, 'vcp.planner')) {
       analyticsItems.push({
-        title: 'VCP planner',
+        title: 'VCP Planner',
         url: `${base}/vcp/planner`,
         icon: <Calculator className="size-4" />,
       })
     }
+    if (canAccessFeature(ac, 'vcp.planner') || canAccessFeature(ac, 'vcp.calculator')) {
+      analyticsItems.push({
+        title: 'VCP Plans',
+        url: `${base}/vcp/plans`,
+        icon: <ClipboardList className="size-4" />,
+      })
+    }
     if (analyticsItems.length > 0) {
-      groups.push({ label: 'Analytics', items: analyticsItems })
+      groups.push({ label: 'Analytics', surface: 'org-context', items: analyticsItems })
     }
   }
 

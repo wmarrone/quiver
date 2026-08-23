@@ -342,6 +342,14 @@ export default function App() {
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />
                     </Route>
+                    <Route
+                      element={
+                        <RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />
+                      }
+                    >
+                      <Route path="vcp/plans" element={<VcpPlansRoute />} />
+                      <Route path="vcp/plans/:planSlug" element={<VcpPlanDetailRoute />} />
+                    </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
