@@ -1,0 +1,21 @@
+import type { PlatformSettingKey } from '../platformSettingsCatalog.js'
+
+/** Nested operator-friendly body for platform settings (PUT and nested portion of GET). */
+export type PlatformSettingsPayload = {
+  suno: {
+    apiBaseUrl: string
+    pageDelayMs: number
+    maxRetries: number
+    rateLimitMaxRetries: number
+  }
+}
+
+export type PlatformSettingSource = 'env' | 'database' | 'default'
+
+/** `GET /api/internal/platform-settings` — effective values plus per-key source. */
+export type PlatformSettingsMetaPayload = PlatformSettingsPayload & {
+  sources: Record<PlatformSettingKey, PlatformSettingSource>
+}
+
+/** Request body for `PUT /api/internal/platform-settings` (same shape as the nested payload). */
+export type PutPlatformSettingsRequest = PlatformSettingsPayload

@@ -141,10 +141,13 @@ function SidebarProvider({
   )
 }
 
+export type SidebarTone = 'default' | 'operator'
+
 function Sidebar({
   side = 'left',
   variant = 'sidebar',
   collapsible = 'offcanvas',
+  tone = 'default',
   className,
   children,
   dir,
@@ -153,13 +156,17 @@ function Sidebar({
   side?: 'left' | 'right'
   variant?: 'sidebar' | 'floating' | 'inset'
   collapsible?: 'offcanvas' | 'icon' | 'none'
+  /** Operator chrome remaps sidebar tokens to night-500. */
+  tone?: SidebarTone
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const shellTone = tone === 'operator' ? 'operator' : undefined
 
   if (collapsible === 'none') {
     return (
       <div
         data-slot="sidebar"
+        data-shell-tone={shellTone}
         className={cn(
           'w-(--sidebar-width) bg-sidebar text-sidebar-foreground flex h-full flex-col',
           className,
@@ -179,6 +186,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
+          data-shell-tone={shellTone}
           className="w-(--sidebar-width) bg-sidebar text-sidebar-foreground p-0 [&>button]:hidden"
           style={
             {
@@ -205,6 +213,7 @@ function Sidebar({
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
+      data-shell-tone={shellTone}
     >
       {/* This is what handles the sidebar gap on desktop */}
       <div

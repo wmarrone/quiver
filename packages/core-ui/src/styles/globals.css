@@ -278,6 +278,15 @@
   --sidebar-accent-foreground: oklch(1 0 0); /* #ffffff */
   --sidebar-border: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
   --sidebar-ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold */
+
+  /* Operator shell — night-500 chrome; org-context is night-100 (lighter gray).
+     White on 500 and Nightfall on 100 keep labels AA; mist does not. */
+  --sidebar-operator: var(--color-night-500);
+  --sidebar-operator-foreground: oklch(1 0 0);
+  --sidebar-operator-accent: var(--color-night-600);
+  --sidebar-org-context: var(--color-night-100);
+  --sidebar-org-context-foreground: var(--night);
+  --sidebar-org-context-accent: var(--color-night-200);
 }
 
 /* Dark mode — rendered on the Nightfall family (Nightfall Dark retired) */
@@ -354,6 +363,13 @@
   --sidebar-accent-foreground: oklch(1 0 0);
   --sidebar-border: oklch(0.467 0.053 262.7); /* #4a5a78 steel */
   --sidebar-ring: oklch(0.837 0.164 81.6); /* #ffbd27 gold */
+
+  --sidebar-operator: var(--color-night-500);
+  --sidebar-operator-foreground: oklch(1 0 0);
+  --sidebar-operator-accent: var(--color-night-600);
+  --sidebar-org-context: var(--color-night-100);
+  --sidebar-org-context-foreground: var(--night);
+  --sidebar-org-context-accent: var(--color-night-200);
 }
 
 @layer base {
@@ -488,5 +504,30 @@
 
   .group[data-collapsible='icon'] .brand-nav-item[data-active='true']::before {
     display: none;
+  }
+
+  /* Operator shell remaps --sidebar* so existing bg-sidebar / hover utilities follow. */
+  [data-shell-tone='operator'] {
+    --sidebar: var(--sidebar-operator);
+    --sidebar-foreground: var(--sidebar-operator-foreground);
+    --sidebar-accent: var(--sidebar-operator-accent);
+    --sidebar-accent-foreground: var(--sidebar-operator-foreground);
+    --sidebar-border: var(--sidebar-operator);
+  }
+
+  /* Org-scoped nav on /admin/orgs/:slug — night-100 band; Nightfall text for AA. */
+  [data-nav-surface='org-context'] {
+    --sidebar: var(--sidebar-org-context);
+    --sidebar-foreground: var(--sidebar-org-context-foreground);
+    --sidebar-accent: var(--sidebar-org-context-accent);
+    --sidebar-accent-foreground: var(--sidebar-org-context-foreground);
+    --sidebar-primary: var(--night);
+    background-color: var(--sidebar-org-context);
+    color: var(--sidebar-org-context-foreground);
+  }
+
+  /* Keep the gold active bar on the lighter org-context band. */
+  [data-nav-surface='org-context'] .brand-nav-item[data-active='true']::before {
+    background: var(--gold);
   }
 }

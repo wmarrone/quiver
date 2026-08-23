@@ -18,7 +18,7 @@ import {
 } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { SunoClient, SunoAuthError } from '../cdr/adapters/suno'
-import { getSunoApiBaseUrl, getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
+import { getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { Org } from '../entities/Org'
 import { OrgEhrConnection } from '../entities/OrgEhrConnection'
@@ -39,6 +39,7 @@ import {
   putOrgEhrBearerTokenCiphertext,
 } from '../services/cdr/OrgEhrSecretStore'
 import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 
 import { CdrBillingCsvImportService } from '../services/cdr/CdrBillingCsvImportService'
@@ -58,6 +59,7 @@ import {
 export type OrgEhrConnectionControllerDeps = {
   dataSource: DataSource
   encryptedFields: EncryptedFieldService
+  platformSettings: PlatformSettingsService
 }
 
 function emptyCountsByKind() {
@@ -434,7 +436,14 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           org.slug,
           connection.bearerTokenCiphertext,
         )
-        const client = new SunoClient({ baseUrl: getSunoApiBaseUrl(), token })
+        const opts = await deps.platformSettings.getSunoClientOptions()
+        const client = new SunoClient({
+          baseUrl: opts.baseUrl,
+          token,
+          maxRetries: opts.maxRetries,
+          maxRateLimitRetries: opts.maxRateLimitRetries,
+          pageDelayMs: opts.pageDelayMs,
+        })
         const result = await client.verifyCredentials()
         const now = new Date()
         await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {

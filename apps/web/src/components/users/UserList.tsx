@@ -296,7 +296,9 @@ export function UserList({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {effectiveOrgType === PLATFORM_ORG_TYPE_CODE ? 'Platform Users' : 'Users'}
+        </h1>
         {contextLabel != null && contextLabel.length > 0 ? (
           <p className="text-muted-foreground font-mono text-sm">{contextLabel}</p>
         ) : null}

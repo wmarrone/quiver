@@ -19,9 +19,11 @@
 
 - **CloudTrail:** Organization-wide trail enabled.
 - **Log Storage:** S3 Bucket `aa-central-audit-logs-2026` (Security Account).
-- **Encryption:** Customer Managed Key (CMK) in Security Account.
-  - ARN: `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b`
-  - Auto-rotation: Enabled.
+- **Encryption:** Two CMK classes in the Security Account (AA-Security-Audit):
+  - **Central CMK** — S3, Aurora, Secrets Manager, Logs, SNS, SQS, ECR. ViaService gate on workload Encrypt.
+    - ARN: `arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b`
+    - Auto-rotation: Enabled.
+  - **App-fields CMKs** (per environment) — direct Encrypt/Decrypt for org-scoped database columns via `EncryptedFieldService`. Created in [`infra/security-audit`](infra/security-audit); aliases `alias/quiver-app-fields-test` / `alias/quiver-app-fields-prod`. Use key ARNs (never aliases) in config. See [`docs/secrets-and-encryption.md`](docs/secrets-and-encryption.md) and [ADR-0005](docs/adr/0005-application-field-encryption.md).
 - **Identity:** IAM Identity Center (SSO). Primary user: `aa-mark-admin`.
 
 ## 4. Networking Strategy (Planned)

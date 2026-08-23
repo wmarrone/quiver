@@ -1,0 +1,98 @@
+/**
+ * Catalog of non-secret global operational tunables stored in `platform_setting`.
+ *
+ * **Storage boundary:** this catalog admits only non-secret scalars (string | number |
+ * boolean). A secret-bearing key is not expressible without widening this type —
+ * do that deliberately, and prefer a Secrets Manager pointer rather than putting
+ * ciphertext or plaintext secrets in `value_json`. See docs/secrets-and-encryption.md
+ * and docs/identity-and-auth-architecture.md §10.5.
+ */
+
+export type PlatformSettingValueKind = 'string' | 'number' | 'boolean'
+
+export type PlatformSettingDefinition = {
+  readonly key: string
+  /** Nested group used in the operator payload (e.g. `suno`). */
+  readonly group: string
+  /** Field name within the group (e.g. `apiBaseUrl`). */
+  readonly field: string
+  readonly label: string
+  readonly helpText: string
+  readonly valueKind: PlatformSettingValueKind
+  /** Catalog default — must match the `env.ts` fallback for the same tunable. */
+  readonly defaultValue: string | number | boolean
+  /** Environment variable that wins over the DB when explicitly set. */
+  readonly envVar: string
+}
+
+/**
+ * v1 keys. Defaults must stay in lockstep with `apps/api/src/config/env.ts`
+ * (`getSunoApiBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
+ * `getSunoApiRateLimitMaxRetries`).
+ */
+export const PLATFORM_SETTING_DEFINITIONS = [
+  {
+    key: 'suno.apiBaseUrl',
+    group: 'suno',
+    field: 'apiBaseUrl',
+    label: 'Suno API base URL',
+    helpText:
+      'Partner API origin with no trailing slash. Used by CDR harvest and Test connection.',
+    valueKind: 'string',
+    defaultValue: 'https://prod.suno.tech',
+    envVar: 'SUNO_API_BASE_URL',
+  },
+  {
+    key: 'suno.pageDelayMs',
+    group: 'suno',
+    field: 'pageDelayMs',
+    label: 'Page delay (ms)',
+    helpText: 'Pause between successful Suno list pages during harvest.',
+    valueKind: 'number',
+    defaultValue: 1000,
+    envVar: 'SUNO_API_PAGE_DELAY_MS',
+  },
+  {
+    key: 'suno.maxRetries',
+    group: 'suno',
+    field: 'maxRetries',
+    label: 'Max retries',
+    helpText: 'Max retries per request for 5xx / network errors.',
+    valueKind: 'number',
+    defaultValue: 5,
+    envVar: 'SUNO_API_MAX_RETRIES',
+  },
+  {
+    key: 'suno.rateLimitMaxRetries',
+    group: 'suno',
+    field: 'rateLimitMaxRetries',
+    label: 'Rate-limit max retries',
+    helpText: 'Max retries when Suno returns 429 (honors Retry-After).',
+    valueKind: 'number',
+    defaultValue: 12,
+    envVar: 'SUNO_API_RATE_LIMIT_MAX_RETRIES',
+  },
+] as const satisfies readonly PlatformSettingDefinition[]
+
+export const PLATFORM_SETTING_KEYS = [
+  'suno.apiBaseUrl',
+  'suno.pageDelayMs',
+  'suno.maxRetries',
+  'suno.rateLimitMaxRetries',
+] as const
+
+export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]
+
+export const PLATFORM_SETTING_BY_KEY: ReadonlyMap<string, PlatformSettingDefinition> = new Map(
+  PLATFORM_SETTING_DEFINITIONS.map((d) => [d.key, d]),
+)
+
+export function isPlatformSettingKey(value: string): value is PlatformSettingKey {
+  return PLATFORM_SETTING_BY_KEY.has(value)
+}
+
+export function platformSettingCatalogDefault(
+  key: PlatformSettingKey,
+): string | number | boolean {
+  return PLATFORM_SETTING_BY_KEY.get(key)!.defaultValue
+}

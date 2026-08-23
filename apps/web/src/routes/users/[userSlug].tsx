@@ -1,5 +1,7 @@
 import { UserMembershipsPanel } from '@/components/users/UserMembershipsPanel'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useUserGet } from '@/hooks/useUsers'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -16,6 +18,9 @@ export default function OrgUserDetailRoute() {
   const { userSlug: userSlugParam } = useParams()
   const userSlug = userSlugParam != null ? decodeURIComponent(userSlugParam) : ''
   const userQuery = useUserGet(userSlug.length > 0 ? userSlug : undefined)
+  const { data: session } = useSessionQuery()
+  const usersLabel =
+    session?.principal.orgType === PLATFORM_ORG_TYPE_CODE ? 'Platform Users' : 'Users'
   const user = userQuery.data
   const displayName =
     user != null
@@ -28,7 +33,7 @@ export default function OrgUserDetailRoute() {
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
-              <Link to="/users">Users</Link>
+              <Link to="/users">{usersLabel}</Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />

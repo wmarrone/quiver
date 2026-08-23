@@ -45,10 +45,6 @@ import { CdrVisit } from '../../entities/CdrVisit'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import {
-  getSunoApiBaseUrl,
-  getSunoApiMaxRetries,
-  getSunoApiPageDelayMs,
-  getSunoApiRateLimitMaxRetries,
   getSunoAppointmentBackfillEarliestEpoch,
   getSunoNoahPatientBatchSize,
 } from '../../config/env'
@@ -59,6 +55,7 @@ import { harvestKindErrorFromException } from './harvestKindError'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
+import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
 import {
   computeAppointmentRangeWindows,
   APPOINTMENT_WINDOW_MAX_DAYS,
@@ -248,6 +245,7 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
 export type CdrHarvestServiceDeps = {
   dataSource: DataSource
   encryptedFields: EncryptedFieldService
+  platformSettings: PlatformSettingsService
   createSunoClient?: (token: string) => SunoClient
 }
 
@@ -261,6 +259,21 @@ export class CdrHarvestService {
       org.slug,
       connection.bearerTokenCiphertext,
     )
+  }
+
+  /** Builds a Suno client from platform settings (or the test hook). */
+  private async createHarvestClient(token: string): Promise<SunoClient> {
+    if (this.deps.createSunoClient != null) {
+      return this.deps.createSunoClient(token)
+    }
+    const opts = await this.deps.platformSettings.getSunoClientOptions()
+    return new SunoClient({
+      baseUrl: opts.baseUrl,
+      token,
+      maxRetries: opts.maxRetries,
+      maxRateLimitRetries: opts.maxRateLimitRetries,
+      pageDelayMs: opts.pageDelayMs,
+    })
   }
 
   async runHarvest(
@@ -397,15 +410,7 @@ export class CdrHarvestService {
 
     try {
       const token = await this.resolveBearerToken(org, connection)
-      const client =
-        this.deps.createSunoClient?.(token) ??
-        new SunoClient({
-          baseUrl: getSunoApiBaseUrl(),
-          token,
-          maxRetries: getSunoApiMaxRetries(),
-          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
-          pageDelayMs: getSunoApiPageDelayMs(),
-        })
+      const client = await this.createHarvestClient(token)
 
       for (const kind of HARVEST_ORDER) {
         try {
@@ -578,15 +583,7 @@ export class CdrHarvestService {
 
     try {
       const token = await this.resolveBearerToken(org, connection)
-      const client =
-        this.deps.createSunoClient?.(token) ??
-        new SunoClient({
-          baseUrl: getSunoApiBaseUrl(),
-          token,
-          maxRetries: getSunoApiMaxRetries(),
-          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
-          pageDelayMs: getSunoApiPageDelayMs(),
-        })
+      const client = await this.createHarvestClient(token)
 
       const windows = computeAppointmentRangeWindows({ fromMoment })
       const visitResult = await this.harvestVisitWindows(org, run, client, counts, windows)
@@ -652,15 +649,7 @@ export class CdrHarvestService {
 
     try {
       const token = await this.resolveBearerToken(org, connection)
-      const client =
-        this.deps.createSunoClient?.(token) ??
-        new SunoClient({
-          baseUrl: getSunoApiBaseUrl(),
-          token,
-          maxRetries: getSunoApiMaxRetries(),
-          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
-          pageDelayMs: getSunoApiPageDelayMs(),
-        })
+      const client = await this.createHarvestClient(token)
 
       const { stats, decodeFailures } = await harvestNoahClinicalBatch({
         dataSource: this.deps.dataSource,
@@ -736,15 +725,7 @@ export class CdrHarvestService {
 
     try {
       const token = await this.resolveBearerToken(org, connection)
-      const client =
-        this.deps.createSunoClient?.(token) ??
-        new SunoClient({
-          baseUrl: getSunoApiBaseUrl(),
-          token,
-          maxRetries: getSunoApiMaxRetries(),
-          maxRateLimitRetries: getSunoApiRateLimitMaxRetries(),
-          pageDelayMs: getSunoApiPageDelayMs(),
-        })
+      const client = await this.createHarvestClient(token)
 
       const batchSize = getSunoNoahPatientBatchSize()
       const backfillResult = await harvestAllNoahClinicalPatients({

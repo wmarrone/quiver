@@ -42,6 +42,7 @@ import AdminOrgUserDetailRoute from '@/routes/admin/orgs/[slug]/users/[userSlug]
 import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
+import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
@@ -342,10 +343,19 @@ export default function App() {
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />
                     </Route>
+                    <Route
+                      element={
+                        <RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />
+                      }
+                    >
+                      <Route path="vcp/plans" element={<VcpPlansRoute />} />
+                      <Route path="vcp/plans/:planSlug" element={<VcpPlanDetailRoute />} />
+                    </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
+                  <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
                   <Route element={<RequirePhiAccess />}>

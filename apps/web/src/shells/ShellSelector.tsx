@@ -205,6 +205,7 @@ export function ShellSelector() {
         onThemeToggle={toggleTheme}
         onSignOut={onSignOut}
         orgSwitcher={orgSwitcher}
+        tone={shell === 'operator' ? 'operator' : 'default'}
       />
     </>
   )

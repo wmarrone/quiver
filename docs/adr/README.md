@@ -12,6 +12,7 @@ A record of decisions that shaped this system, written while the decision was li
 | [0002](0002-cognito-email-otp-lambda.md)        | Cognito email OTP runs on Lambda, not Fargate                   | Accepted                      |
 | [0003](0003-guest-auth-plane.md)                | Guest is its own auth plane and product surface                 | Accepted                      |
 | [0004](0004-feature-catalog-authorization.md)   | Feature catalog is authorization; org type is not               | Accepted                      |
+| [0005](0005-application-field-encryption.md)    | Org-scoped secrets live in KMS-encrypted database columns       | Accepted                      |
 
 ## When an ADR is required
 

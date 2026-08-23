@@ -567,6 +567,14 @@ The secret is capped at 256 characters (measured IdP secrets are 41 characters; 
 
 Update the value at `quiver/{env}/session-secret` in Secrets Manager (or the `SESSION_SECRET` env var on the API task). Restart the API task. Existing sessions are invalidated and users will need to sign in again — this is intended; the secret is what proves the session cookie hasn't been forged.
 
+### 9.8 Changing platform settings (Suno tunables)
+
+UI: **Platform admin → Platform settings** ([`/admin/platform-settings`](../apps/web/src/routes/admin/platform-settings/index.tsx)).
+
+Operators change **global operational tunables** here — starting with the Suno partner API client (base URL, page delay, retries). Save writes the `platform_setting` table. Running API tasks pick up the change within about 60 seconds; an in-flight harvest finishes on the values it started with. No Terraform apply or ECS task replacement is required.
+
+Environment variables `SUNO_API_BASE_URL`, `SUNO_API_PAGE_DELAY_MS`, `SUNO_API_MAX_RETRIES`, and `SUNO_API_RATE_LIMIT_MAX_RETRIES` still win when **explicitly set** on the API task. That is break-glass, not the normal path — the UI badges those fields as **Overridden by environment**. Leave the variables unset so the page takes effect. See [Identity architecture §10.5](identity-and-auth-architecture.md#105-platform-settings) and [CDR ingest operations](cdr-ingest-and-clinical-review-operations.md).
+
 ---
 
 ## 10. Audit trail
@@ -638,6 +646,10 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 | `COGNITO_APP_CLIENT_SECRET`            | (read from Secrets Manager)               | Only when the app client is confidential **and** Secrets Manager is unavailable.                                                           |
 | `AUTH_SYSTEM_AUDIT_ORG_ID`             | `1`                                       | Used as `actor_org_id` for pre-login audit rows (e.g., login failures by unknown users). Should be the platform org's id in production.    |
 | `TRUST_PROXY`                          | unset                                     | Set to `1` (or `true`) when the API runs behind a load balancer / reverse proxy so `secure: true` cookies and IP detection work correctly. |
+| `SUNO_API_BASE_URL`                    | unset (catalog `https://prod.suno.tech`)  | Break-glass override for Platform settings. Leave unset so **Platform admin → Platform settings** takes effect. |
+| `SUNO_API_PAGE_DELAY_MS`               | unset (catalog `1000`)                    | Same — harvest page delay.                                                                                                                 |
+| `SUNO_API_MAX_RETRIES`                 | unset (catalog `5`)                       | Same — 5xx / network retries.                                                                                                              |
+| `SUNO_API_RATE_LIMIT_MAX_RETRIES`      | unset (catalog `12`)                      | Same — 429 retries.                                                                                                                        |
 
 ### 11.3 Secrets Manager paths
 
@@ -850,6 +862,7 @@ Use this table when you know the **business intent** but not which org types and
 | Relationships                | Org detail → Relationships (link existing; **Set parent** for list-created orphans) |
 | Multi-hat memberships        | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`) |
 | Auth domain co-tenants       | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)               |
+| Platform settings (Suno tunables) | [`/admin/platform-settings`](../apps/web/src/routes/admin/platform-settings/index.tsx) — §9.8 |
 
 ---
 

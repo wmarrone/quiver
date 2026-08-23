@@ -24,7 +24,8 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { VCP_PLAN_STATUSES, type VcpPlanStatus } from '@quiver/types'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 
 function statusBadgeVariant(
   status: VcpPlanStatus,
@@ -42,6 +43,8 @@ export function VcpPlansListView() {
   const query = useVcpPlansQuery(statusFilter === 'all' ? undefined : statusFilter)
   const { createPlan } = useVcpPlanMutations()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { detailPath } = vcpPlansPaths(pathname)
 
   const onCreate = async () => {
     const name = newName.trim()
@@ -52,7 +55,7 @@ export function VcpPlansListView() {
       initialUnit: { label: newUnitLabel.trim() || 'Primary site' },
     })
     setNewName('')
-    void navigate(`/vcp/plans/${detail.slug}`)
+    void navigate(detailPath(detail.slug))
   }
 
   return (
@@ -169,7 +172,7 @@ export function VcpPlansListView() {
                     <TableRow key={p.slug}>
                       <TableCell>
                         <Link
-                          to={`/vcp/plans/${p.slug}`}
+                          to={detailPath(p.slug)}
                           className="text-primary font-medium hover:underline"
                         >
                           {p.name}
