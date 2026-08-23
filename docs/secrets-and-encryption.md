@@ -72,7 +72,7 @@ These apply to every value stored encrypted in the database through `EncryptedFi
 
 1. **One service, one format.** All field encryption goes through `EncryptedFieldService`. Ciphertext is `v1:` + base64 of the KMS blob. Values that do not parse as `v1:` ciphertext are errors — never treated as legacy plaintext.
 2. **Encryption context is mandatory:** `{ env, purpose, subject }` with `subject` = the record's opaque slug. The key policy requires those three keys; the service alone is not enough.
-3. **Decrypt failure is loud (R0.4).** Never blank, never silent fallback, never `try { decrypt } catch { secretsManager }`. The application reads one store, not two. The org-scoped values that predate this change were abandoned rather than copied (below), so no request path falls back to Secrets Manager.
+3. **Decrypt failure is loud (R0.4).** Never blank, never silent fallback, never `try { decrypt } catch { secretsManager }`. The application reads one store, not two.
 4. **Ciphertext never leaves the API.** Response DTOs expose preview or configured flags only.
 5. **Human read-back is audited.** Reveal emits its own audit action with no plaintext in `details`. Server-internal decrypts ride the existing audit for that operation.
 6. **Masked preview column** when a human needs to recognize a value without revealing it.
@@ -89,37 +89,13 @@ These apply to every value stored encrypted in the database through `EncryptedFi
 - Do not size ciphertext from Secrets Manager ARN widths (`varchar(2048)`).
 - Purpose strings look like `external_credential.password`, `org_ehr_connection.bearer_token`, `auth_domain.oidc_client_secret`. Adding a purpose does not require a key-policy change.
 
-### Moving the org-scoped values off Secrets Manager
+### Org-scoped values (completed migration)
 
-The three org-scoped values above used to live in Secrets Manager, one entry per record, with the row holding an ARN pointer. Counted on 2026-08-22 (Secrets Manager names and row counts — no plaintext read):
+The three org-scoped values above used to live in Secrets Manager, one entry per record, with the row holding an ARN pointer. That pattern is gone.
 
-| Environment          | external-credential | ehr bearer | auth-domain client secret |
-| -------------------- | ------------------- | ---------- | ------------------------- |
-| test                 | 1                   | 1          | 1                         |
-| prod                 | 0                   | 1          | 1                         |
-| local `quiver_dev`   | 1                   | 1          | 0                         |
-
-**The old values are not migrated.** Five credentials across test and prod, with no active production users depending on them, is not worth a one-shot backfill job and the privileged role it would need. `AddOrgScopedSecretCiphertext1745645100073` and `DropOrgScopedSecretArns1745645100074` therefore ship together in one deploy, and an operator re-enters each credential afterwards.
-
-#### Cutover
-
-1. **Deploy.** Both migrations run in the gated migrate task, then the service rolls. `074` logs what it abandoned — counts for `external_credential` and `auth_domain`, and the slug of every `org_ehr_connection` it deleted. That log is the re-entry work list; it is in the migrate task's CloudWatch stream.
-2. **Re-enter the credentials** (below).
-3. **Delete the orphaned Secrets Manager entries** under `quiver/<env>/org/...` and `quiver/<env>/auth-domain/...`. Nothing reads them; the API task role no longer has permission to.
-
-#### What to re-enter, and what breaks until you do
-
-| Record              | State after `074`                    | Fix                                                          |
-| ------------------- | ------------------------------------ | ------------------------------------------------------------ |
-| External credential | Row kept, `password_ciphertext` null | Rotate the password. Reveal returns 502 until then.          |
-| EHR connection      | **Row deleted**                      | Recreate the connection. Harvest cannot run until then.      |
-| Auth domain (OIDC)  | Row kept, ciphertext null            | PATCH with `provider_config.client_secret`. Any other PATCH of that domain returns 502 first. |
-
-The EHR connection row is deleted rather than kept because `074` makes `bearer_token_ciphertext` NOT NULL — a connection with no token cannot harvest or be tested, so a surviving row would only hide a broken integration. Nothing else in the schema references `org_ehr_connection`.
-
-Federated sign-in keeps working without the client secret: Cognito already holds it, and the boot-time app-client repair attaches providers by name without decrypting anything. The secret is only needed to push an IdP update, which is why an unrelated PATCH fails until it is supplied — send the client secret with that first edit.
-
-There is **no dual-read** in application code: ciphertext present plus decrypt failure is a loud 502, never a silent Secrets Manager fallback. And a KMS blob column has no recovery window, so once `074` has run, the old ARN is gone whether or not anyone copied the value first — which is exactly why this release states the abandonment instead of hiding it behind a tripwire.
+- Expand (`AddOrgScopedSecretCiphertext1745645100073`) and contract (`DropOrgScopedSecretArns1745645100074`) shipped together. Pre-existing Secrets Manager values were **abandoned rather than backfilled**; operators re-entered live EHR bearer tokens and auth-domain OIDC client secrets after deploy. Orphan Secrets Manager names under `quiver/<env>/org/...` and `quiver/<env>/auth-domain/...` were deleted.
+- There is **no dual-read** in application code: ciphertext present plus decrypt failure is a loud 502, never a silent Secrets Manager fallback.
+- A leftover null `password_ciphertext` on an old test `external_credential` row means reveal returns 502 until that password is rotated — not a production gap.
 
 ### What still uses Secrets Manager
 

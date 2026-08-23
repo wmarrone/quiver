@@ -10,12 +10,23 @@ All AWS code (CDK, Terraform, or SDK) must follow these strict rules:
    - Never suggest us-east-1 for the 'AA-HIPAA-Production' account.
 
 2. ENCRYPTION:
-   - All S3 buckets must use the CMK: arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b.
+   - Quiver uses **two** CMK classes in AA-Security-Audit (ARNs live in `AWS_ARCHITECTURE.md` and Terraform `central_cmk_arn` / app-fields outputs — do not invent or hardcode key IDs):
+     - **Central CMK** — S3, Aurora, Secrets Manager, Logs, SNS, SQS, ECR. Workload Encrypt requires `kms:ViaService`. Never add a no-ViaService Encrypt statement. Never use this key for application field encryption.
+     - **App-fields CMKs** (per environment, provisioned in `infra/security-audit`) — direct `kms:Encrypt` / `kms:Decrypt` for org-scoped database columns via `EncryptedFieldService`. Encryption context `{ env, purpose, subject }` is required by the key policy.
+   - All S3 buckets with sensitive data must use the central CMK from those sources.
    - Never suggest AES-256 (SSE-S3) for sensitive data.
 
-3. AUDIT:
+3. SECRETS:
+   - Boot / system-wide secrets (db-credentials, session-secret, cognito-app-client) → AWS Secrets Manager.
+   - User / org / content secrets → `EncryptedFieldService` + `TEXT` ciphertext column. Whether a human reveals the value is irrelevant to the store (auth-domain OIDC secrets stay in the DB).
+   - Non-secret global tunables → `platform_setting` (plaintext, operator-editable). Never put a secret there.
+   - One service for field encryption; no plaintext passthrough; no `try { decrypt } catch { secretsManager }`. Ciphertext never leaves the API.
+   - Local `APP_FIELDS_KMS_KEY_ARN` is the **test** app-fields **key ARN** (`…:key/<uuid>`), never an alias and never prod.
+   - Full rules: [`docs/secrets-and-encryption.md`](../../docs/secrets-and-encryption.md) and [ADR-0005](../../docs/adr/0005-application-field-encryption.md).
+
+4. AUDIT:
    - Assume every action is logged to the 'AA-Org-Trail'.
    - If writing IAM policies, never use 'Resource: *' unless absolutely necessary.
 
-4. IDENTITY:
+5. IDENTITY:
    - We use IAM Identity Center. Do not generate code for IAM Users or access keys. Use IAM Roles only.

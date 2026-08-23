@@ -40,7 +40,7 @@ Read the page in the right-hand column **before** changing the area on the left.
 | Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md` and `docs/adr/0004-feature-catalog-authorization.md` |
 | Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                                               |
 | Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md` and `docs/adr/0003-guest-auth-plane.md`                |
-| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md` and `.cursor/rules/aws-hipaa-cloud.mdc`                            |
+| AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md`, `.cursor/rules/aws-hipaa-cloud.mdc`, `docs/secrets-and-encryption.md`, and `docs/adr/0005-application-field-encryption.md` |
 | Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                                      |
 | An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision             |
 | A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                   |

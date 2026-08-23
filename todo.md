@@ -61,17 +61,6 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 
 - [ ] **ATL (`averageTechLevel`)** — hydrate Actual from HAID line items (average technology tier across units sold in window); blocked on tech-level vocabulary — [`cdr_line_item`](apps/api/src/entities/CdrLineItem.ts) has `type_code`/`subtype_code` only; may need Suno products endpoint or CSV subtype → tier mapping
 
-### Org-hydrated metrics — recently completed
-
-- [x] **TNS (`patientTestedNotSoldCount`)** — window total from completed patient opportunities (new + repurchase cohort) with no HAID sale within one calendar month of the test; [`vcpPlannerTnsActuals.ts`](apps/api/src/services/vcp/vcpPlannerTnsActuals.ts) + merge in [`vcpPlannerMetrics.ts`](apps/web/src/components/vcp/vcpPlannerMetrics.ts)
-
-### Equilibrium Actuals — org-hydrated on Planner
-
-- [x] **CLOSE (`closeRate`)** — hydrated from new-patient cohort + HAID sales within 90 days of first test
-- [x] **REP (`repurchaseRate`)** — hydrated from repurchase cohort opps + HAID sales within 90 days of test (`facts.repurchaseOppCount` denominator)
-- [x] **TIME ON EXISTING / TIME NEW HELPED / TIME NEW NOT HELPED** — per-patient average scheduled visit minutes from org visit data
-- [x] **AV NEW ACT (`availableNewPatientCount`)** — window total from `facts.newPatientCount` (new-patient cohort); trend chart on card
-
 ## Bullseye
 
 - [ ] SII-based delta weighting — proprietary algorithm in briefs; not in v1 code
@@ -103,16 +92,11 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 - [ ] Facilities management — ownership, lease, maintenance
 - [ ] Equipment management — calibration and certification
 
-## Platform settings
-
-- [x] **Database-backed platform settings** — implemented (Suno tunables first; admin UI; TTL cache; env override). Contract: [`docs/identity-and-auth-architecture.md`](docs/identity-and-auth-architecture.md) §10.5.
-
 ## Infrastructure
 
 AWS, GitHub Actions, Terraform, and operator runbooks.
 
 - [ ] **Prod guest Care/Apex URL env asymmetry (CRAFT-005 / R6.4 / R6.6)** — follow-up, not in the platform-settings change. Test ECS sets `GUEST_CARE_BASE_URL` and `GUEST_APEX_BASE_URL`; prod sets only `GUEST_APP_ORIGINS` and `getGuestCareBaseUrl()` / `getGuestApexBaseUrl()` infer via `.includes('care.')` / `.includes('apex.')`. Add the two named vars to [`infra/envs/prod/ecs_service.tf`](infra/envs/prod/ecs_service.tf) (same as test), then stop the string-match fallback outside local/dev. Update identity §10.1, operations §11.2, and `apps/api/.env.example` in the same change so the list matches the task defs.
-- [ ] **Org-scoped secrets → KMS-encrypted DB columns (ADR-0005)** — [plan](.cursor/plans/secrets_storage_policy_fe2e3337.plan.md). Done in code: app-fields keys applied, key ARNs wired (not aliases), expand + contract migrations, ciphertext-only writers and readers, API task role narrowed. The five pre-existing Secrets Manager values are **abandoned, not backfilled** — no one-shot role, no cutover window. Still open: deploy test then prod (one deploy each — both migrations run in the gated migrate task), re-enter the abandoned credentials from the `074` log, prove encrypt/decrypt from the task role and QuiverLocalDev, delete the orphan SM entries under `quiver/<env>/org/...` and `quiver/<env>/auth-domain/...`. Inspect audit-account Identity Center so no `kms:Decrypt` on `*` reaches the prod app-fields key.
 - [ ] **AWS / GitHub CI/CD** — partially complete [plan](.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md)
   - [ ] Author runbooks: `docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md`
   - [ ] AWS: Open SES production access support case (us-east-2); verify recipient emails manually until granted
