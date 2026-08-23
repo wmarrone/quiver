@@ -331,7 +331,7 @@ There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location
 
 Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) and [`SunoClient`](../apps/api/src/cdr/adapters/suno/SunoClient.ts).
 
-**Credential storage:** per-org bearer token in Secrets Manager; operational state in `org_ehr_connection` (preview + last test/sync). See [CDR ingest operations](./cdr-ingest-and-clinical-review-operations.md).
+**Credential storage:** per-org bearer token in a KMS-encrypted `bearer_token_ciphertext` column on `org_ehr_connection` (plus preview + last test/sync). See [CDR ingest operations](./cdr-ingest-and-clinical-review-operations.md) and [Secrets and encryption](./secrets-and-encryption.md).
 
 **Run lifecycle:** `POST /api/orgs/:slug/ehr-connection/sync` accepts optional `{ mode: "incremental" | "full" }` (default `incremental`). Creates `cdr_ingestion_run` (`import_mechanism = api_harvest`, `sourceRef = suno-incremental-sync` or `suno-full-resync`), returns `202` with `runSlug`, and continues in a fire-and-forget Promise on the API task.
 

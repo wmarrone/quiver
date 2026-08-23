@@ -1,0 +1,308 @@
+import { useApiClient } from '@/providers/ApiClientProvider'
+import { FieldInput } from '@/components/forms/fieldControls'
+import { createNotifyFormErrors } from '@/lib/formErrors'
+import {
+  PLATFORM_SETTING_BY_KEY,
+  PLATFORM_SETTING_DEFINITIONS,
+  platformSettingCatalogDefault,
+  putPlatformSettingsRequestSchema,
+  type PlatformSettingKey,
+  type PlatformSettingsMetaPayload,
+  type PlatformSettingsPayload,
+} from '@quiver/types'
+import { zodResolver } from '@hookform/resolvers/zod'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@quiver/core-ui/components/ui/alert-dialog'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { Controller, useForm, type Resolver } from 'react-hook-form'
+import { toast } from 'sonner'
+import type { z } from 'zod'
+
+type FormInput = z.input<typeof putPlatformSettingsRequestSchema>
+type FormOutput = z.output<typeof putPlatformSettingsRequestSchema>
+
+const QUERY_KEY = ['platformSettings'] as const
+
+const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }> = {
+  suno: {
+    title: 'Suno integration',
+    description:
+      'Partner API client used by CDR harvest and Test connection. An in-flight harvest finishes on the values it started with.',
+  },
+}
+
+function settingGroups(): Array<{
+  group: string
+  defs: (typeof PLATFORM_SETTING_DEFINITIONS)[number][]
+}> {
+  const groups: Array<{
+    group: string
+    defs: (typeof PLATFORM_SETTING_DEFINITIONS)[number][]
+  }> = []
+  const indexByGroup = new Map<string, number>()
+  for (const def of PLATFORM_SETTING_DEFINITIONS) {
+    const existing = indexByGroup.get(def.group)
+    if (existing == null) {
+      indexByGroup.set(def.group, groups.length)
+      groups.push({ group: def.group, defs: [def] })
+    } else {
+      groups[existing]!.defs.push(def)
+    }
+  }
+  return groups
+}
+
+function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
+  return {
+    suno: {
+      apiBaseUrl: data.suno.apiBaseUrl,
+      pageDelayMs: data.suno.pageDelayMs,
+      maxRetries: data.suno.maxRetries,
+      rateLimitMaxRetries: data.suno.rateLimitMaxRetries,
+    },
+  }
+}
+
+function sourceForField(
+  sources: PlatformSettingsMetaPayload['sources'],
+  key: PlatformSettingKey,
+): PlatformSettingsMetaPayload['sources'][PlatformSettingKey] {
+  return sources[key]
+}
+
+export default function AdminPlatformSettingsRoute() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const [resetOpen, setResetOpen] = useState(false)
+
+  const settingsQuery = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: () => client.internalPlatformSettings.get(),
+  })
+
+  const form = useForm<FormInput, unknown, FormOutput>({
+    resolver: zodResolver(putPlatformSettingsRequestSchema) as Resolver<
+      FormInput,
+      unknown,
+      FormOutput
+    >,
+    defaultValues: {
+      suno: {
+        apiBaseUrl: String(platformSettingCatalogDefault('suno.apiBaseUrl')),
+        pageDelayMs: Number(platformSettingCatalogDefault('suno.pageDelayMs')),
+        maxRetries: Number(platformSettingCatalogDefault('suno.maxRetries')),
+        rateLimitMaxRetries: Number(platformSettingCatalogDefault('suno.rateLimitMaxRetries')),
+      },
+    },
+  })
+
+  useEffect(() => {
+    if (settingsQuery.data != null) {
+      form.reset(toFormValues(settingsQuery.data))
+    }
+  }, [settingsQuery.data, form])
+
+  const saveMutation = useMutation({
+    mutationFn: async (body: PlatformSettingsPayload) => {
+      await client.internalPlatformSettings.put(body)
+    },
+    onSuccess: async () => {
+      toast.success('Platform settings saved.')
+      await qc.invalidateQueries({ queryKey: QUERY_KEY })
+    },
+    onError: () => toast.error('Could not save platform settings.'),
+  })
+
+  const clearMutation = useMutation({
+    mutationFn: async () => {
+      await client.internalPlatformSettings.clear()
+    },
+    onSuccess: async () => {
+      toast.success('Platform settings reset to defaults.')
+      setResetOpen(false)
+      await qc.invalidateQueries({ queryKey: QUERY_KEY })
+    },
+    onError: () => toast.error('Could not reset platform settings.'),
+  })
+
+  if (settingsQuery.isError) {
+    return (
+      <div className="flex w-full flex-col gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Platform settings</h1>
+        <p className="text-destructive text-sm">Could not load platform settings.</p>
+      </div>
+    )
+  }
+
+  const sources = settingsQuery.data?.sources
+
+  return (
+    <div className="flex w-full flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Platform settings</h1>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Global operational tunables. Changes apply to running API tasks within about 60 seconds.
+          Environment variables still win when set (break-glass override).
+        </p>
+      </div>
+
+      {settingsQuery.isLoading ? (
+        <p className="text-muted-foreground text-sm">Loading…</p>
+      ) : (
+        <form
+          className="flex flex-col gap-6"
+          onSubmit={form.handleSubmit(
+            (values) => saveMutation.mutate(values),
+            createNotifyFormErrors(form),
+          )}
+        >
+          {settingGroups().map(({ group, defs }) => {
+            const copy = SETTING_GROUP_CARDS[group]
+            return (
+              <Card key={group}>
+                <CardHeader>
+                  <CardTitle asChild>
+                    <h2>{copy?.title ?? group}</h2>
+                  </CardTitle>
+                  {copy?.description != null ? (
+                    <CardDescription>{copy.description}</CardDescription>
+                  ) : null}
+                </CardHeader>
+                <CardContent>
+                  <FieldGroup className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+                    {defs.map((def) => {
+                      const key = def.key as PlatformSettingKey
+                      const source = sources != null ? sourceForField(sources, key) : 'default'
+                      const envOverridden = source === 'env'
+                      const catalog = PLATFORM_SETTING_BY_KEY.get(key)!
+                      const fieldName =
+                        `suno.${def.field}` as
+                          | 'suno.apiBaseUrl'
+                          | 'suno.pageDelayMs'
+                          | 'suno.maxRetries'
+                          | 'suno.rateLimitMaxRetries'
+                      const wide = catalog.field === 'apiBaseUrl'
+
+                      return (
+                        <Controller
+                          key={key}
+                          control={form.control}
+                          name={fieldName}
+                          render={({ field, fieldState }) => (
+                            <Field
+                              data-invalid={fieldState.invalid}
+                              className={wide ? 'md:col-span-2 xl:col-span-3' : undefined}
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <FieldLabel htmlFor={fieldName}>{catalog.label}</FieldLabel>
+                                {envOverridden ? (
+                                  <Badge variant="secondary">Overridden by environment</Badge>
+                                ) : source === 'database' ? (
+                                  <Badge variant="outline">Database</Badge>
+                                ) : (
+                                  <Badge variant="outline">Default</Badge>
+                                )}
+                              </div>
+                              <FieldDescription>{catalog.helpText}</FieldDescription>
+                              {envOverridden ? (
+                                <p className="text-amber-700 dark:text-amber-400 text-xs">
+                                  {catalog.envVar} is set on this API task, so a saved value will
+                                  not take effect until the env var is cleared.
+                                </p>
+                              ) : null}
+                              <FieldInput
+                                id={fieldName}
+                                type={catalog.valueKind === 'number' ? 'number' : 'text'}
+                                value={field.value == null ? '' : String(field.value)}
+                                disabled={saveMutation.isPending}
+                                onChange={(e) => {
+                                  if (catalog.valueKind === 'number') {
+                                    const n = e.target.value === '' ? 0 : Number(e.target.value)
+                                    field.onChange(Number.isFinite(n) ? n : 0)
+                                  } else {
+                                    field.onChange(e.target.value)
+                                  }
+                                }}
+                                onBlur={field.onBlur}
+                                name={field.name}
+                                ref={field.ref}
+                              />
+                              <FieldError
+                                errors={fieldState.error ? [fieldState.error] : undefined}
+                              />
+                            </Field>
+                          )}
+                        />
+                      )
+                    })}
+                  </FieldGroup>
+                </CardContent>
+              </Card>
+            )
+          })}
+
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={saveMutation.isPending || settingsQuery.isLoading}>
+              {saveMutation.isPending ? 'Saving…' : 'Save settings'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={clearMutation.isPending}
+              onClick={() => setResetOpen(true)}
+            >
+              Reset to defaults
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset platform settings?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes all database overrides and reverts every catalog key to its env
+              override (if set) or catalog default. This cannot be undone from the UI.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clearMutation.isPending}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={clearMutation.isPending}
+              onClick={() => clearMutation.mutate()}
+            >
+              {clearMutation.isPending ? 'Resetting…' : 'Reset to defaults'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

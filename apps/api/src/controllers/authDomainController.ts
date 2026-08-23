@@ -1,4 +1,3 @@
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import type { Request, RequestHandler } from 'express'
 import { IsNull, type DataSource } from 'typeorm'
 import type {
@@ -23,10 +22,10 @@ import { newAuthDomainDnsVerificationValue } from '../util/verificationToken'
 import { requirePrincipal } from '../util/principal'
 import { requireSlugParam } from '../util/resourceSlug'
 import { problems } from '../middleware/problemFactories'
-import { putAuthDomainOidcClientSecret } from '../services/authDomainSync/AuthDomainSecretWriter'
+import { putAuthDomainClientSecret } from '../services/authDomainSync/AuthDomainSecretStore'
 import type { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
 import { verifyAuthDomainTxtRecord } from '../services/authDomainSync/DnsVerifier'
-import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import {
   listUsersForAuthDomain,
@@ -89,9 +88,7 @@ function auditW(req: Request): AuditLogWriter {
 
 export type AuthDomainControllerDeps = {
   dataSource: DataSource
-  secrets: SecretsLoader
-  secretsManagerClient: SecretsManagerClient
-  envName: string
+  encryptedFields: EncryptedFieldService
   sync: AuthDomainSyncService
 }
 
@@ -170,6 +167,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       }
       const slug = parsed.value.slug ?? generateSlug()
       let providerConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
+      let clientSecretCiphertext: string | null = null
       if (!impersonationOnly) {
         if (isOidcLike(parsed.value.providerType)) {
           const rawSecret = providerConfig.client_secret
@@ -183,21 +181,26 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
             )
             return
           }
-          const { secretArn } = await putAuthDomainOidcClientSecret(
-            d.secretsManagerClient,
-            d.secrets,
-            d.envName,
-            slug,
-            rawSecret,
-          )
-          const { client_secret: _c, ...rest } = providerConfig
-          providerConfig = {
-            ...rest,
-            oidc_client_secret_secret_arn: secretArn,
+          try {
+            clientSecretCiphertext = await putAuthDomainClientSecret(
+              d.encryptedFields,
+              slug,
+              rawSecret,
+            )
+          } catch {
+            sendProblem(
+              res,
+              502,
+              PROBLEM_TYPES.upstreamError,
+              'Secret unavailable',
+              'Could not encrypt the OIDC client secret. Try again.',
+            )
+            return
           }
-        } else {
-          delete (providerConfig as { client_secret?: unknown }).client_secret
         }
+        // The secret is a column, never a `provider_config` key — that bag is
+        // returned to the operator UI (ADR-0005 rule 4).
+        delete (providerConfig as { client_secret?: unknown }).client_secret
       } else {
         providerConfig = {}
       }
@@ -207,6 +210,7 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       ad.domain = parsed.value.domain
       ad.providerType = parsed.value.providerType
       ad.providerConfig = providerConfig
+      ad.oidcClientSecretCiphertext = clientSecretCiphertext
       ad.cognitoIdpName = null
       if (impersonationOnly) {
         ad.verificationToken = null
@@ -315,40 +319,44 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       }
       const p = requirePrincipal(req)
       const audit = auditW(req)
-      let nextConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
-      if (isOidcLike(ad.providerType) && 'client_secret' in nextConfig) {
+      const nextConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
+      // Rotation replaces the ciphertext in place; omitting `client_secret`
+      // leaves the stored one alone (the edit dialog shows `•••• (rotated)`).
+      let rotatedCiphertext: string | null = null
+      if (isOidcLike(ad.providerType) && nextConfig.client_secret != null) {
         const cs = nextConfig.client_secret
-        if (cs != null) {
-          if (typeof cs !== 'string' || cs.length === 0) {
-            sendProblem(
-              res,
-              400,
-              PROBLEM_TYPES.badRequest,
-              'Invalid request',
-              'client_secret must be a non-empty string if provided',
-            )
-            return
-          }
-          const { secretArn } = await putAuthDomainOidcClientSecret(
-            d.secretsManagerClient,
-            d.secrets,
-            d.envName,
-            ad.slug,
-            cs,
+        if (typeof cs !== 'string' || cs.length === 0) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'client_secret must be a non-empty string if provided',
           )
-          const { client_secret: _x, ...rest } = nextConfig
-          nextConfig = { ...rest, oidc_client_secret_secret_arn: secretArn }
-        } else {
-          delete nextConfig.client_secret
+          return
         }
-      } else {
-        delete (nextConfig as { client_secret?: unknown }).client_secret
+        try {
+          rotatedCiphertext = await putAuthDomainClientSecret(d.encryptedFields, ad.slug, cs)
+        } catch {
+          sendProblem(
+            res,
+            502,
+            PROBLEM_TYPES.upstreamError,
+            'Secret unavailable',
+            'Could not encrypt the OIDC client secret. Try again.',
+          )
+          return
+        }
       }
+      delete (nextConfig as { client_secret?: unknown }).client_secret
       try {
         await d.dataSource.transaction(async (m) => {
           const r = m.getRepository(AuthDomain)
           const current = await r.findOneOrFail({ where: { id: ad.id } })
           current.providerConfig = nextConfig
+          if (rotatedCiphertext != null) {
+            current.oidcClientSecretCiphertext = rotatedCiphertext
+          }
           if (parsed.value.allowJitProvisioning != null) {
             current.allowJitProvisioning = parsed.value.allowJitProvisioning
             await syncOwnerMembershipJitFlags(m, current.id, parsed.value.allowJitProvisioning)

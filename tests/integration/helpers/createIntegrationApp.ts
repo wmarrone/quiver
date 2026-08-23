@@ -5,6 +5,7 @@ import {
   PutSecretValueCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager'
+import { KMSClient } from '@aws-sdk/client-kms'
 import {
   CognitoIdentityProviderClient,
   CreateIdentityProviderCommand,
@@ -30,6 +31,7 @@ import {
   CognitoIdTokenVerifier,
 } from '../../../apps/api/src/services/cognito/tokenVerifier'
 import { createCognitoProvisioningService } from '../../../apps/api/src/services/cognito/CognitoProvisioningService'
+import { EncryptedFieldService } from '../../../apps/api/src/services/crypto/EncryptedFieldService'
 import { SecretsLoader } from '../../../apps/api/src/services/secrets/SecretsLoader'
 import { applyIntegrationAuthEnv } from './integrationEnv'
 
@@ -127,6 +129,11 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
 
   const secretsManagerClient = new SecretsManagerClient({ region })
   const secrets = new SecretsLoader(secretsManagerClient)
+  const encryptedFields = new EncryptedFieldService({
+    kms: new KMSClient({ region }),
+    keyArn: process.env.APP_FIELDS_KMS_KEY_ARN!,
+    env: process.env.QUIVER_ENV ?? 'dev',
+  })
   const cognitoSdk = new CognitoIdentityProviderClient({ region })
   const cognitoProvisioning = createCognitoProvisioningService(
     region,
@@ -141,6 +148,7 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
     dataSource,
     secrets,
     secretsManagerClient,
+    encryptedFields,
     cognitoTestOverrides: {
       idTokenVerifier,
       cognitoProvisioning,

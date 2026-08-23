@@ -66,7 +66,7 @@ describe('AdminOrgNetworkRoute', () => {
       initialEntries: ['/admin/org-network'],
     })
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Organization network' })).toBeInTheDocument(),
+      expect(screen.getByRole('heading', { name: 'Network Map' })).toBeInTheDocument(),
     )
     await waitFor(() => expect(screen.getByText('Net A')).toBeInTheDocument())
     expect(screen.getByText('Net B')).toBeInTheDocument()

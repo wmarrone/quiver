@@ -285,6 +285,16 @@ export {
   type UserProvisioningStatusKey,
 } from './userProvisioningStatuses.js'
 export {
+  PLATFORM_SETTING_BY_KEY,
+  PLATFORM_SETTING_DEFINITIONS,
+  PLATFORM_SETTING_KEYS,
+  isPlatformSettingKey,
+  platformSettingCatalogDefault,
+  type PlatformSettingDefinition,
+  type PlatformSettingKey,
+  type PlatformSettingValueKind,
+} from './platformSettingsCatalog.js'
+export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
   EHR_SYSTEM_BY_KEY,
@@ -812,15 +822,16 @@ export type {
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
   PatientMeasuresHarvestStateResponse,
-  PutBearerTokenRequest,
   SyncAppointmentsFromRequest,
   SyncHarvestRequest,
 } from './api/orgEhrConnections.js'
+export { syncAppointmentsFromSchema, syncHarvestSchema } from './api/orgEhrConnections.js'
 export {
+  BEARER_TOKEN_MAX_BYTES,
+  BEARER_TOKEN_MAX_LENGTH,
   putBearerTokenSchema,
-  syncAppointmentsFromSchema,
-  syncHarvestSchema,
-} from './api/orgEhrConnections.js'
+  type PutBearerTokenRequest,
+} from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   OperatorDocDetailResponse,
@@ -839,6 +850,12 @@ export type {
   PutFeatureAccessDefaultsRequest,
   PutOrgFeatureAccessOverridesRequest,
 } from './api/featureAccess.js'
+export type {
+  PlatformSettingSource,
+  PlatformSettingsMetaPayload,
+  PlatformSettingsPayload,
+  PutPlatformSettingsRequest,
+} from './api/platformSettings.js'
 export {
   accessFamiliesSchema,
   createOrgFormSchema,
@@ -857,6 +874,8 @@ export {
   AUTH_DOMAIN_PROVIDER_TYPES,
   AUTH_DOMAIN_SYNC_STATUSES,
   DEFAULT_OIDC_AUTHORIZE_SCOPES,
+  OIDC_CLIENT_SECRET_MAX_BYTES,
+  OIDC_CLIENT_SECRET_MAX_LENGTH,
   buildProviderConfig,
   createAuthDomainFormSchema,
   createAuthDomainRequestSchema,
@@ -981,6 +1000,10 @@ export {
   roleKeyOrWildcardSchema,
   roleKeySchema,
 } from './schemas/featureAccess.js'
+export {
+  platformSettingsMetaPayloadSchema,
+  putPlatformSettingsRequestSchema,
+} from './schemas/platformSettings.js'
 export {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,

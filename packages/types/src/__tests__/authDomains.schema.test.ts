@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  OIDC_CLIENT_SECRET_MAX_LENGTH,
   buildProviderConfig,
   createAuthDomainFormSchema,
   createAuthDomainRequestSchema,
@@ -114,6 +115,47 @@ describe('createAuthDomainRequestSchema', () => {
       providerType: 'oidc_generic',
       providerConfig: { client_id: 'x', client_secret: 'y', oidc_issuer: 'https://i/' },
       emailOtpLoginEnabled: true,
+    })
+    expect(r.success).toBe(false)
+  })
+
+  // The secret is encrypted into a column, so the cap keeps an oversized value
+  // out of KMS: without it the failure would surface as a 502 mid-provisioning.
+  it('accepts a client secret at the cap', () => {
+    const r = createAuthDomainRequestSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'oidc_generic',
+      providerConfig: {
+        client_id: 'x',
+        client_secret: 'y'.repeat(OIDC_CLIENT_SECRET_MAX_LENGTH),
+        oidc_issuer: 'https://i/',
+      },
+    })
+    expect(r.success).toBe(true)
+  })
+
+  it('rejects a client secret over the cap', () => {
+    const r = createAuthDomainRequestSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'oidc_generic',
+      providerConfig: {
+        client_id: 'x',
+        client_secret: 'y'.repeat(OIDC_CLIENT_SECRET_MAX_LENGTH + 1),
+        oidc_issuer: 'https://i/',
+      },
+    })
+    expect(r.success).toBe(false)
+  })
+})
+
+describe('createAuthDomainFormSchema client secret cap', () => {
+  it('rejects a form client secret over the cap', () => {
+    const r = createAuthDomainFormSchema.safeParse({
+      domain: 'acme.example',
+      providerType: 'oidc_generic',
+      clientId: 'cid',
+      clientSecret: 'y'.repeat(OIDC_CLIENT_SECRET_MAX_LENGTH + 1),
+      oidcIssuer: 'https://idp.example/',
     })
     expect(r.success).toBe(false)
   })

@@ -56,7 +56,7 @@ export default function AdminOrgNetworkRoute() {
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Organization network</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Network Map</h1>
           <p className="text-muted-foreground text-sm">
             All organizations and relationships in the platform.
           </p>

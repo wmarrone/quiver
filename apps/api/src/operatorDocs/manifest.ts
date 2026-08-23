@@ -163,6 +163,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     sourceFile: 'vcp-planner-data-and-attribution.md',
     group: 'operations',
   },
+  {
+    slug: 'secrets-and-encryption',
+    title: 'Secrets and encryption',
+    sourceFile: 'secrets-and-encryption.md',
+    group: 'reference',
+  },
 ] as const
 
 const BY_SLUG = new Map(OPERATOR_DOCS_MANIFEST.map((e) => [e.slug, e]))

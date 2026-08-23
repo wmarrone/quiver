@@ -46,13 +46,15 @@ terraform apply
 | ----------------------- | ------------------------------------------------- |
 | `documents_bucket_name` | Set as `DOCUMENTS_BUCKET_NAME` in `apps/api/.env` |
 
-Also set in `apps/api/.env` (from `local.central_cmk_arn` in `main.tf`):
+Also set in `apps/api/.env` (from the app-fields key output):
 
 ```bash
-SECRETS_MANAGER_KMS_KEY_ARN=arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b
+# Key ARN only — never an alias ARN (IAM ignores aliases). Paste from:
+#   cd infra/security-audit && terraform output -raw app_fields_test_key_arn
+APP_FIELDS_KMS_KEY_ARN=arn:aws:kms:us-east-2:828078129782:key/<app-fields-test-key-id>
 ```
 
-Required for IWMS external credential `CreateSecret` calls.
+Required for every encrypted column — IWMS external-credential passwords, EHR bearer tokens, and auth-domain OIDC client secrets. Point local dev at the **test** app-fields key ARN, never a production key and never an alias ARN. `SECRETS_MANAGER_KMS_KEY_ARN` is retired: no request path creates a Secrets Manager entry any more.
 
 ```bash
 terraform output -raw documents_bucket_name

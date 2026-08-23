@@ -78,7 +78,7 @@ export function ProviderConfigFields({
               {...register('clientSecret')}
             />
             <FieldDescription>
-              Stored encrypted in AWS Secrets Manager. Never displayed back to the UI.
+              Stored encrypted in the database. Never displayed back to the UI.
             </FieldDescription>
             <FieldError errors={errors.clientSecret ? [errors.clientSecret] : []} />
           </Field>

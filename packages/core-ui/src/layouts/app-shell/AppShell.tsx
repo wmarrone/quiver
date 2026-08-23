@@ -8,6 +8,7 @@ import { HashScrollTo } from './HashScrollTo'
 import { RouteFocusReset } from './RouteFocusReset'
 import { SiteHeader } from './site-header'
 import type { AppShellConfig, OrgSwitcherConfig } from './types'
+import type { SidebarTone } from '../../components/ui/sidebar'
 
 export interface AppShellProps {
   config: AppShellConfig
@@ -22,6 +23,8 @@ export interface AppShellProps {
   orgSwitcher?: OrgSwitcherConfig
   /** Merged with defaults on the main content region (`min-h-0`, padding, outlet fill). */
   sidebarInsetClassName?: string
+  /** Operator remaps sidebar tokens to night-500. Practice / portfolio stay Nightfall. */
+  tone?: SidebarTone
 }
 
 export function AppShell({
@@ -33,10 +36,14 @@ export function AppShell({
   onSignOut,
   orgSwitcher,
   sidebarInsetClassName,
+  tone = 'default',
 }: AppShellProps) {
   return (
     <TooltipProvider>
-      <div className="flex h-svh flex-col overflow-hidden [--header-height:--spacing(14)]">
+      <div
+        className="flex h-svh flex-col overflow-hidden [--header-height:--spacing(14)]"
+        data-shell-tone={tone === 'operator' ? 'operator' : undefined}
+      >
         <a
           href="#main-content"
           className="bg-background text-foreground focus:ring-ring sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:px-4 focus:py-2 focus:shadow-md focus:outline-none focus:ring-2"
@@ -54,7 +61,7 @@ export function AppShell({
             orgSwitcher={orgSwitcher}
           />
           <div className="flex min-h-0 min-w-0 flex-1">
-            <AppSidebar config={config} />
+            <AppSidebar config={config} tone={tone} />
             <SidebarInset
               id="main-content"
               tabIndex={-1}

@@ -18,6 +18,7 @@ import {
 } from '../../components/ui/sidebar'
 import { ChevronRightIcon } from 'lucide-react'
 import { scrollToHashId } from './hash-scroll'
+import { clusterNavGroups } from './clusterNavGroups'
 import type { NavGroup, NavMainItem, NavSubItem } from './types'
 
 function hashFromNavUrl(url: string): string | null {
@@ -168,20 +169,49 @@ function NavMenuItems({ items }: { items: NavMainItem[] }) {
   )
 }
 
+function NavGroupBlock({ group }: { group: NavGroup }) {
+  return (
+    <div className="contents">
+      {group.separatorBefore === true ? <SidebarSeparator className="my-3" /> : null}
+      <SidebarGroup>
+        {group.label != null && group.label !== '' ? (
+          <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+        ) : null}
+        <NavMenuItems items={group.items} />
+      </SidebarGroup>
+    </div>
+  )
+}
+
 export function NavGroups({ groups }: { groups: NavGroup[] }) {
+  const clusters = clusterNavGroups(groups)
+  let groupIndex = 0
+
   return (
     <>
-      {groups.map((group, index) => (
-        <div key={group.label ?? `nav-group-${index}`} className="contents">
-          {group.separatorBefore === true ? <SidebarSeparator className="my-3" /> : null}
-          <SidebarGroup>
-            {group.label != null && group.label !== '' ? (
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-            ) : null}
-            <NavMenuItems items={group.items} />
-          </SidebarGroup>
-        </div>
-      ))}
+      {clusters.map((cluster, clusterIndex) => {
+        const startIndex = groupIndex
+        const body = cluster.groups.map((group) => {
+          const index = groupIndex
+          groupIndex += 1
+          return <NavGroupBlock key={group.label ?? `nav-group-${index}`} group={group} />
+        })
+        if (cluster.surface === 'org-context') {
+          return (
+            <div
+              key={`nav-surface-${cluster.surface}-${clusterIndex}`}
+              data-nav-surface="org-context"
+            >
+              {body}
+            </div>
+          )
+        }
+        return (
+          <div key={`nav-surface-default-${startIndex}`} className="contents">
+            {body}
+          </div>
+        )
+      })}
     </>
   )
 }

@@ -6,8 +6,7 @@ Operator runbook for per-practice Suno API credentials, on-demand sync, and revi
 
 - Organization type: **Audiology Practice** or **ENT Practice**
 - `EHR system` and **EHR practice id** configured on the org (Platform admin → Organizations → org detail → Edit)
-- Suno partner API base URL set in the API environment as `SUNO_API_BASE_URL` (defaults to `https://prod.suno.tech` in dev)
-- Optional rate-limit tuning: `SUNO_API_PAGE_DELAY_MS` (default `1000`, pause between list pages), `SUNO_API_RATE_LIMIT_MAX_RETRIES` (default `12`, honors `Retry-After` on 429)
+- Suno partner API client settings administered at **Platform admin → Platform settings** (base URL, page delay, retries). Defaults: base URL `https://prod.suno.tech`, page delay `1000` ms, max retries `5`, rate-limit max retries `12`. Environment variables `SUNO_API_BASE_URL`, `SUNO_API_PAGE_DELAY_MS`, `SUNO_API_MAX_RETRIES`, and `SUNO_API_RATE_LIMIT_MAX_RETRIES` remain as break-glass overrides when explicitly set on the API task.
 
 ## Configure bearer token
 
@@ -16,11 +15,9 @@ Operator runbook for per-practice Suno API credentials, on-demand sync, and revi
 3. Paste the Suno partner bearer token (minimum 16 characters).
 4. Save.
 
-The full token is stored in **AWS Secrets Manager** at:
+The full token is **encrypted into the `org_ehr_connection` row** (`bearer_token_ciphertext`) using the per-environment app-fields KMS key. Tokens are capped at 512 characters (measured Suno tokens are 42 characters; ~12× headroom), so an oversized paste is rejected as a `400` at the API edge rather than failing inside KMS. See [Secrets and encryption](secrets-and-encryption.md).
 
-`quiver/{env}/org/{orgSlug}/ehr/suno/bearer_token`
-
-Only a **preview** is stored in MySQL and shown in the UI, e.g. `abcd…wxyz` (first 4 + last 4 characters).
+Only a **preview** is stored in cleartext and shown in the UI, e.g. `abcd…wxyz` (first 4 + last 4 characters). There is **no reveal** for this token: harvest and **Test connection** are the only plaintext reads, and both stay on the server. Deleting the connection destroys the ciphertext with the row.
 
 ## Test connection
 
@@ -126,8 +123,8 @@ After deploying billing projection changes, **re-upload** the Line Items CSV (sa
 
 ## Rotate or delete token
 
-- **Rotate:** use **Rotate bearer token**; only the Secrets Manager value and preview change.
-- **Delete:** **Delete connection** removes the secret and `org_ehr_connection` row. Sync history (`cdr_ingestion_run`) is retained.
+- **Rotate:** use **Rotate bearer token**; only the stored ciphertext and preview change.
+- **Delete:** **Delete connection** removes the `org_ehr_connection` row (and its ciphertext with it). Sync history (`cdr_ingestion_run`) is retained.
 
 ## Stuck runs (`running`)
 
@@ -150,7 +147,7 @@ Until this ships, operators rely on **Bring current** on a cadence appropriate t
 At least one ingest phase threw an error after others wrote data. Check **Recent sync runs → Errors** (or `cdr_ingestion_run.errors_summary.kind_errors`). A common case is **ehr_user** failing when Suno’s staff endpoint is unavailable — clinics/patients/policies may still sync.
 
 **Suno rate limit (429) during sync?**  
-Large practices issue many paginated requests. The client waits between pages (`SUNO_API_PAGE_DELAY_MS`) and retries 429s with exponential backoff (and Suno’s `Retry-After` when present). If a kind still fails, re-run sync later or increase `SUNO_API_PAGE_DELAY_MS` (e.g. `1500`).
+Large practices issue many paginated requests. The client waits between pages (`suno.pageDelayMs` / `SUNO_API_PAGE_DELAY_MS`) and retries 429s with exponential backoff (and Suno's `Retry-After` when present). Tune these under **Platform admin → Platform settings** (visible within ~60 seconds on each API task; an in-flight harvest finishes on the values it started with). If a kind still fails, re-run sync later or increase page delay (e.g. `1500`). Environment variables still win when set.
 
 **Policies in Suno but empty `cdr_patient_policy`?**  
 Harvest always stores captures in `cdr_source_capture` (`ehr_record_kind = patient_policy`). Rows land in `cdr_patient_policy` when the policy links to a patient in `cdr_patient`, or when Suno embeds a `patient` object on the policy (we upsert that patient from the embed if they were missing from the `/v1/patients/` harvest). Check API logs for `CDR harvest patient_policy skipped`. Re-run sync — projection runs even when the capture already exists.

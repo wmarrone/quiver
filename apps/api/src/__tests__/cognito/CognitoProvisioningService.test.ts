@@ -9,36 +9,37 @@ import {
   UpdateIdentityProviderCommand,
   UpdateUserPoolClientCommand,
 } from '@aws-sdk/client-cognito-identity-provider'
-import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { mockClient } from 'aws-sdk-client-mock'
 import { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
 import { CognitoSyncError } from '../../services/cognito/types'
-import { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
 const cognitoMock = mockClient(CognitoIdentityProviderClient)
+
+/**
+ * Kept only to prove a negative: after ADR-0005 the OIDC client secret arrives
+ * on `AuthDomainCognitoInput`, so this service must never reach Secrets Manager.
+ * Any call against this mock is a regression.
+ */
 const secretsAwsMock = mockClient(SecretsManagerClient)
 
-let secrets: SecretsLoader
 let service: CognitoProvisioningService
 const userPool = 'us-east-2_pool123'
 const appClientId = 'app-client-test'
+const clientSecret = 'oidc-client-secret-xyz'
 
 beforeEach(() => {
   cognitoMock.reset()
   secretsAwsMock.reset()
-  secretsAwsMock.on(GetSecretValueCommand).resolves({ SecretString: 'oidc-client-secret-xyz' })
-  secrets = new SecretsLoader(new SecretsManagerClient({ region: 'us-east-2' }))
   service = new CognitoProvisioningService(
     new CognitoIdentityProviderClient({ region: 'us-east-2' }),
     userPool,
     appClientId,
-    secrets,
-    'dev',
   )
 })
 
 afterEach(() => {
-  secrets.clearCache()
+  expect(secretsAwsMock.calls()).toHaveLength(0)
 })
 
 describe('CognitoProvisioningService', () => {
@@ -48,6 +49,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'x.com',
       providerType: 'cognito_native',
       cognitoIdpName: null,
+      oidcClientSecret: null,
       providerConfig: {},
     })
     expect(r).toEqual({ skipped: true, reason: 'cognito_native' })
@@ -62,6 +64,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'x.com',
       providerType: 'oidc_generic',
       cognitoIdpName: null,
+      oidcClientSecret: clientSecret,
       providerConfig: {
         client_id: 'cid',
         oidc_issuer: 'https://idp.example',
@@ -86,6 +89,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'dev.arwaud.com',
       providerType: 'oidc_generic',
       cognitoIdpName: null,
+      oidcClientSecret: clientSecret,
       providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
     })
     const input = (
@@ -102,6 +106,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'dev.arwaud.com',
       providerType: 'oidc_generic',
       cognitoIdpName: 'idp-legacy-name',
+      oidcClientSecret: clientSecret,
       providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
     })
     const input = (
@@ -118,6 +123,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'google-workspace-partner.com',
       providerType: 'oidc_generic',
       cognitoIdpName: null,
+      oidcClientSecret: clientSecret,
       providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
     })
     const input = (
@@ -134,6 +140,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'a-very-long-subdomain.customer-organization.example.com',
       providerType: 'oidc_generic',
       cognitoIdpName: null,
+      oidcClientSecret: clientSecret,
       providerConfig: { client_id: 'cid', oidc_issuer: 'https://idp.example' },
     })
     const input = (
@@ -151,6 +158,7 @@ describe('CognitoProvisioningService', () => {
       domain: 's.com',
       providerType: 'saml_generic',
       cognitoIdpName: null,
+      oidcClientSecret: null,
       providerConfig: { metadata_url: 'https://idp/m.xml' },
     })
     const calls = cognitoMock.commandCalls(CreateIdentityProviderCommand)
@@ -166,6 +174,7 @@ describe('CognitoProvisioningService', () => {
       domain: 'x.com',
       providerType: 'oidc_generic' as const,
       cognitoIdpName: 'idp1',
+      oidcClientSecret: clientSecret,
       providerConfig: { client_id: 'c', oidc_issuer: 'https://i' },
     } as const
     await service.updateIdentityProvider({ ...auth, providerType: 'oidc_generic' })
@@ -219,6 +228,7 @@ describe('CognitoProvisioningService', () => {
         domain: 'x.com',
         providerType: 'oidc_generic',
         cognitoIdpName: 'idp1',
+        oidcClientSecret: clientSecret,
         providerConfig: { client_id: 'c', oidc_issuer: 'https://i' },
       }),
     ).rejects.toMatchObject({ name: 'CognitoSyncError' })
@@ -238,6 +248,7 @@ describe('CognitoProvisioningService', () => {
         domain: 'd.com',
         providerType: 'weird',
         cognitoIdpName: null,
+        oidcClientSecret: null,
         providerConfig: {},
       }),
     ).rejects.toBeInstanceOf(CognitoSyncError)

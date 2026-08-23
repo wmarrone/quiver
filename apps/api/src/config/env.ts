@@ -7,13 +7,14 @@ export function getAwsRegion(): string {
 }
 
 /**
- * Central CMK for Secrets Manager CreateSecret (HIPAA workloads).
- * Required — inject via SECRETS_MANAGER_KMS_KEY_ARN on the API task (see ecs_service.tf).
+ * Per-environment app-fields CMK for direct KMS Encrypt/Decrypt of org-scoped DB columns.
+ * Fail-closed — inject via APP_FIELDS_KMS_KEY_ARN (test/scratch key locally; never prod).
+ * @see docs/adr/0005-application-field-encryption.md
  */
-export function getSecretsManagerKmsKeyArn(): string {
-  const arn = process.env.SECRETS_MANAGER_KMS_KEY_ARN
+export function getAppFieldsKmsKeyArn(): string {
+  const arn = process.env.APP_FIELDS_KMS_KEY_ARN
   if (arn == null || arn.length === 0) {
-    throw new Error('SECRETS_MANAGER_KMS_KEY_ARN is required for external credential secrets')
+    throw new Error('APP_FIELDS_KMS_KEY_ARN is required for application field encryption')
   }
   return arn
 }
@@ -133,10 +134,33 @@ export function getSunoApiBaseUrl(): string {
   return u.replace(/\/$/, '')
 }
 
+/**
+ * Explicit env override for `SUNO_API_BASE_URL`, or `undefined` when unset/empty.
+ * Used by PlatformSettingsService so env > DB > default can distinguish "unset"
+ * from "set to the catalog default."
+ */
+export function readSunoApiBaseUrlOverride(): string | undefined {
+  const u = process.env.SUNO_API_BASE_URL
+  if (u == null || u.length === 0) {
+    return undefined
+  }
+  return u.replace(/\/$/, '')
+}
+
 /** Pause between successful Suno list pages during harvest (ms). */
 export function getSunoApiPageDelayMs(): number {
   const n = parseInt(process.env.SUNO_API_PAGE_DELAY_MS ?? '1000', 10)
   return Number.isFinite(n) && n >= 0 ? n : 1000
+}
+
+/** Explicit env override for `SUNO_API_PAGE_DELAY_MS`, or `undefined` when unset/empty. */
+export function readSunoApiPageDelayMsOverride(): number | undefined {
+  const raw = process.env.SUNO_API_PAGE_DELAY_MS
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
 /** Max retries per request for 5xx / network errors. */
@@ -145,10 +169,30 @@ export function getSunoApiMaxRetries(): number {
   return Number.isFinite(n) && n > 0 ? n : 5
 }
 
+/** Explicit env override for `SUNO_API_MAX_RETRIES`, or `undefined` when unset/empty. */
+export function readSunoApiMaxRetriesOverride(): number | undefined {
+  const raw = process.env.SUNO_API_MAX_RETRIES
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
 /** Max retries per request when Suno returns 429 (each page can wait up to ~60s). */
 export function getSunoApiRateLimitMaxRetries(): number {
   const n = parseInt(process.env.SUNO_API_RATE_LIMIT_MAX_RETRIES ?? '12', 10)
   return Number.isFinite(n) && n > 0 ? n : 12
+}
+
+/** Explicit env override for `SUNO_API_RATE_LIMIT_MAX_RETRIES`, or `undefined` when unset/empty. */
+export function readSunoApiRateLimitMaxRetriesOverride(): number | undefined {
+  const raw = process.env.SUNO_API_RATE_LIMIT_MAX_RETRIES
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
 /** SPA origin for default `next` and relative `next` paths. */

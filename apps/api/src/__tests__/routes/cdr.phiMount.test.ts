@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { createCdrRouter } from '../../routes/cdr'
-import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
 
 describe('createCdrRouter PHI mounts', () => {
   it('mounts an extra guard on patient GET routes vs invoice GET routes', () => {
@@ -11,8 +9,8 @@ describe('createCdrRouter PHI mounts', () => {
     } as unknown as DataSource
     const router = createCdrRouter({
       dataSource,
-      secrets: {} as SecretsLoader,
-      secretsManagerClient: {} as SecretsManagerClient,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
     })
 
     type Layer = {

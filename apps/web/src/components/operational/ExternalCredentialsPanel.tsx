@@ -164,7 +164,7 @@ export function ExternalCredentialsPanel({
         <div>
           <h2 className="text-lg font-semibold tracking-tight">External credentials</h2>
           <p className="text-muted-foreground text-sm">
-            Portal logins for {hostLabel}. Passwords are stored in AWS Secrets Manager.
+            Portal logins for {hostLabel}. Passwords are stored encrypted in the database.
           </p>
         </div>
         <CredentialsListBody hostType={hostType} hostSlug={hostSlug} />

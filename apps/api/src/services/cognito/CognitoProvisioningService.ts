@@ -14,7 +14,6 @@ import {
   type UserPoolClientType,
 } from '@aws-sdk/client-cognito-identity-provider'
 import { CognitoSyncError, type AuthDomainCognitoInput } from './types'
-import { SecretsLoader } from '../secrets/SecretsLoader'
 
 function isNative(auth: AuthDomainCognitoInput): boolean {
   return auth.providerType === 'cognito_native'
@@ -85,8 +84,6 @@ export class CognitoProvisioningService {
     private readonly client: CognitoIdentityProviderClient,
     private readonly userPoolId: string,
     private readonly appClientId: string,
-    private readonly secrets: SecretsLoader,
-    private readonly env: string,
   ) {}
 
   /** OIDC claim → Cognito user pool attribute mapping (ensures email/name reach the ID token). */
@@ -138,7 +135,7 @@ export class CognitoProvisioningService {
       )
     }
     if (isOidcLike(auth.providerType)) {
-      const details = await this.buildOidcProviderDetails(auth)
+      const details = this.buildOidcProviderDetails(auth)
       try {
         await this.client.send(
           new UpdateIdentityProviderCommand({
@@ -341,9 +338,7 @@ export class CognitoProvisioningService {
     }
   }
 
-  private async buildOidcProviderDetails(
-    auth: AuthDomainCognitoInput,
-  ): Promise<Record<string, string>> {
+  private buildOidcProviderDetails(auth: AuthDomainCognitoInput): Record<string, string> {
     const c = auth.providerConfig
     const clientId = str(c, 'client_id')
     const oidcIssuer = this.resolveOidcIssuer(auth)
@@ -353,13 +348,16 @@ export class CognitoProvisioningService {
         'MISSING_OIDC_CONFIG',
       )
     }
-    const secret = await this.secrets.getSecretString(
-      SecretsLoader.secretNameAuthDomainClientSecret(this.env, auth.slug),
-    )
+    if (auth.oidcClientSecret == null || auth.oidcClientSecret.length === 0) {
+      throw new CognitoSyncError(
+        'OIDC provisioning requires the decrypted client secret from the caller',
+        'MISSING_OIDC_CONFIG',
+      )
+    }
     const scopes = str(c, 'authorize_scopes') || 'openid email profile'
     return {
       client_id: clientId,
-      client_secret: secret,
+      client_secret: auth.oidcClientSecret,
       oidc_issuer: oidcIssuer,
       authorize_scopes: scopes,
       attributes_request_method: str(c, 'attributes_request_method') || 'GET',
@@ -404,7 +402,7 @@ export class CognitoProvisioningService {
     providerName: string,
     auth: AuthDomainCognitoInput,
   ): Promise<CreateIdentityProviderCommandOutput> {
-    const details = await this.buildOidcProviderDetails(auth)
+    const details = this.buildOidcProviderDetails(auth)
     try {
       return await this.client.send(
         new CreateIdentityProviderCommand({
@@ -456,15 +454,11 @@ export function createCognitoProvisioningService(
   region: string,
   userPoolId: string,
   appClientId: string,
-  secrets: SecretsLoader,
-  env: string,
   client?: CognitoIdentityProviderClient,
 ): CognitoProvisioningService {
   return new CognitoProvisioningService(
     client ?? new CognitoIdentityProviderClient({ region }),
     userPoolId,
     appClientId,
-    secrets,
-    env,
   )
 }

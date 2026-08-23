@@ -1,0 +1,172 @@
+import type { Request, Response } from 'express'
+import { describe, expect, it, vi } from 'vitest'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { PLATFORM_SETTINGS_AUDIT_ACTIONS } from '../../audit/platformSettingsAuditActions'
+import { createPlatformSettingsInternalController } from '../../controllers/platformSettingsInternalController'
+import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
+import type { Principal } from '../../types/principal'
+import { testPrincipal } from '../testPrincipal'
+
+const defaultMeta = {
+  suno: {
+    apiBaseUrl: 'https://prod.suno.tech',
+    pageDelayMs: 1000,
+    maxRetries: 5,
+    rateLimitMaxRetries: 12,
+  },
+  sources: {
+    'suno.apiBaseUrl': 'default' as const,
+    'suno.pageDelayMs': 'default' as const,
+    'suno.maxRetries': 'default' as const,
+    'suno.rateLimitMaxRetries': 'default' as const,
+  },
+}
+
+function makeReq(
+  body: unknown,
+  audit: { log: ReturnType<typeof vi.fn> },
+  principal: Principal,
+): Request {
+  return { body, audit, principal } as unknown as Request
+}
+
+function makeRes(): Response {
+  return {
+    status: vi.fn().mockReturnThis(),
+    send: vi.fn().mockReturnThis(),
+    type: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
+  } as unknown as Response
+}
+
+const next = vi.fn()
+
+function fakeService(
+  overrides: Partial<{
+    getEffective: ReturnType<typeof vi.fn>
+    replaceAll: ReturnType<typeof vi.fn>
+    clearAll: ReturnType<typeof vi.fn>
+  }> = {},
+): PlatformSettingsService {
+  return {
+    getEffective: overrides.getEffective ?? vi.fn().mockResolvedValue(defaultMeta),
+    replaceAll:
+      overrides.replaceAll ??
+      vi.fn().mockResolvedValue({
+        changes: { 'suno.pageDelayMs': { before: 1000, after: 1500 } },
+        envOverriddenKeys: [],
+      }),
+    clearAll:
+      overrides.clearAll ??
+      vi.fn().mockResolvedValue({
+        changes: { 'suno.pageDelayMs': { before: 1500, after: 1000 } },
+        envOverriddenKeys: [],
+      }),
+    clearCache: vi.fn(),
+    getSunoClientOptions: vi.fn(),
+  } as unknown as PlatformSettingsService
+}
+
+describe('platformSettingsInternalController', () => {
+  it('GET returns effective meta payload', async () => {
+    const svc = fakeService()
+    const c = createPlatformSettingsInternalController({ platformSettings: svc })
+    const res = makeRes()
+    await c.get({} as Request, res, next)
+    expect(svc.getEffective).toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(res.json).toHaveBeenCalledWith(defaultMeta)
+  })
+
+  it('PUT validates body, replaces, audits, returns 204', async () => {
+    const replaceAll = vi.fn().mockResolvedValue({
+      changes: { 'suno.pageDelayMs': { before: 1000, after: 1500 } },
+      envOverriddenKeys: ['suno.pageDelayMs'],
+    })
+    const svc = fakeService({ replaceAll })
+    const c = createPlatformSettingsInternalController({ platformSettings: svc })
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const principal = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      isAdmin: true,
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+    })
+    const res = makeRes()
+    await c.put(
+      makeReq(
+        {
+          suno: {
+            apiBaseUrl: 'https://prod.suno.tech',
+            pageDelayMs: 1500,
+            maxRetries: 5,
+            rateLimitMaxRetries: 12,
+          },
+        },
+        audit,
+        principal,
+      ),
+      res,
+      next,
+    )
+    expect(replaceAll).toHaveBeenCalled()
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: PLATFORM_SETTINGS_AUDIT_ACTIONS.updated,
+        resourceType: 'platform_setting',
+        resourceId: 0,
+        details: expect.objectContaining({
+          mode: 'replace',
+          envOverriddenKeys: ['suno.pageDelayMs'],
+        }),
+      }),
+      principal,
+    )
+    expect(res.status).toHaveBeenCalledWith(204)
+  })
+
+  it('PUT returns 400 for malformed body and does not write', async () => {
+    const replaceAll = vi.fn()
+    const svc = fakeService({ replaceAll })
+    const c = createPlatformSettingsInternalController({ platformSettings: svc })
+    const audit = { log: vi.fn() }
+    const principal = testPrincipal({ userId: 1, orgId: 1 })
+    const res = makeRes()
+    await c.put(makeReq({ suno: { pageDelayMs: -1 } }, audit, principal), res, next)
+    expect(replaceAll).not.toHaveBeenCalled()
+    expect(audit.log).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
+  })
+
+  it('DELETE clears, audits, returns 204', async () => {
+    const clearAll = vi.fn().mockResolvedValue({
+      changes: { 'suno.pageDelayMs': { before: 1500, after: 1000 } },
+      envOverriddenKeys: [],
+    })
+    const svc = fakeService({ clearAll })
+    const c = createPlatformSettingsInternalController({ platformSettings: svc })
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const principal = testPrincipal({
+      userId: 1,
+      orgId: 1,
+      isAdmin: true,
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+    })
+    const res = makeRes()
+    await c.clear(makeReq({}, audit, principal), res, next)
+    expect(clearAll).toHaveBeenCalled()
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: PLATFORM_SETTINGS_AUDIT_ACTIONS.cleared,
+        resourceType: 'platform_setting',
+        resourceId: 0,
+      }),
+      principal,
+    )
+    expect(res.status).toHaveBeenCalledWith(204)
+  })
+})

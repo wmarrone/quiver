@@ -35,7 +35,7 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **VendorContract**        | Practice or network   | Scope: location / practice / **network**                                                        |
 | **OpsLicense**            | Practice or network   | Same scope pattern as contracts                                                                 |
 | **Document**              | Polymorphic host      | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
-| **ExternalCredential**    | Polymorphic host      | Portal username/password; secret in Secrets Manager; see [external-credentials.md](external-credentials.md) |
+| **ExternalCredential**    | Polymorphic host      | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md) |
 
 ### 1a. Location vs EHR clinic
 

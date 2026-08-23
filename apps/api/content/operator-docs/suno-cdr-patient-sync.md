@@ -30,7 +30,7 @@ Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete 
 - [x] EHR staff list: `GET /v1/staff/` (was `/v1/users/`).
 - [ ] Confirm clinic list path and pagination with Suno (`/v1/clinics/` assumed).
 - [ ] Do clinic/user list responses embed a `practice` block for tenant validation?
-- [x] List pagination: `limit` / `offset` with absolute `next` / `previous` URLs (e.g. `http://prod.suno.tech/v1/staff/?limit=5&offset=10`). Client rewrites `next` to the configured `SUNO_API_BASE_URL` host (https).
+- [x] List pagination: `limit` / `offset` with absolute `next` / `previous` URLs (e.g. `http://prod.suno.tech/v1/staff/?limit=5&offset=10`). Client rewrites `next` to the configured Suno API base URL host (https).
 - [ ] Partner sync is **`/v1/`** list + **`/v1/patients/{id}/`** detail only, or is **`/api/patients`** + `query` supported for third parties?
 - [ ] Does patient **detail** on v1 expose Tier 1–4 fields from the plan (managed care, referral, comms, PCP/referring, tags) when the list does not?
 
@@ -96,7 +96,7 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 ## Adapter and deduplication
 
 - **Projections:** `projectCdrPatientFromSunoV1`, `mergeCdrPatientFromSunoApiOverlay`, `projectCdrPatientPolicyFromSunoInsuranceV1`, `projectManagedCarePolicyFromSunoApi` in [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts); `projectLocationFromSunoClinicV1` in [`sunoClinicProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoClinicProjections.ts) (writes **`location`**, not a separate clinic table); `projectCdrEhrUserFromSunoV1` in [`sunoEhrUserProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoEhrUserProjections.ts).
-- **HTTP client:** [`SunoClient.ts`](../apps/api/src/cdr/adapters/suno/SunoClient.ts) — bearer auth against `SUNO_API_BASE_URL` (env var on the API task; default `https://prod.suno.tech`). List endpoints accept optional `updatedSince` → `updated_at__gte` + `ordering=updated_at` for incremental harvest.
+- **HTTP client:** [`SunoClient.ts`](../apps/api/src/cdr/adapters/suno/SunoClient.ts) — bearer auth against the resolved Suno API base URL (Platform admin → Platform settings; default `https://prod.suno.tech`). `SUNO_API_BASE_URL` remains a break-glass env override. List endpoints accept optional `updatedSince` → `updated_at__gte` + `ordering=updated_at` for incremental harvest.
 - **EHR timestamps:** [`sunoEhrTimestamps.ts`](../apps/api/src/cdr/adapters/suno/sunoEhrTimestamps.ts) — `parseEhrCreatedAt`, `parseEhrUpdatedAt`, `applyEhrTimestamps` on all Suno projections. Timestamps are **excluded** from hash recipes (no `hash_version` bump when Suno adds them).
 - **Ingest order:** clinic → ehr_user → patient → patient_policy (see [`CdrHarvestService.ts`](../apps/api/src/services/cdr/CdrHarvestService.ts)). The **`clinic`** kind upserts **`location`**; **`ehr_user`** upserts **`cdr_ehr_user`**. If a policy references a patient not yet in `cdr_patient`, ingest projects the embedded `patient` block from the insurance-policy payload when it matches `org.ehr_practice_id`.
 - **Hash (patient):** `buildSunoPatientV1HashInput` + `hashSunoPatientV1Payload` in [`sunoPatientHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientHashRecipe.ts). Recipe **excludes** `emergency_*` and `tertiary_emergency_*` top-level keys from the hash input (version **1**) so deferred emergency data does not drive dedup churn; full payload remains in `raw_payload` when stored.

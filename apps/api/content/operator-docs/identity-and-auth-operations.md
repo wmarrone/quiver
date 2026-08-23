@@ -434,7 +434,7 @@ UI route: [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/inde
 
 **3b — Provide provider-specific configuration.**
 
-The wizard shows the right fields for the provider type chosen. When the provider is OIDC-flavored, the `client_secret` is sent up but **never stored on the auth-domain row** — the API immediately writes it to AWS Secrets Manager and keeps only the secret's ARN.
+The wizard shows the right fields for the provider type chosen. When the provider is OIDC-flavored, the `client_secret` is sent up but **never stored in readable form** — the API encrypts it into a dedicated column and strips the raw value from the provider configuration it saves. Nothing reads it back for a human: list and detail responses contain neither the secret nor any pointer to it, and there is no reveal action. Only Cognito provisioning decrypts it, on the server.
 
 The API endpoint underneath is `POST /api/orgs/:orgSlug/auth-domains`. Audit row: `AUTH_DOMAIN_CREATED`.
 
@@ -558,14 +558,22 @@ When a customer rotates their OIDC application's client secret, you can update Q
 
 1. UI: open the auth domain in `/admin/auth-domains/:slug`, choose **Edit**, and supply the new `client_secret`.
 2. API endpoint: `PATCH /api/auth-domains/:slug` with `{ "providerConfig": { ..., "client_secret": "<new>" } }`.
-3. Quiver writes the new secret to Secrets Manager (overwriting the existing one), strips the raw value from the request, and tells Cognito to update the IdP's `client_secret`. Both happen in a single transaction; if Cognito fails, the DB is rolled back and the response is `502 /problems/upstream-error`.
+3. Quiver encrypts the new secret into the auth-domain row (replacing the old ciphertext in place), strips the raw value from the request, and tells Cognito to update the IdP's `client_secret`. Both happen in a single transaction; if Cognito fails, the DB is rolled back and the response is `502 /problems/upstream-error`.
 4. Audit: `AUTH_DOMAIN_UPDATED` on success.
 
-The Secrets Manager path is `quiver/{env}/auth-domain/{slug}/client_secret`. In-process the API caches secrets for 5 minutes, so a fresh login attempt may briefly use the old secret; the cache is forcibly cleared after the rotation write.
+The secret is capped at 256 characters (measured IdP secrets are 41 characters; ~6× headroom); a longer value is rejected as a `400` before anything is stored. Because the value lives in the row rather than a cached Secrets Manager entry, the change takes effect immediately — there is no cache window in which a login could still use the old secret.
 
 ### 9.7 Rotating the API's session secret
 
 Update the value at `quiver/{env}/session-secret` in Secrets Manager (or the `SESSION_SECRET` env var on the API task). Restart the API task. Existing sessions are invalidated and users will need to sign in again — this is intended; the secret is what proves the session cookie hasn't been forged.
+
+### 9.8 Changing platform settings (Suno tunables)
+
+UI: **Platform admin → Platform settings** ([`/admin/platform-settings`](../apps/web/src/routes/admin/platform-settings/index.tsx)).
+
+Operators change **global operational tunables** here — starting with the Suno partner API client (base URL, page delay, retries). Save writes the `platform_setting` table. Running API tasks pick up the change within about 60 seconds; an in-flight harvest finishes on the values it started with. No Terraform apply or ECS task replacement is required.
+
+Environment variables `SUNO_API_BASE_URL`, `SUNO_API_PAGE_DELAY_MS`, `SUNO_API_MAX_RETRIES`, and `SUNO_API_RATE_LIMIT_MAX_RETRIES` still win when **explicitly set** on the API task. That is break-glass, not the normal path — the UI badges those fields as **Overridden by environment**. Leave the variables unset so the page takes effect. See [Identity architecture §10.5](identity-and-auth-architecture.md#105-platform-settings) and [CDR ingest operations](cdr-ingest-and-clinical-review-operations.md).
 
 ---
 
@@ -638,17 +646,22 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 | `COGNITO_APP_CLIENT_SECRET`            | (read from Secrets Manager)               | Only when the app client is confidential **and** Secrets Manager is unavailable.                                                           |
 | `AUTH_SYSTEM_AUDIT_ORG_ID`             | `1`                                       | Used as `actor_org_id` for pre-login audit rows (e.g., login failures by unknown users). Should be the platform org's id in production.    |
 | `TRUST_PROXY`                          | unset                                     | Set to `1` (or `true`) when the API runs behind a load balancer / reverse proxy so `secure: true` cookies and IP detection work correctly. |
+| `SUNO_API_BASE_URL`                    | unset (catalog `https://prod.suno.tech`)  | Break-glass override for Platform settings. Leave unset so **Platform admin → Platform settings** takes effect. |
+| `SUNO_API_PAGE_DELAY_MS`               | unset (catalog `1000`)                    | Same — harvest page delay.                                                                                                                 |
+| `SUNO_API_MAX_RETRIES`                 | unset (catalog `5`)                       | Same — 5xx / network retries.                                                                                                              |
+| `SUNO_API_RATE_LIMIT_MAX_RETRIES`      | unset (catalog `12`)                      | Same — 429 retries.                                                                                                                        |
 
 ### 11.3 Secrets Manager paths
 
-All four are managed by the API at runtime:
+All three are read by the API at runtime, and all three are **system-wide** — one per environment, not one per customer:
 
-| Path                                            | Contents                                                                                                        |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `quiver/{env}/db-credentials`                   | DB user / password JSON. Read at startup.                                                                       |
-| `quiver/{env}/session-secret`                   | Express session signing secret. Read at startup; cached.                                                        |
-| `quiver/{env}/cognito-app-client`               | `{ clientId, clientSecret }` JSON for the central app client.                                                   |
-| `quiver/{env}/auth-domain/<slug>/client_secret` | OIDC `client_secret` for one auth domain. Created on first auth-domain create; updated on PATCH; never deleted. |
+| Path                              | Contents                                                     |
+| --------------------------------- | ------------------------------------------------------------ |
+| `quiver/{env}/db-credentials`     | DB user / password JSON. Read at startup.                     |
+| `quiver/{env}/session-secret`     | Express session signing secret. Read at startup; cached.      |
+| `quiver/{env}/cognito-app-client` | `{ clientId, clientSecret }` JSON for the central app client. |
+
+Per-auth-domain OIDC client secrets used to live here, one Secrets Manager entry per domain. They are now encrypted columns on the auth-domain row, so there is nothing per-customer to find in Secrets Manager and nothing to clean up when a domain is deleted. See [Secrets and encryption](secrets-and-encryption.md).
 
 ### 11.4 Cognito user pool prerequisites
 
@@ -667,7 +680,8 @@ The API does **not** create the user pool or its app client; those are infrastru
 The role needs:
 
 - `cognito-idp` permissions for `Describe`, `List`, `Create`, `Update`, `Delete` on identity providers within the configured user pool; `DescribeUserPoolClient` and `UpdateUserPoolClient` on the same user pool (to attach new federated IdPs to the central app client after DNS verify); plus `InitiateAuth` for refresh-token flow.
-- `secretsmanager` permissions for `GetSecretValue`, `CreateSecret`, `PutSecretValue`, `DescribeSecret` on the four name patterns above.
+- `secretsmanager:GetSecretValue` on the system-wide names above. `CreateSecret` and `PutSecretValue` are no longer needed — no request path writes a secret.
+- `kms` permissions for `Encrypt`, `Decrypt`, and `DescribeKey` on the per-environment app-fields key, with the encryption context that key policy requires.
 - Standard CloudWatch Logs write.
 
 A reference policy is at [../docs/iam/api-task-role.policy.json](iam/api-task-role.policy.json).
@@ -848,6 +862,7 @@ Use this table when you know the **business intent** but not which org types and
 | Relationships                | Org detail → Relationships (link existing; **Set parent** for list-created orphans) |
 | Multi-hat memberships        | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`) |
 | Auth domain co-tenants       | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)               |
+| Platform settings (Suno tunables) | [`/admin/platform-settings`](../apps/web/src/routes/admin/platform-settings/index.tsx) — §9.8 |
 
 ---
 

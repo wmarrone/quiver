@@ -4,7 +4,9 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
-    "types": ["vite/client"],
+    // Keep empty: "vite/client" here is TS2688 in the IDE (vite is not hoisted).
+    // Client types come from src/vite-env.d.ts. An empty list still excludes @types/node.
+    "types": [],
     "skipLibCheck": true,
 
     /* Bundler mode */

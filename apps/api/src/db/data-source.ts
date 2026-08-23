@@ -30,6 +30,7 @@ import {
   OrgEhrConnection,
   ExpressSession,
   FeatureDefault,
+  PlatformSetting,
   Contact,
   Document,
   ExternalCredential,
@@ -122,6 +123,9 @@ import { OperatingUnitGroupMembers1745645100069 } from '../migrations/1745645100
 import { OrgFeatureGrantFreeze1745645100070 } from '../migrations/1745645100070-OrgFeatureGrantFreeze'
 import { NetworkClinicalTemplate1745645100071 } from '../migrations/1745645100071-NetworkClinicalTemplate'
 import { RetireAcquisitionsFeatures1745645100072 } from '../migrations/1745645100072-RetireAcquisitionsFeatures'
+import { AddOrgScopedSecretCiphertext1745645100073 } from '../migrations/1745645100073-AddOrgScopedSecretCiphertext'
+import { DropOrgScopedSecretArns1745645100074 } from '../migrations/1745645100074-DropOrgScopedSecretArns'
+import { PlatformSetting1745645100075 } from '../migrations/1745645100075-PlatformSetting'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -234,6 +238,7 @@ export const AppDataSource = new DataSource({
     CdrVisit,
     CdrFeeMapping,
     OrgEhrConnection,
+    PlatformSetting,
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
     RptOrgMonthlyCohortMember,
@@ -329,6 +334,9 @@ export const AppDataSource = new DataSource({
     OrgFeatureGrantFreeze1745645100070,
     NetworkClinicalTemplate1745645100071,
     RetireAcquisitionsFeatures1745645100072,
+    AddOrgScopedSecretCiphertext1745645100073,
+    DropOrgScopedSecretArns1745645100074,
+    PlatformSetting1745645100075,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

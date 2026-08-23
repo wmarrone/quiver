@@ -1,8 +1,16 @@
 import { isFeatureNavVisible } from '@/lib/featureAccess'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
-import type { FeatureAccessResponse, FeatureKey, NavSectionKey, NavShellKey } from '@quiver/types'
+import type {
+  FeatureAccessResponse,
+  FeatureKey,
+  NavCategoryDefinition,
+  NavCategoryKey,
+  NavSectionKey,
+  NavShellKey,
+} from '@quiver/types'
 import {
   featuresInNavSection,
+  isPlatformStandaloneFeature,
   navCategoriesOrdered,
   navSectionsInCategory,
 } from '@quiver/types'
@@ -21,6 +29,8 @@ import {
   EXTERNAL_CREDENTIALS_NAV_LINK,
   VENDORS_NAV_LINK,
   VCP_PLANS_NAV_LINK,
+  PLATFORM_USERS_NAV_LINK,
+  PLATFORM_SETTINGS_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   operationalSelfPracticeNavLink,
@@ -34,7 +44,23 @@ export type BuildFeatureNavGroupsOptions = {
 }
 
 /** Sections whose links render as flat top-level items instead of a collapsed group. */
-const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment'])
+const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment', 'organizations'])
+
+const OPERATOR_CATEGORY_KEYS: readonly NavCategoryKey[] = ['admin', 'clinical', 'financial']
+
+function categoriesForShell(shell: NavShellKey): readonly NavCategoryDefinition[] {
+  const all = navCategoriesOrdered()
+  if (shell !== 'operator') {
+    return all
+  }
+  return OPERATOR_CATEGORY_KEYS.map((key) => {
+    const cat = all.find((c) => c.key === key)
+    if (cat == null) {
+      throw new Error(`Unknown nav category: ${key}`)
+    }
+    return key === 'admin' ? { ...cat, label: 'Administration' } : cat
+  })
+}
 
 function linkToNavItem(link: NavLinkDefinition): NavMainItem {
   return {
@@ -94,12 +120,25 @@ function buildSectionLinks(
     if (!shouldIncludeFeature(feat.key, ac)) {
       continue
     }
+    if (shell === 'operator') {
+      if (feat.key === 'org-admin.users.manage') {
+        links.push(PLATFORM_USERS_NAV_LINK)
+        continue
+      }
+      // Org-scoped tools (Viewer, CDR, locations, …) live on /admin/orgs/:slug.
+      if (!isPlatformStandaloneFeature(feat.key)) {
+        continue
+      }
+    }
     const flat = FEATURE_NAV_FLAT_LINKS[feat.key]
     if (flat != null) {
       links.push(...flat)
     } else {
       links.push(FEATURE_NAV_LINKS[feat.key])
     }
+  }
+  if (sectionKey === 'org-admin' && shell === 'operator' && principal.homeIsAdmin) {
+    links.push(PLATFORM_SETTINGS_NAV_LINK)
   }
   if (
     sectionKey === 'org-admin' &&
@@ -122,6 +161,7 @@ function buildSectionLinks(
   }
   if (
     sectionKey === 'vcp' &&
+    shell !== 'operator' &&
     (isFeatureNavVisible(ac, 'vcp.calculator') || isFeatureNavVisible(ac, 'vcp.planner'))
   ) {
     // Insert Plans after Calculator / Planner feature links (once).
@@ -203,7 +243,7 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
   const { shell } = opts
   const groups: NavGroup[] = []
 
-  for (const category of navCategoriesOrdered()) {
+  for (const category of categoriesForShell(shell)) {
     if (category.key === 'operational' && shell !== 'operator') {
       groups.push(...buildOperationalGroups(opts))
       continue
@@ -213,7 +253,10 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
 
     for (const section of navSectionsInCategory(category.key, shell)) {
       const links = buildSectionLinks(opts, section.key)
-      if (FLAT_SECTIONS.has(section.key)) {
+      if (
+        FLAT_SECTIONS.has(section.key) ||
+        (shell === 'operator' && section.key === 'org-admin')
+      ) {
         categoryItems.push(...links.map(linkToNavItem))
       } else {
         categoryItems.push(...sectionToNavItems(links, section.label))

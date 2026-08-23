@@ -63,6 +63,44 @@ aws kms get-key-policy \
 # → 7
 ```
 
+## App-fields CMKs (ADR-0005)
+
+This composition also creates the **per-environment app-fields keys** used for direct `kms:Encrypt` / `kms:Decrypt` of org-scoped database columns (external credentials, EHR bearer tokens, auth-domain OIDC client secrets). See [docs/adr/0005-application-field-encryption.md](../../docs/adr/0005-application-field-encryption.md).
+
+| Resource                                                       | Purpose                                                                             |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `aws_kms_key.app_fields_test` + `alias/quiver-app-fields-test` | Test / local. API task role + named developer SSO roles.                            |
+| `aws_kms_key.app_fields_prod` + `alias/quiver-app-fields-prod` | Prod. API task role only — no developer, no auditor.                                |
+
+Both keys require encryption context keys `env`, `purpose`, and `subject` (Null + ForAllValues). Purpose values are **not** enumerated in the key policy so adding a field (e.g. staff SSN) needs no Terraform.
+
+Unlike the central CMK, these keys grant **no** `:root` delegation to HIPAA-Production. Every caller is named in the key policy by role ARN, so an IAM grant in the workload account is necessary but never sufficient. Two consequences:
+
+- A new caller means editing this file, and the role has to exist before you apply — KMS rejects a key policy naming a principal that does not exist yet.
+- Renaming or recreating a task role silently breaks encryption until the statement here is updated.
+
+### Local development
+
+Without a developer principal on the **test** key, local create/reveal fails with AccessDenied. After naming the Identity Center role:
+
+1. Look up the HIPAA-Prod SSO role ARN (e.g. `AWSReservedSSO_QuiverLocalDev_*`).
+2. Set `app_fields_test_developer_role_arns` in `terraform.tfvars` (see `terraform.tfvars.example`).
+3. `terraform apply` here.
+4. Grant the same role `kms:Encrypt` / `kms:Decrypt` / `kms:DescribeKey` on that key ARN in the Identity Center permission set (out of band — same pattern as the documents bucket).
+5. Point local `APP_FIELDS_KMS_KEY_ARN` at `terraform output -raw app_fields_test_key_arn` — the **key ARN**, never the alias.
+
+Never add developer or auditor principals to the prod app-fields key.
+
+After apply, wire the key ARNs into the env compositions:
+
+```bash
+terraform output -raw app_fields_test_key_arn
+# → paste into infra/envs/test/main.tf as local.app_fields_kms_key_arn
+
+terraform output -raw app_fields_prod_key_arn
+# → paste into infra/envs/prod/main.tf as local.app_fields_kms_key_arn
+```
+
 ## Why this is safe to apply
 
 `aws_kms_key_policy` is a full-policy replace, not a merge. The Terraform document above includes the `Enable IAM User Permissions` statement verbatim, which is what AWS uses to decide whether a key policy is recoverable; without it the API rejects the put with a lockout warning. We do **not** set `bypass_policy_lockout_safety_check`, so if a future edit accidentally drops the admin grant, the apply fails before any damage is done.

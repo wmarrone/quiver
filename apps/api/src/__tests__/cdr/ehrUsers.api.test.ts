@@ -35,8 +35,8 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
     '/api/cdr',
     createCdrRouter({
       dataSource: AppDataSource,
-      secrets: {} as never,
-      secretsManagerClient: {} as never,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
     }),
   )
   return app

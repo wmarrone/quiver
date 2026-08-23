@@ -25,6 +25,8 @@ export interface NavMainItem {
   items?: NavSubItem[]
 }
 
+export type NavGroupSurface = 'org-context'
+
 export interface NavGroup {
   label?: string
   items: NavMainItem[]
@@ -34,6 +36,11 @@ export interface NavGroup {
    * shell's normal nav when both are shown together.
    */
   separatorBefore?: boolean
+  /**
+   * Paints this group (and consecutive siblings with the same surface) as a
+   * night-100 band on the operator sidebar — used for `/admin/orgs/:slug`.
+   */
+  surface?: NavGroupSurface
 }
 
 export interface UserItem {

@@ -13,7 +13,15 @@ function makeApp() {
     dataSource: {} as MountAuthDomainRoutesDeps['dataSource'],
     secrets: {} as MountAuthDomainRoutesDeps['secrets'],
     secretsManagerClient: {} as MountAuthDomainRoutesDeps['secretsManagerClient'],
+    encryptedFields: {} as MountAuthDomainRoutesDeps['encryptedFields'],
     cognito: {} as MountAuthDomainRoutesDeps['cognito'],
+    platformSettings: {
+      getEffective: async () => ({}),
+      replaceAll: async () => ({ changes: {} }),
+      clearAll: async () => ({ changes: {} }),
+      clearCache: () => {},
+      getSunoClientOptions: async () => ({}),
+    } as unknown as MountAuthDomainRoutesDeps['platformSettings'],
   }
   const platformOperator = testPrincipal({
     userId: 1,

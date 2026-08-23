@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest'
+import {
+  PLATFORM_SETTING_BY_KEY,
+  PLATFORM_SETTING_DEFINITIONS,
+  PLATFORM_SETTING_KEYS,
+  isPlatformSettingKey,
+} from '../platformSettingsCatalog.js'
+import {
+  platformSettingsMetaPayloadSchema,
+  putPlatformSettingsRequestSchema,
+} from '../schemas/platformSettings.js'
+
+describe('platformSettingsCatalog defaults', () => {
+  it('matches env.ts Suno fallbacks documented in the catalog', () => {
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.apiBaseUrl')?.defaultValue).toBe(
+      'https://prod.suno.tech',
+    )
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.pageDelayMs')?.defaultValue).toBe(1000)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.maxRetries')?.defaultValue).toBe(5)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.rateLimitMaxRetries')?.defaultValue).toBe(12)
+  })
+
+  it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
+    expect(PLATFORM_SETTING_KEYS).toEqual(PLATFORM_SETTING_DEFINITIONS.map((d) => d.key))
+  })
+
+  it('isPlatformSettingKey narrows known keys', () => {
+    expect(isPlatformSettingKey('suno.apiBaseUrl')).toBe(true)
+    expect(isPlatformSettingKey('suno.unknown')).toBe(false)
+  })
+})
+
+describe('putPlatformSettingsRequestSchema', () => {
+  const valid = {
+    suno: {
+      apiBaseUrl: 'https://prod.suno.tech',
+      pageDelayMs: 1000,
+      maxRetries: 5,
+      rateLimitMaxRetries: 12,
+    },
+  }
+
+  it('accepts a valid full payload', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse(valid)
+    expect(r.success).toBe(true)
+  })
+
+  it('strips trailing slash from apiBaseUrl', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, apiBaseUrl: 'https://prod.suno.tech/' },
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.suno.apiBaseUrl).toBe('https://prod.suno.tech')
+    }
+  })
+
+  it('rejects http (non-HTTPS) URLs', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, apiBaseUrl: 'http://prod.suno.tech' },
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects pageDelayMs < 0', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, pageDelayMs: -1 },
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects maxRetries <= 0', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, maxRetries: 0 },
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects unknown keys (.strict)', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
+      extra: true,
+    })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects unknown suno fields (.strict)', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, extra: 1 },
+    })
+    expect(r.success).toBe(false)
+  })
+})
+
+describe('platformSettingsMetaPayloadSchema', () => {
+  it('accepts effective values with sources', () => {
+    const r = platformSettingsMetaPayloadSchema.safeParse({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+      },
+      sources: {
+        'suno.apiBaseUrl': 'default',
+        'suno.pageDelayMs': 'env',
+        'suno.maxRetries': 'database',
+        'suno.rateLimitMaxRetries': 'default',
+      },
+    })
+    expect(r.success).toBe(true)
+  })
+
+  it('rejects invalid source values', () => {
+    const r = platformSettingsMetaPayloadSchema.safeParse({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+      },
+      sources: {
+        'suno.apiBaseUrl': 'terraform',
+        'suno.pageDelayMs': 'default',
+        'suno.maxRetries': 'default',
+        'suno.rateLimitMaxRetries': 'default',
+      },
+    })
+    expect(r.success).toBe(false)
+  })
+})

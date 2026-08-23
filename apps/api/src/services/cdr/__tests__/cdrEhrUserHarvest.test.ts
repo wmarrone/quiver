@@ -6,8 +6,19 @@ import { CdrHarvestService } from '../CdrHarvestService'
 function makeService(dataSource: DataSource): CdrHarvestService {
   return new CdrHarvestService({
     dataSource,
-    secrets: {} as never,
-    secretsManagerClient: {} as never,
+    encryptedFields: {} as never,
+    platformSettings: {
+      getSunoClientOptions: async () => ({
+        baseUrl: 'https://prod.suno.tech',
+        maxRetries: 5,
+        maxRateLimitRetries: 12,
+        pageDelayMs: 1000,
+      }),
+      getEffective: async () => ({}),
+      replaceAll: async () => ({ changes: {} }),
+      clearAll: async () => ({ changes: {} }),
+      clearCache: () => {},
+    } as never,
   })
 }
 

@@ -1,0 +1,156 @@
+/**
+ * Route-level: `requireOperator` must be attached to all three platform-settings verbs.
+ * A controller-only test would still pass if these routes were mounted unguarded.
+ */
+import express from 'express'
+import request from 'supertest'
+import { describe, expect, it, vi } from 'vitest'
+import type { DataSource } from 'typeorm'
+import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { createInternalAuthDomainsRouter } from '../../routes/authDomains'
+import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
+import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
+import type { SecretsLoader } from '../../services/secrets/SecretsLoader'
+import { testPrincipal } from '../testPrincipal'
+
+const meta = {
+  suno: {
+    apiBaseUrl: 'https://prod.suno.tech',
+    pageDelayMs: 1000,
+    maxRetries: 5,
+    rateLimitMaxRetries: 12,
+  },
+  sources: {
+    'suno.apiBaseUrl': 'default' as const,
+    'suno.pageDelayMs': 'default' as const,
+    'suno.maxRetries': 'default' as const,
+    'suno.rateLimitMaxRetries': 'default' as const,
+  },
+}
+
+function fakePlatformSettings(): PlatformSettingsService {
+  return {
+    getEffective: vi.fn().mockResolvedValue(meta),
+    replaceAll: vi.fn().mockResolvedValue({ changes: {}, envOverriddenKeys: [] }),
+    clearAll: vi.fn().mockResolvedValue({ changes: {}, envOverriddenKeys: [] }),
+    clearCache: vi.fn(),
+    getSunoClientOptions: vi.fn(),
+  } as unknown as PlatformSettingsService
+}
+
+function buildApp(opts?: { withOperator?: boolean }) {
+  const app = express()
+  app.use(express.json())
+  if (opts?.withOperator) {
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        isAdmin: true,
+        orgType: PLATFORM_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+  }
+  app.use(
+    '/api/internal',
+    createInternalAuthDomainsRouter({
+      dataSource: {} as DataSource,
+      secrets: {} as SecretsLoader,
+      secretsManagerClient: {} as SecretsManagerClient,
+      encryptedFields: {} as never,
+      cognito: {
+        listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [] }),
+      } as unknown as CognitoProvisioningService,
+      platformSettings: fakePlatformSettings(),
+    }),
+  )
+  return app
+}
+
+describe('platform-settings internal routes requireOperator', () => {
+  it('GET without principal returns 401', async () => {
+    const res = await request(buildApp()).get('/api/internal/platform-settings').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('PUT without principal returns 401', async () => {
+    const res = await request(buildApp())
+      .put('/api/internal/platform-settings')
+      .send({
+        suno: {
+          apiBaseUrl: 'https://prod.suno.tech',
+          pageDelayMs: 1000,
+          maxRetries: 5,
+          rateLimitMaxRetries: 12,
+        },
+      })
+      .timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('DELETE without principal returns 401', async () => {
+    const res = await request(buildApp()).delete('/api/internal/platform-settings').timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('non-operator principal is denied on GET, PUT, and DELETE', async () => {
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 2,
+        orgId: 2,
+        isAdmin: false,
+        orgType: 2,
+        homeIsAdmin: false,
+        homeOrgType: 2,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    const platformSettings = fakePlatformSettings()
+    app.use(
+      '/api/internal',
+      createInternalAuthDomainsRouter({
+        dataSource: {} as DataSource,
+        secrets: {} as SecretsLoader,
+        secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
+        cognito: {} as CognitoProvisioningService,
+        platformSettings,
+      }),
+    )
+    const getRes = await request(app).get('/api/internal/platform-settings').timeout(3000)
+    expect(getRes.status).toBe(403)
+    const putRes = await request(app)
+      .put('/api/internal/platform-settings')
+      .send({
+        suno: {
+          apiBaseUrl: 'https://prod.suno.tech',
+          pageDelayMs: 1000,
+          maxRetries: 5,
+          rateLimitMaxRetries: 12,
+        },
+      })
+      .timeout(3000)
+    expect(putRes.status).toBe(403)
+    const deleteRes = await request(app).delete('/api/internal/platform-settings').timeout(3000)
+    expect(deleteRes.status).toBe(403)
+    expect(platformSettings.getEffective).not.toHaveBeenCalled()
+    expect(platformSettings.replaceAll).not.toHaveBeenCalled()
+    expect(platformSettings.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('operator principal can GET', async () => {
+    const res = await request(buildApp({ withOperator: true }))
+      .get('/api/internal/platform-settings')
+      .timeout(3000)
+    expect(res.status).toBe(200)
+    expect(res.body.suno.pageDelayMs).toBe(1000)
+  })
+})

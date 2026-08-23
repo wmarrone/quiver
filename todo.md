@@ -105,12 +105,14 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 
 ## Platform settings
 
-- [ ] **Database-backed platform settings** — unstarted [plan](.cursor/plans/platform_settings_db_d5d40ec5.plan.md) (Suno tunables first; admin UI; TTL cache; env override)
+- [x] **Database-backed platform settings** — implemented (Suno tunables first; admin UI; TTL cache; env override). Contract: [`docs/identity-and-auth-architecture.md`](docs/identity-and-auth-architecture.md) §10.5.
 
 ## Infrastructure
 
 AWS, GitHub Actions, Terraform, and operator runbooks.
 
+- [ ] **Prod guest Care/Apex URL env asymmetry (CRAFT-005 / R6.4 / R6.6)** — follow-up, not in the platform-settings change. Test ECS sets `GUEST_CARE_BASE_URL` and `GUEST_APEX_BASE_URL`; prod sets only `GUEST_APP_ORIGINS` and `getGuestCareBaseUrl()` / `getGuestApexBaseUrl()` infer via `.includes('care.')` / `.includes('apex.')`. Add the two named vars to [`infra/envs/prod/ecs_service.tf`](infra/envs/prod/ecs_service.tf) (same as test), then stop the string-match fallback outside local/dev. Update identity §10.1, operations §11.2, and `apps/api/.env.example` in the same change so the list matches the task defs.
+- [ ] **Org-scoped secrets → KMS-encrypted DB columns (ADR-0005)** — [plan](.cursor/plans/secrets_storage_policy_fe2e3337.plan.md). Done in code: app-fields keys applied, key ARNs wired (not aliases), expand + contract migrations, ciphertext-only writers and readers, API task role narrowed. The five pre-existing Secrets Manager values are **abandoned, not backfilled** — no one-shot role, no cutover window. Still open: deploy test then prod (one deploy each — both migrations run in the gated migrate task), re-enter the abandoned credentials from the `074` log, prove encrypt/decrypt from the task role and QuiverLocalDev, delete the orphan SM entries under `quiver/<env>/org/...` and `quiver/<env>/auth-domain/...`. Inspect audit-account Identity Center so no `kms:Decrypt` on `*` reaches the prod app-fields key.
 - [ ] **AWS / GitHub CI/CD** — partially complete [plan](.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md)
   - [ ] Author runbooks: `docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md`
   - [ ] AWS: Open SES production access support case (us-east-2); verify recipient emails manually until granted

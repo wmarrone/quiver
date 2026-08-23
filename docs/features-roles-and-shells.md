@@ -85,7 +85,7 @@ Capabilities are **feature keys** only (examples):
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
-Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and can appear under **Tools** in the operator-shell nav when enabled for `platform_admin` / `platform_user`.
+Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only catalog features that appear in the operator-shell nav (for example **Bullseye Simulator**). Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav.
 
 ---
 
@@ -136,11 +136,15 @@ Changes to the template and per-org grants emit audit rows with structured **fea
 | **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
 | **Portfolio** | Other customer org types (network — including practice-group CEs — support service, investor). |
 
+The Operator sidebar uses **night-500** so platform chrome is distinct from the Nightfall Practice and Portfolio sidebars. While an operator is inside a specific organization (`/admin/orgs/:slug`), that org’s nav block uses **night-100** in the same gray family.
+
+Platform orgs have no locations or hours. Operator Admin therefore shows a flat **Platform Users** link (not the practice **Organization admin** collapsible, and not Locations). Operator Clinical is **Bullseye Simulator** and **Questionnaires** only. Operator Financial is **VCP Calculator** only; **VCP Planner** and **VCP Plans** live on the `/admin/orgs/:slug` nav and load that org’s plans.
+
 Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 
 **Sidebar headings** use two levels in `@quiver/types`:
 
-1. **Nav categories** (`NAV_CATEGORIES`) — **Admin**, **Financial**, **Operational**, **Clinical**. Empty categories (e.g. Operational today) are omitted.
+1. **Nav categories** (`NAV_CATEGORIES`) — **Admin**, **Financial**, **Operational**, **Clinical**. Empty categories (e.g. Operational today) are omitted. The Operator shell relabels Admin to **Administration** and orders groups **Administration**, **Clinical**, **Financial**.
 2. **Nav sections** (`NAV_SECTIONS`) — product/task labels under a category (e.g. VCP and Dashboard under Financial; Bullseye and Clinical data under Clinical; Organizations, Identity, Access, and Organization admin under Admin). Bullseye includes its fitting-quality chart and Arrow Speech Index panels under `bullseye.viewer` / `bullseye.simulator`: [clinical overview](./bullseye-clinical.md), [engineering spec](./bullseye-engineering.md), [ASI engineering](./arrow-speech-index-engineering.md).
 
 They are **not** shell or org-type names (no “Platform admin”, “Practice”, or “Tools” in the sidebar). Each feature has an explicit `navSection`; that can match its Feature Access **set** (e.g. VCP) or differ (e.g. `cdr.clinical-review.read` under **Clinical data**). **Feature sets** remain for the Feature Access admin matrix only.

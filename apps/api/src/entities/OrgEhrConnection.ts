@@ -24,8 +24,9 @@ export class OrgEhrConnection {
   @Column({ type: 'int', unique: true, name: 'org_id' })
   orgId!: number
 
-  @Column({ type: 'varchar', length: 2048, name: 'bearer_token_secret_arn' })
-  bearerTokenSecretArn!: string
+  /** `v1:` KMS ciphertext of the EHR API bearer token (ADR-0005). Write-only: no reveal endpoint. */
+  @Column({ type: 'text', name: 'bearer_token_ciphertext' })
+  bearerTokenCiphertext!: string
 
   /** First 4 + ellipsis + last 4 chars; safe to display in UI. */
   @Column({ type: 'varchar', length: 16, name: 'bearer_token_preview' })

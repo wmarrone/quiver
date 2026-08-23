@@ -10,13 +10,12 @@ Quiver stores **human-managed** username/password pairs for vendor and facility 
 
 | Layer | Contents |
 | --- | --- |
-| MySQL `external_credential` | Metadata: label, portal URL, username (display), password **preview**, secret ARN, `password_rotated_at`, host link, soft-deactivate |
+| MySQL `external_credential` | Metadata: label, portal URL, username (display), password **preview**, `password_ciphertext`, `password_rotated_at`, host link, soft-deactivate |
 | MySQL `external_credential_rotation` | Append-only **who / when / preview / note** after create and each rotate — **never** prior password values |
-| AWS Secrets Manager | Current `{ "username", "password" }` JSON only, encrypted with the central CMK |
 
-**Secret name:** `quiver/{env}/org/{orgSlug}/external-credential/{credentialSlug}`
+The password is encrypted in the row's `password_ciphertext` column through `EncryptedFieldService` under purpose `external_credential.password` and subject = the credential slug. Only the password is encrypted: the username is not a secret and the row is its single source of truth, so a metadata patch that renames the username never reads or rewrites the password. See [Secrets and encryption](secrets-and-encryption.md).
 
-On deactivate, the Secrets Manager secret is force-deleted (`password_secret_arn` set to `null`); rotation history rows are retained.
+On deactivate, `password_ciphertext` is set to `null`. There is no recovery window for that value — an encrypted column is not Secrets Manager. Rotation history rows are retained (they hold previews, never passwords).
 
 ### Password preview tiers
 
@@ -34,13 +33,14 @@ API create/rotate still require passwords ≥ 8 characters.
 
 ### CMK configuration
 
-`CreateSecret` always passes the central CMK. The API requires:
+Encryption uses the per-environment app-fields key:
 
 ```bash
-SECRETS_MANAGER_KMS_KEY_ARN=arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b
+# Key ARN only — never an alias ARN (IAM Resource matching ignores aliases).
+APP_FIELDS_KMS_KEY_ARN=arn:aws:kms:us-east-2:<account>:key/<app-fields-key>
 ```
 
-Injected on the ECS task in prod/test (`ecs_service.tf`); set in `apps/api/.env` for local dev. Create fails closed if unset.
+Injected on the ECS task in prod/test; set in `apps/api/.env` for local dev (pointing at the **test** key ARN, never an alias and never prod). Create and rotate fail closed if unset, and a failed encrypt or decrypt returns `502` rather than storing or showing a blank password.
 
 ## Hosts
 
@@ -62,12 +62,12 @@ Feature gate: `operational.facilities.manage` **or** `operational.equipment.mana
 | --- | --- | --- |
 | `GET` | `/api/external-credentials` | Org-wide registry (no host params). Optional `hostType`, `includeDeactivated=true` |
 | `GET` | `/api/external-credentials?hostType=&hostSlug=` | Host-scoped list (both params required together) |
-| `POST` | `/api/external-credentials` | Create secret + row + initial rotation |
+| `POST` | `/api/external-credentials` | Create row (encrypted password) + initial rotation |
 | `PATCH` | `/api/external-credentials/:slug` | Metadata only |
 | `PUT` | `/api/external-credentials/:slug/secret` | Rotate; append rotation history |
 | `GET` | `/api/external-credentials/:slug/rotations` | Rotation timeline |
 | `POST` | `/api/external-credentials/:slug/reveal` | Returns password once; `Cache-Control: no-store` |
-| `DELETE` | `/api/external-credentials/:slug` | Soft-deactivate + delete SM secret |
+| `DELETE` | `/api/external-credentials/:slug` | Soft-deactivate + erase password ciphertext |
 
 `hostSlug` without `hostType` is a 400. Vendor master-data: practices may **read** credentials on practice-group (Network) vendors; only the **owning** org may create/rotate/deactivate them.
 
@@ -85,9 +85,7 @@ Never put raw passwords in audit `details`. Prefer `preview` for masked values (
 
 ## IAM
 
-API task role must allow Create/Put/Get/Describe/Delete/Tag on  
-`arn:aws:secretsmanager:us-east-2:<account>:secret:quiver/<env>/org/*/external-credential/*`  
-plus existing CMK decrypt/generate. See [api-task-role.policy.json](iam/api-task-role.policy.json). Apply the live role when deploying this feature.
+The API task role needs `kms:Encrypt`, `kms:Decrypt`, and `kms:DescribeKey` on the per-environment app-fields key, with the encryption context (`env`, `purpose`, `subject`) required by the key policy. It needs **no** Secrets Manager permission for this feature. See [api-task-role.policy.json](iam/api-task-role.policy.json).
 
 ## Known gaps / follow-ups
 
